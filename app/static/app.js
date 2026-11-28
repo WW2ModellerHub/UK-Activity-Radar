@@ -4979,9 +4979,12 @@
     const note=profile.exact
       ? 'Body model matched from the published vehicle identity.'
       : 'Typical coach illustration. The live feed does not publish this vehicle’s exact body model.';
-    return `<section class="bus-profile-card${profile.exact?'':' is-typical'}" aria-label="${esc(profile.name)}"><header><strong>${esc(profile.name)}</strong><span>${esc(profile.kind)}</span></header><div class="bus-profile-stage"><img src="${profile.src}" alt="" loading="lazy" decoding="async"></div><p>${esc(note)}</p></section>`;
+    // "Intercity coach", not "Intercity coachcoach": the kind only when the name does not say it.
+    const kind=String(profile.kind||'').toLowerCase()&&!String(profile.name||'').toLowerCase().includes(String(profile.kind).toLowerCase())?profile.kind:'';
+    return `<section class="bus-profile-card${profile.exact?'':' is-typical'}" aria-label="${esc(profile.name)}"><header><strong>${esc(profile.name)}</strong>${kind?`<span>${esc(kind)}</span>`:''}</header><div class="bus-profile-stage"><img src="${profile.src}" alt="" loading="lazy" decoding="async"></div><p>${esc(note)}</p></section>`;
   }
 
+  const busRouteEnds=new Map();
   function renderBusIntelligence(detail, a=null) {
     // Same stop list as trains: opens at the stop before the bus, marks where
     // it is, and shows a later expected time beside each stop when it runs late.
@@ -5000,13 +5003,19 @@
         state:stop?.state,
       };
     });
-    // "Route 4", then where it runs: "Lutterworth → St Margaret's Bus Station, Leicester".
+    // Where it runs, with towns ("Co-operative Store, Hinckley → Nuneaton Bus
+    // Station"), replaces the feed's bare names in the line under the title,
+    // rather than repeating them under "Route 7".
     const ends=detail?.origin&&detail?.final_stop?`${detail.origin} → ${detail.final_stop}`:'';
+    if(ends&&a?.id){
+      busRouteEnds.set(a.id,humanTransitLabel(ends));
+      if(selectedId===a.id&&$('detail-subtitle'))$('detail-subtitle').textContent=busRouteEnds.get(a.id);
+    }
     const heading=humanTransitLabel([detail?.route?`Route ${detail.route}`:null,!ends&&detail?.destination?`to ${detail.destination}`:null].filter(Boolean).join(' '));
     const operator=humanTransitLabel(detail?.operator||'');
     const lateness=busLatenessLabel(detail);
     const head=heading||operator||lateness
-      ? `<div class="transport-route-head"><strong>${esc(heading||'Bus journey')}</strong>${ends?`<span class="transport-route-ends">${esc(humanTransitLabel(ends))}</span>`:''}${operator?`<span>${esc(operator)}</span>`:''}${lateness?`<em class="bus-lateness is-${lateness.tone}">${esc(lateness.text)}</em>`:''}</div>`
+      ? `<div class="transport-route-head"><strong>${esc(heading||'Bus journey')}</strong>${ends&&!a?.id?`<span class="transport-route-ends">${esc(humanTransitLabel(ends))}</span>`:''}${operator?`<span>${esc(operator)}</span>`:''}${lateness?`<em class="bus-lateness is-${lateness.tone}">${esc(lateness.text)}</em>`:''}</div>`
       : '';
     const vehicleWord=coachInfo(a)?'Coach':'Bus';
     const list=stopTimelineHtml(rows,{vehicle:vehicleWord,hasProgress:rows.some(row=>row.state),className:'bus-stops train-full-route'});
@@ -5152,7 +5161,7 @@
     // Aircraft: the route; and when no airline line will show (military,
     // private), the type and registration, so a Hawk says it is a Hawk.
     const aircraftIdentity=['aircraft','sar'].includes(a.type)&&!operatorTheme(a)?[a.aircraft_model||a.aircraft_type_code,a.vehicle_ref].filter(Boolean).join(' • '):'';
-    $('detail-subtitle').textContent = roadImpact ? humanTransitLabel(roadImpact.where||'') : ['aircraft','sar'].includes(a.type) ? [flightRoute?flightRouteText(flightRoute):providerFlightRoute,aircraftIdentity].filter(Boolean).join(' · ') : humanTransitLabel(a.kind === 'event' ? (a.subtitle || a.category || a.position_label) : (a.origin && a.destination ? `${a.origin} → ${a.destination}` : (a.subtitle || a.route || a.position_label)));
+    $('detail-subtitle').textContent = a.type==='bus'&&busRouteEnds.has(a.id) ? busRouteEnds.get(a.id) : roadImpact ? humanTransitLabel(roadImpact.where||'') : ['aircraft','sar'].includes(a.type) ? [flightRoute?flightRouteText(flightRoute):providerFlightRoute,aircraftIdentity].filter(Boolean).join(' · ') : humanTransitLabel(a.kind === 'event' ? (a.subtitle || a.category || a.position_label) : (a.origin && a.destination ? `${a.origin} → ${a.destination}` : (a.subtitle || a.route || a.position_label)));
     renderOperatorIdentity(a);
     renderInsight(a);
     if (selectionChanged) loadUsually(a);

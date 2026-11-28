@@ -3085,7 +3085,9 @@ test('a bus journey says where it runs and always ends at its final stop and tow
   await page.goto('/?open=bus-live-7');
   const head = page.locator('.transport-route-head');
   await expect(head.locator('strong')).toHaveText('Route 4');
-  await expect(head.locator('.transport-route-ends')).toHaveText("Lutterworth Bus Station → St Margaret's Bus Station, Leicester");
+  // Said once, under the title, with towns (not repeated under "Route 4").
+  await expect(page.locator('#detail-subtitle')).toHaveText("Lutterworth Bus Station → St Margaret's Bus Station, Leicester");
+  await expect(head.locator('.transport-route-ends')).toHaveCount(0);
   await expect(page.locator('.bus-stops li.stops-gap')).toHaveText(/More stops/);
   await expect(page.locator('.bus-stops li').last()).toContainText("St Margaret's Bus Station, Leicester");
   await expect(page.locator('.bus-stops li').last()).toContainText('11:40');
