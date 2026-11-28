@@ -365,8 +365,12 @@ class ActivitySearch:
         if not isinstance(end, dict) or not end.get("name"):
             return None
         from .bus_timetable import stop_with_town
-        town = self.town_at(end.get("lat"), end.get("lon")) or end.get("town")
-        return stop_with_town(end["name"], town)
+        from .bus_towns import with_town
+        town = self.town_at(end.get("lat"), end.get("lon"))
+        if town:
+            # "Nuneaton Bus Station", "Co-operative Store, Hinckley".
+            return with_town(end["name"], town)
+        return stop_with_town(end["name"], end.get("town"))
 
     def route_ends_label(self, first: dict | None, last: dict | None) -> str | None:
         a, b = self.stop_label(first), self.stop_label(last)
