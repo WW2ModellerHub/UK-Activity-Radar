@@ -1572,3 +1572,11 @@ strong[data-plus].needs-plus::after,
 .transport-stops li.stops-gap small { font-style: italic; }
 .transport-stops li.stops-gap i { opacity: .35; }
 a.search-result { color: inherit; text-decoration: none; }
+
+/* Bus and coach pictures: a slim side view like the trains, not a poster. */
+.bus-profile-card { margin: 4px 0 12px; }
+.bus-profile-card header { display: flex; align-items: baseline; gap: 6px; font-size: 14px; }
+.bus-profile-card header span { color: var(--muted); font-size: 12px; }
+.bus-profile-stage { margin: 6px 0 4px; }
+.bus-profile-stage img { display: block; height: 52px; width: auto; max-width: 100%; object-fit: contain; }
+.bus-profile-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
