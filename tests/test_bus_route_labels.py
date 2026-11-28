@@ -281,3 +281,24 @@ def test_a_coach_is_not_matched_to_the_trip_running_the_other_way(tmp_path):
                             origin="Stansted Airport Coach Station Bays 20 - 22", destination="Birmingham Coach Stn Digbeth")
     journey = service.journey_for_vehicle(coach)
     assert journey["trip_id"] == "to-birmingham"
+
+
+def test_the_next_stop_comes_from_where_the_bus_is_not_the_clock():
+    from app.bus_timetable import next_stop_from_position
+    stops = [{"lat": 52.50 + i * 0.01, "lon": -1.40} for i in range(10)]
+    # The clock says stop 6; the bus is just past stop 3 on the way to 4: running late.
+    assert next_stop_from_position(stops, 52.532, -1.40, guess=6) == 4
+    assert next_stop_from_position(stops, 52.530, -1.40, guess=6) == 3          # at stop 3
+    assert next_stop_from_position(stops, 52.528, -1.40, guess=6) == 3          # short of it
+    assert next_stop_from_position(stops, 52.10, -1.90, guess=6) is None        # off the route: the clock stays
+
+
+def test_a_bus_far_from_a_route_is_not_given_that_route(tmp_path):
+    """A Coventry "7" was shown Hinckley's route 7 timetable, 16 km away."""
+    service = _service_with_route_4(tmp_path)
+    far = SimpleNamespace(lat=52.30, lon=-1.19, journey_ref="op-9", next_location=None, route="4", destination="Leicester")
+    assert service.journey_for_vehicle(far)["mode"] == "trip_not_in_cache"
+    near = SimpleNamespace(lat=52.47, lon=-1.19, journey_ref="op-10", next_location=None, route="4", destination="Leicester")
+    first = service.journey_for_vehicle(near)
+    assert first["mode"] == "matched_timetable" and first["next_from_position"] is True
+    assert ("east_midlands", "", "4", "op-10", datetime.now(tz=london_tz()).date().isoformat()) in service._matched_refs

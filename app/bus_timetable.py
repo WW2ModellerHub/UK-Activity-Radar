@@ -4,6 +4,7 @@ import csv
 import io
 import os
 import re
+from math import cos, radians
 import sqlite3
 import time
 import threading
@@ -94,6 +95,39 @@ def same_place(a: str | None, b: str | None) -> bool:
         return {w for w in re.findall(r"[a-z]+", str(text or "").casefold().replace("'", "")) if w not in _GENERIC_WORDS}
     left, right = words(a), words(b)
     return bool(left and right and left & right)
+
+
+def next_stop_from_position(timeline: list[dict], lat: float, lon: float, guess: int, reach: int = 15) -> int | None:
+    """The next stop from the bus's GPS position on its journey, or None when off the route.
+
+    Looks at stops near the clock's guess (a route can pass the same road
+    twice), takes the nearest within 1 km, and whether the bus has gone past
+    it towards the following stop.
+    """
+    if not timeline:
+        return None
+    lo, hi = max(0, guess - reach), min(len(timeline), guess + reach + 1)
+    def km(row):
+        try:
+            return _distance_km(lat, lon, float(row["lat"]), float(row["lon"]))
+        except (KeyError, TypeError, ValueError):
+            return 999.0
+    nearest = min(range(lo, hi), key=lambda i: (km(timeline[i]), abs(i - guess)))
+    if km(timeline[nearest]) > 1.0:
+        return None
+    if nearest + 1 >= len(timeline) or km(timeline[nearest]) < 0.06:
+        return nearest                    # at the stop, or the last one
+    a, b = timeline[nearest], timeline[nearest + 1]
+    try:
+        scale = cos(radians(lat))
+        ax, ay = float(a["lon"]) * scale, float(a["lat"])
+        bx, by = float(b["lon"]) * scale, float(b["lat"])
+    except (KeyError, TypeError, ValueError):
+        return nearest
+    px, py = lon * scale, lat
+    length2 = (bx - ax) ** 2 + (by - ay) ** 2
+    along = ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / length2 if length2 else 0.0
+    return nearest + 1 if along > 0.05 else nearest
 
 
 def generic_stop_name(name: str | None) -> bool:
@@ -236,6 +270,7 @@ class BusTimetableService:
         self._progress: dict[str, str] = {}
         self._journey_cache: dict[tuple[str, str, str, str], tuple[float, dict]] = {}
         self._labels: dict[tuple, dict | None] = {}
+        self._matched_refs: dict[tuple, str] = {}
         self._stop_names: dict[str, dict[str, list[tuple[float, float, str]]]] = {}
         # Upgrade previously downloaded regional databases without making the
         # first user click pay the CREATE INDEX cost. Fresh downloads already
@@ -769,6 +804,19 @@ class BusTimetableService:
                    WHERE t.trip_id=? LIMIT 1""",
                 (trip_id,),
             ).fetchone()
+            ref_key = (region, str(getattr(vehicle, "operator", "") or ""), str(getattr(vehicle, "route", "") or ""),
+                       trip_id, now.date().isoformat())
+            if trip is None and ref_key in self._matched_refs:
+                # Matched before: the same live journey keeps the same timetable trip.
+                trip = con.execute(
+                    f"""SELECT t.trip_id,t.service_id,t.headsign,t.direction_id,t.route_id,{shape_select},
+                              r.short_name,r.long_name,a.name AS agency_name
+                       FROM trips t LEFT JOIN routes r ON r.route_id=t.route_id
+                       LEFT JOIN agencies a ON a.agency_id=r.agency_id
+                       WHERE t.trip_id=? LIMIT 1""",
+                    (self._matched_refs[ref_key],),
+                ).fetchone()
+                match_method = "route_time_position"
             if trip is None:
                 # SIRI publishers often use an operational journey reference
                 # that is different from the BODS GTFS trip_id. Match within
@@ -835,11 +883,16 @@ class BusTimetableService:
                     heading = to_last or (same_place(destination, headsign) and not to_first)
                     destination_penalty = 0 if not destination or heading else 12
                     score = spatial + temporal/12 + destination_penalty
-                    if spatial <= 20 and temporal <= 180 and (best is None or score < best[0]):
+                    # On the route: within 1.5 km of one of its stops (a Coventry
+                    # "7" is not Hinckley's route 7 16 km away).
+                    if spatial <= 1.5 and temporal <= 180 and (best is None or score < best[0]):
                         best = (score, row)
                 if best is not None:
                     trip = best[1]
                     match_method = "route_time_position"
+                    if len(self._matched_refs) > 50000:
+                        self._matched_refs.clear()
+                    self._matched_refs[ref_key] = str(trip["trip_id"])
                 else:
                     payload = {
                         "mode": "trip_not_in_cache", "source": "DfT BODS GTFS timetable", "region": region,
@@ -900,9 +953,15 @@ class BusTimetableService:
                 str(row.get("stop_id") or "").casefold(), str(row.get("stop_code") or "").casefold()
             }), None)
             next_from_report = next_index is not None
+        next_from_position = False
         if next_index is None:
             next_index = next((index for index, row in enumerate(timeline)
                                if datetime.fromisoformat(row["scheduled"]) >= now - timedelta(minutes=3)), len(timeline) - 1)
+            # Where the bus actually is beats the clock: a late bus is still
+            # short of the stop the timetable says it should be at.
+            placed = next_stop_from_position(timeline, lat, lon, next_index)
+            if placed is not None:
+                next_index, next_from_position = placed, True
         # The whole journey: the app opens it at the stop before the bus and
         # keeps earlier stops behind a button. Very long trips are trimmed to
         # 20 stops before the bus and enough after it.
@@ -930,6 +989,8 @@ class BusTimetableService:
             # True when the operator's GPS feed named the next stop, so the
             # timetable time there says how late the bus is.
             "next_from_report": next_from_report,
+            # True when the next stop was found from where the bus is on the route.
+            "next_from_position": next_from_position,
             "note": ("Stop order and times are the official timetable. The live feed's journey reference matched this trip exactly."
                      if match_method == "exact_trip" else
                      "The operator uses a different live journey reference. This official timetable trip is the best route/time/position match; times remain scheduled, not live predictions."),

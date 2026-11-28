@@ -139,7 +139,7 @@ def _with_bus_lateness(payload: dict, now: datetime | None = None) -> dict:
             delay, source = int(prediction['delay_minutes']), 'operator'
         except (TypeError, ValueError):
             delay = None
-    if delay is None and payload.get('next_from_report'):
+    if delay is None and (payload.get('next_from_report') or payload.get('next_from_position')):
         upcoming = next((row for row in stops if row.get('state') == 'next'), None)
         try:
             due = datetime.fromisoformat(str(upcoming.get('scheduled'))) if upcoming else None
