@@ -1038,6 +1038,9 @@ async def lifespan(app: FastAPI):
         from .bus_timetable import routes_serving as _routes_serving
         _timetables = smart_places.bus_timetables
         activity_search.bus_routes_serving = lambda route, place, near: _routes_serving(_timetables, route, place, near)
+        if bods_collector is not None:
+            # Live buses get their route number, destination and via from the timetable.
+            bods_collector.trip_label = _timetables.trip_label
 
     if settings.bods_sx_enabled:
         bods_sx_collector = BODSSXCollector(settings, state)
@@ -3060,6 +3063,11 @@ def _map_browser_config() -> dict:
         ) if configured else None,
         # Kept for pages cached before this change; null disables the swap.
         "rail_tile_url": None,
+        # Looking at buses: Mapbox Streets, with road names and junctions (same commercial licence).
+        "bus_tile_url": (
+            "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/"
+            "{z}/{x}/{y}?access_token=" + mapbox_token
+        ) if configured else None,
         "tile_size": 512,
         "zoom_offset": -1,
         "max_zoom": 20,

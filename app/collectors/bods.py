@@ -603,6 +603,41 @@ class BODSCollector:
         response.raise_for_status()
         return response.content, response.headers.get("content-type", ""), "siri-vm"
 
+    # Set by the app: vehicle -> {"route", "destination", "via", "operator"} from the timetable.
+    trip_label = None
+    LABEL_LOOKUPS_PER_POLL = 3000
+
+    def label_from_timetable(self, vehicles: list[Vehicle]) -> None:
+        """Route number, destination and via for buses whose feed sends only ids.
+
+        GTFS-RT gives a route id ("17345") and no destination; the timetable
+        trip gives "4", "Leicester" and "via Blaby". New trips are looked up a
+        few thousand a poll; known ones come from the cache.
+        """
+        if self.trip_label is None:
+            return
+        budget = self.LABEL_LOOKUPS_PER_POLL
+        for vehicle in vehicles:
+            if not vehicle.journey_ref or (vehicle.destination and vehicle.via):
+                continue
+            if budget <= 0:
+                break
+            budget -= 1
+            try:
+                label = self.trip_label(vehicle)
+            except Exception:
+                label = None
+            if not label:
+                continue
+            if label.get("route") and (not vehicle.route or vehicle.position_label == "Live GPS from DfT BODS GTFS-RT"):
+                vehicle.route = label["route"]
+                vehicle.name = f"Bus {label['route']}"
+            vehicle.destination = vehicle.destination or label.get("destination")
+            vehicle.via = vehicle.via or label.get("via")
+            if vehicle.destination and (vehicle.subtitle.startswith("Trip ") or " • Trip " in vehicle.subtitle
+                                        or vehicle.subtitle == "DfT BODS GTFS-RT"):
+                vehicle.subtitle = f"To {vehicle.destination}" + (f" via {vehicle.via}" if vehicle.via else "")
+
     def _last_error(self) -> str:
         source = self.state.source("bods")
         return str(getattr(source, "message", "") or "")
@@ -683,6 +718,7 @@ class BODSCollector:
                 self._update_predictions(predictions)
                 now = datetime.now(timezone.utc)
                 fresh = [v for v in vehicles if (now - v.last_updated).total_seconds() <= self.settings.bods_max_age_seconds]
+                self.label_from_timetable(fresh)
                 for vehicle in fresh:
                     self.state.upsert(vehicle)
 

@@ -410,7 +410,7 @@ test('Useful map layers can independently turn trains and buses off and on', asy
   await expect(page.locator('.marker-bubble.marker-bus')).toHaveCount(1);
   await page.locator('[data-layer-toggle="train"]').click();
   await expect(page.locator('.marker-bubble.marker-train')).toHaveCount(0);
-  await expect(page.locator('#map')).toHaveAttribute('data-map-context','standard');
+  await expect(page.locator('#map')).toHaveAttribute('data-map-context','bus');   // buses alone: the street map
   const viewport = await page.evaluate(() => window.__fixtureSocketMessages.filter(row => row.action === 'viewport').at(-1));
   expect(viewport.types).toEqual(['bus']);
 });
@@ -1691,9 +1691,32 @@ test('a selected bus shows its route on the map and no stop codes', async ({ pag
   await expect(page.locator('#map')).toHaveAttribute('data-bus-route-geometry','gtfs-shape');
   await expect(page.locator('#detail-intelligence')).not.toContainText('leidtgwt');
   await expect(page.locator('#detail-intelligence')).toContainText('10:06');
+  await expect(page.locator('#map')).toHaveAttribute('data-map-context','bus');      // street map for buses
+  // Closing the panel leaves the route on the map to look at...
   await page.locator('#detail-close').click();
+  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-stops','3');
+  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-kept','1');
+  // ...until the map is tapped.
+  const box = await page.locator('#map').boundingBox();
+  await page.mouse.click(box.x + box.width - 90, box.y + box.height / 2);
   await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
   await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-geometry', /./);
+});
+
+test('a bus shows where it is going and its via under its icon', async ({ page }) => {
+  await page.locator('[data-layer-toggle="bus"]').click();
+  await expect(page.locator('.marker-bus').first()).toBeVisible();
+  await page.evaluate(() => {
+    const bus = window.__fixtureSnapshot.activities.find(row => row.id === 'bus-live-7');
+    window.__fixtureSocket.onmessage({data:JSON.stringify({
+      activity_delta:{ upsert:[{...bus,id:'bus:ARBB:4',name:'Bus 4',route:'4',destination:"St Margaret's Bus Station",via:'Blaby',lat:Number(bus.lat)+0.01,last_updated:'2026-10-05T10:02:00Z'}], remove:[] },
+      stream:{transport:'delta',upserts:1,removals:0,selected_types:['bus']},
+      sources:window.__fixtureSnapshot.sources, summary:window.__fixtureSnapshot.summary,
+    })});
+  });
+  const tag = page.locator('.bus-route-tag', { hasText: 'via Blaby' });
+  await expect(tag).toHaveCount(1);
+  await expect(tag.locator('.bus-destination')).toHaveText("St Margaret's via Blaby");
 });
 
 test('quick-answer lists never show a previous station board underneath', async ({ page }) => {
@@ -2385,7 +2408,7 @@ test('buses show their route number on the map, and where they are going once zo
   await expect(where).toBeHidden();                               // zoomed out: just the number
   await page.evaluate(() => document.getElementById('map').classList.add('show-bus-destinations'));
   await expect(where).toBeVisible();
-  await expect(where).toHaveText(' · Nuneaton');                  // tidied: no "Bus Station Stand 4"
+  await expect(where).toHaveText('Nuneaton');                     // tidied: no "Bus Station Stand 4"
 });
 
 test('trains show a compact destination label at useful street zoom', async ({ page }) => {

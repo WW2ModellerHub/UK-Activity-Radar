@@ -138,3 +138,35 @@ def test_route_ends_are_named_after_their_post_town_when_the_timetable_leaves_it
     assert len(calls) == 2                                           # each place looked up once
     offline = ActivitySearch(LiveState(), "", enabled=False)        # no key: the headsign's town
     assert offline.stop_label({"name": "St Margaret's Bus Station", "lat": 52.6, "lon": -1.1, "town": "Leicester"}) == "St Margaret's Bus Station, Leicester"
+
+
+def test_live_buses_with_only_ids_get_route_destination_and_via_from_the_timetable(tmp_path):
+    from app.bus_timetable import route_via
+    assert route_via("Leicester - Lutterworth via Blaby, Whetstone") == "Blaby"
+    assert route_via("Hinckley - Lutterworth") is None
+    service = _service_with_route_4(tmp_path)
+    with sqlite3.connect(service._db("east_midlands")) as con:
+        con.execute("UPDATE routes SET long_name='Lutterworth - Leicester via Blaby'")
+    collector = BODSCollector(SimpleNamespace(), None)
+    collector.trip_label = service.trip_label
+    bus = Vehicle(id="bus:1", type="bus", name="Bus 17345", subtitle="Trip trip-4", lat=52.47, lon=-1.19, route="17345",
+                  journey_ref="trip-4", position_label="Live GPS from DfT BODS GTFS-RT", last_updated=datetime.now(timezone.utc))
+    unknown = Vehicle(id="bus:2", type="bus", name="Bus 9", subtitle="x", lat=52.47, lon=-1.19, route="9",
+                      journey_ref="nope", last_updated=datetime.now(timezone.utc))
+    collector.label_from_timetable([bus, unknown])
+    assert (bus.route, bus.name, bus.destination, bus.via) == ("4", "Bus 4", "Leicester", "Blaby")
+    assert bus.subtitle == "To Leicester via Blaby"
+    assert (unknown.route, unknown.destination) == ("9", None)
+    assert service.trip_label(unknown) is None                      # a miss is remembered too
+
+
+def test_the_map_uses_a_street_map_for_buses_only():
+    from app.main import _map_browser_config
+    from app import main
+    original = main.settings.mapbox_public_token
+    try:
+        object.__setattr__(main.settings, "mapbox_public_token", "pk.test")
+        config = _map_browser_config()
+    finally:
+        object.__setattr__(main.settings, "mapbox_public_token", original)
+    assert "mapbox/light-v11" in config["tile_url"] and "mapbox/streets-v12" in config["bus_tile_url"]
