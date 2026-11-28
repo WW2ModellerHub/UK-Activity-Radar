@@ -238,3 +238,10 @@ def test_a_bus_near_a_region_boundary_finds_its_journey_in_the_next_region(tmp_p
     journey = service.journey_for_vehicle(bus)
     assert journey["mode"] == "matched_timetable" and journey["region"] == "west_midlands"
     assert service.trip_label(bus)["route"] == "4"
+
+
+
+def test_a_generic_end_stop_reads_town_first():
+    search = ActivitySearch(LiveState(), "", enabled=False, tomtom_api_key="k")
+    search._session.get = lambda url, params=None, timeout=None: _Reply("Nuneaton")
+    assert search.stop_label({"name": "Bus Station", "lat": 52.52, "lon": -1.46}) == "Nuneaton Bus Station"
