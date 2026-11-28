@@ -507,6 +507,7 @@ class BODSCollector:
         self._stop_predictions: dict[str, list[dict]] = {}
         self._prediction_lock = threading.RLock()
         self._api_refused_until = 0.0
+        self._towns_by_destination: dict = {}
 
     @property
     def url(self) -> str:
@@ -610,6 +611,10 @@ class BODSCollector:
 
     # Set by the app: vehicle -> {"route", "destination", "via", "operator"} from the timetable.
     trip_label = None
+    # Set by the app: vehicle -> the town of its destination stop, or None.
+    destination_town = None
+    TOWN_LOOKUPS_PER_POLL = 300
+
     LABEL_LOOKUPS_PER_POLL = 3000
 
     def label_from_timetable(self, vehicles: list[Vehicle]) -> None:
@@ -619,6 +624,7 @@ class BODSCollector:
         trip gives "4", "Leicester" and "via Blaby". New trips are looked up a
         few thousand a poll; known ones come from the cache.
         """
+        self._name_towns(vehicles)
         if self.trip_label is None:
             return
         budget = self.LABEL_LOOKUPS_PER_POLL
@@ -642,6 +648,38 @@ class BODSCollector:
             if vehicle.destination and (vehicle.subtitle.startswith("Trip ") or " • Trip " in vehicle.subtitle
                                         or vehicle.subtitle == "DfT BODS GTFS-RT"):
                 vehicle.subtitle = f"To {vehicle.destination}" + (f" via {vehicle.via}" if vehicle.via else "")
+
+    def _name_towns(self, vehicles: list[Vehicle]) -> None:
+        """'Bus Station' -> which one: the town of each bus's destination stop.
+
+        Looked up once per (route, destination) and remembered; new ones a few
+        hundred a poll, so the first minutes after a start fill in gradually.
+        """
+        if self.destination_town is None:
+            return
+        budget = self.TOWN_LOOKUPS_PER_POLL
+        known = self._towns_by_destination
+        for vehicle in vehicles:
+            if not vehicle.destination or not vehicle.route:
+                continue
+            key = (str(vehicle.operator or ""), str(vehicle.route).upper(), vehicle.destination.casefold(),
+                   round(vehicle.lat), round(vehicle.lon))
+            if key not in known:
+                if budget <= 0:
+                    continue
+                budget -= 1
+                try:
+                    known[key] = self.destination_town(vehicle)
+                except Exception:
+                    known[key] = None
+                if len(known) > 80000:
+                    known.clear()
+            town = known.get(key)
+            if town:
+                vehicle.destination_town = town
+                if vehicle.origin and vehicle.subtitle == f"{vehicle.origin} → {vehicle.destination}":
+                    from ..bus_towns import with_town
+                    vehicle.subtitle = f"{vehicle.origin} → {with_town(vehicle.destination, town)}"
 
     def _last_error(self) -> str:
         source = self.state.source("bods")

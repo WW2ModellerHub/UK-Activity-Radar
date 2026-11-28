@@ -534,6 +534,42 @@ class BusTimetableService:
         self._labels[key] = label
         return label
 
+    def stop_position(self, vehicle, stop_name: str | None) -> tuple[float, float] | None:
+        """Where a stop named in a live feed is, on that bus's route ("Bus Station" on route 7).
+
+        Feeds name the destination without coordinates; this finds the stop of
+        that name served by the route in the bus's own region. Cached, misses too.
+        """
+        name, route = str(stop_name or "").strip(), str(getattr(vehicle, "route", "") or "").strip()
+        try:
+            region = region_for(float(vehicle.lat), float(vehicle.lon))
+        except (TypeError, ValueError, AttributeError):
+            return None
+        if not name or not route:
+            return None
+        key = ("stop", region, route.upper(), name.casefold())
+        cached = self._labels.get(key, False)
+        if cached is not False:
+            return cached
+        if not self.ready(region):
+            return None
+        found = None
+        try:
+            with sqlite3.connect(self._db(region), timeout=5) as con:
+                for pattern in (name, f"{name}%"):
+                    row = con.execute(
+                        """SELECT s.lat, s.lon FROM routes r JOIN trips t ON t.route_id=r.route_id
+                           JOIN stop_times st ON st.trip_id=t.trip_id JOIN stops s ON s.stop_id=st.stop_id
+                           WHERE r.short_name IN (?, ?) AND s.name LIKE ? AND s.lat IS NOT NULL LIMIT 1""",
+                        (route, route.upper(), pattern)).fetchone()
+                    if row:
+                        found = (float(row[0]), float(row[1]))
+                        break
+        except sqlite3.Error:
+            return None
+        self._labels[key] = found
+        return found
+
     def trip_ends(self, vehicle) -> dict | None:
         """Where a live bus's journey starts and finishes, from its exact timetable trip.
 

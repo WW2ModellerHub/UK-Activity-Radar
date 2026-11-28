@@ -2275,7 +2275,7 @@
     // Buses carry their route number, and once zoomed in to street level
     // where they are going, so the right bus is found without tapping each.
     const busRoute=type==='bus'?String(v.route||String(v.name||'').replace(/^Bus\s+/i,'')).trim().slice(0,5):'';
-    const busWhere=type==='bus'&&v.destination?humanTransitLabel(String(v.destination)).replace(/\s+(?:Stand|Stop|Bay)\s*[A-Z0-9]{0,3}$/i,'').replace(/\s+(?:Bus|Coach)\s+Station$/i,'').slice(0,24):'';
+    const busWhere=type==='bus'&&v.destination?busDestinationLabel(v):'';
     const busVia=type==='bus'&&busWhere&&v.via?humanTransitLabel(String(v.via)).slice(0,20):'';
     // Under the icon: the route number, then where it is going and which way ("Leicester via Blaby").
     const busTag=busRoute?`<b class="bus-route-tag">${esc(busRoute)}${busWhere?`<small class="bus-destination">${esc(busWhere)}${busVia?` <i>via ${esc(busVia)}</i>`:''}</small>`:''}</b>`:'';
@@ -2289,6 +2289,19 @@
       iconSize: [42,42], iconAnchor: [21-offsetX,21-offsetY],
       tooltipAnchor: type==='train' ? [offsetX,offsetY-17] : [0,0]
     });
+  }
+
+  // Where a bus is going, short enough to sit under its icon: "Hinckley Bus
+  // Station", "Co-operative, Hinckley". A bare "Bus Station" or "Co-operative"
+  // says nothing about which one, so the stop's town is added when known.
+  function busDestinationLabel(v) {
+    let stop=humanTransitLabel(String(v.destination||'')).replace(/\s+(?:Stand|Stop|Bay)\s*[A-Z0-9]{0,3}$/i,'').trim();
+    const town=humanTransitLabel(String(v.destination_town||'')).trim();
+    if(town&&!stop.toLowerCase().includes(town.toLowerCase())){
+      stop=/^(?:the\s+)?(?:bus|coach)\s+station$|^interchange$|^(?:town|city)\s+centre$|^market\s+place$|^high\s+street$/i.test(stop)
+        ? `${town} ${stop.replace(/^the\s+/i,'')}` : `${stop}, ${town}`;
+    } else if(!town) stop=stop.replace(/\s+(?:Bus|Coach)\s+Station$/i,'')||stop;
+    return stop.length>28?`${stop.slice(0,27)}…`:stop;
   }
 
   function placeMarkerIcon(p) {
