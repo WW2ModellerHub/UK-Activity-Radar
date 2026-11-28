@@ -92,14 +92,22 @@ _COASTGUARD_AIR = re.compile(r"\b(?:COASTGUARD|BRITISHRESCUE|RESCUE\w*|SR[DG]\d+
 _HEMS = re.compile(r"\b(?:HELIMED\w*|AIRAMB\w*|AIR\s+AMBULANCE|HEMS)\b")
 
 
-def _searchable(activity: Activity) -> str:
-    """Return source data useful for identity matching, excluding Cool output."""
-    fields = (
-        "name", "subtitle", "operator", "route", "origin", "destination",
-        "headcode", "train_uid", "vehicle_ref", "aircraft_type_code",
-        "aircraft_model", "status", "source", "source_id", "category",
-        "severity", "road", "reason",
-    )
+_SEARCH_FIELDS = (
+    "name", "subtitle", "operator", "route", "origin", "destination",
+    "headcode", "train_uid", "vehicle_ref", "aircraft_type_code",
+    "aircraft_model", "status", "source", "source_id", "category",
+    "severity", "road", "reason",
+)
+_PLACE_FIELDS = {"subtitle", "origin", "destination"}
+
+
+def _searchable(activity: Activity, *, places: bool = True) -> str:
+    """Return source data useful for identity matching, excluding Cool output.
+
+    places=False leaves out where it is going ("Tyseley Steam Trust" is a
+    depot's name, not proof the train is steam hauled).
+    """
+    fields = _SEARCH_FIELDS if places else tuple(f for f in _SEARCH_FIELDS if f not in _PLACE_FIELDS)
     return " ".join(str(value) for field in fields if (value := getattr(activity, field, None))).upper()
 
 
@@ -242,10 +250,19 @@ def classify_activity(activity: Activity, *, now: datetime | None = None) -> Coo
                                force_exclude=True)
 
     if activity_type == "train":
-        if _STEAM.search(text):
+        if _STEAM.search(_searchable(activity, places=False)):
             return _classified(category="rail", subtype="steam", score=100,
                                explanation="Steam locomotive.", badge="STEAM", theme="steam", icon="♨",
                                activity=activity, now=now)
+        if _STEAM.search(text):
+            # Only a place says "steam" (5Z19 to Tyseley Steam Trust): a heritage
+            # depot move, which may be steam or diesel hauled.
+            place = next((str(v) for f in ("destination", "origin") if (v := getattr(activity, f, None))
+                          and _STEAM.search(str(v).upper())), "a heritage railway site")
+            return _classified(category="rail", subtype="heritage-move", score=80,
+                               explanation=f"Going to or from {place.title() if place.isupper() else place}, a heritage railway site. "
+                                           "It may be steam or diesel hauled.",
+                               badge="HERITAGE", theme="rail", icon="◆", activity=activity, now=now)
         if _RAILTOUR.search(text):
             return _classified(category="rail", subtype="railtour-special", score=95,
                                explanation="Charter train.", badge="RAILTOUR",

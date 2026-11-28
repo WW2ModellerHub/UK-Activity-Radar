@@ -199,3 +199,18 @@ def test_big_and_rare_airliners_are_finds_and_spotter_alerts():
     military = normalise_spotter({"lat": 51.47, "lon": -0.45, "radius_miles": 10, "kinds": ["military"]})
     assert spotter_alert(item, heavy, now=noon)["title"].startswith("Airbus A380-800")
     assert spotter_alert(item, military, now=noon) is None
+
+
+def test_a_train_going_to_a_steam_depot_is_not_called_steam():
+    """5Z19 Birmingham Moor Street to Tyseley Steam Trust was badged STEAM."""
+    from datetime import datetime, timezone
+    from app.cool_classifier import classify_activity
+    from app.models import Vehicle
+    move = Vehicle(id="nr:1", type="train", name="5Z19", subtitle="BIRMINGHAM MOOR STREET → TYSELEY STEAM TRUST",
+                   lat=52.48, lon=-1.89, headcode="5Z19", origin="BIRMINGHAM MOOR STREET", destination="TYSELEY STEAM TRUST",
+                   last_updated=datetime.now(timezone.utc))
+    result = classify_activity(move)
+    assert result.badge == "HERITAGE" and "Tyseley Steam Trust" in result.explanation and "may be steam or diesel" in result.explanation
+    steam = Vehicle(id="nr:2", type="train", name="1Z60 Flying Scotsman", lat=52.48, lon=-1.89, headcode="1Z60",
+                    last_updated=datetime.now(timezone.utc))
+    assert classify_activity(steam).badge == "STEAM"
