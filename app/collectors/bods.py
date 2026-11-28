@@ -657,29 +657,38 @@ class BODSCollector:
         """
         if self.destination_town is None:
             return
+        from ..bus_towns import with_town
         budget = self.TOWN_LOOKUPS_PER_POLL
         known = self._towns_by_destination
-        for vehicle in vehicles:
-            if not vehicle.destination or not vehicle.route:
-                continue
-            key = (str(vehicle.operator or ""), str(vehicle.route).upper(), vehicle.destination.casefold(),
+
+        def town_of(vehicle: Vehicle, stop: str | None) -> str | None:
+            nonlocal budget
+            if not stop:
+                return None
+            key = (str(vehicle.operator or ""), str(vehicle.route).upper(), stop.casefold(),
                    round(vehicle.lat), round(vehicle.lon))
             if key not in known:
                 if budget <= 0:
-                    continue
+                    return None
                 budget -= 1
                 try:
-                    known[key] = self.destination_town(vehicle)
+                    known[key] = self.destination_town(vehicle, stop)
                 except Exception:
                     known[key] = None
                 if len(known) > 80000:
                     known.clear()
-            town = known.get(key)
+            return known.get(key)
+
+        for vehicle in vehicles:
+            if not vehicle.destination or not vehicle.route:
+                continue
+            town = town_of(vehicle, vehicle.destination)
             if town:
                 vehicle.destination_town = town
-                if vehicle.origin and vehicle.subtitle == f"{vehicle.origin} → {vehicle.destination}":
-                    from ..bus_towns import with_town
-                    vehicle.subtitle = f"{vehicle.origin} → {with_town(vehicle.destination, town)}"
+            start = town_of(vehicle, vehicle.origin)
+            if vehicle.origin and vehicle.subtitle == f"{vehicle.origin} → {vehicle.destination}" and (town or start):
+                # "Nuneaton Bus Station → Co-operative Store, Nuneaton": which bus station, both ends.
+                vehicle.subtitle = f"{with_town(vehicle.origin, start) or vehicle.origin} → {with_town(vehicle.destination, town) or vehicle.destination}"
 
     def _last_error(self) -> str:
         source = self.state.source("bods")
