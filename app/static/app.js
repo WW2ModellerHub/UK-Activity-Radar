@@ -1498,6 +1498,8 @@
   });
 
   function updateLayerToggleUi() {
+    // A bus route left on the map goes once buses are switched off.
+    try { if(!enabledActivityTypes.has('bus')&&!(selectedId&&activityById(selectedId)?.type==='bus'))dropKeptBusRoute(); } catch (error) { console.warn('bus route clear',error); }
     updateAircraftFilterUi();
     document.querySelectorAll('[data-layer-chip]').forEach(chip => {
       chip.setAttribute('aria-pressed', String(enabledActivityTypes.has(chip.dataset.layerChip)));

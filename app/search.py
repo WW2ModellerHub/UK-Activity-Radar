@@ -370,7 +370,9 @@ class ActivitySearch:
         if town:
             # "Nuneaton Bus Station", "Co-operative Store, Hinckley".
             return with_town(end["name"], town)
-        return stop_with_town(end["name"], end.get("town"))
+        town = str(end.get("town") or "")
+        # A headsign that is a route description ("Digbeth, Birmingham - Stansted Airport") is not a town.
+        return stop_with_town(end["name"], None if re.search(r"[,–-]| to ", town) else town)
 
     def route_ends_label(self, first: dict | None, last: dict | None) -> str | None:
         a, b = self.stop_label(first), self.stop_label(last)

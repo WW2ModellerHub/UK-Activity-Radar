@@ -825,11 +825,14 @@ class BusTimetableService:
                     # from Stansted to Birmingham is not the Birmingham-Stansted
                     # trip passing the same road at a similar time.
                     first_name, last_name = str(raw[0]["name"] or ""), str(raw[-1]["name"] or "")
-                    heading = same_place(destination, last_name) or same_place(destination, headsign)
-                    reversed_ = (not heading and (same_place(destination, first_name)
-                                                  or (live_origin and same_place(live_origin, last_name))))
-                    if reversed_:
+                    # The stops decide first; a headsign such as "Digbeth,
+                    # Birmingham - Stansted Airport" names both ends.
+                    to_last, to_first = same_place(destination, last_name), same_place(destination, first_name)
+                    from_last = bool(live_origin) and same_place(live_origin, last_name)
+                    from_first = bool(live_origin) and same_place(live_origin, first_name)
+                    if (to_first and not to_last) or (from_last and not from_first):
                         continue
+                    heading = to_last or (same_place(destination, headsign) and not to_first)
                     destination_penalty = 0 if not destination or heading else 12
                     score = spatial + temporal/12 + destination_penalty
                     if spatial <= 20 and temporal <= 180 and (best is None or score < best[0]):

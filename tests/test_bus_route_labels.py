@@ -264,8 +264,8 @@ def test_a_coach_is_not_matched_to_the_trip_running_the_other_way(tmp_path):
             CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
             INSERT INTO agencies VALUES('nx','National Express');
             INSERT INTO routes VALUES('r','nx','777','');
-            INSERT INTO trips VALUES('to-stansted','r','daily','','0');
-            INSERT INTO trips VALUES('to-birmingham','r','daily','','1');
+            INSERT INTO trips VALUES('to-stansted','r','daily','Digbeth, Birmingham - Stansted Airport','0');
+            INSERT INTO trips VALUES('to-birmingham','r','daily','Digbeth, Birmingham - Stansted Airport','1');
             INSERT INTO calendar VALUES('daily',1,1,1,1,1,1,1,'20200101','20991231');
             INSERT INTO stops VALUES('bham','','Birmingham Coach Station',52.47,-1.89);
             INSERT INTO stops VALUES('mid','','Coventry Pool Meadow',52.41,-1.51);
@@ -278,6 +278,6 @@ def test_a_coach_is_not_matched_to_the_trip_running_the_other_way(tmp_path):
                 minute = base + (n * 30 if trip == "to-birmingham" else 25 + n * 5)   # the wrong one is nearer in time
                 con.execute("INSERT INTO stop_times VALUES(?,?,?,?,?)", (stop, trip, clock(minute), clock(minute), n + 1))
     coach = SimpleNamespace(lat=52.41, lon=-1.51, journey_ref="op-123", next_location=None, route="777",
-                            origin="Stansted Airport Coach Station Bays 20 - 22", destination="Birmingham Coach Station")
+                            origin="Stansted Airport Coach Station Bays 20 - 22", destination="Birmingham Coach Stn Digbeth")
     journey = service.journey_for_vehicle(coach)
     assert journey["trip_id"] == "to-birmingham"

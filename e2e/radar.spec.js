@@ -1696,7 +1696,15 @@ test('a selected bus shows its route on the map and no stop codes', async ({ pag
   await page.locator('#detail-close').click();
   await expect(page.locator('#map')).toHaveAttribute('data-bus-route-stops','3');
   await expect(page.locator('#map')).toHaveAttribute('data-bus-route-kept','1');
-  // ...until the map is tapped.
+  // ...until buses are switched off...
+  await page.locator('[data-layer-toggle="bus"]').click();
+  await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
+  await page.locator('[data-layer-toggle="bus"]').click();
+  await page.locator('.marker-bubble.marker-bus').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-stops','3');
+  await page.locator('#detail-close').click();
+  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-kept','1');
+  // ...or the map is tapped.
   const box = await page.locator('#map').boundingBox();
   await page.mouse.click(box.x + box.width - 90, box.y + box.height / 2);
   await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
@@ -2595,6 +2603,10 @@ test('a National Express coach is drawn as a coach and offers a way to book', as
   await page.route('**/api/activity/bus%3ANATX%3ABV24ZFM', route => route.fulfill({ json:{...coachRow,id:'bus:NATX:BV24ZFM',name:'National Express 460',operator:'NATX',route:'460',destination:'Coventry Pool Meadow Bus Station'} }));
   await page.goto('/?open=bus:NATX:BV24ZFM');
   await expect(page.locator('#detail-title')).toContainText('National Express 460');
+  // The coach picture is a slim side view, not a poster.
+  const picture = await page.locator('.bus-profile-stage img').boundingBox();
+  expect(picture.height).toBeLessThanOrEqual(56);
+  await expect(page.locator('.bus-profile-card header')).not.toContainText('coachcoach');
   const book = page.locator('.coach-book a');
   await expect(book).toHaveText('Book on National Express');
   await expect(book).toHaveAttribute('href', '/go/national-express');
