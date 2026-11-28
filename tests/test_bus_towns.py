@@ -70,3 +70,18 @@ def test_a_feed_spelling_finds_the_timetable_stop(tmp_path):
     bus = SimpleNamespace(lat=52.52, lon=-1.47, route="7")
     assert service.stop_position(bus, "Co operative Store") == (52.52, -1.46)
     assert service.stop_position(bus, "Bus Station") is None
+
+
+def test_publishing_buses_never_waits_for_lookups():
+    import time as _time
+    collector = BODSCollector(SimpleNamespace(), None)
+    collector.destination_town = lambda v, stop=None: _time.sleep(5) or "Hinckley"
+    now = datetime.now(timezone.utc)
+    bus = Vehicle(id="bus:1", type="bus", name="Bus 7", subtitle="Co-operative → Bus Station", lat=52.54, lon=-1.37,
+                  route="7", operator="AMID", origin="Co-operative", destination="Bus Station", last_updated=now)
+    started = _time.monotonic()
+    collector.label_from_timetable([bus], lookups=False)
+    assert _time.monotonic() - started < 0.5 and bus.destination_town is None
+    collector._towns_by_destination[("AMID", "7", "bus station", 53, -1)] = "Hinckley"   # learnt in the background
+    collector.label_from_timetable([bus], lookups=False)
+    assert bus.destination_town == "Hinckley"

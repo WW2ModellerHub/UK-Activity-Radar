@@ -508,6 +508,8 @@ class BODSCollector:
         self._prediction_lock = threading.RLock()
         self._api_refused_until = 0.0
         self._towns_by_destination: dict = {}
+        self._trip_labels: dict = {}
+        self._learner: threading.Thread | None = None
 
     @property
     def url(self) -> str:
@@ -617,70 +619,65 @@ class BODSCollector:
 
     LABEL_LOOKUPS_PER_POLL = 3000
 
-    def label_from_timetable(self, vehicles: list[Vehicle]) -> None:
-        """Route number, destination and via for buses whose feed sends only ids.
+    def label_from_timetable(self, vehicles: list[Vehicle], *, lookups: bool = True) -> None:
+        """Route number, destination, via and towns for live buses.
 
         GTFS-RT gives a route id ("17345") and no destination; the timetable
-        trip gives "4", "Leicester" and "via Blaby". New trips are looked up a
-        few thousand a poll; known ones come from the cache.
+        trip gives "4", "Leicester" and "via Blaby", and the stops' towns say
+        which "Bus Station". With lookups=False only what is already known is
+        applied: the poll never waits on a timetable or the town look-ups,
+        which run afterwards in the background (`learn_in_background`).
         """
-        self._name_towns(vehicles)
-        if self.trip_label is None:
-            return
-        budget = self.LABEL_LOOKUPS_PER_POLL
-        for vehicle in vehicles:
-            if not vehicle.journey_ref or (vehicle.destination and vehicle.via):
-                continue
-            if budget <= 0:
-                break
-            budget -= 1
-            try:
-                label = self.trip_label(vehicle)
-            except Exception:
-                label = None
-            if not label:
-                continue
-            if label.get("route") and (not vehicle.route or vehicle.position_label == "Live GPS from DfT BODS GTFS-RT"):
-                vehicle.route = label["route"]
-                vehicle.name = f"Bus {label['route']}"
-            vehicle.destination = vehicle.destination or label.get("destination")
-            vehicle.via = vehicle.via or label.get("via")
-            if vehicle.destination and (vehicle.subtitle.startswith("Trip ") or " • Trip " in vehicle.subtitle
-                                        or vehicle.subtitle == "DfT BODS GTFS-RT"):
-                vehicle.subtitle = f"To {vehicle.destination}" + (f" via {vehicle.via}" if vehicle.via else "")
-
-    def _name_towns(self, vehicles: list[Vehicle]) -> None:
-        """'Bus Station' -> which one: the town of each bus's destination stop.
-
-        Looked up once per (route, destination) and remembered; new ones a few
-        hundred a poll, so the first minutes after a start fill in gradually.
-        """
-        if self.destination_town is None:
-            return
         from ..bus_towns import with_town
-        budget = self.TOWN_LOOKUPS_PER_POLL
-        known = self._towns_by_destination
+        trip_budget, town_budget = self.LABEL_LOOKUPS_PER_POLL, self.TOWN_LOOKUPS_PER_POLL
+        trips, towns = self._trip_labels, self._towns_by_destination
+
+        def label_of(vehicle: Vehicle):
+            nonlocal trip_budget
+            key = (vehicle.journey_ref, round(vehicle.lat), round(vehicle.lon))
+            if key not in trips:
+                if not lookups or self.trip_label is None or trip_budget <= 0:
+                    return None
+                trip_budget -= 1
+                try:
+                    trips[key] = self.trip_label(vehicle)
+                except Exception:
+                    trips[key] = None
+                if len(trips) > 80000:
+                    trips.clear()
+            return trips.get(key)
 
         def town_of(vehicle: Vehicle, stop: str | None) -> str | None:
-            nonlocal budget
-            if not stop:
+            nonlocal town_budget
+            if not stop or not vehicle.route:
                 return None
             key = (str(vehicle.operator or ""), str(vehicle.route).upper(), stop.casefold(),
                    round(vehicle.lat), round(vehicle.lon))
-            if key not in known:
-                if budget <= 0:
+            if key not in towns:
+                if not lookups or self.destination_town is None or town_budget <= 0:
                     return None
-                budget -= 1
+                town_budget -= 1
                 try:
-                    known[key] = self.destination_town(vehicle, stop)
+                    towns[key] = self.destination_town(vehicle, stop)
                 except Exception:
-                    known[key] = None
-                if len(known) > 80000:
-                    known.clear()
-            return known.get(key)
+                    towns[key] = None
+                if len(towns) > 80000:
+                    towns.clear()
+            return towns.get(key)
 
         for vehicle in vehicles:
-            if not vehicle.destination or not vehicle.route:
+            if vehicle.journey_ref and not (vehicle.destination and vehicle.via):
+                label = label_of(vehicle)
+                if label:
+                    if label.get("route") and (not vehicle.route or vehicle.position_label == "Live GPS from DfT BODS GTFS-RT"):
+                        vehicle.route = label["route"]
+                        vehicle.name = f"Bus {label['route']}"
+                    vehicle.destination = vehicle.destination or label.get("destination")
+                    vehicle.via = vehicle.via or label.get("via")
+                    if vehicle.destination and (vehicle.subtitle.startswith("Trip ") or " • Trip " in vehicle.subtitle
+                                                or vehicle.subtitle == "DfT BODS GTFS-RT"):
+                        vehicle.subtitle = f"To {vehicle.destination}" + (f" via {vehicle.via}" if vehicle.via else "")
+            if not vehicle.destination:
                 continue
             town = town_of(vehicle, vehicle.destination)
             if town:
@@ -689,6 +686,14 @@ class BODSCollector:
             if vehicle.origin and vehicle.subtitle == f"{vehicle.origin} → {vehicle.destination}" and (town or start):
                 # "Nuneaton Bus Station → Co-operative Store, Nuneaton": which bus station, both ends.
                 vehicle.subtitle = f"{with_town(vehicle.origin, start) or vehicle.origin} → {with_town(vehicle.destination, town) or vehicle.destination}"
+
+    def learn_in_background(self, vehicles: list[Vehicle]) -> None:
+        """Look up labels and towns for buses not yet known, off the poll thread."""
+        if (self.trip_label is None and self.destination_town is None) or (self._learner and self._learner.is_alive()):
+            return
+        copies = [vehicle.model_copy() for vehicle in vehicles]
+        self._learner = threading.Thread(target=self.label_from_timetable, args=(copies,), name="bods-labels", daemon=True)
+        self._learner.start()
 
     def _last_error(self) -> str:
         source = self.state.source("bods")
@@ -770,9 +775,11 @@ class BODSCollector:
                 self._update_predictions(predictions)
                 now = datetime.now(timezone.utc)
                 fresh = [v for v in vehicles if (now - v.last_updated).total_seconds() <= self.settings.bods_max_age_seconds]
-                self.label_from_timetable(fresh)
+                # Only what is already known: publishing buses never waits on look-ups.
+                self.label_from_timetable(fresh, lookups=False)
                 for vehicle in fresh:
                     self.state.upsert(vehicle)
+                self.learn_in_background(fresh)
 
                 self._messages_seen += len(fresh)
                 stale = len(vehicles) - len(fresh)
