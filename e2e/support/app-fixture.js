@@ -132,7 +132,12 @@ async function installAppFixture(page) {
     const pathname = url.pathname;
     const decodedPathname = decodeURIComponent(pathname);
     if (url.hostname === 'radar.test') {
-      if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: read('app/static/index.html') });
+      // As the server does: the map settings are built into the page, so the
+      // start-up path that reads them straight away is the one tested.
+      if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: read('app/static/index.html').toString().replace(
+        '{{MAP_BROWSER_CONFIG}}',
+        JSON.stringify({provider:'Mapbox',configured:false,tile_url:null,tile_size:512,zoom_offset:-1,max_zoom:20,attribution:'Fixture map',live_object_renderer:false})
+          .replace(/&/g,'&amp;').replace(/"/g,'&quot;')) });
       if (pathname.startsWith('/live/')) return route.fulfill({ contentType: 'text/html', body: read('app/static/share.html') });
       if (pathname === '/static/app.js') return route.fulfill({ contentType: 'text/javascript', body: read('app/static/app.js') });
       if (pathname === '/static/vendor/leaflet/leaflet.js') return route.fulfill({ contentType: 'text/javascript', body: read('e2e/support/leaflet-stub.js') });

@@ -104,9 +104,12 @@
       ? baseTileLayer({...config,tile_url:config.bus_tile_url})
       : null;
     mapNode.dataset.mapProvider=config?.configured?'mapbox':'tomtom-fallback';
-    syncBaseMap();
     liveRendererAllowed=config?.live_object_renderer!==false;
-    ensureLiveRenderer();
+    // With the settings built into the page this runs while the script is
+    // still loading: what is selected and which layers are on are not set up
+    // yet ("Cannot access 'selectedId' before initialization" stopped the
+    // aircraft and train renderer). Finish once the page has loaded.
+    setTimeout(()=>{ syncBaseMap(); ensureLiveRenderer(); },0);
   }
 
   // The WebGL renderer for moving trains and aircraft starts the first time
