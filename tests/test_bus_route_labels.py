@@ -170,3 +170,48 @@ def test_the_map_uses_a_street_map_for_buses_only():
     finally:
         object.__setattr__(main.settings, "mapbox_public_token", original)
     assert "mapbox/light-v11" in config["tile_url"] and "mapbox/streets-v12" in config["bus_tile_url"]
+
+
+def test_route_and_town_lists_only_buses_running_that_route_not_a_same_number_route_nearby(tmp_path):
+    from app.bus_timetable import routes_serving
+    service = _service_with_route_4(tmp_path)
+    state = LiveState()
+    now = datetime.now(timezone.utc)
+    state.upsert(Vehicle(id="bus:AMID:1", type="bus", name="Bus 4", subtitle="St Margaret's Bus Station → Lutterworth Bus Station",
+                         lat=52.5, lon=-1.18, route="4", origin="St Margaret's Bus Station", destination="Lutterworth Bus Station",
+                         operator="AMID", last_updated=now))
+    state.upsert(Vehicle(id="bus:SCNH:2", type="bus", name="Bus 4", subtitle="Rugby → Nuneaton", lat=52.46, lon=-1.25, route="4",
+                         origin="Rugby", destination="Nuneaton", operator="SCNH", last_updated=now))
+    search = ActivitySearch(state, "", enabled=False)
+    search.bus_routes_serving = lambda route, place, near: routes_serving(service, route, place, near)
+    ids = [row["id"] for row in search.search("4 lutterworth")["matches"]]
+    assert ids == ["route:Arriva Midlands:4", "bus:AMID:1"]
+
+
+def test_after_bods_refuses_the_key_the_public_snapshot_is_used_for_half_an_hour():
+    import time as _time
+    calls = []
+
+    class _Response:
+        def __init__(self, status, content=b"x", ctype="application/zip"):
+            self.status_code, self.content, self.headers = status, content, {"content-type": ctype}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+    settings = SimpleNamespace(bods_api_key="k", bods_api_url="https://api/gtfs", bods_siri_url="https://api/siri",
+                               bods_bulk_url="https://bulk")
+    collector = BODSCollector(settings, None)
+
+    def get(url, **_):
+        calls.append(url)
+        return _Response(200) if url == "https://bulk" else _Response(403)
+    collector._session.get = get
+    assert collector._fetch()[2] == "bulk-siri"
+    assert calls == ["https://api/gtfs", "https://api/siri", "https://bulk"]
+    calls.clear()
+    assert collector._fetch()[2] == "bulk-siri" and calls == ["https://bulk"]      # not refused again every poll
+    collector._api_refused_until = _time.monotonic() - 1
+    collector._fetch()
+    assert calls[-3:] == ["https://api/gtfs", "https://api/siri", "https://bulk"]   # tried again later

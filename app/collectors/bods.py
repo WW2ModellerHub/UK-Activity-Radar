@@ -506,6 +506,7 @@ class BODSCollector:
         self._messages_seen = 0
         self._stop_predictions: dict[str, list[dict]] = {}
         self._prediction_lock = threading.RLock()
+        self._api_refused_until = 0.0
 
     @property
     def url(self) -> str:
@@ -533,7 +534,9 @@ class BODSCollector:
         so a key/config problem does not unnecessarily remove all buses.
         """
         api_error: Exception | None = None
-        if self.settings.bods_api_key:
+        # After BODS refuses the key's feeds (403), go straight to the public
+        # bulk snapshot for 30 minutes rather than being refused every poll.
+        if self.settings.bods_api_key and time.monotonic() >= self._api_refused_until:
             try:
                 response = self._session.get(
                     self.settings.bods_api_url,
@@ -555,6 +558,8 @@ class BODSCollector:
             try:
                 return self._fetch_siri()
             except Exception as exc:
+                if "403" in str(api_error) and "403" in str(exc):
+                    self._api_refused_until = time.monotonic() + 1800
                 api_error = RuntimeError(
                     f"GTFS-RT failed ({public_error(api_error, self.settings.bods_api_key)}); "
                     f"SIRI-VM failed ({public_error(exc, self.settings.bods_api_key)})"
