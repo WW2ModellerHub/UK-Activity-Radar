@@ -13,8 +13,10 @@ and ticket validity are not known here.
 from __future__ import annotations
 
 import bisect
+import heapq
 import json
 import threading
+from array import array
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -57,11 +59,16 @@ class Trip:
 
 @dataclass
 class Day:
+    """One day's timetable as parallel compact arrays (a few MB, not hundreds)."""
     service_date: date
     trips: list[Trip]
-    # (departure minute, arrival minute, from crs, to crs, trip index, from stop index, to stop index)
-    connections: list[tuple[float, float, str, str, int, int, int]]
-    departures: list[float]
+    dep: array      # departure minute (from that day's midnight), sorted
+    arr: array      # arrival minute at the next call where passengers can get off
+    src: array      # station index
+    dst: array
+    trip: array     # index into trips
+    board: array    # stop index boarded
+    alight: array   # stop index alighted
     built_at: float
 
 
@@ -73,6 +80,8 @@ class RailPlanner:
         self._days: dict[date, Day] = {}
         self._building: set[date] = set()
         self.stations: dict[str, dict] = {}
+        self.codes: list[str] = []            # station index -> crs
+        self.index: dict[str, int] = {}       # crs -> station index
 
     # ---- the timetable for one day --------------------------------------
     def _load_stations(self) -> None:
@@ -90,6 +99,8 @@ class RailPlanner:
                 if lat is not None and lon is not None and row["lat"] is None:
                     row["lat"], row["lon"] = float(lat), float(lon)
         self.stations = out
+        self.codes = sorted(out)
+        self.index = {crs: i for i, crs in enumerate(self.codes)}
 
     def _build(self, service_date: date) -> Day:
         from .train_identity import operator_name
@@ -137,10 +148,14 @@ class RailPlanner:
                     continue
                 for j in range(i + 1, len(stops)):     # the next call where passengers can get off
                     if stops[j][1] is not None:
-                        connections.append((depart, stops[j][1], stops[i][0], stops[j][0], index, i, j))
+                        connections.append((depart, stops[j][1], self.index[stops[i][0]], self.index[stops[j][0]], index, i, j))
                         break
         connections.sort()
-        return Day(service_date, trips, connections, [c[0] for c in connections], time.time())
+        columns = list(zip(*connections)) if connections else [()] * 7
+        day = Day(service_date, trips, array("f", columns[0]), array("f", columns[1]), array("H", columns[2]),
+                  array("H", columns[3]), array("I", columns[4]), array("H", columns[5]), array("H", columns[6]), time.time())
+        del connections, columns
+        return day
 
     def day(self, service_date: date) -> Day | None:
         with self._lock:
@@ -198,15 +213,27 @@ class RailPlanner:
         return exact[0] if exact else None
 
     # ---- planning -------------------------------------------------------------
-    def _scan(self, day: Day, origins: dict[str, float], targets: dict[str, float], start: float):
-        """Earliest arrival (plus walk) at any target; returns (arrival, legs) or None."""
-        earliest: dict[str, float] = {crs: start + walk for crs, walk in origins.items()}
-        arrived_by: dict[str, tuple] = {}     # crs -> (trip, board stop index, alight stop index)
-        boarded: dict[int, int] = {}          # trip -> stop index boarded
-        best, best_crs = float("inf"), None
+    @staticmethod
+    def _hops(day: Day, offset: float, start: float, day_no: int):
+        """(departure, arrival, from, to, (day, trip), board, alight) from `start`, in time order."""
+        first = bisect.bisect_left(day.dep, start - offset)
+        dep, arr, src, dst, trip, board, alight = day.dep, day.arr, day.src, day.dst, day.trip, day.board, day.alight
+        for k in range(first, len(dep)):
+            yield dep[k] + offset, arr[k] + offset, src[k], dst[k], (day_no, trip[k]), board[k], alight[k]
+
+    def _scan(self, days: list[tuple[Day, float]], origins: dict[int, float], targets: dict[int, float], start: float):
+        """Earliest arrival (plus walk) at any target, over consecutive days; (arrival, legs) or None.
+
+        days: [(timetable, minutes from the first day's midnight)], so a
+        search late in the evening carries on into the next morning.
+        """
+        earliest: dict[int, float] = {station: start + walk for station, walk in origins.items()}
+        arrived_by: dict[int, tuple] = {}     # station -> ((day, trip), board stop index, alight stop index)
+        boarded: dict[tuple, int] = {}        # (day, trip) -> stop index boarded
+        best, best_station = float("inf"), None
         stop_at = start + SEARCH_HOURS * 60
-        first = bisect.bisect_left(day.departures, start)
-        for dep, arr, src, dst, trip, i, j in day.connections[first:]:
+        hops = heapq.merge(*(self._hops(day, offset, start, n) for n, (day, offset) in enumerate(days)))
+        for dep, arr, src, dst, trip, i, j in hops:
             if dep > stop_at or dep >= best:
                 break
             if trip not in boarded:
@@ -221,49 +248,58 @@ class RailPlanner:
                 earliest[dst] = arr
                 arrived_by[dst] = (trip, boarded[trip], j)
                 if dst in targets and arr + targets[dst] < best:
-                    best, best_crs = arr + targets[dst], dst
-        if best_crs is None:
+                    best, best_station = arr + targets[dst], dst
+        if best_station is None:
             return None
-        legs, crs, guard = [], best_crs, 0
-        while crs in arrived_by and guard < 12:
-            trip, board, alight = arrived_by[crs]
+        legs, station, guard = [], best_station, 0
+        while station in arrived_by and guard < 12:
+            trip, board, alight = arrived_by[station]
             legs.append((trip, board, alight))
-            crs = day.trips[trip].stops[board][0]
+            day_no, trip_index = trip
+            station = self.index[days[day_no][0].trips[trip_index].stops[board][0]]
             guard += 1
-            if crs in origins and (crs not in arrived_by or arrived_by[crs][0] == trip):
+            if station in origins and (station not in arrived_by or arrived_by[station][0] == trip):
                 break
         legs.reverse()
         return best, legs
 
     def plan(self, origins: dict[str, float], targets: dict[str, float], when: datetime | None = None,
              options: int = 4) -> dict:
-        """origins/targets: {crs: minutes walking}. Returns journeys, best first."""
+        """origins/targets: {crs: minutes walking}. Journeys from `when`, best first, into the next day if need be."""
         when = (when or datetime.now(london_tz())).astimezone(london_tz())
         service_date = when.date()
-        day = self.day(service_date)
-        if day is None:
-            return {"status": "preparing", "journeys": [], "message": "The timetable is being prepared. Try again in a minute."}
+        self._load_stations()
         start = when.hour * 60 + when.minute
+        dates = ([service_date - timedelta(days=1)] if start < 240 else []) + [service_date, service_date + timedelta(days=1)]
+        days = []
+        for offset_days, on in [((d - service_date).days, d) for d in dates]:
+            day = self.day(on)
+            if day is None:
+                return {"status": "preparing", "journeys": [], "message": "The timetable is being prepared. Try again in a minute."}
+            days.append((day, offset_days * 1440))
+        start_points = {self.index[c]: w for c, w in origins.items() if c in self.index}
+        end_points = {self.index[c]: w for c, w in targets.items() if c in self.index}
         journeys, seen = [], set()
         for _ in range(options * 3):
             if len(journeys) >= options:
                 break
-            found = self._scan(day, origins, targets, start)
-            if not found:
+            found = self._scan(days, start_points, end_points, start)
+            if not found or not found[1]:
                 break
-            arrival, legs = found
-            if not legs:
-                break
-            first = day.trips[legs[0][0]].stops[legs[0][1]][2]
-            key = tuple((day.trips[t].uid, b, a) for t, b, a in legs)
+            _, legs = found
+            (day_no, trip_index), board, _ = legs[0]
+            day, offset = days[day_no]
+            first = day.trips[trip_index].stops[board][2] + offset
+            key = tuple((days[d][0].trips[t].uid, days[d][0].service_date, b, a) for (d, t), b, a in legs)
             if key not in seen:
                 seen.add(key)
-                journeys.append(self._describe(day, legs, origins, targets))
-            start = (first or start) + 1
+                journeys.append(self._describe(days, legs, origins, targets))
+            start = first + 1
         return {"status": "ok" if journeys else "no_route", "journeys": journeys,
-                "message": None if journeys else "No train journey found in the next 14 hours."}
+                "message": None if journeys else "No train journey found in the 14 hours after that time."}
 
-    def _clock_text(self, day: Day, minutes: float) -> str:
+    @staticmethod
+    def _clock_text(day: Day, minutes: float) -> str:
         at = datetime.combine(day.service_date, datetime.min.time(), tzinfo=london_tz()) + timedelta(minutes=minutes)
         return at.isoformat()
 
@@ -283,9 +319,10 @@ class RailPlanner:
             out["delay_minutes"] = int(train.delay_minutes)
         return out
 
-    def _describe(self, day: Day, legs: list[tuple], origins: dict[str, float], targets: dict[str, float]) -> dict:
+    def _describe(self, days: list[tuple[Day, float]], legs: list[tuple], origins: dict[str, float], targets: dict[str, float]) -> dict:
         rows = []
-        for trip_index, board, alight in legs:
+        for (day_no, trip_index), board, alight in legs:
+            day = days[day_no][0]
             trip = day.trips[trip_index]
             start, end = trip.stops[board], trip.stops[alight]
             rows.append({

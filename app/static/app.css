@@ -1612,3 +1612,26 @@ body:has(.detail-sidebar:not(.is-empty):not(.route-view)) .directions-fab { disp
 @media (max-width: 760px) {
   .directions-fab { height: 48px; border-radius: 24px; }
 }
+
+/* Planner: when to leave. */
+.journey-when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
+.journey-when > span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.journey-when select, .journey-when input { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, #fff); color: var(--text); font: inherit; font-size: 15px; }
+.journey-when input { width: 110px; }
+.journey-now { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--subtle); font: inherit; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; }
+
+/* Showing a route: the map clears so the route can be seen. */
+.journey-route-bar {
+  position: fixed; z-index: 1300; top: 12px; left: 12px; right: 12px; max-width: 560px; margin: 0 auto;
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface, #fff); box-shadow: 0 4px 14px rgba(0,0,0,.16);
+}
+.journey-route-bar.hidden { display: none; }
+.journey-route-bar #journey-route-summary { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journey-route-back { height: 40px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--subtle); font: inherit; font-size: 14px; font-weight: 700; color: var(--accent, #0b63ce); cursor: pointer; }
+.journey-route-bar .journey-route-clear { position: static; width: 40px; min-height: 40px; height: 40px; padding: 0; border-radius: 12px; font-size: 20px; line-height: 1; }
+body.journey-route-focus .topbar, body.journey-route-focus .layer-chips, body.journey-route-focus .map-controls,
+body.journey-route-focus #recenter, body.journey-route-focus .nearby-bar, body.journey-route-focus .live-ticker,
+body.journey-route-focus .map-legend, body.journey-route-focus #workspace-shell, body.journey-route-focus .workspace-rail,
+body.journey-route-focus .detail-sidebar, body.journey-route-focus .bus-zoom-note, body.journey-route-focus .focus-map-button { display: none !important; }
+body.journey-route-focus .map-panel { left: 0 !important; right: 0 !important; }

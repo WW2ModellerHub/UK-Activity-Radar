@@ -82,3 +82,17 @@ def test_a_place_is_planned_from_the_stations_within_walking_distance(tmp_path):
     result = planner.plan(walk, {"BHM": 0}, datetime(2026, 12, 1, 10, 0, tzinfo=london_tz()))
     assert result["journeys"][0]["legs"][0]["origin"] == "Hinckley"
     assert planner.station_by_name("Coventry") == "COV" and planner.station_by_name("nun") == "NUN" and planner.station_by_name("nowhere") is None
+
+
+def test_a_late_evening_search_carries_on_into_the_next_morning(tmp_path):
+    planner = _planner(tmp_path)
+    when = datetime(2026, 12, 1, 22, 30, tzinfo=london_tz())
+    journeys = planner.plan({"LEI": 0}, {"BHM": 0}, when)["journeys"]
+    assert journeys and journeys[0]["departs"].startswith("2026-12-02T10:00")      # tomorrow's 10:00
+    assert planner.day(date(2026, 12, 2)) is not None
+
+
+def test_a_journey_can_be_planned_for_another_day(tmp_path):
+    planner = _planner(tmp_path)
+    journey = planner.plan({"LEI": 0}, {"COV": 0}, datetime(2026, 12, 5, 9, 55, tzinfo=london_tz()))["journeys"][0]
+    assert journey["departs"].startswith("2026-12-05T10:00") and journey["type"] == "1 change"

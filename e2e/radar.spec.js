@@ -1112,8 +1112,17 @@ test('driving planner resolves places and renders a traffic-aware car route', as
   await expect(page.locator('#journey-dialog')).not.toBeVisible();
   await expect(page.locator('#map')).toHaveAttribute('data-journey-route-points','3');
   await expect(page.locator('#journey-route-clear')).toBeVisible();
+  // Only the route: the search, chips and map buttons step aside.
+  await expect(page.locator('#journey-route-bar')).toBeVisible();
+  await expect(page.locator('.layer-chips')).toBeHidden();
+  await expect(page.locator('#search')).toBeHidden();
+  await page.locator('#journey-route-back').click();
+  await expect(page.locator('#journey-dialog')).toBeVisible();
+  await expect(page.locator('#journey-results .journey-option')).not.toHaveCount(0);
+  await page.locator('.journey-show-map').first().click();
   await page.locator('#journey-route-clear').click();
   await expect(page.locator('#map')).not.toHaveAttribute('data-journey-route-points');
+  await expect(page.locator('.layer-chips')).toBeVisible();
 });
 
 test('the page starts without errors when the map settings are built into it', async ({ page }) => {
@@ -1159,6 +1168,8 @@ test('train planner finds journeys with changes, platforms and live delays', asy
   await expect(page.locator('#journey-dialog')).toContainText('TRAIN JOURNEYS');
   await page.locator('#journey-origin').fill('Leicester');
   await page.locator('#journey-destination').fill('Coventry');
+  await page.locator('#journey-day').selectOption({ index: 1 });      // tomorrow
+  await page.locator('#journey-time').fill('07:45');
   await page.locator('#journey-submit').click();
   const cards = page.locator('.rail-journey');
   await expect(cards).toHaveCount(2);
@@ -1170,6 +1181,8 @@ test('train planner finds journeys with changes, platforms and live delays', asy
   await expect(cards.nth(1)).toContainText('Direct');
   await expect(cards.nth(1)).toContainText('Cancelled');
   expect(sent.mode).toBe('train');
+  expect(sent.depart_at).toMatch(/^\d{4}-\d{2}-\d{2}T07:45$/);
+  await expect(page.locator('.journey-result-head')).toContainText('Leaving Tomorrow 07:45');
 });
 
 test('Station Board opens a real fixture station and departure', async ({ page }) => {

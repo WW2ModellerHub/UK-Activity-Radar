@@ -6968,6 +6968,12 @@
     });
     const mapNode=$('map'); if(mapNode)mapNode.dataset.journeyRoutePoints=String(points.length);
     $('journey-route-clear')?.classList.remove('hidden');
+    // Only the route: the map's buttons and panels step aside until it is closed.
+    const minutes=Math.round((Number(option.duration_seconds)||0)/60);
+    const summary=[minutes?durationText(null,minutes):null,journeyIssueMarkers.length?`${journeyIssueMarkers.length} issue${journeyIssueMarkers.length===1?'':'s'} on the way`:'Nothing reported on the way'].filter(Boolean).join(' · ');
+    if($('journey-route-summary'))$('journey-route-summary').textContent=summary;
+    $('journey-route-bar')?.classList.remove('hidden');
+    document.body.classList.add('journey-route-focus');
     diagnostics.journeyRoutesShown=(diagnostics.journeyRoutesShown||0)+1;
     closeJourneyPlanner();
     map.fitBounds(L.latLngBounds(points),{padding:[45,45],maxZoom:13});
@@ -6981,6 +6987,8 @@
     journeyIssueMarkers.forEach(marker=>{if(map.hasLayer(marker))map.removeLayer(marker);});
     journeyIssueMarkers=[];
     $('journey-route-clear')?.classList.add('hidden');
+    $('journey-route-bar')?.classList.add('hidden');
+    document.body.classList.remove('journey-route-focus');
     $('map')?.removeAttribute('data-journey-route-points');
   }
 
@@ -7009,6 +7017,32 @@
   }
   document.querySelectorAll('[data-journey-mode]').forEach(button=>button.addEventListener('click',()=>setJourneyMode(button.dataset.journeyMode)));
 
+  // When: today and the next week; an empty time means now.
+  function localDateKey(date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;}
+  function fillJourneyDays(){
+    const select=$('journey-day');if(!select)return;
+    const keep=select.value, today=new Date();
+    select.innerHTML=Array.from({length:8},(_,i)=>{
+      const day=new Date(today.getFullYear(),today.getMonth(),today.getDate()+i);
+      const label=i===0?'Today':i===1?'Tomorrow':day.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+      return `<option value="${localDateKey(day)}">${label}</option>`;
+    }).join('');
+    if(keep&&[...select.options].some(option=>option.value===keep))select.value=keep;
+  }
+  function journeyDepartAt(){
+    const time=$('journey-time')?.value||'', day=$('journey-day')?.value||'';
+    if(!time&&(!day||day===localDateKey(new Date())))return null;      // now
+    return `${day||localDateKey(new Date())}T${time||'09:00'}`;
+  }
+  function journeyWhenText(){
+    const at=journeyDepartAt();if(!at)return 'Leaving now';
+    const when=new Date(at);
+    const day=$('journey-day')?.selectedOptions?.[0]?.textContent||'';
+    return `Leaving ${day} ${when.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`;
+  }
+  $('journey-now')?.addEventListener('click',()=>{fillJourneyDays();if($('journey-day'))$('journey-day').selectedIndex=0;if($('journey-time'))$('journey-time').value='';});
+  $('journey-day')?.addEventListener('change',()=>{if(!$('journey-time').value&&$('journey-day').selectedIndex>0)$('journey-time').value='09:00';});
+
   function railLegLive(leg){
     if(leg?.cancelled)return '<em class="journey-live is-bad">Cancelled</em>';
     const late=Number(leg?.delay_minutes);
@@ -7022,7 +7056,10 @@
       // Our own planner: each train with its platform, where it is heading and any delay now.
       const depart=providerClock(option.departs), arrive=providerClock(option.arrives);
       const changes=Number(option.changes)||0;
-      const head=`${depart} → ${arrive}`;
+      const leaves=new Date(option.departs), today=new Date();
+      const dayOff=Math.round((new Date(leaves.getFullYear(),leaves.getMonth(),leaves.getDate())-new Date(today.getFullYear(),today.getMonth(),today.getDate()))/86400000);
+      const dayLabel=dayOff===0?'':dayOff===1?'Tomorrow ':`${leaves.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})} `;
+      const head=`${dayLabel}${depart} → ${arrive}`;
       const summary=[durationText(null,option.duration_minutes),changes?`${changes} change${changes>1?'s':''}`:'Direct'].filter(Boolean).join(' · ');
       const walkIn=Number(option.walk_to_station_minutes)||0, walkOut=Number(option.walk_from_station_minutes)||0;
       const steps=[];
@@ -7079,7 +7116,7 @@
     const roadworks=issues.filter(row=>row?.type==='road').length, incidents=issues.filter(row=>row?.type!=='road').length;
     const issueText=issues.length?[roadworks?`${roadworks} roadwork${roadworks===1?'':'s'}`:null,incidents?`${incidents} incident${incidents===1?'':'s'}`:null].filter(Boolean).join(' and ')+' on this route':'No roadworks or incidents on this route';
     const issueBanner=itineraries.length?`<div class="journey-issue-summary ${issues.length?'has-issues':'is-clear'}">${iconSvg(issues.length?'incident':'route')}<span><strong>${esc(issueText)}</strong>${issues.length?`<small>${esc(issues.slice(0,3).map(row=>[row.name,row.road].filter(Boolean).join(' · ')).join(' • '))}</small>`:''}</span></div>`:'';
-    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(payload?.message || `${itineraries.length || railJourneys.length} journey options`)}</strong></div><span>Updated now</span></div>${resolution}<div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
+    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(payload?.message || `${itineraries.length || railJourneys.length} journey options`)}</strong></div><span>${esc(journeyWhenText())}</span></div>${resolution}<div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
     box.querySelectorAll('.journey-show-map').forEach(button=>button.addEventListener('click',()=>showJourneyRoute(button.dataset.journeyOption)));
     renderJourneyWatch();
   }
@@ -7136,7 +7173,7 @@
         resolveJourneyPlace(destinationName).catch(()=>null),
       ]);
       if(mode==='car'&&(!origin || !destination)) throw new Error('Both places must resolve to map locations for driving. Try a town, postcode or street name.');
-      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false})});
+      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false,depart_at:journeyDepartAt()})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(journeyErrorText(payload,'Journey planning is unavailable right now.'));
       renderJourneyResults(payload,origin,destination);
@@ -7152,6 +7189,7 @@
     if(!requirePlus('journey_planner','Journey planning is included with Radar+.'))return;
     const dialog=$('journey-dialog'); if(!dialog)return;
     setJourneyMode(rememberedJourney()?.mode||$('journey-mode')?.value||'car');
+    fillJourneyDays();
     if(typeof dialog.showModal==='function')dialog.showModal(); else dialog.setAttribute('open','');
     if(!window.matchMedia('(max-width: 760px)').matches)setTimeout(()=>$('journey-origin')?.focus(),30);
     trackProduct('journey_planner_opened','journey');
@@ -7313,6 +7351,12 @@
   $('live-webcams')?.addEventListener('click',()=>{ if(!webcamsEnabled&&!requirePlus('live_cameras','Official live cameras are included with Radar+.'))return; webcamsEnabled=!webcamsEnabled; updateWebcamControl(); if(webcamsEnabled)fetchCameras(true); else { cameras=[]; renderCameraMarkers(); } trackProduct('layer_selected',webcamsEnabled?'live-cameras-on':'live-cameras-off'); });
   $('journey-planner')?.addEventListener('click',openJourneyPlanner);
   // The Directions button on the map: the planner, one tap away.
+  // Back to the route options: the planner reopens with its results.
+  $('journey-route-back')?.addEventListener('click',()=>{
+    document.body.classList.remove('journey-route-focus');
+    const dialog=$('journey-dialog');
+    if(dialog&&typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal(); else dialog?.setAttribute('open','');
+  });
   $('directions-fab')?.addEventListener('click',()=>{trackProduct('directions_fab','journey');openJourneyPlanner();});
   $('journey-close')?.addEventListener('click',closeJourneyPlanner);
   $('journey-form')?.addEventListener('submit',submitJourney);
