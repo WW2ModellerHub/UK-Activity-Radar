@@ -632,6 +632,15 @@ class BODSCollector:
         trip_budget, town_budget = self.LABEL_LOOKUPS_PER_POLL, self.TOWN_LOOKUPS_PER_POLL
         trips, towns = self._trip_labels, self._towns_by_destination
 
+        looked = 0
+
+        def pause() -> None:
+            # Background look-ups give way to people opening buses.
+            nonlocal looked
+            looked += 1
+            if lookups and looked % 25 == 0:
+                time.sleep(0.01)
+
         def label_of(vehicle: Vehicle):
             nonlocal trip_budget
             key = (vehicle.journey_ref, round(vehicle.lat), round(vehicle.lon))
@@ -639,6 +648,7 @@ class BODSCollector:
                 if not lookups or self.trip_label is None or trip_budget <= 0:
                     return None
                 trip_budget -= 1
+                pause()
                 try:
                     trips[key] = self.trip_label(vehicle)
                 except Exception:
@@ -657,6 +667,7 @@ class BODSCollector:
                 if not lookups or self.destination_town is None or town_budget <= 0:
                     return None
                 town_budget -= 1
+                pause()
                 try:
                     towns[key] = self.destination_town(vehicle, stop)
                 except Exception:
