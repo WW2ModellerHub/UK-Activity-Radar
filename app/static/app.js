@@ -1500,7 +1500,15 @@
     updateAircraftFilterUi();
   });
 
+  // A blank map on launch is deliberate; say how to fill it.
+  function syncEmptyMapHint(){
+    const hint=$('empty-map-hint');if(!hint)return;
+    let empty=false;
+    try{ empty=enabledActivityTypes.size===0&&!selectedId&&!selectedPlaceId&&currentWorkspace==='useful'; }catch{}
+    hint.classList.toggle('hidden',!empty);
+  }
   function updateLayerToggleUi() {
+    setTimeout(syncEmptyMapHint,0);
     // A bus route left on the map goes once buses are switched off.
     try { if(!enabledActivityTypes.has('bus')&&!(selectedId&&activityById(selectedId)?.type==='bus'))dropKeptBusRoute(); } catch (error) { console.warn('bus route clear',error); }
     updateAircraftFilterUi();
@@ -3532,6 +3540,7 @@
   }
 
   function renderMap(changedIds=null) {
+    syncEmptyMapHint();
     if(changedIds&&renderMapDelta(changedIds))return;
     syncAirports();
     const startedAt = performance.now();
@@ -7351,6 +7360,22 @@
   $('live-webcams')?.addEventListener('click',()=>{ if(!webcamsEnabled&&!requirePlus('live_cameras','Official live cameras are included with Radar+.'))return; webcamsEnabled=!webcamsEnabled; updateWebcamControl(); if(webcamsEnabled)fetchCameras(true); else { cameras=[]; renderCameraMarkers(); } trackProduct('layer_selected',webcamsEnabled?'live-cameras-on':'live-cameras-off'); });
   $('journey-planner')?.addEventListener('click',openJourneyPlanner);
   // The Directions button on the map: the planner, one tap away.
+  // Phones: the map credits fold into a small "i" until tapped.
+  function foldMapCredits(){
+    const credits=document.querySelector('.leaflet-control-attribution');
+    if(!credits||credits.dataset.foldable)return;
+    credits.dataset.foldable='1';
+    if(window.matchMedia('(max-width: 760px)').matches)credits.classList.add('is-folded');
+    credits.addEventListener('click',event=>{
+      if(!window.matchMedia('(max-width: 760px)').matches)return;
+      if(credits.classList.contains('is-folded')){event.preventDefault();credits.classList.remove('is-folded');}
+      else if(!event.target.closest('a'))credits.classList.add('is-folded');
+    });
+  }
+  setTimeout(foldMapCredits,0);setTimeout(syncEmptyMapHint,0);
+  map.on('layeradd',()=>setTimeout(foldMapCredits,0));     // the credits appear with the base map
+  map.on('click',()=>document.querySelector('.leaflet-control-attribution:not(.is-folded)')&&window.matchMedia('(max-width: 760px)').matches&&document.querySelector('.leaflet-control-attribution').classList.add('is-folded'));
+
   // Back to the route options: the planner reopens with its results.
   $('journey-route-back')?.addEventListener('click',()=>{
     document.body.classList.remove('journey-route-focus');
