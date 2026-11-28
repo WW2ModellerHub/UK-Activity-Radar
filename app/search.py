@@ -339,21 +339,26 @@ class ActivitySearch:
             if self._town_budget <= 0 or not self.tomtom_api_key:
                 return None
             self._town_budget -= 1
-        town = None
         try:
-            response = self._session.get(
-                f"{self.tomtom_base_url}/search/2/reverseGeocode/{lat:.5f},{lon:.5f}.json",
-                params={"key": self.tomtom_api_key, "language": "en-GB", "radius": 200},
-                timeout=(1.5, 3.0))
-            response.raise_for_status()
-            rows = response.json().get("addresses") or []
-            address = (rows[0].get("address") or {}) if rows else {}
-            town = str(address.get("municipality") or "").strip() or None
+            town = self.reverse_town(lat, lon)
         except Exception:
             return None   # not cached: tried again next time
         with self._lock:
             self._towns[key] = town
         return town
+
+    def reverse_town(self, lat: float, lon: float) -> str | None:
+        """One TomTom reverse look-up: the post town at a point. Raises on failure."""
+        if not self.tomtom_api_key:
+            return None
+        response = self._session.get(
+            f"{self.tomtom_base_url}/search/2/reverseGeocode/{float(lat):.5f},{float(lon):.5f}.json",
+            params={"key": self.tomtom_api_key, "language": "en-GB", "radius": 200},
+            timeout=(1.5, 3.0))
+        response.raise_for_status()
+        rows = response.json().get("addresses") or []
+        address = (rows[0].get("address") or {}) if rows else {}
+        return str(address.get("municipality") or "").strip() or None
 
     def stop_label(self, end: dict | None) -> str | None:
         """'St Margaret's Bus Station, Leicester': a route end with its town."""

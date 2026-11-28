@@ -1041,6 +1041,19 @@ async def lifespan(app: FastAPI):
         if bods_collector is not None:
             # Live buses get their route number, destination and via from the timetable.
             bods_collector.trip_label = _timetables.trip_label
+            # ...and the town of their destination stop ("Bus Station" -> Hinckley).
+            from .bus_towns import BusTowns
+            _places = smart_places
+            bus_towns = BusTowns(
+                DATA_DIR / "bus_towns.json",
+                lambda lat, lon: _places.rail_places((lon - 0.03, lat - 0.02, lon + 0.03, lat + 0.02), 20),
+                activity_search.reverse_town,
+            )
+
+            def _destination_town(vehicle):
+                where = _timetables.stop_position(vehicle, vehicle.destination)
+                return bus_towns.town(*where) if where else None
+            bods_collector.destination_town = _destination_town
 
     if settings.bods_sx_enabled:
         bods_sx_collector = BODSSXCollector(settings, state)

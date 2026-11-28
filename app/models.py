@@ -121,6 +121,7 @@ class Vehicle(BaseModel):
     # the browser to animate between sparse TRUST reports without drawing a
     # single chord across towns or fields.
     via: str | None = None             # a bus's "via" place, from its route name
+    destination_town: str | None = None  # the town of a bus's destination stop ("Hinckley")
     reported_lat: float | None = None
     reported_lon: float | None = None
     next_lat: float | None = None

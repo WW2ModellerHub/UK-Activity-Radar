@@ -1717,6 +1717,19 @@ test('a bus shows where it is going and its via under its icon', async ({ page }
   const tag = page.locator('.bus-route-tag', { hasText: 'via Blaby' });
   await expect(tag).toHaveCount(1);
   await expect(tag.locator('.bus-destination')).toHaveText("St Margaret's via Blaby");
+  // A bare "Bus Station" or "Co-operative" says which town.
+  await page.evaluate(() => {
+    const bus = window.__fixtureSnapshot.activities.find(row => row.id === 'bus-live-7');
+    window.__fixtureSocket.onmessage({data:JSON.stringify({
+      activity_delta:{ upsert:[
+        {...bus,id:'bus:AMID:71',name:'Bus 7',route:'7',destination:'Bus Station',destination_town:'Hinckley',lat:Number(bus.lat)+0.02,last_updated:'2026-10-05T10:02:00Z'},
+        {...bus,id:'bus:AMID:72',name:'Bus 7',route:'7',destination:'Co-operative',destination_town:'Hinckley',lat:Number(bus.lat)+0.03,last_updated:'2026-10-05T10:02:00Z'}], remove:[] },
+      stream:{transport:'delta',upserts:2,removals:0,selected_types:['bus']},
+      sources:window.__fixtureSnapshot.sources, summary:window.__fixtureSnapshot.summary,
+    })});
+  });
+  await expect(page.locator('.bus-destination', { hasText: 'Hinckley Bus Station' })).toHaveCount(1);
+  await expect(page.locator('.bus-destination', { hasText: 'Co-operative, Hinckley' })).toHaveCount(1);
 });
 
 test('quick-answer lists never show a previous station board underneath', async ({ page }) => {
