@@ -826,14 +826,24 @@ class BusTimetableService:
                 route = str(getattr(vehicle, "route", None) or "").strip()
                 destination = str(getattr(vehicle, "destination", None) or "").strip().casefold()
                 live_origin = str(getattr(vehicle, "origin", None) or "").strip()
+                # Only trips of this route that call within ~1.5 km of the bus:
+                # stops by position (indexed), then their trips (indexed by stop).
+                near_ids = [str(row[0]) for row in con.execute(
+                    "SELECT stop_id FROM stops WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 400",
+                    (lat - 0.0135, lat + 0.0135, lon - 0.022, lon + 0.022))] if route else []
+                route_ids = [str(row[0]) for row in con.execute(
+                    "SELECT route_id FROM routes WHERE short_name=? UNION SELECT route_id FROM routes WHERE route_id=?",
+                    (route, route))] if route and near_ids else []
                 candidates = con.execute(
-                    f"""SELECT t.trip_id,t.service_id,t.headsign,t.direction_id,t.route_id,{shape_select},
+                    f"""SELECT DISTINCT t.trip_id,t.service_id,t.headsign,t.direction_id,t.route_id,{shape_select},
                               r.short_name,r.long_name,a.name AS agency_name
-                       FROM trips t JOIN routes r ON r.route_id=t.route_id
+                       FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
+                       JOIN routes r ON r.route_id=t.route_id
                        LEFT JOIN agencies a ON a.agency_id=r.agency_id
-                       WHERE r.short_name=? OR r.route_id=? LIMIT 240""",
-                    (route, route),
-                ).fetchall() if route else []
+                       WHERE st.stop_id IN ({",".join("?" for _ in near_ids)})
+                         AND t.route_id IN ({",".join("?" for _ in route_ids)}) LIMIT 240""",
+                    (*near_ids, *route_ids),
+                ).fetchall() if route_ids else []
                 candidate_services = {str(row["service_id"]) for row in candidates}
                 active_by_date = {
                     now.date() - timedelta(days=1): _service_ids_subset(con, now.date() - timedelta(days=1), candidate_services),
