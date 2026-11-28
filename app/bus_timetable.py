@@ -270,6 +270,7 @@ class BusTimetableService:
         self._progress: dict[str, str] = {}
         self._journey_cache: dict[tuple[str, str, str, str], tuple[float, dict]] = {}
         self._labels: dict[tuple, dict | None] = {}
+        self._ready_cache: dict[str, tuple[float, bool]] = {}
         self._matched_refs: dict[tuple, str] = {}
         self._stop_names: dict[str, dict[str, list[tuple[float, float, str]]]] = {}
         # Upgrade previously downloaded regional databases without making the
@@ -312,12 +313,22 @@ class BusTimetableService:
         db = self._db(region)
         if not db.exists():
             return False
+        # One row is enough to know the timetable is there. COUNT(*) read
+        # every one of millions of rows, several times per bus opened.
+        try:
+            stamp = db.stat().st_mtime
+        except OSError:
+            return False
+        known = self._ready_cache.get(region)
+        if known and known[0] == stamp:
+            return known[1]
         try:
             with sqlite3.connect(db) as con:
-                n = int(con.execute("SELECT COUNT(*) FROM stop_times").fetchone()[0])
-            return n > 0
+                ready = con.execute("SELECT 1 FROM stop_times LIMIT 1").fetchone() is not None
         except sqlite3.Error:
             return False
+        self._ready_cache[region] = (stamp, ready)
+        return ready
 
     def needs_refresh(self, region: str) -> bool:
         db = self._db(region)
