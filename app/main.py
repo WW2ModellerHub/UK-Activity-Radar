@@ -3561,7 +3561,9 @@ def activity_bus(request: Request, activity_id: str, limit: int = 30):
         raise HTTPException(status_code=404, detail="Bus activity not found")
     if smart_places is None:
         raise HTTPException(status_code=503, detail="Bus intelligence is not ready")
+    started = time.perf_counter()
     detail = smart_places.bus_vehicle_journey(item, limit=max(3, min(int(limit), 30)))
+    journey_ms = round((time.perf_counter() - started) * 1000)
     if isinstance(detail, dict) and detail.get("operator") and history_store is not None:
         # The timetable names the operator behind a live bus's code (ARMD ->
         # "Arriva Midlands"): remember it for the fleet pages.
@@ -3585,6 +3587,8 @@ def activity_bus(request: Request, activity_id: str, limit: int = 30):
                     end["name"], end["lat"], end["town"] = re.sub(r"(?i)\s+(?:bays?|stands?|stops?)\s+[\w\s,&-]*$", "", str(live)).strip(), None, None
             detail["origin"] = activity_search.stop_label(first) or detail.get("origin")
             detail["final_stop"] = activity_search.stop_label(last) or detail.get("final_stop")
+        # Where the time went (diagnostics; the page ignores it).
+        detail["took_ms"] = {"journey": journey_ms, "total": round((time.perf_counter() - started) * 1000)}
     return {"activity": activity_id, "detail": detail}
 
 

@@ -61,6 +61,7 @@ class BusTowns:
         self._spent, self._day = 0, time.strftime("%Y-%m-%d")
         self._lock = threading.Lock()
         self._towns: dict[str, str | None] = {}
+        self._station_cells: dict[tuple, list] = {}
         self._dirty, self._saved_at = False, time.monotonic()
         try:
             if path and path.exists():
@@ -78,8 +79,14 @@ class BusTowns:
             if key in self._towns:
                 return self._towns[key]
         town = None
+        cell = (round(lat, 2), round(lon, 2))
         try:
-            stations = [s for s in (self._stations_near(lat, lon) or [])
+            nearby = self._station_cells.get(cell)
+            if nearby is None:
+                nearby = self._station_cells[cell] = list(self._stations_near(lat, lon) or [])
+                if len(self._station_cells) > 20000:
+                    self._station_cells.clear()
+            stations = [s for s in nearby
                         if _km(lat, lon, float(s["lat"]), float(s["lon"])) <= STATION_KM]
         except Exception:
             stations = []
