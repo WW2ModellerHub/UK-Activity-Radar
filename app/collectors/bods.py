@@ -635,11 +635,11 @@ class BODSCollector:
         looked = 0
 
         def pause() -> None:
-            # Background look-ups give way to people opening buses.
+            # Background look-ups give way to people opening buses (one CPU).
             nonlocal looked
             looked += 1
-            if lookups and looked % 25 == 0:
-                time.sleep(0.01)
+            if lookups:
+                time.sleep(0.004)
 
         def label_of(vehicle: Vehicle):
             nonlocal trip_budget
@@ -661,8 +661,9 @@ class BODSCollector:
             nonlocal town_budget
             if not stop or not vehicle.route:
                 return None
-            key = (str(vehicle.operator or ""), str(vehicle.route).upper(), stop.casefold(),
-                   round(vehicle.lat), round(vehicle.lon))
+            # One look-up per stop name and area (about 10 km), shared by every
+            # bus going there: "Nuneaton Bus Station" is found once, not per route.
+            key = (re.sub(r"[^a-z0-9]", "", stop.casefold()), round(vehicle.lat, 1), round(vehicle.lon, 1))
             if key not in towns:
                 if not lookups or self.destination_town is None or town_budget <= 0:
                     return None

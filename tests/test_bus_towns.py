@@ -82,6 +82,6 @@ def test_publishing_buses_never_waits_for_lookups():
     started = _time.monotonic()
     collector.label_from_timetable([bus], lookups=False)
     assert _time.monotonic() - started < 0.5 and bus.destination_town is None
-    collector._towns_by_destination[("AMID", "7", "bus station", 53, -1)] = "Hinckley"   # learnt in the background
+    collector._towns_by_destination[("busstation", 52.5, -1.4)] = "Hinckley"   # learnt in the background
     collector.label_from_timetable([bus], lookups=False)
     assert bus.destination_town == "Hinckley"
