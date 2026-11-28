@@ -167,3 +167,25 @@ def test_the_server_reports_how_busy_it_is_even_without_a_free_worker_thread():
     detailed = TestClient(main.app).get("/api/health/runtime", params={"detail": "true"}).json()
     assert "over_10km" in detailed["train_movement_quality"]["since_process_start"]
     assert "learned_berth_correction" in detailed["train_movement_quality"]["classification_counts"]
+
+
+def test_only_issues_on_the_route_its_direction_and_its_time_are_shown(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    on_route = Event(id="a", type="incident", name="Crash", lat=52.45, lon=-1.45)
+    side_road = Event(id="b", type="road", name="Roadworks on a side road", lat=52.455, lon=-1.435)   # ~1 km off
+    other_way = Event(id="c", type="road", name="M69 southbound closure", lat=52.45, lon=-1.45, direction="Southbound")
+    our_way = Event(id="d", type="road", name="M69 northbound lane closed", lat=52.45, lon=-1.45, direction="Northbound")
+    tonight = Event(id="e", type="road", name="Overnight closure", lat=52.45, lon=-1.45,
+                    start_time=now + timedelta(hours=10), end_time=now + timedelta(hours=16))
+
+    class State:
+        def all_events(self, bbox=None):
+            return [on_route, side_road, other_way, our_way, tonight]
+
+    monkeypatch.setattr(main, "state", State())
+    route = {"geometry": [{"lat": 52.4, "lon": -1.5}, {"lat": 52.5, "lon": -1.4}], "duration_seconds": 1200}   # heading north-east
+    shown = [row["id"] for row in main._add_live_route_issues({"itineraries": [dict(route)]})["itineraries"][0]["route_issues"]]
+    assert sorted(shown) == ["a", "d"]
+    later = [row["id"] for row in main._add_live_route_issues({"itineraries": [dict(route)]}, now + timedelta(hours=11))["itineraries"][0]["route_issues"]]
+    assert "e" in later

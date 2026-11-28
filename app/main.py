@@ -284,8 +284,43 @@ def _route_polyline_distance_km(lat: float, lon: float, points: list[tuple[float
     return best
 
 
-def _add_live_route_issues(result: dict) -> dict:
-    """Attach current authoritative road events close to each returned route."""
+ROUTE_ISSUE_KM = 0.15        # on the road the route uses, not a nearby one
+_DIRECTION_BEARINGS = {"north": 0, "east": 90, "south": 180, "west": 270}
+
+
+def _route_nearest(lat: float, lon: float, points: list[tuple[float, float]]) -> tuple[float, float, float]:
+    """(distance km, bearing of the route there, share of the way along) for the nearest route segment."""
+    lon_scale = 111.32 * math.cos(math.radians(lat))
+    best = (float("inf"), 0.0, 0.0)
+    walked, lengths = 0.0, []
+    for (lat1, lon1), (lat2, lon2) in zip(points, points[1:]):
+        lengths.append(math.hypot((lon2 - lon1) * lon_scale, (lat2 - lat1) * 111.32))
+    total = sum(lengths) or 1.0
+    for (lat1, lon1), (lat2, lon2), length in zip(points, points[1:], lengths):
+        ax, ay = (lon1 - lon) * lon_scale, (lat1 - lat) * 111.32
+        bx, by = (lon2 - lon) * lon_scale, (lat2 - lat) * 111.32
+        dx, dy = bx - ax, by - ay
+        denominator = dx * dx + dy * dy
+        progress = 0.0 if denominator == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / denominator))
+        distance = math.hypot(ax + progress * dx, ay + progress * dy)
+        if distance < best[0]:
+            best = (distance, (math.degrees(math.atan2(dx, dy)) + 360) % 360, (walked + length * progress) / total)
+        walked += length
+    return best
+
+
+def _event_bearing(event) -> float | None:
+    """The way a closure applies ("northbound"), or None when it is both ways or not said."""
+    text = " ".join(str(v or "") for v in (getattr(event, "direction", None), event.name)).casefold()
+    if "both" in text:
+        return None
+    found = [bearing for word, bearing in _DIRECTION_BEARINGS.items() if f"{word}bound" in text]
+    return found[0] if len(found) == 1 else None
+
+
+def _add_live_route_issues(result: dict, depart_at: datetime | None = None) -> dict:
+    """Road events on each returned route: on its road (within 150 m), in its
+    direction of travel, and in force when the driver gets there."""
     itineraries = result.get("itineraries") if isinstance(result, dict) else None
     if not isinstance(itineraries, list):
         return result
@@ -300,12 +335,24 @@ def _add_live_route_issues(result: dict) -> dict:
         lats, lons = [p[0] for p in points], [p[1] for p in points]
         candidates = state.all_events(bbox=(min(lons) - 0.06, min(lats) - 0.04, max(lons) + 0.06, max(lats) + 0.04))
         issues = []
+        leave = depart_at or datetime.now(timezone.utc)
+        try:
+            minutes = float(itinerary.get("duration_minutes") or 0) or float(itinerary.get("duration_seconds") or 0) / 60
+        except (TypeError, ValueError):
+            minutes = 0.0
         for event in candidates:
             if event.type not in {"road", "incident"}:
                 continue
-            distance = _route_polyline_distance_km(event.lat, event.lon, points)
-            if distance > 3.0:
+            distance, route_bearing, share = _route_nearest(event.lat, event.lon, points)
+            if distance > ROUTE_ISSUE_KM:
                 continue
+            closed_way = _event_bearing(event)
+            if closed_way is not None and min(abs(closed_way - route_bearing), 360 - abs(closed_way - route_bearing)) > 75:
+                continue      # the other carriageway
+            arrive_there = leave + timedelta(minutes=minutes * share)
+            start, end = getattr(event, "start_time", None), getattr(event, "end_time", None)
+            if (start and start.tzinfo and arrive_there < start - timedelta(minutes=15)) or (end and end.tzinfo and arrive_there > end):
+                continue      # not in force when the driver gets there
             issues.append({
                 "id": event.id, "name": event.name, "type": event.type, "category": event.category,
                 "road": event.road, "reason": event.reason, "status": event.status,
@@ -2945,12 +2992,17 @@ def plan_journey(request: Request, plan: JourneyPlanIn):
         if any(value is None for value in coordinates):
             raise HTTPException(status_code=400, detail="Origin and destination coordinates are required for routing")
         try:
+            depart_at = _journey_time(plan)
+            if depart_at is not None and depart_at <= datetime.now(timezone.utc) + timedelta(minutes=2):
+                depart_at = None          # now: live traffic
             result = road_journey_planner.plan(
                 float(plan.origin_lat), float(plan.origin_lon),
                 float(plan.destination_lat), float(plan.destination_lon),
-                mode, from_name=plan.origin_name, to_name=plan.destination_name,
+                mode, from_name=plan.origin_name, to_name=plan.destination_name, depart_at=depart_at,
             )
-            return _add_live_route_issues(result)
+            if depart_at is not None:
+                result["depart_at"] = depart_at.isoformat()
+            return _add_live_route_issues(result, depart_at)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except requests.RequestException as exc:
@@ -2974,6 +3026,18 @@ def _rail_ends(name: str, lat: float | None, lon: float | None) -> dict[str, flo
     return {code: km / WALK_KM_PER_MINUTE for code, km in rail_planner.stations_near(float(lat), float(lon))}
 
 
+def _journey_time(plan: JourneyPlanIn) -> datetime | None:
+    """The chosen leaving time (UK local when no zone is given), or None for now."""
+    from .timeutils import london_tz
+    if not plan.depart_at:
+        return None
+    try:
+        when = datetime.fromisoformat(str(plan.depart_at).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=london_tz())
+
+
 def _plan_train_journey(plan: JourneyPlanIn) -> dict:
     """Our own planner over the Network Rail timetable: direct trains and changes."""
     from .timeutils import london_tz
@@ -2984,14 +3048,7 @@ def _plan_train_journey(plan: JourneyPlanIn) -> dict:
                 "message": "No railway station near " + ("the start" if not origins else "the destination") + "."}
     if set(origins) & set(targets):
         return {"status": "no_route", "journeys": [], "message": "Both places are nearest the same station."}
-    when = None
-    if plan.depart_at:
-        try:
-            when = datetime.fromisoformat(plan.depart_at.replace("Z", "+00:00"))
-            when = when if when.tzinfo else when.replace(tzinfo=london_tz())
-        except ValueError:
-            when = None
-    result = rail_planner.plan(origins, targets, when)
+    result = rail_planner.plan(origins, targets, _journey_time(plan))
     result["provider"] = "Network Rail timetable"
     return result
 

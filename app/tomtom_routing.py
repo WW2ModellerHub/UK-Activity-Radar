@@ -32,7 +32,10 @@ class TomTomRoutingClient:
         *,
         from_name: str = "",
         to_name: str = "",
+        depart_at=None,
     ) -> dict[str, Any]:
+        """Routes now, or leaving at `depart_at` (a later time uses TomTom's
+        expected traffic for that day and hour rather than today's live traffic)."""
         travel_mode = self._MODES.get(str(mode or "").casefold())
         if not self.configured or travel_mode is None:
             raise ValueError("TomTom routing is not configured for that travel mode")
@@ -53,6 +56,7 @@ class TomTomRoutingClient:
                 "sectionType": "traffic" if travel_mode == "car" else None,
                 "language": "en-GB",
                 "maxAlternatives": 2,
+                "departAt": depart_at.isoformat(timespec="seconds") if depart_at is not None else None,
             },
             timeout=(3.0, self.timeout_seconds),
         )
