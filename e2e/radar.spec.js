@@ -755,6 +755,10 @@ test('aircraft markers distinguish airliners and propeller aircraft with the typ
 });
 
 test('temporary map config failure retries without installing broken fallback tiles', async ({ page }) => {
+  // An older cached page without the settings built in has to fetch them.
+  const page_html = require('fs').readFileSync(require('path').join(__dirname, '..', 'app', 'static', 'index.html'), 'utf8')
+    .replace(/data-map-config="[^"]*"/, 'data-map-config=""');
+  await page.route(url => new URL(url).pathname === '/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
   let configRequests=0;
   let fallbackTileRequests=0;
   await page.route('**/api/map/tile/**', async route => {
@@ -1110,6 +1114,15 @@ test('driving planner resolves places and renders a traffic-aware car route', as
   await expect(page.locator('#journey-route-clear')).toBeVisible();
   await page.locator('#journey-route-clear').click();
   await expect(page.locator('#map')).not.toHaveAttribute('data-journey-route-points');
+});
+
+test('the page starts without errors when the map settings are built into it', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.reload();
+  await expect(page.locator('#map')).toHaveAttribute('data-map-provider', /.+/);
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
 });
 
 test('a Directions button on the map opens the planner', async ({ page }) => {
