@@ -3576,8 +3576,15 @@ def activity_bus(request: Request, activity_id: str, limit: int = 30):
             # Both ends with their towns: "Lutterworth Bus Station → St Margaret's Bus Station, Leicester".
             with activity_search._lock:
                 activity_search._town_budget = 2
-            detail["origin"] = activity_search.stop_label(ends.get("first")) or detail.get("origin")
-            detail["final_stop"] = activity_search.stop_label(ends.get("last")) or detail.get("final_stop")
+            from .bus_timetable import generic_stop_name
+            first, last = dict(ends.get("first") or {}), dict(ends.get("last") or {})
+            # The timetable says only "Coach Station": the live feed's
+            # "Stansted Airport Coach Station Bays 20 - 22" is the better name.
+            for end, live in ((first, item.origin), (last, item.destination)):
+                if end.get("name") and live and generic_stop_name(end["name"]) and not generic_stop_name(live):
+                    end["name"], end["lat"] = re.sub(r"(?i)\s+(?:bays?|stands?|stops?)\s+[\w\s,&-]*$", "", str(live)).strip(), None
+            detail["origin"] = activity_search.stop_label(first) or detail.get("origin")
+            detail["final_stop"] = activity_search.stop_label(last) or detail.get("final_stop")
     return {"activity": activity_id, "detail": detail}
 
 

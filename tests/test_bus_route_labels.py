@@ -245,3 +245,39 @@ def test_a_generic_end_stop_reads_town_first():
     search = ActivitySearch(LiveState(), "", enabled=False, tomtom_api_key="k")
     search._session.get = lambda url, params=None, timeout=None: _Reply("Nuneaton")
     assert search.stop_label({"name": "Bus Station", "lat": 52.52, "lon": -1.46}) == "Nuneaton Bus Station"
+
+
+
+def test_a_coach_is_not_matched_to_the_trip_running_the_other_way(tmp_path):
+    """National Express 777 from Stansted to Birmingham was shown Birmingham -> Stansted."""
+    service = BusTimetableService(tmp_path, _State())
+    now = datetime.now(tz=london_tz())
+    base = max(0, now.hour * 60 + now.minute - 30)
+    with sqlite3.connect(service._db("east_midlands")) as con:
+        con.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT);
+            CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
+            CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            INSERT INTO agencies VALUES('nx','National Express');
+            INSERT INTO routes VALUES('r','nx','777','');
+            INSERT INTO trips VALUES('to-stansted','r','daily','','0');
+            INSERT INTO trips VALUES('to-birmingham','r','daily','','1');
+            INSERT INTO calendar VALUES('daily',1,1,1,1,1,1,1,'20200101','20991231');
+            INSERT INTO stops VALUES('bham','','Birmingham Coach Station',52.47,-1.89);
+            INSERT INTO stops VALUES('mid','','Coventry Pool Meadow',52.41,-1.51);
+            INSERT INTO stops VALUES('stn','','Coach Station',51.89,0.26);
+        """)
+        def clock(m):
+            return f"{m // 60:02d}:{m % 60:02d}:00"
+        for trip, order in (("to-stansted", ("bham", "mid", "stn")), ("to-birmingham", ("stn", "mid", "bham"))):
+            for n, stop in enumerate(order):
+                minute = base + (n * 30 if trip == "to-birmingham" else 25 + n * 5)   # the wrong one is nearer in time
+                con.execute("INSERT INTO stop_times VALUES(?,?,?,?,?)", (stop, trip, clock(minute), clock(minute), n + 1))
+    coach = SimpleNamespace(lat=52.41, lon=-1.51, journey_ref="op-123", next_location=None, route="777",
+                            origin="Stansted Airport Coach Station Bays 20 - 22", destination="Birmingham Coach Station")
+    journey = service.journey_for_vehicle(coach)
+    assert journey["trip_id"] == "to-birmingham"

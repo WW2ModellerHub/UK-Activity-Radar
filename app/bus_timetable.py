@@ -79,6 +79,28 @@ def region_for(lat: float, lon: float) -> str:
     return "south_east"
 
 
+_GENERIC_WORDS = {"bus", "coach", "station", "stand", "stands", "bay", "bays", "stop", "the", "adj", "opp", "o",
+                  "s", "and", "road", "street", "st", "interchange", "centre", "center", "a", "b", "c", "d", "of"}
+
+
+def same_place(a: str | None, b: str | None) -> bool:
+    """Do two stop names from different feeds mean the same place?
+
+    'Stansted Airport Coach Station Bays 20 - 22' and 'Stansted Airport':
+    yes; 'Birmingham Coach Station' and 'Coach Station' (Bishop's Stortford):
+    no. Shared distinctive words, ignoring bus/coach/station/bay numbers.
+    """
+    def words(text):
+        return {w for w in re.findall(r"[a-z]+", str(text or "").casefold().replace("'", "")) if w not in _GENERIC_WORDS}
+    left, right = words(a), words(b)
+    return bool(left and right and left & right)
+
+
+def generic_stop_name(name: str | None) -> bool:
+    """'Coach Station', 'Bus Station Stand 4': names that do not say where."""
+    return not any(w not in _GENERIC_WORDS for w in re.findall(r"[a-z]+", str(name or "").casefold().replace("'", "")))
+
+
 def regions_near(lat: float, lon: float, reach: float = 0.3) -> list[str]:
     """The region a point is in, then any whose box is within about 15-20 km."""
     out = [region_for(lat, lon)]
@@ -755,6 +777,7 @@ class BusTimetableService:
                 # stop is necessarily next.
                 route = str(getattr(vehicle, "route", None) or "").strip()
                 destination = str(getattr(vehicle, "destination", None) or "").strip().casefold()
+                live_origin = str(getattr(vehicle, "origin", None) or "").strip()
                 candidates = con.execute(
                     f"""SELECT t.trip_id,t.service_id,t.headsign,t.direction_id,t.route_id,{shape_select},
                               r.short_name,r.long_name,a.name AS agency_name
@@ -798,7 +821,16 @@ class BusTimetableService:
                             due = datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz()) + timedelta(minutes=minutes)
                             temporal = min(temporal, abs((due-now).total_seconds())/60)
                     headsign = str(row["headsign"] or "").casefold()
-                    destination_penalty = 0 if not destination or destination in headsign or headsign in destination else 12
+                    # Which way the trip runs must agree with the feed: a coach
+                    # from Stansted to Birmingham is not the Birmingham-Stansted
+                    # trip passing the same road at a similar time.
+                    first_name, last_name = str(raw[0]["name"] or ""), str(raw[-1]["name"] or "")
+                    heading = same_place(destination, last_name) or same_place(destination, headsign)
+                    reversed_ = (not heading and (same_place(destination, first_name)
+                                                  or (live_origin and same_place(live_origin, last_name))))
+                    if reversed_:
+                        continue
+                    destination_penalty = 0 if not destination or heading else 12
                     score = spatial + temporal/12 + destination_penalty
                     if spatial <= 20 and temporal <= 180 and (best is None or score < best[0]):
                         best = (score, row)
