@@ -79,6 +79,18 @@ def region_for(lat: float, lon: float) -> str:
     return "south_east"
 
 
+def regions_near(lat: float, lon: float, reach: float = 0.3) -> list[str]:
+    """The region a point is in, then any whose box is within about 15-20 km."""
+    out = [region_for(lat, lon)]
+    up = reach / 2   # degrees of latitude are longer than of longitude here
+    for dlat, dlon in ((0, -reach), (0, reach), (-up, 0), (up, 0),
+                       (-up, -reach), (-up, reach), (up, -reach), (up, reach)):
+        region = region_for(lat + dlat, lon + dlon)
+        if region not in out:
+            out.append(region)
+    return out
+
+
 def route_via(long_name: str | None) -> str | None:
     """'Leicester - Lutterworth via Blaby, Whetstone' -> 'Blaby'."""
     found = re.search(r"\bvia\s+([^,;/()\-–]+)", str(long_name or ""), re.I)
@@ -512,8 +524,20 @@ class BusTimetableService:
         cached = self._labels.get(key, False)
         if cached is not False:
             return cached
-        if not self.ready(region):
+        regions = [r for r in regions_near(float(vehicle.lat), float(vehicle.lon)) if self.ready(r)]
+        if not regions:
             return None
+        label = None
+        for where in regions:
+            label = self._trip_label_in(where, trip_id)
+            if label:
+                break
+        if len(self._labels) > 60000:
+            self._labels.clear()
+        self._labels[key] = label
+        return label
+
+    def _trip_label_in(self, region: str, trip_id: str) -> dict | None:
         label = None
         try:
             with sqlite3.connect(self._db(region), timeout=5) as con:
@@ -530,9 +554,6 @@ class BusTimetableService:
                              "via": route_via(row[1]), "operator": (row[3] or "").strip() or None}
         except sqlite3.Error:
             return None
-        if len(self._labels) > 60000:
-            self._labels.clear()
-        self._labels[key] = label
         return label
 
     def _stop_index(self, region: str) -> dict[str, list[tuple[float, float, str]]]:
@@ -648,6 +669,32 @@ class BusTimetableService:
         return ends
 
     def journey_for_vehicle(self, vehicle, limit: int = 12) -> dict:
+        """The bus's journey from its own region's timetable, else a neighbouring one.
+
+        Regions are coarse boxes: a bus near a boundary (Stagecoach's 56 at
+        Nuneaton is in the West Midlands bundle, Nuneaton in the East Midlands
+        box) is looked for in the regions around it before giving up.
+        """
+        try:
+            lat, lon = float(vehicle.lat), float(vehicle.lon)
+        except (TypeError, ValueError, AttributeError):
+            return self._journey_in_region(vehicle, limit, None)
+        first, fetched = None, False
+        for region in regions_near(lat, lon):
+            if first is not None and not self.ready(region):
+                if not fetched:
+                    self.ensure_region(region)   # the nearest other one, fetched for next time
+                    fetched = True
+                continue
+            result = self._journey_in_region(vehicle, limit, region)
+            if result.get("mode") == "matched_timetable":
+                return result
+            first = first or result
+            if result.get("mode") == "timetable_sync":
+                return result
+        return first or self._journey_in_region(vehicle, limit, None)
+
+    def _journey_in_region(self, vehicle, limit: int = 12, region: str | None = None) -> dict:
         """Return an honest timetable spine for one live BODS vehicle.
 
         BODS AVL identifies a GTFS trip on many vehicles but does not guarantee
@@ -665,7 +712,7 @@ class BusTimetableService:
             lat, lon = float(vehicle.lat), float(vehicle.lon)
         except (TypeError, ValueError, AttributeError):
             return {"mode": "location_unavailable", "source": "DfT BODS", "stops": []}
-        region = region_for(lat, lon)
+        region = region or region_for(lat, lon)
         cache_key = (
             region, trip_id, str(getattr(vehicle, "route", None) or "").strip(),
             str(getattr(vehicle, "destination", None) or "").strip(),
