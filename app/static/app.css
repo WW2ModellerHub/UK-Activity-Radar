@@ -1598,19 +1598,19 @@ a.search-result { color: inherit; text-decoration: none; }
 
 /* Directions: a clear button on the map, above "locate me". */
 .directions-fab {
-  display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 16px 0 12px;
-  border: 0; border-radius: 23px; background: var(--accent, #0b63ce); color: #fff;
-  font: inherit; font-size: 15px; font-weight: 700; box-shadow: 0 3px 10px rgba(11, 99, 206, .35), 0 1px 3px rgba(0,0,0,.2);
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 10px;
+  border: 0; border-radius: 20px; background: var(--accent, #0b63ce); color: #fff;
+  font: inherit; font-size: 14px; font-weight: 700; box-shadow: 0 3px 10px rgba(11, 99, 206, .35), 0 1px 3px rgba(0,0,0,.2);
   cursor: pointer; align-self: flex-end;
 }
-.directions-fab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.directions-fab svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .directions-fab svg path:first-child { fill: currentColor; stroke: none; opacity: .22; }
 .directions-fab:hover { filter: brightness(1.06); }
 .directions-fab:focus-visible { outline: 3px solid rgba(11, 99, 206, .45); outline-offset: 2px; }
 /* Out of the way while a panel or the menu covers the map (as "locate me"). */
 body:has(.detail-sidebar:not(.is-empty):not(.route-view)) .directions-fab { display: none; }
 @media (max-width: 760px) {
-  .directions-fab { height: 48px; border-radius: 24px; }
+  .directions-fab { height: 42px; border-radius: 21px; }
 }
 
 /* Planner: when to leave. */
@@ -1635,3 +1635,20 @@ body.journey-route-focus #recenter, body.journey-route-focus .nearby-bar, body.j
 body.journey-route-focus .map-legend, body.journey-route-focus #workspace-shell, body.journey-route-focus .workspace-rail,
 body.journey-route-focus .detail-sidebar, body.journey-route-focus .bus-zoom-note, body.journey-route-focus .focus-map-button { display: none !important; }
 body.journey-route-focus .map-panel { left: 0 !important; right: 0 !important; }
+
+/* An empty map says how to fill it. */
+.empty-map-hint {
+  position: fixed; z-index: 880; left: 50%; top: 128px; transform: translateX(-50%);
+  margin: 0; padding: 8px 14px; max-width: calc(100% - 32px); white-space: nowrap; border-radius: 18px; background: rgba(17, 24, 39, .82); color: #fff;
+  font-size: 13px; line-height: 1.35; text-align: center; pointer-events: none;
+}
+.empty-map-hint.hidden { display: none; }
+body.journey-route-focus .empty-map-hint { display: none; }
+@media (min-width: 761px) { .empty-map-hint { top: 120px; } }
+/* Phones: credits fold into a small "i" (tap to read them). */
+@media (max-width: 760px) {
+  .leaflet-control-attribution.is-folded { width: 24px; height: 24px; padding: 0 !important; border-radius: 12px; overflow: hidden; font-size: 0 !important; position: relative; cursor: pointer; }
+  .leaflet-control-attribution.is-folded::after { content: "i"; position: absolute; inset: 0; display: grid; place-items: center; font: italic 700 13px/1 Georgia, serif; color: #4b5563; }
+  /* The live dot only appears when something is wrong (starting or reconnecting). */
+  body[data-live-state="live"] #mode-pill { display: none !important; }
+}

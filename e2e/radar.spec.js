@@ -1140,6 +1140,14 @@ test('a Directions button on the map opens the planner', async ({ page }) => {
   const fab = page.locator('#directions-fab');
   await expect(fab).toBeVisible();
   await expect(fab).toContainText('Directions');
+  expect((await fab.boundingBox()).height).toBeLessThanOrEqual(44);
+  // An empty map says how to fill it; the credits fold into an "i".
+  await expect(page.locator('#empty-map-hint')).toBeVisible();
+  const credits = page.locator('.leaflet-control-attribution');
+  if (await credits.count()) await expect(credits).toHaveClass(/is-folded/);
+  await page.locator('.layer-chips button:visible', { hasText: 'Trains' }).first().click();
+  await expect(page.locator('#empty-map-hint')).toBeHidden();
+  await page.locator('.layer-chips button:visible', { hasText: 'Trains' }).first().click();
   await page.screenshot({ path: test.info().outputPath('directions-fab.png') });
   await fab.click();
   await expect(page.locator('#journey-dialog')).toBeVisible();
