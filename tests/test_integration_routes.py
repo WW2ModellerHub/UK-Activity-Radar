@@ -84,7 +84,7 @@ def test_journey_route_rejects_public_transport_instead_of_showing_a_broken_opti
         configured = False
 
     monkeypatch.setattr(main, "road_journey_planner", Planner())
-    with pytest.raises(HTTPException, match="driving routes only") as exc:
+    with pytest.raises(HTTPException, match="driving and train journeys") as exc:
         main.plan_journey(_request("POST"), main.JourneyPlanIn(
             origin_name="HNK", destination_name="BHM", mode="transit",
         ))

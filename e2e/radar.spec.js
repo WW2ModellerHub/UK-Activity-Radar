@@ -1112,6 +1112,41 @@ test('driving planner resolves places and renders a traffic-aware car route', as
   await expect(page.locator('#map')).not.toHaveAttribute('data-journey-route-points');
 });
 
+test('train planner finds journeys with changes, platforms and live delays', async ({ page }) => {
+  let sent = null;
+  await page.route('**/api/journeys/plan', async route => {
+    sent = JSON.parse(route.request().postData() || '{}');
+    await route.fulfill({ json: { status:'ok', provider:'Network Rail timetable', journeys:[
+      { type:'1 change', changes:1, departs:'2026-12-01T10:00:00+00:00', arrives:'2026-12-01T10:55:00+00:00', duration_minutes:55,
+        walk_to_station_minutes:0, walk_from_station_minutes:6, legs:[
+        { headcode:'1N10', operator:'East Midlands Railway', origin:'Leicester', destination:'Nuneaton', from_crs:'LEI', to_crs:'NUN',
+          departs:'2026-12-01T10:00:00+00:00', arrives:'2026-12-01T10:30:00+00:00', platform:'4', towards:'Birmingham New Street', stops:3, running:true, delay_minutes:4 },
+        { headcode:'2C40', operator:'West Midlands Trains', origin:'Nuneaton', destination:'Coventry', from_crs:'NUN', to_crs:'COV',
+          departs:'2026-12-01T10:38:00+00:00', arrives:'2026-12-01T10:55:00+00:00', platform:'6', towards:'Coventry', stops:1 } ] },
+      { type:'Direct', changes:0, departs:'2026-12-01T10:15:00+00:00', arrives:'2026-12-01T11:00:00+00:00', duration_minutes:45,
+        walk_to_station_minutes:0, walk_from_station_minutes:0, legs:[
+        { headcode:'1C99', operator:'CrossCountry', origin:'Leicester', destination:'Coventry', from_crs:'LEI', to_crs:'COV',
+          departs:'2026-12-01T10:15:00+00:00', arrives:'2026-12-01T11:00:00+00:00', platform:'2', towards:'Bournemouth', stops:2, cancelled:true } ] } ] } });
+  });
+  await page.locator('#journey-planner').click();
+  await page.locator('[data-journey-mode="train"]').click();
+  await expect(page.locator('#journey-mode')).toHaveValue('train');
+  await expect(page.locator('#journey-dialog')).toContainText('TRAIN JOURNEYS');
+  await page.locator('#journey-origin').fill('Leicester');
+  await page.locator('#journey-destination').fill('Coventry');
+  await page.locator('#journey-submit').click();
+  const cards = page.locator('.rail-journey');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('1 change');
+  await expect(cards.first()).toContainText('Platform 4');
+  await expect(cards.first()).toContainText('Change at Nuneaton · 8 min');
+  await expect(cards.first()).toContainText('4 min late');
+  await expect(cards.first()).toContainText('Walk from Coventry');
+  await expect(cards.nth(1)).toContainText('Direct');
+  await expect(cards.nth(1)).toContainText('Cancelled');
+  expect(sent.mode).toBe('train');
+});
+
 test('Station Board opens a real fixture station and departure', async ({ page }) => {
   await page.locator('#station-boards').click();
   await expect(page.locator('#detail-title')).toContainText('Milton Keynes Central');

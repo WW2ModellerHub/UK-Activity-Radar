@@ -6988,7 +6988,53 @@
     return option?.leg && typeof option.leg==='object' ? [option.leg] : [];
   }
 
+  // Driving or train: the same From/To, a different planner.
+  const JOURNEY_MODE_TEXT={
+    car:{kicker:'DRIVING ROUTES',title:'Where do you want to drive?',submit:'Find driving route',empty:'Choose two places to compare traffic-aware driving routes.'},
+    train:{kicker:'TRAIN JOURNEYS',title:'Where are you going by train?',submit:'Find trains',empty:'Choose two stations, towns or postcodes. Journeys with changes are included.'},
+  };
+  function setJourneyMode(mode){
+    const value=JOURNEY_MODE_TEXT[mode]?mode:'car', text=JOURNEY_MODE_TEXT[value];
+    if($('journey-mode'))$('journey-mode').value=value;
+    document.querySelectorAll('[data-journey-mode]').forEach(button=>{
+      const on=button.dataset.journeyMode===value;button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));
+    });
+    if($('journey-kicker'))$('journey-kicker').textContent=text.kicker;
+    if($('journey-title'))$('journey-title').textContent=text.title;
+    const label=$('journey-submit')?.querySelector('span');if(label)label.textContent=text.submit;
+    const empty=$('journey-results')?.querySelector('.journey-empty span');if(empty)empty.textContent=text.empty;
+  }
+  document.querySelectorAll('[data-journey-mode]').forEach(button=>button.addEventListener('click',()=>setJourneyMode(button.dataset.journeyMode)));
+
+  function railLegLive(leg){
+    if(leg?.cancelled)return '<em class="journey-live is-bad">Cancelled</em>';
+    const late=Number(leg?.delay_minutes);
+    if(Number.isFinite(late)&&late>=2)return `<em class="journey-live is-late">${late} min late</em>`;
+    if(leg?.running)return '<em class="journey-live is-good">On time</em>';
+    return '';
+  }
+
   function renderRailJourney(option,index) {
+    if(Array.isArray(option?.legs)&&option.legs.some(leg=>leg?.from_crs)){
+      // Our own planner: each train with its platform, where it is heading and any delay now.
+      const depart=providerClock(option.departs), arrive=providerClock(option.arrives);
+      const changes=Number(option.changes)||0;
+      const head=`${depart} → ${arrive}`;
+      const summary=[durationText(null,option.duration_minutes),changes?`${changes} change${changes>1?'s':''}`:'Direct'].filter(Boolean).join(' · ');
+      const walkIn=Number(option.walk_to_station_minutes)||0, walkOut=Number(option.walk_from_station_minutes)||0;
+      const steps=[];
+      if(walkIn>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk to ${esc(option.legs[0].origin)}</strong><span>About ${walkIn} min</span></div><b></b></li>`);
+      option.legs.forEach((leg,i)=>{
+        if(i>0){
+          const wait=Math.round((Date.parse(leg.departs)-Date.parse(option.legs[i-1].arrives))/60000);
+          steps.push(`<li class="journey-change"><span>Change at ${esc(leg.origin)}${Number.isFinite(wait)?` · ${wait} min`:''}</span></li>`);
+        }
+        const what=[leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
+        steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span></div><b>${railLegLive(leg)}</b></li>`);
+      });
+      if(walkOut>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk from ${esc(option.legs[option.legs.length-1].destination)}</strong><span>About ${walkOut} min</span></div><b></b></li>`);
+      return `<article class="journey-option rail-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span></div></div><ol class="journey-legs">${steps.join('')}</ol></article>`;
+    }
     const depart=providerClock(option?.departs || option?.departure || option?.depart_at);
     const arrive=providerClock(option?.arrives || option?.arrival || option?.arrive_at);
     const duration=durationText(null,option?.duration_minutes);
@@ -7016,7 +7062,8 @@
     const results=itineraries.length ? itineraries.slice(0,3).map(renderOtpItinerary).join('') : railJourneys.slice(0,3).map(renderRailJourney).join('');
     const samePlace=(row)=>row && String(row.query||'').trim().toLocaleLowerCase('en-GB')===String(row.name||'').trim().toLocaleLowerCase('en-GB');
     const resolved=[resolvedOrigin&&!samePlace(resolvedOrigin)?`${resolvedOrigin.query} → ${resolvedOrigin.name}`:null,resolvedDestination&&!samePlace(resolvedDestination)?`${resolvedDestination.query} → ${resolvedDestination.name}`:null].filter(Boolean);
-    const resolution=resolved.length?`<p class="journey-resolution">Using ${esc(resolved.join(' • '))}</p>`:'';
+    // Train journeys name their stations in each step: the map look-up is not shown.
+    const resolution=resolved.length&&!railJourneys.length?`<p class="journey-resolution">Using ${esc(resolved.join(' • '))}</p>`:'';
     const errors=(Array.isArray(payload?.routing_errors)?payload.routing_errors:[]).map(row=>row?.description).filter(Boolean);
     if(!results){
       lastJourneyPayload=null;
@@ -7073,19 +7120,19 @@
     event.preventDefault();
     const originName=$('journey-origin')?.value.trim() || '';
     const destinationName=$('journey-destination')?.value.trim() || '';
-    const mode='car';
+    const mode=$('journey-mode')?.value==='train'?'train':'car';
     const box=$('journey-results'), submit=$('journey-submit');
     if(originName.length<2 || destinationName.length<2)return;
     try { localStorage.setItem(JOURNEY_KEY,JSON.stringify({origin:originName,destination:destinationName,mode})); } catch {}
     submit.disabled=true;
     const submitLabel=submit.querySelector('span'); if(submitLabel)submitLabel.textContent='Finding…';
-    box.innerHTML='<div class="journey-loading"><i></i><strong>Finding routes…</strong></div>';
+    box.innerHTML=`<div class="journey-loading"><i></i><strong>${mode==='train'?'Finding trains…':'Finding routes…'}</strong></div>`;
     try {
       const [origin,destination]=await Promise.all([
         resolveJourneyPlace(originName).catch(()=>null),
         resolveJourneyPlace(destinationName).catch(()=>null),
       ]);
-      if(!origin || !destination) throw new Error('Both places must resolve to map locations for driving. Try a town, postcode or street name.');
+      if(mode==='car'&&(!origin || !destination)) throw new Error('Both places must resolve to map locations for driving. Try a town, postcode or street name.');
       const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(journeyErrorText(payload,'Journey planning is unavailable right now.'));
@@ -7094,13 +7141,14 @@
     } catch(error) {
       box.innerHTML=`<div class="journey-unavailable"><strong>Could not plan this journey</strong><span>${esc(error?.message || 'Journey planning is unavailable right now.')}</span></div>`;
     } finally {
-      submit.disabled=false; if(submitLabel)submitLabel.textContent='Find driving route';
+      submit.disabled=false; if(submitLabel)submitLabel.textContent=(JOURNEY_MODE_TEXT[mode]||JOURNEY_MODE_TEXT.car).submit;
     }
   }
 
   function openJourneyPlanner() {
     if(!requirePlus('journey_planner','Journey planning is included with Radar+.'))return;
     const dialog=$('journey-dialog'); if(!dialog)return;
+    setJourneyMode(rememberedJourney()?.mode||$('journey-mode')?.value||'car');
     if(typeof dialog.showModal==='function')dialog.showModal(); else dialog.setAttribute('open','');
     if(!window.matchMedia('(max-width: 760px)').matches)setTimeout(()=>$('journey-origin')?.focus(),30);
     trackProduct('journey_planner_opened','journey');
