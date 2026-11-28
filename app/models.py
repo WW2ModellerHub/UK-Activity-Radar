@@ -120,6 +120,7 @@ class Vehicle(BaseModel):
     # built from mapped railway timing points when they are available, allowing
     # the browser to animate between sparse TRUST reports without drawing a
     # single chord across towns or fields.
+    via: str | None = None             # a bus's "via" place, from its route name
     reported_lat: float | None = None
     reported_lon: float | None = None
     next_lat: float | None = None

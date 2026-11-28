@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 import sqlite3
 import time
 import threading
@@ -76,6 +77,13 @@ def region_for(lat: float, lon: float) -> str:
     if lon <= -1.45:
         return "south_west"
     return "south_east"
+
+
+def route_via(long_name: str | None) -> str | None:
+    """'Leicester - Lutterworth via Blaby, Whetstone' -> 'Blaby'."""
+    found = re.search(r"\bvia\s+([^,;/()\-–]+)", str(long_name or ""), re.I)
+    via = found.group(1).strip() if found else ""
+    return via[:40] or None
 
 
 def stop_with_town(stop: str | None, town: str | None) -> str | None:
@@ -193,6 +201,7 @@ class BusTimetableService:
         self._indexing: set[str] = set()
         self._progress: dict[str, str] = {}
         self._journey_cache: dict[tuple[str, str, str, str], tuple[float, dict]] = {}
+        self._labels: dict[tuple, dict | None] = {}
         # Upgrade previously downloaded regional databases without making the
         # first user click pay the CREATE INDEX cost. Fresh downloads already
         # receive these indexes inside _index_zip.
@@ -483,6 +492,47 @@ class BusTimetableService:
             "note":"Published stop times from the official BODS regional GTFS timetable. Live BODS vehicle positions are matched by GTFS trip ID where available."
                    + (" A newer regional timetable is refreshing in the background." if refreshing else ""),
         }
+
+    def trip_label(self, vehicle) -> dict | None:
+        """Route number, destination and "via" for a live bus from its exact timetable trip.
+
+        GTFS-RT buses carry only ids (route "17345", trip "VJ..."): this gives
+        the map "4 · Leicester via Blaby". Cached per trip, including misses;
+        only regions already downloaded are read.
+        """
+        trip_id = str(getattr(vehicle, "journey_ref", None) or "").strip()
+        try:
+            region = region_for(float(vehicle.lat), float(vehicle.lon))
+        except (TypeError, ValueError, AttributeError):
+            return None
+        if not trip_id:
+            return None
+        key = ("label", region, trip_id)
+        cached = self._labels.get(key, False)
+        if cached is not False:
+            return cached
+        if not self.ready(region):
+            return None
+        label = None
+        try:
+            with sqlite3.connect(self._db(region), timeout=5) as con:
+                row = con.execute(
+                    """SELECT r.short_name, r.long_name, t.headsign, a.name FROM trips t
+                       LEFT JOIN routes r ON r.route_id=t.route_id LEFT JOIN agencies a ON a.agency_id=r.agency_id
+                       WHERE t.trip_id=? LIMIT 1""", (trip_id,)).fetchone()
+                if row is not None:
+                    last = con.execute(
+                        """SELECT s.name FROM stop_times st JOIN stops s ON s.stop_id=st.stop_id
+                           WHERE st.trip_id=? ORDER BY st.stop_sequence DESC LIMIT 1""", (trip_id,)).fetchone()
+                    label = {"route": (row[0] or "").strip() or None,
+                             "destination": (row[2] or "").strip() or (last[0] if last else None),
+                             "via": route_via(row[1]), "operator": (row[3] or "").strip() or None}
+        except sqlite3.Error:
+            return None
+        if len(self._labels) > 60000:
+            self._labels.clear()
+        self._labels[key] = label
+        return label
 
     def trip_ends(self, vehicle) -> dict | None:
         """Where a live bus's journey starts and finishes, from its exact timetable trip.

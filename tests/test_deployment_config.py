@@ -221,8 +221,8 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
     assert "/static/app.css?v=16421" in index
-    assert "/static/map-markers.css?v=16393" in index
-    assert "/static/app.js?v=16421" in index
+    assert "/static/map-markers.css?v=16422" in index
+    assert "/static/app.js?v=16422" in index
     assert "/static/motion-engine.js?v=16410" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16406" in index
@@ -235,11 +235,11 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
         assert not (ROOT / "app" / "static" / retired).exists()
     assert "NETWORK_FIRST_ASSETS" not in worker
     assert "/static/app.css?v=16421" in worker
-    assert "/static/map-markers.css?v=16393" in worker
-    assert "/static/app.js?v=16421" in worker
+    assert "/static/map-markers.css?v=16422" in worker
+    assert "/static/app.js?v=16422" in worker
     assert "/static/motion-engine.js?v=16410" in worker
     assert "/static/live-object-renderer.js?v=16406" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r198" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r199" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():
@@ -273,9 +273,10 @@ def test_map_provider_configuration_cannot_pin_the_old_fallback_in_cache():
     assert "mapNode.dataset.mapProvider='loading'" in app_js
     assert '"Cache-Control": "no-store"' in map_route
     assert '"base_map_provider": "Mapbox" if settings.mapbox_public_token' in main
-    # One pale base map (Mapbox Light), the same with or without trains.
+    # A pale base map (Mapbox Light), the same with or without trains; only
+    # buses get Mapbox Streets (road names), under the same commercial licence.
     assert "mapbox/light-v11" in map_route
-    assert "streets-v12" not in map_route
+    assert map_route.count("streets-v12") == 1 and '"bus_tile_url": (' in map_route
     assert '"rail_tile_url": None' in map_route
 
 

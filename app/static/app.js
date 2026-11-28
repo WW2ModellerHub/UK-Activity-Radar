@@ -100,6 +100,9 @@
     tileSets.rail=config?.configured&&config?.rail_tile_url
       ? baseTileLayer({...config,tile_url:config.rail_tile_url})
       : null;
+    tileSets.bus=config?.configured&&config?.bus_tile_url
+      ? baseTileLayer({...config,tile_url:config.bus_tile_url})
+      : null;
     mapNode.dataset.mapProvider=config?.configured?'mapbox':'tomtom-fallback';
     syncBaseMap();
     liveRendererAllowed=config?.live_object_renderer!==false;
@@ -139,13 +142,22 @@
       || enabledActivityTypes.has('train');
   }
 
+  // Looking at buses (a bus open, bus stops shown, or buses on without trains):
+  // a street map with road names. Everything else keeps the pale map.
+  function busMapContextActive() {
+    const selected=selectedId ? activityById(selectedId) : null;
+    if(selected)return selected.type==='bus';
+    return placeMode==='bus' || selectedType==='bus'
+      || (enabledActivityTypes.has('bus')&&!enabledActivityTypes.has('train')&&!enabledActivityTypes.has('aircraft'));
+  }
   function syncBaseMap() {
-    const wantsRail=railMapContextActive();
-    const nextKey=wantsRail&&tileSets.rail?'rail':'standard';
+    const wantsBus=busMapContextActive();
+    const wantsRail=!wantsBus&&railMapContextActive();
+    const nextKey=wantsBus&&tileSets.bus?'bus':wantsRail&&tileSets.rail?'rail':'standard';
     const next=tileSets[nextKey];
     const mapNode=document.getElementById('map');
     if(mapNode){
-      mapNode.dataset.mapContext=wantsRail?'rail':'standard';
+      mapNode.dataset.mapContext=wantsBus?'bus':wantsRail?'rail':'standard';
       mapNode.dataset.baseStyle=nextKey;
     }
     if(!next||currentBase===next)return;
@@ -2263,8 +2275,10 @@
     // Buses carry their route number, and once zoomed in to street level
     // where they are going, so the right bus is found without tapping each.
     const busRoute=type==='bus'?String(v.route||String(v.name||'').replace(/^Bus\s+/i,'')).trim().slice(0,5):'';
-    const busWhere=type==='bus'&&v.destination?humanTransitLabel(String(v.destination)).replace(/\s+(?:Stand|Stop|Bay)\s*[A-Z0-9]{0,3}$/i,'').replace(/\s+(?:Bus|Coach)\s+Station$/i,'').slice(0,22):'';
-    const busTag=busRoute?`<b class="bus-route-tag">${esc(busRoute)}${busWhere?`<small class="bus-destination"> · ${esc(busWhere)}</small>`:''}</b>`:'';
+    const busWhere=type==='bus'&&v.destination?humanTransitLabel(String(v.destination)).replace(/\s+(?:Stand|Stop|Bay)\s*[A-Z0-9]{0,3}$/i,'').replace(/\s+(?:Bus|Coach)\s+Station$/i,'').slice(0,24):'';
+    const busVia=type==='bus'&&busWhere&&v.via?humanTransitLabel(String(v.via)).slice(0,20):'';
+    // Under the icon: the route number, then where it is going and which way ("Leicester via Blaby").
+    const busTag=busRoute?`<b class="bus-route-tag">${esc(busRoute)}${busWhere?`<small class="bus-destination">${esc(busWhere)}${busVia?` <i>via ${esc(busVia)}</i>`:''}</small>`:''}</b>`:'';
     const trainWhere=type==='train'&&v.destination?humanTransitLabel(String(v.destination)).slice(0,28):'';
     const trainTag=trainWhere?`<b class="train-destination-tag" title="to ${esc(humanTransitLabel(String(v.destination)))}"><small>to</small> ${esc(trainWhere)}</b>`:'';
     const trainService=String(v.headcode||String(v.name||'').match(/\b[0-9][A-Z][0-9]{2}\b/i)?.[0]||coincidentSlot+1).toUpperCase();
@@ -2782,6 +2796,7 @@
   }
 
   async function selectPlace(id, pan) {
+    dropKeptBusRoute();
     const p=places.find(x=>x.id===id) || placeBoardCache.get(id)?.place; if(!p)return;
     clearPlaceBoard();
     selectedPlaceId=id; selectedId=null; trackedActivityId=null; selectedDetailSignature=''; sendWatching(null); clearPlaceLink(); clearOperatorIdentity(); clearActivityIntelligence();
@@ -4161,8 +4176,13 @@
     $('map')?.setAttribute('data-bus-route-geometry',shape.length>=2?'gtfs-shape':'stop-fallback');
   }
 
-  function clearActivityIntelligence() {
-    clearBusRoute();
+  // Closing a bus's panel leaves its route on the map (to look at it full
+  // screen); it goes when something else is opened or the map is tapped.
+  let keptBusRoute=false;
+  function dropKeptBusRoute(){ if(!keptBusRoute)return; keptBusRoute=false; $('map')?.removeAttribute('data-bus-route-kept'); clearBusRoute(); }
+  function clearActivityIntelligence(keepRoute=false) {
+    if(keepRoute&&busRouteLayer){keptBusRoute=true;$('map')?.setAttribute('data-bus-route-kept','1');}
+    else{keptBusRoute=false;$('map')?.removeAttribute('data-bus-route-kept');clearBusRoute();}
     clearTimeout(intelligenceRefreshTimer);
     intelligenceRefreshTimer=null;
     intelligenceController?.abort();
@@ -4983,6 +5003,7 @@
   }
 
   async function loadActivityIntelligence(a, force=false) {
+    if(!force)dropKeptBusRoute();
     if (!a || !['train','bus'].includes(a.type)) { clearActivityIntelligence(); return; }
     if (!force && intelligenceLoadedFor === a.id) return;
     clearTimeout(intelligenceRefreshTimer);
@@ -7066,6 +7087,8 @@
   map.on('click', e => {
     const liveId=liveObjectRenderer?.featureAt(e.containerPoint);
     if(liveId){selectActivity(liveId,true);return;}
+    // A bus route kept after its panel closed goes with the next tap on the map.
+    if(!selectedId&&!selectedPlaceId&&keptBusRoute)dropKeptBusRoute();
     if(enabledActivityTypes.has('train')&&railLines.drawn.size){
       lookupRailLine(e.latlng).then(found=>{ if(found&&isPhoneLayout?.())setWorkspaceCollapsed(true); });
     }
@@ -7091,7 +7114,7 @@
     mapSettledTimer=setTimeout(()=>{
       queueViewport();
       map.getContainer().classList.toggle('show-station-labels',map.getZoom()>=12);
-      map.getContainer().classList.toggle('show-bus-destinations',map.getZoom()>=15);
+      map.getContainer().classList.toggle('show-bus-destinations',map.getZoom()>=13);
       map.getContainer().classList.toggle('show-train-destinations',map.getZoom()>=14);
       map.getContainer().classList.toggle('show-aircraft-data',map.getZoom()>=7);
       if(enabledActivityTypes.has('train'))updateRailLines();
@@ -7199,12 +7222,13 @@
     $('detail-panel')?.classList.remove('show-technical');
     const tt=$('detail-tech-toggle'); if(tt)tt.textContent='More details';
     const closingTransientStop=selectedPlaceId&&selectedPlaceId===transientNearestBusPlaceId;
+    const closingBus=activityById(selectedId)?.type==='bus';
     selectedId=null; selectedPlaceId=null; returnPlaceId=null; detailBackButton.classList.add('hidden');
     syncDetailRouteControl(null);
     trackedActivityId=null; selectedDetailSignature='';
     if(closingTransientStop)clearTransientLocationModes();
     if(focusMarker){map.removeLayer(focusMarker);focusMarker=null;}
-    clearSelectedTrail(); clearPhoto(); clearOperatorIdentity(); clearPlaceLink(); clearActivityIntelligence(); clearDiscoveryDetail();
+    clearSelectedTrail(); clearPhoto(); clearOperatorIdentity(); clearPlaceLink(); clearActivityIntelligence(closingBus); clearDiscoveryDetail();
     if(!railView.delaysOn)clearRailHighlight();
     $('map')?.removeAttribute('data-rail-line-view');
     const insight=$('detail-insight'); if(insight){insight.classList.add('hidden');insight.innerHTML='';}
