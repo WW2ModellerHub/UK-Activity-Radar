@@ -1,0 +1,82 @@
+"""Bus journeys, and bus + train + walking together, from our own planner."""
+import sqlite3
+from datetime import datetime
+
+from app.bus_timetable import BusTimetableService
+from app.rail_planner import RailPlanner
+from app.timeutils import london_tz
+from app.transit_planner import TransitPlanner
+from tests.test_rail_planner import TRAINS, _Store
+
+WHEN = datetime(2026, 12, 1, 9, 50, tzinfo=london_tz())    # a Tuesday
+
+
+class _State:
+    def set_source(self, _source):
+        pass
+
+
+def _buses(tmp_path):
+    service = BusTimetableService(tmp_path, _State())
+    service.ensure_region = lambda region: None        # no downloads in tests
+    with sqlite3.connect(service._db("east_midlands")) as con:
+        con.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT);
+            CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
+            CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            CREATE INDEX idx_stop_times_stop ON stop_times(stop_id);
+            CREATE INDEX idx_stops_latlon ON stops(lat,lon);
+            INSERT INTO agencies VALUES('a','Arriva Midlands');
+            INSERT INTO routes VALUES('r7','a','7',''); INSERT INTO routes VALUES('r8','a','8',''); INSERT INTO routes VALUES('r9','a','9','');
+            INSERT INTO calendar VALUES('daily',1,1,1,1,1,1,1,'20200101','20991231');
+            INSERT INTO stops VALUES('A','','Castle Street',52.5400,-1.3750);
+            INSERT INTO stops VALUES('B','','Market Place',52.5450,-1.3600);
+            INSERT INTO stops VALUES('C','','Market Place (opposite)',52.5458,-1.3612);
+            INSERT INTO stops VALUES('D','','Station Road',52.5368,-1.3712);
+            INSERT INTO stops VALUES('E','','Earl Shilton Square',52.5770,-1.3060);
+            INSERT INTO trips VALUES('t7','r7','daily','Market Place','0');
+            INSERT INTO trips VALUES('t8','r8','daily','Earl Shilton','0');
+            INSERT INTO trips VALUES('t9','r9','daily','Railway Station','0');
+            INSERT INTO stops VALUES('F','','Barwell Road',52.5650,-1.4050);
+            INSERT INTO stop_times VALUES('A','t7','10:00:00','10:00:00',1); INSERT INTO stop_times VALUES('B','t7','10:08:00','10:08:00',2);
+            INSERT INTO stop_times VALUES('C','t8','10:15:00','10:15:00',1); INSERT INTO stop_times VALUES('E','t8','10:40:00','10:40:00',2);
+            INSERT INTO stop_times VALUES('F','t9','10:02:00','10:02:00',1); INSERT INTO stop_times VALUES('D','t9','10:12:00','10:12:00',2);
+        """)
+    return service
+
+
+def test_a_bus_journey_changes_buses_with_a_walk_across_the_road(tmp_path):
+    planner = TransitPlanner(None, _buses(tmp_path))
+    result = planner.plan((52.5402, -1.3752), (52.5772, -1.3062), WHEN, modes=frozenset({"bus"}))
+    journey = result["journeys"][0]
+    assert journey["type"] == "Bus" and journey["changes"] == 1
+    rides = [leg for leg in journey["legs"] if leg["mode"] == "bus"]
+    assert [(leg["route"], leg["from"], leg["to"]) for leg in rides] == [
+        ("7", "Castle Street", "Market Place"), ("8", "Market Place (opposite)", "Earl Shilton Square")]
+    walks = [leg for leg in journey["legs"] if leg["mode"] == "walk"]
+    assert any(leg.get("from") == "Market Place" and leg["to"] == "Market Place (opposite)" for leg in walks)
+    assert rides[0]["operator"] == "Arriva Midlands" and rides[1]["towards"] == "Earl Shilton"
+    assert journey["arrives"].endswith("10:40:00+00:00")
+
+
+def test_bus_to_the_station_then_the_train(tmp_path):
+    rail = RailPlanner(_Store(tmp_path, TRAINS))
+    planner = TransitPlanner(rail, _buses(tmp_path))
+    result = planner.plan((52.5652, -1.4052), (52.4785, -1.8985), WHEN)      # 3.5 km out, to Birmingham New Street
+    modes = [[leg["mode"] for leg in j["legs"]] for j in result["journeys"]]
+    combined = next(j for j in result["journeys"] if j["type"] == "Bus + Train")
+    rides = [leg for leg in combined["legs"] if leg["mode"] != "walk"]
+    assert [(leg["mode"], leg.get("route") or leg.get("headcode")) for leg in rides] == [("bus", "9"), ("train", "1N10")]
+    assert rides[0]["from"] == "Barwell Road" and rides[0]["to"] == "Station Road"
+    assert rides[1]["from"] == "Hinckley" and rides[1]["to"] == "Birmingham New Street"
+    assert any("walk" in m for m in modes)
+
+
+def test_too_far_for_buses_alone_says_so(tmp_path):
+    planner = TransitPlanner(None, _buses(tmp_path))
+    result = planner.plan((52.54, -1.37), (51.50, -0.12), WHEN, modes=frozenset({"bus"}))
+    assert result["journeys"] == [] and "Bus + train" in result["message"]

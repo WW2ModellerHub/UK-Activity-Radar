@@ -2969,7 +2969,7 @@ def journey_status():
         "provider": "TomTom Routing",
         "configured": road_journey_planner.configured,
         "available": road_journey_planner.configured,
-        "modes": ["car", "train"],
+        "modes": ["car", "train", "bus", "transit"],
         "message": "Traffic-aware driving routes are available" if road_journey_planner.configured else "Driving routes are not configured",
     }
 
@@ -2982,8 +2982,10 @@ def plan_journey(request: Request, plan: JourneyPlanIn):
     mode = str(plan.mode or "car").strip().casefold()
     if mode == "train":
         return _plan_train_journey(plan)
+    if mode in {"bus", "transit"}:
+        return _plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"}))
     if mode != "car":
-        raise HTTPException(status_code=400, detail="The journey planner supports driving and train journeys")
+        raise HTTPException(status_code=400, detail="The journey planner supports driving, train, bus and bus + train journeys")
     coordinates = (
         plan.origin_lat, plan.origin_lon,
         plan.destination_lat, plan.destination_lon,
@@ -3036,6 +3038,19 @@ def _journey_time(plan: JourneyPlanIn) -> datetime | None:
     except ValueError:
         return None
     return when if when.tzinfo else when.replace(tzinfo=london_tz())
+
+
+def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
+    """Buses, or buses, trains and walking together (our own planner)."""
+    from .transit_planner import TransitPlanner
+    coordinates = (plan.origin_lat, plan.origin_lon, plan.destination_lat, plan.destination_lon)
+    if any(value is None for value in coordinates):
+        return {"status": "no_route", "journeys": [], "message": "Both places must be found on the map. Try a town, postcode or street."}
+    planner = TransitPlanner(rail_planner, getattr(smart_places, "bus_timetables", None) if smart_places is not None else None)
+    result = planner.plan((float(plan.origin_lat), float(plan.origin_lon)),
+                          (float(plan.destination_lat), float(plan.destination_lon)), _journey_time(plan), modes)
+    result["provider"] = "BODS bus timetables" + (" and Network Rail timetable" if "train" in modes else "")
+    return result
 
 
 def _plan_train_journey(plan: JourneyPlanIn) -> dict:

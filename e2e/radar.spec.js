@@ -1193,6 +1193,36 @@ test('train planner finds journeys with changes, platforms and live delays', asy
   await expect(page.locator('.journey-result-head')).toContainText('Leaving Tomorrow 07:45');
 });
 
+test('bus + train journeys show walks, buses and trains door to door', async ({ page }) => {
+  let sent = null;
+  await page.route('**/api/journeys/plan', async route => {
+    sent = JSON.parse(route.request().postData() || '{}');
+    await route.fulfill({ json: { status:'ok', journeys:[
+      { type:'Bus + Train', changes:1, departs:'2026-12-01T09:57:00+00:00', arrives:'2026-12-01T11:05:00+00:00', duration_minutes:68, legs:[
+        { mode:'walk', minutes:5, to:'Barwell Road' },
+        { mode:'bus', route:'9', operator:'Arriva Midlands', towards:'Railway Station', from:'Barwell Road', to:'Station Road',
+          departs:'2026-12-01T10:02:00+00:00', arrives:'2026-12-01T10:12:00+00:00' },
+        { mode:'walk', minutes:2, from:'Station Road', to:'Hinckley' },
+        { mode:'train', headcode:'1N10', operator:'East Midlands Railway', towards:'Birmingham New Street', from:'Hinckley', to:'Birmingham New Street',
+          departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T11:05:00+00:00', platform:'1', running:true } ] } ] } });
+  });
+  await page.locator('#journey-planner').click();
+  await page.locator('[data-journey-mode="transit"]').click();
+  await expect(page.locator('#journey-dialog')).toContainText('BUS + TRAIN');
+  await page.locator('#journey-origin').fill('Barwell');
+  await page.locator('#journey-destination').fill('Birmingham');
+  await page.locator('#journey-submit').click();
+  const card = page.locator('.transit-journey').first();
+  await expect(card).toContainText('Bus + Train · 1 change');
+  await expect(card.locator('.journey-chip.is-bus')).toContainText('9');
+  await expect(card.locator('.journey-chip.is-train')).toContainText('Train');
+  await expect(card).toContainText('Walk 2 min');
+  await expect(card).toContainText('from Station Road to Hinckley');
+  await expect(card).toContainText('Get off at Birmingham New Street');
+  await expect(card).toContainText('Platform 1');
+  expect(sent.mode).toBe('transit');
+});
+
 test('Station Board opens a real fixture station and departure', async ({ page }) => {
   await page.locator('#station-boards').click();
   await expect(page.locator('#detail-title')).toContainText('Milton Keynes Central');

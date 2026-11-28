@@ -1614,7 +1614,10 @@ body:has(.detail-sidebar:not(.is-empty):not(.route-view)) .directions-fab { disp
 }
 
 /* Planner: when to leave. */
-.journey-when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
+.journey-when { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; margin: 2px 0 10px; }
+.journey-when select { flex: 1 1 auto; width: auto !important; min-width: 0; }
+.journey-when input { flex: 0 0 104px; width: 104px !important; min-width: 0; }
+.journey-when .journey-now { flex: none; }
 .journey-when > span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .journey-when select, .journey-when input { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, #fff); color: var(--text); font: inherit; font-size: 15px; }
 .journey-when input { width: 110px; }
@@ -1652,3 +1655,13 @@ body.journey-route-focus .empty-map-hint { display: none; }
   /* The live dot only appears when something is wrong (starting or reconnecting). */
   body[data-live-state="live"] #mode-pill { display: none !important; }
 }
+
+/* Bus + train journeys: what you ride, at a glance. */
+.journey-mode-switch { flex-wrap: wrap; }
+.journey-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.journey-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+.journey-chip .ico, .journey-chip svg { width: 14px; height: 14px; }
+.journey-chip.is-bus { background: #e7f5ee; color: #12623f; }
+.journey-chip.is-train { background: #e6effb; color: #0b4fa3; }
+.journey-chip-sep { color: var(--muted); font-style: normal; }
+.journey-leg.is-walk strong { font-weight: 600; }
