@@ -96,3 +96,32 @@ def test_a_journey_can_be_planned_for_another_day(tmp_path):
     planner = _planner(tmp_path)
     journey = planner.plan({"LEI": 0}, {"COV": 0}, datetime(2026, 12, 5, 9, 55, tzinfo=london_tz()))["journeys"][0]
     assert journey["departs"].startswith("2026-12-05T10:00") and journey["type"] == "1 change"
+
+
+def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_path):
+    """Same choice as effective_rows: a cancellation removes a train; an overlay replaces its times."""
+    from app.schedule_store import ScheduleStore
+    store = ScheduleStore(tmp_path / "schedule.sqlite")
+    day = date(2026, 12, 1)
+
+    def calls(dep, arr):
+        return json.dumps([{"tiploc_code": "LESTER", "public_departure": dep, "scheduled_departure": dep},
+                           {"tiploc_code": "NUNEATN", "public_arrival": arr, "scheduled_arrival": arr}])
+    with store._connect() as conn:
+        for tiploc, crs, name, lat, lon in (("LESTER", "LEI", "LEICESTER", 52.631, -1.125), ("NUNEATN", "NUN", "NUNEATON", 52.526, -1.464)):
+            conn.execute("INSERT INTO tiplocs(tiploc,stanox,crs,description,lat,lon) VALUES(?,?,?,?,?,?)", (tiploc, "", crs, name, lat, lon))
+        rows = [
+            ("P1", "2026-01-01", "2026-12-31", "1111111", "P", "1A01", calls("1000", "1030")),
+            ("P1", "2026-12-01", "2026-12-01", "1111111", "O", "1A01", calls("1005", "1040")),   # today's overlay
+            ("P2", "2026-01-01", "2026-12-31", "1111111", "P", "1A02", calls("1100", "1130")),
+            ("P2", "2026-12-01", "2026-12-01", "1111111", "C", "1A02", None),                    # cancelled today
+            ("P3", "2026-01-01", "2026-12-31", "0000011", "P", "1A03", calls("1200", "1230")),   # weekends only
+        ]
+        for uid, start, end, days, stp, headcode, locations in rows:
+            conn.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,
+                            train_category,locations_json) VALUES(?,?,?,?,?,?,?,?,?)""",
+                         (uid, start, end, days, stp, "EM", headcode, "OO", locations))
+    planner = RailPlanner(store)
+    journeys = planner.plan({"LEI": 0}, {"NUN": 0}, datetime(2026, 12, 1, 9, 0, tzinfo=london_tz()))["journeys"]
+    today = [j for j in journeys if j["departs"].startswith("2026-12-01")]
+    assert [(j["legs"][0]["headcode"], j["departs"][11:16]) for j in today] == [("1A01", "10:05")]
