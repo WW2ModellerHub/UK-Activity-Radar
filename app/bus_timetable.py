@@ -202,6 +202,7 @@ class BusTimetableService:
         self._progress: dict[str, str] = {}
         self._journey_cache: dict[tuple[str, str, str, str], tuple[float, dict]] = {}
         self._labels: dict[tuple, dict | None] = {}
+        self._stop_names: dict[str, dict[str, list[tuple[float, float, str]]]] = {}
         # Upgrade previously downloaded regional databases without making the
         # first user click pay the CREATE INDEX cost. Fresh downloads already
         # receive these indexes inside _index_zip.
@@ -534,6 +535,23 @@ class BusTimetableService:
         self._labels[key] = label
         return label
 
+    def _stop_index(self, region: str) -> dict[str, list[tuple[float, float, str]]]:
+        """Every stop in a region by its name in letters and digits only."""
+        index = self._stop_names.get(region)
+        if index is not None:
+            return index
+        index = {}
+        try:
+            with sqlite3.connect(self._db(region), timeout=10) as con:
+                for stop_id, name, lat, lon in con.execute("SELECT stop_id, name, lat, lon FROM stops WHERE lat IS NOT NULL"):
+                    key = re.sub(r"[^a-z0-9]", "", str(name or "").casefold())
+                    if key:
+                        index.setdefault(key, []).append((float(lat), float(lon), str(stop_id)))
+        except sqlite3.Error:
+            return {}
+        self._stop_names[region] = index
+        return index
+
     def stop_position(self, vehicle, stop_name: str | None) -> tuple[float, float] | None:
         """Where a stop named in a live feed is, on that bus's route ("Bus Station" on route 7).
 
@@ -557,29 +575,31 @@ class BusTimetableService:
         regions = [r for r in regions if self.ready(r)]
         if not regions:
             return None
-        found = None
         # Feeds and timetables spell stops differently ("Co operative Store" and
-        # "Co-operative Store", "St Margarets"): compare letters and digits only.
+        # "Co-operative Store"): compare letters and digits only, from a per-
+        # region index of stop names (built once), nearest the bus within 40 km.
         wanted = re.sub(r"[^a-z0-9]", "", name.casefold())
-        squash = "LOWER(s.name)"
-        for ch in (" ", "-", "'", ".", ",", "&", "(", ")", "/"):
-            squash = f"REPLACE({squash}, '{ch.replace(chr(39), chr(39) * 2)}', '')"
         bus_lat, bus_lon = float(vehicle.lat), float(vehicle.lon)
+        found = None
         for where in regions:
+            index = self._stop_index(where)
+            places = index.get(wanted) or []
+            if not places and len(wanted) >= 6:
+                places = [p for key, rows in index.items() if key.startswith(wanted) for p in rows][:40]
+            near = sorted((p for p in places if _distance_km(bus_lat, bus_lon, p[0], p[1]) <= 40),
+                          key=lambda p: _distance_km(bus_lat, bus_lon, p[0], p[1]))[:6]
+            if not near:
+                continue
+            # The nearest one this route actually calls at (many towns have a "Bus Station").
             try:
                 with sqlite3.connect(self._db(where), timeout=5) as con:
-                    for test, value in ((f"{squash} = ?", wanted), (f"{squash} LIKE ?", f"{wanted}%")):
-                        if not wanted:
-                            break
-                        # The nearest such stop to the bus (route 7 runs in many towns).
-                        rows = con.execute(
-                            f"""SELECT DISTINCT s.lat, s.lon FROM routes r JOIN trips t ON t.route_id=r.route_id
-                                JOIN stop_times st ON st.trip_id=t.trip_id JOIN stops s ON s.stop_id=st.stop_id
-                                WHERE r.short_name IN (?, ?) AND {test} AND s.lat IS NOT NULL LIMIT 40""",
-                            (route, route.upper(), value)).fetchall()
-                        near = [(float(a), float(b)) for a, b in rows if _distance_km(bus_lat, bus_lon, float(a), float(b)) <= 60]
-                        if near:
-                            found = min(near, key=lambda p: _distance_km(bus_lat, bus_lon, p[0], p[1]))
+                    for lat, lon, stop_id in near:
+                        if con.execute(
+                                """SELECT 1 FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
+                                   JOIN routes r ON r.route_id=t.route_id
+                                   WHERE st.stop_id=? AND r.short_name IN (?, ?) LIMIT 1""",
+                                (stop_id, route, route.upper())).fetchone():
+                            found = (lat, lon)
                             break
             except sqlite3.Error:
                 continue
