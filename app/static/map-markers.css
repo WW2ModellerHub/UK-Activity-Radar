@@ -110,7 +110,7 @@ body[data-experience="cool"] .marker-cluster div{background:rgba(215,125,47,.72)
 .motorway-sign-card>em{display:block;margin-top:6px;color:#eef3f4;font-size:8px;font-style:normal;text-align:center}
 @media(max-width:560px){.leaflet-top.leaflet-left{left:auto;right:8px}.leaflet-top.leaflet-left .leaflet-control{margin-left:0;margin-right:0}}
 .train-published-route-outline,.train-published-route-guide,.train-live-leg-guide,.train-live-leg-progress{stroke-linecap: round; stroke-linejoin: round;}
-.train-published-route-guide{filter: drop-shadow(0 0 5px rgba(84, 215, 240, .94));}
+.train-published-route-guide{filter: drop-shadow(0 1px 2px rgba(7, 19, 27, .35));}
 .train-live-leg-guide{filter: drop-shadow(0 0 4px rgba(86, 214, 239, .92));}
 .train-live-leg-progress{filter: drop-shadow(0 0 5px rgba(255, 211, 78, .96));}
 .train-route-arrow{background: transparent; border: 0;}
@@ -118,10 +118,10 @@ body[data-experience="cool"] .marker-cluster div{background:rgba(215,125,47,.72)
   width: 24px;
   height: 24px;
   place-items: center;
-  border: 2px solid #f7fbff;
+  border: 2px solid #ffffff;
   border-radius: 50%;
-  background: #ffd34e;
-  color: #07131b;
+  background: #0b63ce;
+  color: #ffffff;
   box-shadow: 0 0 0 2px rgba(7, 19, 27, .86), 0 2px 8px rgba(0, 0, 0, .46);
   font-size: 13px;
   font-weight: 950;
@@ -202,3 +202,9 @@ body[data-experience="cool"] .marker-cluster div{background:rgba(215,125,47,.72)
 .show-aircraft-data .aerial-map-marker .ac-data:not(:empty){display:block}
 .aerial-map-marker.is-stale{opacity:.45}
 .aerial-map-marker.is-stale .ac-data::after{content:" · old";color:#667085;font-weight:600}
+
+/* A selected train's route: grey where it has been, bold blue where it is going. */
+.train-route-done{stroke-linecap: round; stroke-linejoin: round;}
+.train-route-stop-label{background:#fff; border:1px solid rgba(17,24,39,.16); border-radius:7px; padding:1px 6px; font:600 11px/15px Inter,system-ui,sans-serif; color:#111827; box-shadow:0 1px 3px rgba(0,0,0,.16);}
+.train-route-stop-label::before{display:none;}
+.train-route-stop-label.is-next{color:#0b63ce;}

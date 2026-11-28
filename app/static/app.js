@@ -4056,58 +4056,95 @@
     mapNode?.removeAttribute('data-selected-rail-route-arrows');
     mapNode?.removeAttribute('data-selected-rail-route-progress');
     mapNode?.removeAttribute('data-selected-rail-route-coverage');
+    mapNode?.removeAttribute('data-selected-rail-route-stops');
   }
 
+  // Where the train is now, as drawn: along its current leg, else its report.
+  function selectedTrainHere(a, now=Date.now()) {
+    const leg=trainEstimatePath(a);
+    if(leg.length>=2){const sample=pathSample(leg,trainEstimateFraction(a,now));if(sample)return [sample.lat,sample.lon];}
+    const lat=Number(a?.lat),lon=Number(a?.lon);
+    return Number.isFinite(lat)&&Number.isFinite(lon)?[lat,lon]:null;
+  }
+  // The closest point of the route to the train: [index of the segment, the point on it].
+  function splitRouteAt(points, here) {
+    if(!here||points.length<2)return null;
+    const scale=Math.cos(here[0]*Math.PI/180);
+    let best=null;
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i],b=points[i+1];
+      const ax=a[1]*scale,ay=a[0],bx=b[1]*scale,by=b[0],px=here[1]*scale,py=here[0];
+      const dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;
+      const t=len?Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/len)):0;
+      const cx=ax+dx*t,cy=ay+dy*t,d=(px-cx)**2+(py-cy)**2;
+      if(!best||d<best.d)best={d,index:i,point:[cy,cx/scale]};
+    }
+    return best;
+  }
   function updateSelectedTrainRouteProgress(a, now=Date.now()) {
-    if(!selectedTrainRoute||selectedTrainRoute.id!==a?.id||!selectedTrainRoute.progress||selectedTrainRoute.livePoints.length<2)return;
-    const fraction=trainEstimateFraction(a,now);
-    const sample=pathSample(selectedTrainRoute.livePoints,fraction);
-    if(!sample)return;
-    selectedTrainRoute.progress.setLatLngs(sample.progress);
+    const route=selectedTrainRoute;
+    if(!route||route.id!==a?.id)return;
+    const here=selectedTrainHere(a,now);
+    const split=splitRouteAt(route.points,here);
+    if(!split)return;
+    const key=`${split.index}|${split.point[0].toFixed(5)},${split.point[1].toFixed(5)}`;
+    if(route.splitKey===key)return;
+    route.splitKey=key;
+    // Been: grey, behind the train. Going: bold blue, ahead of it.
+    const done=[...route.points.slice(0,split.index+1),split.point];
+    const ahead=[split.point,...route.points.slice(split.index+1)];
+    route.done.setLatLngs(done.length>=2?done:[split.point,split.point]);
+    route.guide.setLatLngs(ahead.length>=2?ahead:[split.point,split.point]);
+    // One arrow a little ahead of the train shows which way it is going.
+    const aheadKm=pathSample(ahead,0)?.total||1;
+    const arrowAt=pathSample(ahead,Math.min(.5,Math.max(2.5,aheadKm*.12)/Math.max(.1,aheadKm)));
+    if(route.arrow&&arrowAt){
+      route.arrow.setLatLng([arrowAt.lat,arrowAt.lon]);
+      const span=route.arrow.getElement?.()?.querySelector('span');
+      if(span)span.style.transform=`rotate(${Math.round(arrowAt.bearing-90)}deg)`;
+    }
+    const walked=pathSample(done,1)?.total||0,total=pathSample(route.points,1)?.total||0;
     const mapNode=$('map');
-    if(mapNode)mapNode.dataset.selectedRailRouteProgress=String(Math.round(fraction*100));
+    if(mapNode&&total)mapNode.dataset.selectedRailRouteProgress=String(Math.round(walked/total*100));
   }
 
   function renderSelectedTrainRoute(a, now=Date.now()) {
     const livePoints=trainEstimatePath(a);
-    const publishedPoints=selectedTrainPublishedRoute?.id===a?.id
-      ? selectedTrainPublishedRoute.points
-      : [];
+    const published=selectedTrainPublishedRoute?.id===a?.id ? selectedTrainPublishedRoute : null;
+    const publishedPoints=published ? published.points : [];
     const points=publishedPoints.length>=2 ? publishedPoints : livePoints;
     if(points.length<2){clearSelectedTrainRoute(false);return false;}
-    const signature=`${a.id}|route:${points.map(point=>point.join(',')).join('|')}|leg:${livePoints.map(point=>point.join(',')).join('|')}`;
+    const stops=(published?.stops||[]).filter(stop=>Number.isFinite(stop.lat)&&Number.isFinite(stop.lon));
+    const signature=`${a.id}|route:${points.map(point=>point.join(',')).join('|')}|leg:${livePoints.map(point=>point.join(',')).join('|')}|stops:${stops.map(stop=>`${stop.name}:${stop.state}`).join('|')}`;
     if(selectedTrainRoute?.signature!==signature){
       clearSelectedTrainRoute(false);
-      const outline=L.polyline(points,{pane:'trainRoutePane',color:'#07131b',weight:12,opacity:.82,interactive:false,className:'train-published-route-outline'});
-      const guide=L.polyline(points,{pane:'trainRoutePane',color:'#54d7f0',weight:6,opacity:.96,interactive:false,className:'train-published-route-guide'});
-      const liveGuide=livePoints.length>=2
-        ? L.polyline(livePoints,{pane:'trainRoutePane',color:'#f7fbff',weight:3,opacity:.96,dashArray:'3 7',interactive:false,className:'train-live-leg-guide'})
-        : null;
-      const progress=livePoints.length>=2
-        ? L.polyline([livePoints[0],livePoints[0]],{pane:'trainRoutePane',color:'#ffd34e',weight:7,opacity:1,interactive:false,className:'train-live-leg-progress'})
-        : null;
-      const samples=(pathSample(points,.36)?.total||0)<2 ? [.58] : [.34,.72];
-      const arrows=samples.map(fraction=>{
-        const sample=pathSample(points,fraction);
-        if(!sample)return null;
-        return L.marker([sample.lat,sample.lon],{
-          pane:'trainRoutePane',interactive:false,keyboard:false,
-          icon:L.divIcon({
-            className:'train-route-arrow',
-            html:`<span aria-hidden="true" style="transform:rotate(${Math.round(sample.bearing-90)}deg)">➤</span>`,
-            iconSize:[24,24],iconAnchor:[12,12]
-          })
-        });
-      }).filter(Boolean);
-      const group=L.layerGroup([outline,guide,liveGuide,progress,...arrows].filter(Boolean)).addTo(map);
-      selectedTrainRoute={id:a.id,signature,points,livePoints,outline,guide,liveGuide,progress,arrows,group};
+      const outline=L.polyline(points,{pane:'trainRoutePane',color:'#ffffff',weight:11,opacity:.92,interactive:false,className:'train-published-route-outline'});
+      const done=L.polyline(points,{pane:'trainRoutePane',color:'#8d99a6',weight:5,opacity:.95,interactive:false,className:'train-route-done'});
+      const guide=L.polyline(points,{pane:'trainRoutePane',color:'#0b63ce',weight:6,opacity:1,interactive:false,className:'train-published-route-guide'});
+      const arrow=L.marker(points[0],{pane:'trainRoutePane',interactive:false,keyboard:false,
+        icon:L.divIcon({className:'train-route-arrow',html:'<span aria-hidden="true">➤</span>',iconSize:[24,24],iconAnchor:[12,12]})});
+      // Calling points: passed grey, still to come white with a blue ring;
+      // the next stop and the destination are named.
+      const next=stops.find(stop=>stop.state==='next'||stop.state==='current');
+      const last=stops[stops.length-1];
+      const stopLayers=stops.flatMap(stop=>{
+        const passed=stop.state==='passed';
+        const dot=L.circleMarker([stop.lat,stop.lon],{pane:'trainRoutePane',radius:stop===next?6:4.5,color:passed?'#ffffff':'#0b63ce',weight:2,
+          fillColor:passed?'#8d99a6':'#ffffff',fillOpacity:1,interactive:false,className:`train-route-stop${passed?' is-passed':''}`});
+        const label=stop===next?`Next · ${stop.name}`:stop===last&&!passed?`To ${stop.name}`:'';
+        if(label)dot.bindTooltip(label,{permanent:true,direction:'right',offset:[8,0],className:`train-route-stop-label${stop===next?' is-next':''}`});
+        return [dot];
+      });
+      const group=L.layerGroup([outline,done,guide,...stopLayers,arrow]).addTo(map);
+      selectedTrainRoute={id:a.id,signature,points,livePoints,outline,done,guide,arrow,arrows:[arrow],progress:done,group,splitKey:null};
       const mapNode=$('map');
       if(mapNode){
         mapNode.dataset.selectedRailRoutePoints=String(points.length);
         mapNode.dataset.selectedRailLegPoints=String(livePoints.length);
-        mapNode.dataset.selectedRailRouteArrows=String(arrows.length);
-        if(selectedTrainPublishedRoute?.coveragePercent!=null){
-          mapNode.dataset.selectedRailRouteCoverage=String(selectedTrainPublishedRoute.coveragePercent);
+        mapNode.dataset.selectedRailRouteArrows='1';
+        mapNode.dataset.selectedRailRouteStops=String(stops.length);
+        if(published?.coveragePercent!=null){
+          mapNode.dataset.selectedRailRouteCoverage=String(published.coveragePercent);
         }
       }
     }
@@ -4287,8 +4324,13 @@
       const deduped=points.filter((point,index)=>index===0||point[0]!==points[index-1][0]||point[1]!==points[index-1][1]);
       if(deduped.length>=2){
         const resolution=run?.route_resolution&&typeof run.route_resolution==='object'?run.route_resolution:{};
+        const stops=railCallingPoints(run).map(point=>({
+          name:humanTransitLabel(providerName(point?.station||point?.location||point?.name)||''),
+          lat:Number(point?.lat),lon:Number(point?.lon),state:String(point?.state||''),
+        })).filter(stop=>stop.name&&Number.isFinite(stop.lat)&&Number.isFinite(stop.lon));
         return {
           points:deduped,
+          stops,
           origin:providerName(run?.origin),
           destination:providerName(run?.destination),
           mappedTimingPoints:Number.isFinite(Number(resolution.mapped_timing_points))?Number(resolution.mapped_timing_points):null,

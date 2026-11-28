@@ -339,11 +339,11 @@ test('trains move smoothly along mapped railway timing points between confirmed 
   await expect(page.locator('.marker-wrap-train .marker-estimated')).toHaveCount(1);
   await expect(page.locator('#map')).toHaveAttribute('data-selected-rail-route-points','5');
   await expect(page.locator('#map')).toHaveAttribute('data-selected-rail-leg-points','3');
-  await expect(page.locator('#map')).toHaveAttribute('data-selected-rail-route-arrows','2');
+  await expect(page.locator('#map')).toHaveAttribute('data-selected-rail-route-arrows','1');
+  // Where it has been (grey) and where it is going (blue), split at the train.
   await expect(page.locator('.train-published-route-guide')).toHaveCount(1);
-  await expect(page.locator('.train-live-leg-guide')).toHaveCount(1);
-  await expect(page.locator('.train-live-leg-progress')).toHaveCount(1);
-  await expect(page.locator('.train-route-arrow')).toHaveCount(2);
+  await expect(page.locator('.train-route-done')).toHaveCount(1);
+  await expect(page.locator('.train-route-arrow')).toHaveCount(1);
   await expect(page.locator('#detail-trail')).toHaveClass(/hidden/);
   const progressBefore=Number(await page.locator('#map').getAttribute('data-selected-rail-route-progress'));
   const movesBefore=await page.evaluate(()=>window.__leafletStats.markerMoves);
@@ -354,7 +354,7 @@ test('trains move smoothly along mapped railway timing points between confirmed 
   await expect(page.locator('.activity-tooltip')).toContainText('Estimated between reports');
   await page.locator('#detail-close').click();
   await expect(page.locator('.train-published-route-guide')).toHaveCount(0);
-  await expect(page.locator('.train-live-leg-guide')).toHaveCount(0);
+  await expect(page.locator('.train-route-done')).toHaveCount(0);
   await expect(page.locator('.train-route-arrow')).toHaveCount(0);
 });
 
