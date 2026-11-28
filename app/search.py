@@ -418,6 +418,7 @@ class ActivitySearch:
             location = None
         near = (location["lat"], location["lon"]) if location else None
         rows: list[dict[str, Any]] = []
+        served: list[dict] = []
         if self.bus_routes_serving is not None:
             try:
                 served = self.bus_routes_serving(route, place, near)
@@ -431,12 +432,16 @@ class ActivitySearch:
                     "subtitle": self.route_ends_label(row.get("first"), row.get("last")) or row["ends"],
                     "url": f"/bus/{slug(row['operator'])}/{slug(row['route'])}", "score": 95,
                 })
+        # Live buses on those routes: named after the place, or running between
+        # the routes' own end stops. Not another operator's route with the same
+        # number nearby (Stagecoach's 84 Rugby-Nuneaton is not Arriva's 84).
         place_key = place.casefold()
+        ends = {str(end.get("name") or "").casefold() for row in served for end in (row.get("first"), row.get("last"))
+                if isinstance(end, dict) and end.get("name")} if self.bus_routes_serving is not None else set()
         centre = near or ((lat, lon) if lat is not None and lon is not None else None)
         for bus in self._route_matches(route, *(centre or (None, None))):
             label = str(bus.get("subtitle") or "").casefold()
-            close = bus.get("distance_km") is not None and near is not None and bus["distance_km"] <= 25
-            if place_key in label or close:
+            if place_key in label or any(end and end in label for end in ends):
                 rows.append(bus)
         return {"query": f"{route} {place}", "matches": rows[:14], "location": None,
                 "intent": {"type": "bus", "route": route.upper(), "place": place}}
