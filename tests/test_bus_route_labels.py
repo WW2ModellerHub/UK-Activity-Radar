@@ -215,3 +215,26 @@ def test_after_bods_refuses_the_key_the_public_snapshot_is_used_for_half_an_hour
     collector._api_refused_until = _time.monotonic() - 1
     collector._fetch()
     assert calls[-3:] == ["https://api/gtfs", "https://api/siri", "https://bulk"]   # tried again later
+
+
+def test_a_bus_near_a_region_boundary_finds_its_journey_in_the_next_region(tmp_path):
+    """Stagecoach's 56 at Nuneaton: the West Midlands timetable, the East Midlands box."""
+    import os
+    built = _service_with_route_4(tmp_path / "built")               # route 4's timetable...
+    service = BusTimetableService(tmp_path, _State())
+    os.replace(built._db("east_midlands"), service._db("west_midlands"))   # ...in the West Midlands bundle
+    with sqlite3.connect(service._db("east_midlands")) as con:      # and an East Midlands bundle without it
+        con.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT);
+            CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
+            CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            INSERT INTO stop_times VALUES('x','other','07:00:00','07:00:00',1);
+        """)
+    bus = SimpleNamespace(lat=52.52, lon=-1.46, journey_ref="trip-4", next_location="s5", route="4", destination="Leicester")
+    journey = service.journey_for_vehicle(bus)
+    assert journey["mode"] == "matched_timetable" and journey["region"] == "west_midlands"
+    assert service.trip_label(bus)["route"] == "4"
