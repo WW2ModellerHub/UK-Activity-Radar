@@ -1112,6 +1112,18 @@ test('driving planner resolves places and renders a traffic-aware car route', as
   await expect(page.locator('#map')).not.toHaveAttribute('data-journey-route-points');
 });
 
+test('a Directions button on the map opens the planner', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const fab = page.locator('#directions-fab');
+  await expect(fab).toBeVisible();
+  await expect(fab).toContainText('Directions');
+  await page.screenshot({ path: test.info().outputPath('directions-fab.png') });
+  await fab.click();
+  await expect(page.locator('#journey-dialog')).toBeVisible();
+  await expect(page.locator('[data-journey-mode="train"]')).toBeVisible();
+});
+
 test('train planner finds journeys with changes, platforms and live delays', async ({ page }) => {
   let sent = null;
   await page.route('**/api/journeys/plan', async route => {

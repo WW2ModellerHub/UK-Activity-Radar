@@ -7309,6 +7309,8 @@
   $('traffic-quick')?.addEventListener('click',()=>{ if(trafficMode==='off'&&!requirePlus('traffic_pro','Live traffic is available with Radar+.'))return; const style=$('traffic-style')?.value || 'combined'; setTrafficMode(trafficMode==='off'?style:'off'); });
   $('live-webcams')?.addEventListener('click',()=>{ if(!webcamsEnabled&&!requirePlus('live_cameras','Official live cameras are included with Radar+.'))return; webcamsEnabled=!webcamsEnabled; updateWebcamControl(); if(webcamsEnabled)fetchCameras(true); else { cameras=[]; renderCameraMarkers(); } trackProduct('layer_selected',webcamsEnabled?'live-cameras-on':'live-cameras-off'); });
   $('journey-planner')?.addEventListener('click',openJourneyPlanner);
+  // The Directions button on the map: the planner, one tap away.
+  $('directions-fab')?.addEventListener('click',()=>{trackProduct('directions_fab','journey');openJourneyPlanner();});
   $('journey-close')?.addEventListener('click',closeJourneyPlanner);
   $('journey-form')?.addEventListener('submit',submitJourney);
   $('journey-swap')?.addEventListener('click',()=>{ const origin=$('journey-origin'),destination=$('journey-destination'); if(!origin||!destination)return; const old=origin.value; origin.value=destination.value; destination.value=old; (destination.value?origin:destination).focus(); });
