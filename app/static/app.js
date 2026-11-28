@@ -4056,58 +4056,95 @@
     mapNode?.removeAttribute('data-selected-rail-route-arrows');
     mapNode?.removeAttribute('data-selected-rail-route-progress');
     mapNode?.removeAttribute('data-selected-rail-route-coverage');
+    mapNode?.removeAttribute('data-selected-rail-route-stops');
   }
 
+  // Where the train is now, as drawn: along its current leg, else its report.
+  function selectedTrainHere(a, now=Date.now()) {
+    const leg=trainEstimatePath(a);
+    if(leg.length>=2){const sample=pathSample(leg,trainEstimateFraction(a,now));if(sample)return [sample.lat,sample.lon];}
+    const lat=Number(a?.lat),lon=Number(a?.lon);
+    return Number.isFinite(lat)&&Number.isFinite(lon)?[lat,lon]:null;
+  }
+  // The closest point of the route to the train: [index of the segment, the point on it].
+  function splitRouteAt(points, here) {
+    if(!here||points.length<2)return null;
+    const scale=Math.cos(here[0]*Math.PI/180);
+    let best=null;
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i],b=points[i+1];
+      const ax=a[1]*scale,ay=a[0],bx=b[1]*scale,by=b[0],px=here[1]*scale,py=here[0];
+      const dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;
+      const t=len?Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/len)):0;
+      const cx=ax+dx*t,cy=ay+dy*t,d=(px-cx)**2+(py-cy)**2;
+      if(!best||d<best.d)best={d,index:i,point:[cy,cx/scale]};
+    }
+    return best;
+  }
   function updateSelectedTrainRouteProgress(a, now=Date.now()) {
-    if(!selectedTrainRoute||selectedTrainRoute.id!==a?.id||!selectedTrainRoute.progress||selectedTrainRoute.livePoints.length<2)return;
-    const fraction=trainEstimateFraction(a,now);
-    const sample=pathSample(selectedTrainRoute.livePoints,fraction);
-    if(!sample)return;
-    selectedTrainRoute.progress.setLatLngs(sample.progress);
+    const route=selectedTrainRoute;
+    if(!route||route.id!==a?.id)return;
+    const here=selectedTrainHere(a,now);
+    const split=splitRouteAt(route.points,here);
+    if(!split)return;
+    const key=`${split.index}|${split.point[0].toFixed(5)},${split.point[1].toFixed(5)}`;
+    if(route.splitKey===key)return;
+    route.splitKey=key;
+    // Been: grey, behind the train. Going: bold blue, ahead of it.
+    const done=[...route.points.slice(0,split.index+1),split.point];
+    const ahead=[split.point,...route.points.slice(split.index+1)];
+    route.done.setLatLngs(done.length>=2?done:[split.point,split.point]);
+    route.guide.setLatLngs(ahead.length>=2?ahead:[split.point,split.point]);
+    // One arrow a little ahead of the train shows which way it is going.
+    const aheadKm=pathSample(ahead,0)?.total||1;
+    const arrowAt=pathSample(ahead,Math.min(.5,Math.max(2.5,aheadKm*.12)/Math.max(.1,aheadKm)));
+    if(route.arrow&&arrowAt){
+      route.arrow.setLatLng([arrowAt.lat,arrowAt.lon]);
+      const span=route.arrow.getElement?.()?.querySelector('span');
+      if(span)span.style.transform=`rotate(${Math.round(arrowAt.bearing-90)}deg)`;
+    }
+    const walked=pathSample(done,1)?.total||0,total=pathSample(route.points,1)?.total||0;
     const mapNode=$('map');
-    if(mapNode)mapNode.dataset.selectedRailRouteProgress=String(Math.round(fraction*100));
+    if(mapNode&&total)mapNode.dataset.selectedRailRouteProgress=String(Math.round(walked/total*100));
   }
 
   function renderSelectedTrainRoute(a, now=Date.now()) {
     const livePoints=trainEstimatePath(a);
-    const publishedPoints=selectedTrainPublishedRoute?.id===a?.id
-      ? selectedTrainPublishedRoute.points
-      : [];
+    const published=selectedTrainPublishedRoute?.id===a?.id ? selectedTrainPublishedRoute : null;
+    const publishedPoints=published ? published.points : [];
     const points=publishedPoints.length>=2 ? publishedPoints : livePoints;
     if(points.length<2){clearSelectedTrainRoute(false);return false;}
-    const signature=`${a.id}|route:${points.map(point=>point.join(',')).join('|')}|leg:${livePoints.map(point=>point.join(',')).join('|')}`;
+    const stops=(published?.stops||[]).filter(stop=>Number.isFinite(stop.lat)&&Number.isFinite(stop.lon));
+    const signature=`${a.id}|route:${points.map(point=>point.join(',')).join('|')}|leg:${livePoints.map(point=>point.join(',')).join('|')}|stops:${stops.map(stop=>`${stop.name}:${stop.state}`).join('|')}`;
     if(selectedTrainRoute?.signature!==signature){
       clearSelectedTrainRoute(false);
-      const outline=L.polyline(points,{pane:'trainRoutePane',color:'#07131b',weight:12,opacity:.82,interactive:false,className:'train-published-route-outline'});
-      const guide=L.polyline(points,{pane:'trainRoutePane',color:'#54d7f0',weight:6,opacity:.96,interactive:false,className:'train-published-route-guide'});
-      const liveGuide=livePoints.length>=2
-        ? L.polyline(livePoints,{pane:'trainRoutePane',color:'#f7fbff',weight:3,opacity:.96,dashArray:'3 7',interactive:false,className:'train-live-leg-guide'})
-        : null;
-      const progress=livePoints.length>=2
-        ? L.polyline([livePoints[0],livePoints[0]],{pane:'trainRoutePane',color:'#ffd34e',weight:7,opacity:1,interactive:false,className:'train-live-leg-progress'})
-        : null;
-      const samples=(pathSample(points,.36)?.total||0)<2 ? [.58] : [.34,.72];
-      const arrows=samples.map(fraction=>{
-        const sample=pathSample(points,fraction);
-        if(!sample)return null;
-        return L.marker([sample.lat,sample.lon],{
-          pane:'trainRoutePane',interactive:false,keyboard:false,
-          icon:L.divIcon({
-            className:'train-route-arrow',
-            html:`<span aria-hidden="true" style="transform:rotate(${Math.round(sample.bearing-90)}deg)">➤</span>`,
-            iconSize:[24,24],iconAnchor:[12,12]
-          })
-        });
-      }).filter(Boolean);
-      const group=L.layerGroup([outline,guide,liveGuide,progress,...arrows].filter(Boolean)).addTo(map);
-      selectedTrainRoute={id:a.id,signature,points,livePoints,outline,guide,liveGuide,progress,arrows,group};
+      const outline=L.polyline(points,{pane:'trainRoutePane',color:'#ffffff',weight:11,opacity:.92,interactive:false,className:'train-published-route-outline'});
+      const done=L.polyline(points,{pane:'trainRoutePane',color:'#8d99a6',weight:5,opacity:.95,interactive:false,className:'train-route-done'});
+      const guide=L.polyline(points,{pane:'trainRoutePane',color:'#0b63ce',weight:6,opacity:1,interactive:false,className:'train-published-route-guide'});
+      const arrow=L.marker(points[0],{pane:'trainRoutePane',interactive:false,keyboard:false,
+        icon:L.divIcon({className:'train-route-arrow',html:'<span aria-hidden="true">➤</span>',iconSize:[24,24],iconAnchor:[12,12]})});
+      // Calling points: passed grey, still to come white with a blue ring;
+      // the next stop and the destination are named.
+      const next=stops.find(stop=>stop.state==='next'||stop.state==='current');
+      const last=stops[stops.length-1];
+      const stopLayers=stops.flatMap(stop=>{
+        const passed=stop.state==='passed';
+        const dot=L.circleMarker([stop.lat,stop.lon],{pane:'trainRoutePane',radius:stop===next?6:4.5,color:passed?'#ffffff':'#0b63ce',weight:2,
+          fillColor:passed?'#8d99a6':'#ffffff',fillOpacity:1,interactive:false,className:`train-route-stop${passed?' is-passed':''}`});
+        const label=stop===next?`Next · ${stop.name}`:stop===last&&!passed?`To ${stop.name}`:'';
+        if(label)dot.bindTooltip(label,{permanent:true,direction:'right',offset:[8,0],className:`train-route-stop-label${stop===next?' is-next':''}`});
+        return [dot];
+      });
+      const group=L.layerGroup([outline,done,guide,...stopLayers,arrow]).addTo(map);
+      selectedTrainRoute={id:a.id,signature,points,livePoints,outline,done,guide,arrow,arrows:[arrow],progress:done,group,splitKey:null};
       const mapNode=$('map');
       if(mapNode){
         mapNode.dataset.selectedRailRoutePoints=String(points.length);
         mapNode.dataset.selectedRailLegPoints=String(livePoints.length);
-        mapNode.dataset.selectedRailRouteArrows=String(arrows.length);
-        if(selectedTrainPublishedRoute?.coveragePercent!=null){
-          mapNode.dataset.selectedRailRouteCoverage=String(selectedTrainPublishedRoute.coveragePercent);
+        mapNode.dataset.selectedRailRouteArrows='1';
+        mapNode.dataset.selectedRailRouteStops=String(stops.length);
+        if(published?.coveragePercent!=null){
+          mapNode.dataset.selectedRailRouteCoverage=String(published.coveragePercent);
         }
       }
     }
@@ -4287,8 +4324,13 @@
       const deduped=points.filter((point,index)=>index===0||point[0]!==points[index-1][0]||point[1]!==points[index-1][1]);
       if(deduped.length>=2){
         const resolution=run?.route_resolution&&typeof run.route_resolution==='object'?run.route_resolution:{};
+        const stops=railCallingPoints(run).map(point=>({
+          name:humanTransitLabel(providerName(point?.station||point?.location||point?.name)||''),
+          lat:Number(point?.lat),lon:Number(point?.lon),state:String(point?.state||''),
+        })).filter(stop=>stop.name&&Number.isFinite(stop.lat)&&Number.isFinite(stop.lon));
         return {
           points:deduped,
+          stops,
           origin:providerName(run?.origin),
           destination:providerName(run?.destination),
           mappedTimingPoints:Number.isFinite(Number(resolution.mapped_timing_points))?Number(resolution.mapped_timing_points):null,
@@ -6946,7 +6988,53 @@
     return option?.leg && typeof option.leg==='object' ? [option.leg] : [];
   }
 
+  // Driving or train: the same From/To, a different planner.
+  const JOURNEY_MODE_TEXT={
+    car:{kicker:'DRIVING ROUTES',title:'Where do you want to drive?',submit:'Find driving route',empty:'Choose two places to compare traffic-aware driving routes.'},
+    train:{kicker:'TRAIN JOURNEYS',title:'Where are you going by train?',submit:'Find trains',empty:'Choose two stations, towns or postcodes. Journeys with changes are included.'},
+  };
+  function setJourneyMode(mode){
+    const value=JOURNEY_MODE_TEXT[mode]?mode:'car', text=JOURNEY_MODE_TEXT[value];
+    if($('journey-mode'))$('journey-mode').value=value;
+    document.querySelectorAll('[data-journey-mode]').forEach(button=>{
+      const on=button.dataset.journeyMode===value;button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));
+    });
+    if($('journey-kicker'))$('journey-kicker').textContent=text.kicker;
+    if($('journey-title'))$('journey-title').textContent=text.title;
+    const label=$('journey-submit')?.querySelector('span');if(label)label.textContent=text.submit;
+    const empty=$('journey-results')?.querySelector('.journey-empty span');if(empty)empty.textContent=text.empty;
+  }
+  document.querySelectorAll('[data-journey-mode]').forEach(button=>button.addEventListener('click',()=>setJourneyMode(button.dataset.journeyMode)));
+
+  function railLegLive(leg){
+    if(leg?.cancelled)return '<em class="journey-live is-bad">Cancelled</em>';
+    const late=Number(leg?.delay_minutes);
+    if(Number.isFinite(late)&&late>=2)return `<em class="journey-live is-late">${late} min late</em>`;
+    if(leg?.running)return '<em class="journey-live is-good">On time</em>';
+    return '';
+  }
+
   function renderRailJourney(option,index) {
+    if(Array.isArray(option?.legs)&&option.legs.some(leg=>leg?.from_crs)){
+      // Our own planner: each train with its platform, where it is heading and any delay now.
+      const depart=providerClock(option.departs), arrive=providerClock(option.arrives);
+      const changes=Number(option.changes)||0;
+      const head=`${depart} → ${arrive}`;
+      const summary=[durationText(null,option.duration_minutes),changes?`${changes} change${changes>1?'s':''}`:'Direct'].filter(Boolean).join(' · ');
+      const walkIn=Number(option.walk_to_station_minutes)||0, walkOut=Number(option.walk_from_station_minutes)||0;
+      const steps=[];
+      if(walkIn>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk to ${esc(option.legs[0].origin)}</strong><span>About ${walkIn} min</span></div><b></b></li>`);
+      option.legs.forEach((leg,i)=>{
+        if(i>0){
+          const wait=Math.round((Date.parse(leg.departs)-Date.parse(option.legs[i-1].arrives))/60000);
+          steps.push(`<li class="journey-change"><span>Change at ${esc(leg.origin)}${Number.isFinite(wait)?` · ${wait} min`:''}</span></li>`);
+        }
+        const what=[leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
+        steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span></div><b>${railLegLive(leg)}</b></li>`);
+      });
+      if(walkOut>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk from ${esc(option.legs[option.legs.length-1].destination)}</strong><span>About ${walkOut} min</span></div><b></b></li>`);
+      return `<article class="journey-option rail-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span></div></div><ol class="journey-legs">${steps.join('')}</ol></article>`;
+    }
     const depart=providerClock(option?.departs || option?.departure || option?.depart_at);
     const arrive=providerClock(option?.arrives || option?.arrival || option?.arrive_at);
     const duration=durationText(null,option?.duration_minutes);
@@ -6974,7 +7062,8 @@
     const results=itineraries.length ? itineraries.slice(0,3).map(renderOtpItinerary).join('') : railJourneys.slice(0,3).map(renderRailJourney).join('');
     const samePlace=(row)=>row && String(row.query||'').trim().toLocaleLowerCase('en-GB')===String(row.name||'').trim().toLocaleLowerCase('en-GB');
     const resolved=[resolvedOrigin&&!samePlace(resolvedOrigin)?`${resolvedOrigin.query} → ${resolvedOrigin.name}`:null,resolvedDestination&&!samePlace(resolvedDestination)?`${resolvedDestination.query} → ${resolvedDestination.name}`:null].filter(Boolean);
-    const resolution=resolved.length?`<p class="journey-resolution">Using ${esc(resolved.join(' • '))}</p>`:'';
+    // Train journeys name their stations in each step: the map look-up is not shown.
+    const resolution=resolved.length&&!railJourneys.length?`<p class="journey-resolution">Using ${esc(resolved.join(' • '))}</p>`:'';
     const errors=(Array.isArray(payload?.routing_errors)?payload.routing_errors:[]).map(row=>row?.description).filter(Boolean);
     if(!results){
       lastJourneyPayload=null;
@@ -7031,19 +7120,19 @@
     event.preventDefault();
     const originName=$('journey-origin')?.value.trim() || '';
     const destinationName=$('journey-destination')?.value.trim() || '';
-    const mode='car';
+    const mode=$('journey-mode')?.value==='train'?'train':'car';
     const box=$('journey-results'), submit=$('journey-submit');
     if(originName.length<2 || destinationName.length<2)return;
     try { localStorage.setItem(JOURNEY_KEY,JSON.stringify({origin:originName,destination:destinationName,mode})); } catch {}
     submit.disabled=true;
     const submitLabel=submit.querySelector('span'); if(submitLabel)submitLabel.textContent='Finding…';
-    box.innerHTML='<div class="journey-loading"><i></i><strong>Finding routes…</strong></div>';
+    box.innerHTML=`<div class="journey-loading"><i></i><strong>${mode==='train'?'Finding trains…':'Finding routes…'}</strong></div>`;
     try {
       const [origin,destination]=await Promise.all([
         resolveJourneyPlace(originName).catch(()=>null),
         resolveJourneyPlace(destinationName).catch(()=>null),
       ]);
-      if(!origin || !destination) throw new Error('Both places must resolve to map locations for driving. Try a town, postcode or street name.');
+      if(mode==='car'&&(!origin || !destination)) throw new Error('Both places must resolve to map locations for driving. Try a town, postcode or street name.');
       const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(journeyErrorText(payload,'Journey planning is unavailable right now.'));
@@ -7052,13 +7141,14 @@
     } catch(error) {
       box.innerHTML=`<div class="journey-unavailable"><strong>Could not plan this journey</strong><span>${esc(error?.message || 'Journey planning is unavailable right now.')}</span></div>`;
     } finally {
-      submit.disabled=false; if(submitLabel)submitLabel.textContent='Find driving route';
+      submit.disabled=false; if(submitLabel)submitLabel.textContent=(JOURNEY_MODE_TEXT[mode]||JOURNEY_MODE_TEXT.car).submit;
     }
   }
 
   function openJourneyPlanner() {
     if(!requirePlus('journey_planner','Journey planning is included with Radar+.'))return;
     const dialog=$('journey-dialog'); if(!dialog)return;
+    setJourneyMode(rememberedJourney()?.mode||$('journey-mode')?.value||'car');
     if(typeof dialog.showModal==='function')dialog.showModal(); else dialog.setAttribute('open','');
     if(!window.matchMedia('(max-width: 760px)').matches)setTimeout(()=>$('journey-origin')?.focus(),30);
     trackProduct('journey_planner_opened','journey');

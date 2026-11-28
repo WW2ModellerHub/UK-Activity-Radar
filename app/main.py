@@ -175,6 +175,8 @@ met_office_collector: MetOfficeWarningCollector | None = None
 traffic_flow_service: TrafficFlowService | None = None
 traffic_incident_service: TrafficIncidentService | None = None
 smart_places: SmartPlacesService | None = None
+from .rail_planner import RailPlanner, WALK_KM_PER_MINUTE  # noqa: E402
+rail_planner = RailPlanner(schedules, state)
 road_journey_planner = TomTomRoutingClient(
     settings.tomtom_traffic_api_key if settings.tomtom_routing_enabled else "",
     settings.tomtom_traffic_base_url,
@@ -246,6 +248,7 @@ class JourneyPlanIn(BaseModel):
     mode: str = "car"
     arrive_by: bool = False
     wheelchair: bool = False
+    depart_at: str | None = None      # ISO time; now when missing
 
 
 class CommuteAlertIn(BaseModel):
@@ -1001,6 +1004,8 @@ async def lifespan(app: FastAPI):
                 tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_call_index)))
             # Replacement buses for engineering works, over the next week.
             tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_replacement_index)))
+            # Today's train journey planner timetable, once start-up work has settled.
+            rail_planner.warm(delay_seconds=180)
         if settings.auto_sync_schedule:
             tasks.append(asyncio.create_task(_schedule_sync_loop()))
 
@@ -2917,7 +2922,7 @@ def journey_status():
         "provider": "TomTom Routing",
         "configured": road_journey_planner.configured,
         "available": road_journey_planner.configured,
-        "modes": ["car"],
+        "modes": ["car", "train"],
         "message": "Traffic-aware driving routes are available" if road_journey_planner.configured else "Driving routes are not configured",
     }
 
@@ -2928,8 +2933,10 @@ def plan_journey(request: Request, plan: JourneyPlanIn):
     _enforce_public_budget(request, lookup_request_budget)
     _require_plus(request, "journey_planner")
     mode = str(plan.mode or "car").strip().casefold()
+    if mode == "train":
+        return _plan_train_journey(plan)
     if mode != "car":
-        raise HTTPException(status_code=400, detail="The journey planner currently supports driving routes only")
+        raise HTTPException(status_code=400, detail="The journey planner supports driving and train journeys")
     coordinates = (
         plan.origin_lat, plan.origin_lon,
         plan.destination_lat, plan.destination_lon,
@@ -2955,6 +2962,38 @@ def plan_journey(request: Request, plan: JourneyPlanIn):
         "message": "Driving routes are temporarily unavailable.",
         "itineraries": [],
     }
+
+
+def _rail_ends(name: str, lat: float | None, lon: float | None) -> dict[str, float]:
+    """{station code: minutes walking}: the named station, else those within walking distance."""
+    crs = rail_planner.station_by_name(name)
+    if crs:
+        return {crs: 0.0}
+    if lat is None or lon is None:
+        return {}
+    return {code: km / WALK_KM_PER_MINUTE for code, km in rail_planner.stations_near(float(lat), float(lon))}
+
+
+def _plan_train_journey(plan: JourneyPlanIn) -> dict:
+    """Our own planner over the Network Rail timetable: direct trains and changes."""
+    from .timeutils import london_tz
+    origins = _rail_ends(plan.origin_name, plan.origin_lat, plan.origin_lon)
+    targets = _rail_ends(plan.destination_name, plan.destination_lat, plan.destination_lon)
+    if not origins or not targets:
+        return {"status": "no_route", "journeys": [],
+                "message": "No railway station near " + ("the start" if not origins else "the destination") + "."}
+    if set(origins) & set(targets):
+        return {"status": "no_route", "journeys": [], "message": "Both places are nearest the same station."}
+    when = None
+    if plan.depart_at:
+        try:
+            when = datetime.fromisoformat(plan.depart_at.replace("Z", "+00:00"))
+            when = when if when.tzinfo else when.replace(tzinfo=london_tz())
+        except ValueError:
+            when = None
+    result = rail_planner.plan(origins, targets, when)
+    result["provider"] = "Network Rail timetable"
+    return result
 
 
 @app.get("/api/environment/measure")
