@@ -37,10 +37,36 @@ def test_towns_come_from_a_nearby_station_first_then_a_paid_lookup_within_an_all
 def test_live_buses_get_their_destination_town_once_per_route_and_stop():
     calls = []
     collector = BODSCollector(SimpleNamespace(), None)
-    collector.destination_town = lambda v: calls.append(v.id) or "Hinckley"
+    collector.destination_town = lambda v, stop=None: calls.append((v.id, stop)) or "Hinckley"
     now = datetime.now(timezone.utc)
     buses = [Vehicle(id=f"bus:{n}", type="bus", name="Bus 7", subtitle="Co-operative → Bus Station", lat=52.54, lon=-1.37,
                      route="7", operator="AMID", origin="Co-operative", destination="Bus Station", last_updated=now) for n in range(3)]
     collector.label_from_timetable(buses)
-    assert [b.destination_town for b in buses] == ["Hinckley"] * 3 and len(calls) == 1
-    assert buses[0].subtitle == "Co-operative → Hinckley Bus Station"
+    assert [b.destination_town for b in buses] == ["Hinckley"] * 3
+    assert len(calls) == 2                                          # each end looked up once for all three
+    assert buses[0].subtitle == "Co-operative, Hinckley → Hinckley Bus Station"
+
+
+
+def test_a_feed_spelling_finds_the_timetable_stop(tmp_path):
+    import sqlite3
+    from app.bus_timetable import BusTimetableService
+
+    class _State:
+        def set_source(self, _s):
+            pass
+    service = BusTimetableService(tmp_path, _State())
+    with sqlite3.connect(service._db("east_midlands")) as con:
+        con.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            INSERT INTO routes VALUES('r','a','7','');
+            INSERT INTO trips VALUES('t','r','d','','0');
+            INSERT INTO stops VALUES('s1','','Co-operative Store',52.52,-1.46);
+            INSERT INTO stop_times VALUES('s1','t','07:00:00','07:00:00',1);
+        """)
+    bus = SimpleNamespace(lat=52.52, lon=-1.47, route="7")
+    assert service.stop_position(bus, "Co operative Store") == (52.52, -1.46)
+    assert service.stop_position(bus, "Bus Station") is None

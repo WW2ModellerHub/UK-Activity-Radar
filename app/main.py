@@ -1050,8 +1050,8 @@ async def lifespan(app: FastAPI):
                 activity_search.reverse_town,
             )
 
-            def _destination_town(vehicle):
-                where = _timetables.stop_position(vehicle, vehicle.destination)
+            def _destination_town(vehicle, stop=None):
+                where = _timetables.stop_position(vehicle, stop or vehicle.destination)
                 return bus_towns.town(*where) if where else None
             bods_collector.destination_town = _destination_town
 

@@ -551,22 +551,40 @@ class BusTimetableService:
         cached = self._labels.get(key, False)
         if cached is not False:
             return cached
-        if not self.ready(region):
+        # The bus's own region first; one near a boundary (Nuneaton) may be
+        # timetabled in the next region, so the other downloaded ones after.
+        regions = [region] + [r for r in REGION_URLS if r != region and self._db(r).exists()]
+        regions = [r for r in regions if self.ready(r)]
+        if not regions:
             return None
         found = None
-        try:
-            with sqlite3.connect(self._db(region), timeout=5) as con:
-                for pattern in (name, f"{name}%"):
-                    row = con.execute(
-                        """SELECT s.lat, s.lon FROM routes r JOIN trips t ON t.route_id=r.route_id
-                           JOIN stop_times st ON st.trip_id=t.trip_id JOIN stops s ON s.stop_id=st.stop_id
-                           WHERE r.short_name IN (?, ?) AND s.name LIKE ? AND s.lat IS NOT NULL LIMIT 1""",
-                        (route, route.upper(), pattern)).fetchone()
-                    if row:
-                        found = (float(row[0]), float(row[1]))
-                        break
-        except sqlite3.Error:
-            return None
+        # Feeds and timetables spell stops differently ("Co operative Store" and
+        # "Co-operative Store", "St Margarets"): compare letters and digits only.
+        wanted = re.sub(r"[^a-z0-9]", "", name.casefold())
+        squash = "LOWER(s.name)"
+        for ch in (" ", "-", "'", ".", ",", "&", "(", ")", "/"):
+            squash = f"REPLACE({squash}, '{ch.replace(chr(39), chr(39) * 2)}', '')"
+        bus_lat, bus_lon = float(vehicle.lat), float(vehicle.lon)
+        for where in regions:
+            try:
+                with sqlite3.connect(self._db(where), timeout=5) as con:
+                    for test, value in ((f"{squash} = ?", wanted), (f"{squash} LIKE ?", f"{wanted}%")):
+                        if not wanted:
+                            break
+                        # The nearest such stop to the bus (route 7 runs in many towns).
+                        rows = con.execute(
+                            f"""SELECT DISTINCT s.lat, s.lon FROM routes r JOIN trips t ON t.route_id=r.route_id
+                                JOIN stop_times st ON st.trip_id=t.trip_id JOIN stops s ON s.stop_id=st.stop_id
+                                WHERE r.short_name IN (?, ?) AND {test} AND s.lat IS NOT NULL LIMIT 40""",
+                            (route, route.upper(), value)).fetchall()
+                        near = [(float(a), float(b)) for a, b in rows if _distance_km(bus_lat, bus_lon, float(a), float(b)) <= 60]
+                        if near:
+                            found = min(near, key=lambda p: _distance_km(bus_lat, bus_lon, p[0], p[1]))
+                            break
+            except sqlite3.Error:
+                continue
+            if found:
+                break
         self._labels[key] = found
         return found
 
