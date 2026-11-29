@@ -22,7 +22,7 @@ import time
 from datetime import date, datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
-from .bus_timetable import REGION_URLS, _service_ids, region_for, regions_near
+from .bus_timetable import REGION_URLS, _service_ids, clean_headsign, region_for, regions_near
 from .rail_planner import CHANGE_MINUTES as RAIL_CHANGE_MINUTES
 from .timeutils import london_tz
 
@@ -410,7 +410,7 @@ class TransitPlanner:
                 else:
                     info = bus_trips.get(trip, {})
                     leg.update({"mode": "bus", "route": info.get("route"), "operator": info.get("operator"),
-                                "towards": info.get("headsign")})
+                                "towards": clean_headsign(info.get("headsign"))})
                 kinds.append(leg["mode"])
                 legs.append(leg)
         rides = [step for step in steps if step[0] == "ride"]
