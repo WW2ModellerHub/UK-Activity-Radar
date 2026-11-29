@@ -159,3 +159,41 @@ def test_route_names_keep_operator_codes():
     assert route_title("XC ONLY") == "XC Only"
     assert route_title("AP LNR&WMR ONLY") == "AP LNR&WMR Only"
     assert route_title("NOT VIA BIRMINGHAM") == "Not Via Birmingham"
+
+
+def test_station_board_departures_get_the_cheapest_single_to_where_they_go(monkeypatch):
+    import app.main as main
+    from app.rail_fares import cheapest_single
+    fares = [{"name": "Anytime Day Single", "pence": 1520, "railcard_pence": 1010},
+             {"name": "Off-Peak Day Return", "pence": 1240, "railcard_pence": 825},
+             {"name": "Off-Peak Day Single", "pence": 1200, "railcard_pence": 795},
+             {"name": "Advance Single", "pence": 500, "advance": True}]
+    assert cheapest_single(fares) == {"name": "Off-Peak Day Single", "pence": 1200, "railcard_pence": 795}
+    assert cheapest_single([{"name": "Off-Peak Return", "pence": 4390}]) is None
+
+    asked = []
+
+    class Fares:
+        def ready(self):
+            return True
+
+        def between(self, a, b, on=None, railcard=None):
+            asked.append((a, b, railcard))
+            return fares
+
+    class Planner:
+        def station_by_name(self, name):
+            return {"LEICESTER": "LEI", "HINCKLEY": "HNK"}.get(name)
+    monkeypatch.setattr(main, "rail_fares", Fares())
+    monkeypatch.setattr(main, "rail_planner", Planner())
+    rows = [{"destination": "LEICESTER"}, {"destination": "LEICESTER"}, {"destination": "HINCKLEY"}, {"destination": "NOWHERE"}]
+    main._board_fares("HNK", rows, "YNG")
+    assert rows[0]["fare"] == {"name": "Off-Peak Day Single", "pence": 1200, "railcard_pence": 795, "railcard": "16-25 Railcard"}
+    assert rows[1]["fare"] == rows[0]["fare"] and asked == [("HNK", "LEI", "YNG")]     # each destination asked once
+    assert "fare" not in rows[2] and "fare" not in rows[3]                            # this station itself, or unknown
+
+
+def test_station_pages_show_a_fare_on_each_departure():
+    from app.seo_pages import _fare_note
+    assert _fare_note({"fare": {"name": "Off-Peak Day Single", "pence": 1200}}) == " · from £12.00"
+    assert _fare_note({}) == ""

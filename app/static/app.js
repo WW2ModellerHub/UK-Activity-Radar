@@ -2507,6 +2507,14 @@
     const sub=[row.via?`via ${humanTransitLabel(row.via)}`:null, humanTransitLabel(row.operator||'')||null].filter(Boolean).join(' · ');
     return `<div class="board-row bus-board-row" ${live?`data-live-id="${esc(live)}" tabindex="0" role="button"`:''}${row.trip_id?` data-trip-id="${esc(row.trip_id)}"`:''}><b class="bus-board-time">${esc(clock)}</b><span class="bus-board-route">${esc(row.route||'Bus')}</span><span class="bus-board-where"><strong>to ${esc(humanTransitLabel(row.destination||'its last stop'))}</strong>${sub?`<small>${esc(sub)}</small>`:''}</span><em class="bus-board-soon${minutes<=1?' is-due':''}">${esc(soon)}</em></div>`;
   }
+  // The cheapest walk-up single to where the train is going (with the railcard chosen in the planner).
+  function boardFare(row){
+    const fare=row?.fare;if(!fare||!Number.isFinite(Number(fare.pence)))return null;
+    const card=fare.railcard&&Number.isFinite(Number(fare.railcard_pence));
+    const pence=card?Number(fare.railcard_pence):Number(fare.pence);
+    return `<span class="board-fare" title="${esc(`${fare.name}${card?` with ${fare.railcard}`:''}, cheapest walk-up single`)}">from £${(pence/100).toFixed(2)}</span>`;
+  }
+  function chosenRailcard(){try{return localStorage.getItem('radar.railcard')||'';}catch{return '';}}
   function boardRow(row, kind) {
     if(kind==='bus'&&!row.live_vehicle_id&&!row.vehicle_ref)return busBoardRow(row);
     // One readable line per service: booked time, where it goes (or comes
@@ -2533,6 +2541,7 @@
       row.platform?(moved?`<b class="platform-changed">Platform ${esc(row.platform)} (was ${esc(row.booked_platform)})</b>`:`Platform ${esc(row.platform)}`):null,
       row.usual_platform?`<span class="usual-platform" title="From the platforms this train has used recently">${row.platform?'usually':'Usually platform'} ${esc(row.usual_platform.platform)} <small>(${esc(row.usual_platform.seen)} of last ${esc(row.usual_platform.of)})</small></span>`:null,
       kind==='bus'&&row.route?`Route ${esc(row.route)}`:null, operator?esc(operator):null,
+      kind==='departure'?boardFare(row):null,
     ].filter(Boolean).join(' · ');
     const live=row.live_train_id || row.live_vehicle_id;
     const serviceRef=live || row.headcode || row.trip_id || row.vehicle_ref;
@@ -2816,7 +2825,8 @@
     const boardTimeout=setTimeout(()=>controller.abort(),12000);
     let refreshDelay=place.place_type==='rail_station'?10000:20000;
     try {
-      const response=await fetch(`/api/places/${encodeURIComponent(place.id)}/board?limit=10`,{cache:'no-store',signal:controller.signal});
+      const card=place.place_type==='rail_station'?chosenRailcard():'';
+      const response=await fetch(`/api/places/${encodeURIComponent(place.id)}/board?limit=10${card?`&railcard=${encodeURIComponent(card)}`:''}`,{cache:'no-store',signal:controller.signal});
       if(!response.ok)throw new Error('board unavailable');
       const payload=await response.json();
       if(requestId!==placeBoardRequest || selectedPlaceId!==place.id)return;

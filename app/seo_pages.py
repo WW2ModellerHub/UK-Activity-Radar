@@ -362,6 +362,12 @@ def _ordinal(n: int) -> str:
     return "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
 
 
+def _fare_note(row: dict) -> str:
+    """ · from £12.00: the cheapest walk-up single to where the train is going."""
+    fare = row.get("fare") or {}
+    return f" · from £{fare['pence'] / 100:.2f}" if fare.get("pence") else ""
+
+
 def station_page(
     origin: str,
     station: dict,
@@ -396,7 +402,7 @@ def station_page(
             platforms.add(str(platform))
         rows.append(
             f"<tr><td class=time>{escape(_clock(row.get('scheduled')))}</td>"
-            f"<td><strong>{escape(tidy_name(row.get('destination') or ''))}</strong><small>{escape(operator)}</small></td>"
+            f"<td><strong>{escape(tidy_name(row.get('destination') or ''))}</strong><small>{escape(operator)}{_fare_note(row)}</small></td>"
             f"<td>{escape(str(platform))}</td><td class=\"status {tone}\">{escape(status)}</td></tr>"
         )
     if board is None:

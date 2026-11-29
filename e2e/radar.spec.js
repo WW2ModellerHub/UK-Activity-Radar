@@ -1308,6 +1308,7 @@ test('Station Board opens a real fixture station and departure', async ({ page }
   await expect(page.locator('#detail-placeboard [data-board-tab="departures"]')).toHaveAttribute('aria-selected','true');
   await expect(page.locator('#detail-placeboard')).toContainText('Manchester Piccadilly');
   await expect(page.locator('#detail-placeboard [data-live-id="train-live-1"]')).toHaveClass(/is-live/);
+  await expect(page.locator('#detail-placeboard [data-live-id="train-live-1"] .board-fare')).toHaveText('from £45.60');
   // Arrivals are one tap away rather than squeezed into a second column.
   await expect(page.locator('#detail-placeboard [data-board-list="arrivals"]')).toBeHidden();
   await page.locator('#detail-placeboard [data-board-tab="arrivals"]').click();

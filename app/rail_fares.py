@@ -317,3 +317,13 @@ class RailFares:
                 row["advance"] = True
             out.append({k: row[k] for k in ("name", "pence", "route", "advance", "railcard_pence", "railcard_minimum") if k in row})
         return out
+
+
+def cheapest_single(fares: list[dict]) -> dict | None:
+    """The cheapest walk-up single (Anytime, Off-Peak or Super Off-Peak; not Advance), with its railcard price."""
+    singles = [f for f in fares if not f.get("advance") and "Single" in f["name"]]
+    if not singles:
+        return None
+    pay = lambda f: f.get("railcard_pence", f["pence"])
+    best = min(singles, key=pay)
+    return {k: best[k] for k in ("name", "pence", "railcard_pence") if k in best}
