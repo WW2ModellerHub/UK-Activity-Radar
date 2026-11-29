@@ -1245,7 +1245,7 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
         { mode:'walk', minutes:2, from:'Station Road', to:'Hinckley', path:[[52.5368,-1.3712],[52.5363,-1.3730]] },
         { mode:'train', headcode:'1N10', operator:'East Midlands Railway', towards:'Birmingham New Street', from:'Hinckley', to:'Birmingham New Street',
           departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T11:05:00+00:00', platform:'1', running:true, path:[[52.5363,-1.3730],[52.52,-1.47],[52.4785,-1.8985]],
-          alerts:[{ text:'Reduced CrossCountry service on some routes today', why:'There is a shortage of CrossCountry train crew available today.', where:'Between Leeds and Bristol Temple Meads', ticket:'If your train is cancelled, you can use another train company within two hours.', link:'https://www.nationalrail.co.uk/service-disruptions/reduced-xc-20261127/', kind:'rail' }] } ],
+          alerts:[{ text:'Reduced CrossCountry service on some routes today', why:'There is a shortage of CrossCountry train crew available today.', where:'Between Leeds and Bristol Temple Meads', ticket:'If your train is cancelled, you can use another train company within two hours.', link:'https://www.nationalrail.co.uk/service-disruptions/reduced-xc-20261127/', kind:'rail', now_only:true }] } ],
         fares:{ from:'Hinckley', to:'Birmingham New Street', railcard:'16-25 Railcard', tickets:[
           { name:'Anytime Day Single', pence:1940, route:'Via Nuneaton', railcard_pence:1290 },
           { name:'Off-Peak Day Single', pence:1720, route:'Via Nuneaton', railcard_pence:1145, railcard_minimum:1200 },
@@ -1281,6 +1281,7 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   const rail = card.locator('.journey-leg.is-train .journey-alerts li');
   await expect(rail.locator('strong')).toHaveText('Reduced CrossCountry service on some routes today');
   await expect(rail.locator('.journey-alert-why')).toHaveText('There is a shortage of CrossCountry train crew available today.');
+  await expect(rail.locator('.journey-alert-later')).toHaveText('In force now – may be over by then. Check before you travel.');
   await expect(rail.locator('.journey-alert-where summary')).toHaveText(['Routes affected','Your ticket']);
   await rail.locator('.journey-alert-ticket summary').click();
   await expect(rail.locator('.journey-alert-ticket')).toContainText('use another train company within two hours');
