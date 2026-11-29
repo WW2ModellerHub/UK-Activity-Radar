@@ -171,27 +171,49 @@ def add_bus_notices(journeys: list[dict], events: Iterable) -> None:
     _mark(journeys)
 
 
+# Brand names National Rail uses for a company the timetable names otherwise.
+_BRANDS = {"london northwestern railway": "West Midlands Trains", "west midlands railway": "West Midlands Trains",
+           "stansted express": "Greater Anglia", "gwr": "Great Western Railway", "tfw rail": "Transport for Wales",
+           "tpe": "TransPennine Express", "emr": "East Midlands Railway", "swr": "South Western Railway"}
+
+
+def _canonical(name) -> str:
+    from .line_status import PASSENGER_OPERATORS
+    key = str(name or "").strip().casefold()
+    return _BRANDS.get(key) or PASSENGER_OPERATORS.get(key) or str(name or "").strip()
+
+
 def _named_operator(text: str) -> str | None:
-    """The train company a notice is about, when it names one ("A reduced CrossCountry service...")."""
+    """The train company a notice is about, when it starts with or names one ("A reduced CrossCountry service...")."""
     from .line_status import PASSENGER_OPERATORS
     lowered = str(text or "").casefold()
-    for name in sorted(set(PASSENGER_OPERATORS.values()), key=len, reverse=True):
-        if re.search(r"\b" + re.escape(name.casefold()) + r"\b", lowered):
-            return name
-    return None
+    names = {name.casefold(): name for name in set(PASSENGER_OPERATORS.values())} | _BRANDS
+    hits = [(match.start(), -len(key), canonical) for key, canonical in names.items()
+            for match in [re.search(r"\b" + re.escape(key) + r"\b", lowered)] if match]
+    return _canonical(min(hits)[2]) if hits else None          # the first named
+
+
+def _names_company(text: str, operator: str | None) -> bool:
+    """Does the text name this company (under any of its names)?"""
+    from .line_status import PASSENGER_OPERATORS
+    wanted = _canonical(operator).casefold()
+    lowered = str(text or "").casefold()
+    names = {name.casefold(): name for name in set(PASSENGER_OPERATORS.values())} | _BRANDS
+    return any(_canonical(canonical).casefold() == wanted and re.search(r"\b" + re.escape(key) + r"\b", lowered)
+               for key, canonical in names.items())
 
 
 def _same_operator(a: str | None, b: str | None) -> bool:
-    from .line_status import PASSENGER_OPERATORS
-    norm = lambda v: PASSENGER_OPERATORS.get(str(v or "").strip().casefold(), str(v or "").strip()).casefold()
-    return bool(a and b) and norm(a) == norm(b)
+    return bool(a and b) and _canonical(a).casefold() == _canonical(b).casefold()
 
 
-def _incident_note(incident: dict) -> dict:
+def _incident_note(incident: dict, operator: str | None = None) -> dict:
+    from .rail_incidents import routes_for
     note = {"text": incident["summary"][:220], "kind": "rail", "incident": incident.get("id")}
-    for key, field in (("why", "cause"), ("where", "routes")):
-        if incident.get(field):
-            note[key] = incident[field][:400]
+    fields = {"why": incident.get("cause"), "where": routes_for(incident, operator), "ticket": incident.get("ticket")}
+    for key, value in fields.items():
+        if value:
+            note[key] = value[:800]
     if incident.get("link"):
         note["link"] = incident["link"]
     if incident.get("planned"):
@@ -209,7 +231,7 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
     once per journey. With National Rail's incident records (`incidents`, an
     IncidentIndex), a notice says why ("a shortage of train crew") and where.
     """
-    from .rail_incidents import active_at, mentions
+    from .rail_incidents import active_at, mentions, routes_for
     wanted: list[str] = []
     operators: list[str] = []
     for journey in journeys:
@@ -248,11 +270,10 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
             for crs in (leg.get("from_crs"), leg.get("to_crs")):
                 for row in asked.get(crs) or []:
                     text = row.get("text")
-                    about = _named_operator(text)
-                    if about and leg.get("operator") and not _same_operator(about, leg.get("operator")):
+                    if leg.get("operator") and _named_operator(text) and not _names_company(text, leg["operator"]):
                         continue                                   # another company's problem
                     incident = incidents.for_link(row.get("link")) if incidents is not None and row.get("link") else None
-                    note = _incident_note(incident) if incident else _notice(text, "rail")
+                    note = _incident_note(incident, leg.get("operator")) if incident else _notice(text, "rail")
                     key = (note or {}).get("incident") or (note or {}).get("text")
                     if note is None or key in shown:
                         continue
@@ -268,10 +289,12 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
                     if ident not in ids:
                         continue
                     incident = incidents.get(ident)
-                    if not incident or ident in shown or not active_at(incident, when) or not mentions(incident.get("routes"), names):
+                    if not incident or ident in shown or not active_at(incident, when):
                         continue
+                    if not mentions(routes_for(incident, leg["operator"]), names):
+                        continue                               # not this company's part of the line
                     shown.add(ident)
-                    notes.append(_incident_note(incident))
+                    notes.append(_incident_note(incident, leg["operator"]))
             if notes:
                 leg["alerts"] = notes[:3]
     _mark(journeys)
@@ -285,8 +308,7 @@ def _parse(value) -> datetime | None:
 
 
 def _canonical_operator(name: str | None) -> str:
-    from .line_status import PASSENGER_OPERATORS
-    return PASSENGER_OPERATORS.get(str(name or "").strip().casefold(), str(name or "").strip())
+    return _canonical(name)
 
 
 def _mark(journeys: list[dict]) -> None:

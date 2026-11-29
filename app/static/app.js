@@ -7187,8 +7187,8 @@
     if(!rows.length)return '';
     const link=row=>/^https:\/\//.test(String(row.link||''))?` <a href="${esc(row.link)}" target="_blank" rel="noopener">Details</a>`:'';
     // What is wrong, then why (a shortage of train crew), then where, folded.
-    const body=row=>`<strong>${esc(row.text)}</strong>${row.why?`<span class="journey-alert-why">${esc(row.why)}</span>`:''}${row.where?`<details class="journey-alert-where"><summary>Routes affected</summary>${esc(row.where)}</details>`:''}${link(row)}`;
-    return `<ul class="journey-alerts">${rows.slice(0,3).map(row=>`<li class="${row.cancellation?'is-cancel':''}">${icons.incident||'!'}<span>${row.why||row.where?body(row):`${esc(row.text)}${link(row)}`}</span></li>`).join('')}</ul>`;
+    const body=row=>`<strong>${esc(row.text)}</strong>${row.why?`<span class="journey-alert-why">${esc(row.why)}</span>`:''}${row.where?`<details class="journey-alert-where"><summary>Routes affected</summary>${esc(row.where)}</details>`:''}${row.ticket?`<details class="journey-alert-where journey-alert-ticket"><summary>Your ticket</summary>${esc(row.ticket)}</details>`:''}${link(row)}`;
+    return `<ul class="journey-alerts">${rows.slice(0,3).map(row=>`<li class="${row.cancellation?'is-cancel':''}">${icons.incident||'!'}<span>${row.why||row.where||row.ticket?body(row):`${esc(row.text)}${link(row)}`}</span></li>`).join('')}</ul>`;
   }
   function journeyAlertBadge(option){
     const count=Number(option?.alerts)||0;
