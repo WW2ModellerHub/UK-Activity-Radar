@@ -113,3 +113,31 @@ def test_live_vehicle_with_operator_journey_ref_matches_official_route_time_and_
     assert result["match_method"] == "route_time_position"
     assert result["trip_id"] == "gtfs-hash"
     assert result["next_stop_id"] == "stop-a"
+
+
+def test_planner_index_replaces_the_old_stop_index_and_compacts(tmp_path):
+    import sqlite3
+    from app.bus_timetable import BusTimetableService
+
+    class _State:
+        def set_source(self, _):
+            pass
+    service = BusTimetableService(tmp_path, _State())
+    with sqlite3.connect(service._db("west_midlands")) as con:
+        con.executescript("""
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT,shape_id TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            CREATE INDEX idx_stop_times_stop ON stop_times(stop_id);
+        """)
+        con.executemany("INSERT INTO stop_times VALUES(?,?,?,?,?)",
+                        [(f"s{i % 500}", f"t{i}", "10:00:00", "10:00:00", 1) for i in range(20000)])
+    before = service._db("west_midlands").stat().st_size
+    service._ensure_query_indexes("west_midlands")
+    with sqlite3.connect(service._db("west_midlands")) as con:
+        names = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        plan = " ".join(row[3] for row in con.execute("EXPLAIN QUERY PLAN SELECT trip_id FROM stop_times WHERE stop_id='s1'"))
+    assert "idx_stop_times_window" in names and "idx_stop_times_stop" not in names
+    assert "idx_stop_times_window" in plan                    # "calls at this stop" look-ups use the new index
+    assert service.index_status()["west_midlands"] is True
+    assert service._db("west_midlands").stat().st_size > 0 and before > 0

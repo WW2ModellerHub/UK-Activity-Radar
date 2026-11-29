@@ -327,15 +327,40 @@ class BusTimetableService:
             self._indexing.add(region)
         try:
             with sqlite3.connect(self._db(region), timeout=120) as con:
+                indexes = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+                # The journey planner's covering index starts with stop_id, so
+                # it serves every "calls at this stop" look-up too: the old
+                # single-column index is only taking space (the data disk is
+                # 10 GB and was full). Dropped first, so its pages are reused.
+                compact = "idx_stop_times_stop" in indexes or "idx_stop_times_stop_dep" in indexes
                 con.executescript("""
+                    DROP INDEX IF EXISTS idx_stop_times_stop;
+                    DROP INDEX IF EXISTS idx_stop_times_stop_dep;
                     CREATE INDEX IF NOT EXISTS idx_trips_route ON trips(route_id);
                     CREATE INDEX IF NOT EXISTS idx_routes_short_name ON routes(short_name);
-                    DROP INDEX IF EXISTS idx_stop_times_stop_dep;
-                    CREATE INDEX IF NOT EXISTS idx_stop_times_window
-                        ON stop_times(stop_id, departure_time, arrival_time, trip_id, stop_sequence);
-                    CREATE INDEX IF NOT EXISTS idx_trips_plan ON trips(trip_id, service_id, route_id, headsign);
                 """)
+                try:
+                    con.executescript("""
+                        CREATE INDEX IF NOT EXISTS idx_stop_times_window
+                            ON stop_times(stop_id, departure_time, arrival_time, trip_id, stop_sequence);
+                        CREATE INDEX IF NOT EXISTS idx_trips_plan ON trips(trip_id, service_id, route_id, headsign);
+                    """)
+                except sqlite3.OperationalError:
+                    # No room for it: never leave the region with no stop
+                    # index at all; the old one fits in the space just freed.
+                    con.execute("CREATE INDEX IF NOT EXISTS idx_stop_times_stop ON stop_times(stop_id)")
+                    con.commit()
+                    raise
                 con.commit()
+                if compact:
+                    # Give the dropped indexes' space back to the disk. VACUUM
+                    # builds its copy in the temp directory (not the data
+                    # disk); without a journal it needs no extra room here.
+                    # The file is a cache of a download: if this is cut off,
+                    # the region is simply downloaded again.
+                    self._progress[region] = f"Compacting {region.replace('_', ' ')} timetable…"
+                    con.execute("PRAGMA journal_mode=OFF")
+                    con.execute("VACUUM")
         except sqlite3.Error as exc:
             # A stale/incomplete cache will be replaced by the normal atomic
             # regional refresh; it must not make the web process fail startup.
@@ -507,7 +532,6 @@ class BusTimetableService:
             con.executescript("""
                 CREATE INDEX idx_stops_code ON stops(stop_code);
                 CREATE INDEX idx_stops_latlon ON stops(lat,lon);
-                CREATE INDEX idx_stop_times_stop ON stop_times(stop_id);
                 CREATE INDEX idx_stop_times_window ON stop_times(stop_id, departure_time, arrival_time, trip_id, stop_sequence);
                 CREATE INDEX idx_trips_plan ON trips(trip_id, service_id, route_id, headsign);
                 CREATE INDEX idx_stop_times_trip ON stop_times(trip_id);
