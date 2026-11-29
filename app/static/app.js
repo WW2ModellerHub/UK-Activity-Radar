@@ -7033,13 +7033,20 @@
     car:{kicker:'DRIVING ROUTES',title:'Where do you want to drive?',submit:'Find driving route',empty:'Choose two places to compare traffic-aware driving routes.'},
     train:{kicker:'TRAIN JOURNEYS',title:'Where are you going by train?',submit:'Find trains',empty:'Choose two stations, towns or postcodes. Journeys with changes are included.'},
     bus:{kicker:'BUS JOURNEYS',title:'Where are you going by bus?',submit:'Find buses',empty:'Choose two places. Changes of bus and short walks between stops are included.'},
-    transit:{kicker:'BUS + TRAIN',title:'Where are you going?',submit:'Find journeys',empty:'Walking, buses and trains together, door to door.'},
+    transit:{kicker:'PUBLIC TRANSPORT',title:'Where are you going?',submit:'Find journeys',empty:'Walking, buses and trains together, door to door.'},
   };
+  // Two choices, as on Google: Driving, or Public transport (buses, trains and
+  // walking together), where Bus or Train can be switched off.
   function setJourneyMode(mode){
     const value=JOURNEY_MODE_TEXT[mode]?mode:'car', text=JOURNEY_MODE_TEXT[value];
     if($('journey-mode'))$('journey-mode').value=value;
+    const transport=value!=='car';
     document.querySelectorAll('[data-journey-mode]').forEach(button=>{
-      const on=button.dataset.journeyMode===value;button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));
+      const on=button.dataset.journeyMode==='car'?!transport:transport;button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));
+    });
+    document.querySelector('.journey-uses')?.classList.toggle('hidden',!transport);
+    document.querySelectorAll('[data-journey-use]').forEach(button=>{
+      const on=value==='transit'||button.dataset.journeyUse===value;button.classList.toggle('is-on',on);button.setAttribute('aria-pressed',String(on));
     });
     if($('journey-kicker'))$('journey-kicker').textContent=text.kicker;
     if($('journey-title'))$('journey-title').textContent=text.title;
@@ -7047,6 +7054,12 @@
     const empty=$('journey-results')?.querySelector('.journey-empty span');if(empty)empty.textContent=text.empty;
   }
   document.querySelectorAll('[data-journey-mode]').forEach(button=>button.addEventListener('click',()=>setJourneyMode(button.dataset.journeyMode)));
+  document.querySelectorAll('[data-journey-use]').forEach(button=>button.addEventListener('click',()=>{
+    const uses=new Set([...document.querySelectorAll('[data-journey-use].is-on')].map(b=>b.dataset.journeyUse));
+    const kind=button.dataset.journeyUse;
+    if(uses.has(kind)){ if(uses.size===1)return; uses.delete(kind); } else uses.add(kind);   // one always stays on
+    setJourneyMode(uses.size===2?'transit':[...uses][0]);
+  }));
 
   // When: today and the next week; an empty time means now.
   function localDateKey(date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;}
@@ -7152,7 +7165,7 @@
     const itineraries=Array.isArray(payload?.itineraries)?payload.itineraries:[];
     const railJourneys=Array.isArray(payload?.journeys)?payload.journeys:[];
     const results=itineraries.length ? itineraries.slice(0,3).map(renderOtpItinerary).join('') : railJourneys.slice(0,3).map(renderRailJourney).join('');
-    const samePlace=(row)=>row && String(row.query||'').trim().toLocaleLowerCase('en-GB')===String(row.name||'').trim().toLocaleLowerCase('en-GB');
+    const samePlace=(row)=>row && (String(row.query||'').trim().toLocaleLowerCase('en-GB')===String(row.name||'').trim().toLocaleLowerCase('en-GB') || /^my location$/i.test(String(row.query||'').trim()));
     const resolved=[resolvedOrigin&&!samePlace(resolvedOrigin)?`${resolvedOrigin.query} → ${resolvedOrigin.name}`:null,resolvedDestination&&!samePlace(resolvedDestination)?`${resolvedDestination.query} → ${resolvedDestination.name}`:null].filter(Boolean);
     // Train journeys name their stations in each step: the map look-up is not shown.
     const resolution=resolved.length&&!railJourneys.length?`<p class="journey-resolution">Using ${esc(resolved.join(' • '))}</p>`:'';

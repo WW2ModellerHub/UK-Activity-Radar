@@ -1151,7 +1151,7 @@ test('a Directions button on the map opens the planner', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('directions-fab.png') });
   await fab.click();
   await expect(page.locator('#journey-dialog')).toBeVisible();
-  await expect(page.locator('[data-journey-mode="train"]')).toBeVisible();
+  await expect(page.locator('[data-journey-mode="transit"]')).toBeVisible();
 });
 
 test('train planner finds journeys with changes, platforms and live delays', async ({ page }) => {
@@ -1171,7 +1171,8 @@ test('train planner finds journeys with changes, platforms and live delays', asy
           departs:'2026-12-01T10:15:00+00:00', arrives:'2026-12-01T11:00:00+00:00', platform:'2', towards:'Bournemouth', stops:2, cancelled:true } ] } ] } });
   });
   await page.locator('#journey-planner').click();
-  await page.locator('[data-journey-mode="train"]').click();
+  await page.locator('[data-journey-mode="transit"]').click();
+  await page.locator('[data-journey-use="bus"]').click();          // trains only
   await expect(page.locator('#journey-mode')).toHaveValue('train');
   await expect(page.locator('#journey-dialog')).toContainText('TRAIN JOURNEYS');
   await page.locator('#journey-origin').fill('Leicester');
@@ -1208,7 +1209,9 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   });
   await page.locator('#journey-planner').click();
   await page.locator('[data-journey-mode="transit"]').click();
-  await expect(page.locator('#journey-dialog')).toContainText('BUS + TRAIN');
+  await expect(page.locator('#journey-dialog')).toContainText('PUBLIC TRANSPORT');
+  await expect(page.locator('[data-journey-use="bus"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('[data-journey-use="train"]')).toHaveAttribute('aria-pressed','true');
   await page.locator('#journey-origin').fill('Barwell');
   await page.locator('#journey-destination').fill('Birmingham');
   await page.locator('#journey-submit').click();
