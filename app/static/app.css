@@ -1295,6 +1295,13 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .leave-plan-form label { display: grid; gap: 4px; }
 .leave-plan-form label > span { font-size: 13px; color: var(--muted); }
 .leave-plan-form input { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.leave-estimate:empty { display: none; }
+.leave-estimate { display: grid; gap: 6px; }
+.leave-estimate-note { margin: 0; font-size: 13px; color: var(--muted); }
+.leave-hows { display: flex; gap: 8px; flex-wrap: wrap; }
+.leave-how { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface, #fff); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.leave-how .ico { width: 16px; height: 16px; }
+.leave-how[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
 p.leave-plan.is-set { display: flex; align-items: center; gap: 10px; background: #eaf7f0; border-color: #bfe5d2; }
 p.leave-plan.is-set > span { display: grid; gap: 2px; flex: 1; }
 p.leave-plan.is-set small { color: #2f5e49; }

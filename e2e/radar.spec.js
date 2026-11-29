@@ -2190,6 +2190,41 @@ test('a drive can be watched, so the phone warns before leaving', async ({ page 
   expect(posted[1].preferences.journey).toBeNull();
 });
 
+test('when to leave works out the minutes from where you are, walking or driving', async ({ page }) => {
+  await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:52.54,longitude:-1.37}});}}}));
+  const asked = [];
+  await page.route('**/api/leave/estimate**', route => {
+    const url = new URL(route.request().url());
+    asked.push(url.searchParams.get('station'));
+    const far = url.searchParams.get('station') === 'Stafford';
+    return route.fulfill({ json: far
+      ? { station:'Stafford', crs:'STA', km:62, walk_minutes:1075, drive_minutes:58, drive_source:'traffic', suggest:'drive', minutes:58 }
+      : { station:'Nuneaton', crs:'NUN', km:1.2, walk_minutes:21, drive_minutes:9, drive_source:'estimate', suggest:'walk', minutes:21 } });
+  });
+  const soon = minutes => new Date(Date.now() + minutes * 60000).toISOString();
+  await page.route('**/api/activity/train-live-1/rail', route => route.fulfill({ json:{ detail:{ available:true, runs:[{ headcode:'1A23',
+    calling_points:[{ name:'Nuneaton', scheduled:soon(40), state:'next' },{ name:'Stafford', scheduled:soon(70) },{ name:'Crewe', scheduled:soon(95) }] }] } } }));
+  await page.locator('[data-layer-toggle="train"]').click();
+  await page.locator('.marker-wrap-train .marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  const plan = page.locator('details.leave-plan');
+  await plan.locator('summary').click();
+  // Close by: the walk is chosen and filled in.
+  await expect(plan.locator('[data-leave-how="walk"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(plan.locator('[data-leave-minutes]')).toHaveValue('21');
+  await expect(plan.locator('.leave-estimate')).toContainText('1.2 km to Nuneaton');
+  await plan.locator('[data-leave-how="drive"]').click();
+  await expect(plan.locator('[data-leave-minutes]')).toHaveValue('9');
+  // Another stop: worked out again; far away, so driving.
+  await plan.locator('[data-leave-stop]').selectOption('1');
+  await expect(plan.locator('[data-leave-minutes]')).toHaveValue('58');
+  await expect(plan.locator('[data-leave-how="drive"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(plan.locator('.leave-estimate')).toContainText('traffic expected when you set off');
+  expect(asked).toEqual(['Nuneaton', 'Stafford']);
+  // Typing a number still overrides it.
+  await plan.locator('[data-leave-minutes]').fill('45');
+  await expect(plan.locator('[data-leave-how="drive"]')).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('a train panel can tell you when to leave for it', async ({ page }) => {
   const posted = [];
   await page.route('**/api/alerts/subscribe', route => { posted.push(route.request().postDataJSON()); return route.fulfill({ json:{ ok:true } }); });
@@ -2767,6 +2802,9 @@ test('tapping an airport shows its planes in the app, grouped, each one tappable
   ] } }));
   await page.locator('[data-layer-chip="aircraft"]').click();
   await expect(page.locator('.airport-marker')).toHaveText('EMA');
+  // Count the planes once the map has finished drawing them.
+  await waitForViewportRequestsToSettle(page);
+  await expect(page.locator('.aerial-map-marker').first()).toBeAttached();
   const aircraftBeforeAirport=await page.locator('.aerial-map-marker').count();
   await page.locator('.airport-marker').evaluate(el => el.closest('.leaflet-marker-icon, .airport-marker-wrap')?.dispatchEvent(new MouseEvent('click', { bubbles:true })));
   await expect(page.locator('#detail-title')).toHaveText('East Midlands Airport');

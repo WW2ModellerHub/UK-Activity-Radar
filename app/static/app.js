@@ -4488,7 +4488,59 @@
 
   // Leave now: pick the stop you are boarding at and how long it takes to
   // get there; the phone says when to set off, allowing for lateness.
-  let leaveStops=[], leaveFormOpenFor=null, leaveMinutesDraft=15;
+  let leaveStops=[], leaveFormOpenFor=null, leaveMinutesDraft=15, leaveStopChoice='';
+  // Minutes to get there, from where you are now: walking, or driving with
+  // the traffic expected when you would set off. Typing a number overrides it.
+  let leaveEstimate={key:'',data:null,loading:false,error:'',how:null,typed:false};
+  function leaveEstimateHtml(){
+    const e=leaveEstimate;
+    if(e.loading)return '<p class="leave-estimate-note">Working out how long from where you are…</p>';
+    if(e.error)return `<p class="leave-estimate-note">${esc(e.error)}</p>`;
+    const d=e.data;
+    if(!d)return '';
+    const how=e.how||d.suggest;
+    const choice=(kind,label,minutes)=>minutes==null?'':`<button type="button" class="leave-how" data-leave-how="${kind}" aria-pressed="${how===kind&&!e.typed}">${iconSvg(kind==='walk'?'walk':'car')}<span>${label} <strong>${esc(minutes)} min</strong></span></button>`;
+    const note=d.drive_minutes==null?'':d.drive_source==='traffic'?'Driving uses the traffic expected when you set off, plus 5 min to park.':'Driving is an estimate, plus 5 min to park.';
+    return `<p class="leave-estimate-note">From where you are, ${esc(d.km)} km to ${esc(humanTransitLabel(d.station))}:</p><div class="leave-hows">${choice('walk','Walk',d.walk_minutes)}${choice('drive','Drive',d.drive_minutes)}</div>${note?`<p class="leave-estimate-note">${esc(note)}</p>`:''}`;
+  }
+  function paintLeaveEstimate(){
+    const box=document.querySelector('[data-leave-estimate]');
+    if(box)box.innerHTML=leaveEstimateHtml();
+    const input=document.querySelector('[data-leave-minutes]');
+    const d=leaveEstimate.data;
+    if(input&&d&&!leaveEstimate.typed){
+      const how=leaveEstimate.how||d.suggest;
+      const minutes=how==='drive'?d.drive_minutes:d.walk_minutes;
+      if(minutes!=null){leaveMinutesDraft=minutes;input.value=String(minutes);}
+    }
+  }
+  async function estimateLeave(){
+    const select=document.querySelector('[data-leave-stop]');
+    const stop=leaveStops[Number(select?.value||0)];
+    if(!stop)return;
+    const key=`${selectedId}|${stop.name}`;
+    if(leaveEstimate.key===key&&(leaveEstimate.data||leaveEstimate.loading)){paintLeaveEstimate();return;}
+    leaveEstimate={key,data:null,loading:true,error:'',how:null,typed:false};
+    paintLeaveEstimate();
+    let fix;
+    try{fix=await currentFix();}
+    catch{
+      if(leaveEstimate.key===key){leaveEstimate.loading=false;leaveEstimate.error='Turn on location to have this worked out from where you are, or type the minutes.';paintLeaveEstimate();}
+      return;
+    }
+    try{
+      const response=await fetch(`/api/leave/estimate?station=${encodeURIComponent(stop.name)}&lat=${fix.lat}&lon=${fix.lon}&depart=${encodeURIComponent(stop.depart)}`,{cache:'no-store'});
+      const payload=await response.json().catch(()=>({}));
+      if(leaveEstimate.key!==key)return;
+      leaveEstimate.loading=false;
+      if(response.ok)leaveEstimate.data=payload;
+      else leaveEstimate.error='This couldn’t be worked out for that stop. Type the minutes instead.';
+    }catch{
+      if(leaveEstimate.key!==key)return;
+      leaveEstimate.loading=false;leaveEstimate.error='This couldn’t be worked out just now. Type the minutes instead.';
+    }
+    paintLeaveEstimate();
+  }
   function leaveDepartIso(value) {
     if(!value)return null;
     const text=String(typeof value==='object'?(value.at||value.scheduled||value.expected||value.time||''):value);
@@ -4511,11 +4563,31 @@
       depart:leaveDepartIso(point?.scheduled||point?.expected||point?.time),
     })).filter(stop=>stop.name&&stop.depart&&new Date(stop.depart).getTime()>Date.now()).slice(0,-1);
     if(!leaveStops.length)return '';
-    const options=leaveStops.map((stop,stopIndex)=>`<option value="${stopIndex}">${esc(humanTransitLabel(stop.name))} · ${esc(new Date(stop.depart).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');
-    return `<details class="leave-plan"${leaveFormOpenFor===selectedId?' open':''}><summary>When should I leave?</summary>${alertsNeedHomeScreen()?HOME_SCREEN_HINT:''}<div class="leave-plan-form"><label><span>Boarding at</span><select data-leave-stop class="tool-select">${options}</select></label><label><span>Minutes to get there</span><input type="number" data-leave-minutes min="1" max="180" inputmode="numeric" value="${esc(leaveMinutesDraft)}"></label><button type="button" class="primary-button" data-leave-set>Tell me when to leave</button></div></details>`;
+    const options=leaveStops.map((stop,stopIndex)=>`<option value="${stopIndex}"${stop.name===leaveStopChoice?' selected':''}>${esc(humanTransitLabel(stop.name))} · ${esc(new Date(stop.depart).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');
+    return `<details class="leave-plan"${leaveFormOpenFor===selectedId?' open':''}><summary>When should I leave?</summary>${alertsNeedHomeScreen()?HOME_SCREEN_HINT:''}<div class="leave-plan-form"><label><span>Boarding at</span><select data-leave-stop class="tool-select">${options}</select></label><label><span>Minutes to get there</span><input type="number" data-leave-minutes min="1" max="180" inputmode="numeric" value="${esc(leaveMinutesDraft)}"></label><div class="leave-estimate" data-leave-estimate aria-live="polite">${leaveEstimateHtml()}</div><button type="button" class="primary-button" data-leave-set>Tell me when to leave</button></div></details>`;
   }
-  document.addEventListener('toggle',event=>{ if(event.target.matches?.('details.leave-plan'))leaveFormOpenFor=event.target.open?selectedId:null; },true);
-  document.addEventListener('input',event=>{ if(event.target.matches?.('[data-leave-minutes]'))leaveMinutesDraft=Math.max(1,Math.min(180,Number(event.target.value)||15)); });
+  document.addEventListener('toggle',event=>{
+    if(!event.target.matches?.('details.leave-plan'))return;
+    leaveFormOpenFor=event.target.open?selectedId:null;
+    if(event.target.open)estimateLeave();
+  },true);
+  document.addEventListener('input',event=>{
+    if(!event.target.matches?.('[data-leave-minutes]'))return;
+    leaveMinutesDraft=Math.max(1,Math.min(180,Number(event.target.value)||15));
+    leaveEstimate.typed=true;
+    document.querySelectorAll('[data-leave-how]').forEach(button=>button.setAttribute('aria-pressed','false'));
+  });
+  document.addEventListener('change',event=>{
+    if(!event.target.matches?.('[data-leave-stop]'))return;
+    leaveStopChoice=leaveStops[Number(event.target.value)]?.name||'';
+    estimateLeave();
+  });
+  document.addEventListener('click',event=>{
+    const how=event.target.closest?.('[data-leave-how]');
+    if(!how)return;
+    leaveEstimate.how=how.dataset.leaveHow;leaveEstimate.typed=false;
+    paintLeaveEstimate();
+  });
   document.addEventListener('click',async event=>{
     const set=event.target.closest?.('[data-leave-set]'),cancel=event.target.closest?.('[data-leave-cancel]');
     if(!set&&!cancel)return;

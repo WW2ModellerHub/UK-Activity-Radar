@@ -3930,6 +3930,59 @@ def rail_fares_between(request: Request, origin: str, destination: str, railcard
     return result
 
 
+LEAVE_WALK_KM_PER_MINUTE = 0.075     # 4.5 km/h
+LEAVE_ROAD_FACTOR = 1.3              # roads and paths are longer than a straight line
+LEAVE_DRIVE_EXTRA_MINUTES = 5        # parking and walking to the platform
+
+
+@app.get("/api/leave/estimate")
+def leave_estimate(request: Request, station: str, lat: float, lon: float, depart: str | None = None):
+    """How long from here to a station: on foot, and by car (with the traffic expected when you would set off).
+
+    "When should I leave?" starts from these instead of asking for a guess.
+    """
+    _enforce_public_budget(request, lookup_request_budget)
+    if not (49.0 <= lat <= 61.5 and -9.0 <= lon <= 2.5):
+        raise HTTPException(status_code=400, detail="That location is outside Great Britain")
+    crs = rail_planner.station_by_name(str(station or "").strip()[:80])
+    row = rail_planner.stations.get(crs) if crs else None
+    if not row or row.get("lat") is None:
+        raise HTTPException(status_code=404, detail="Station not found")
+    p1, p2 = math.radians(lat), math.radians(row["lat"])
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(row["lon"] - lon) / 2) ** 2
+    km = 2 * 6371.0 * math.asin(math.sqrt(min(1.0, a)))
+    walk = max(1, math.ceil(km * LEAVE_ROAD_FACTOR / LEAVE_WALK_KM_PER_MINUTE))
+    drive, drive_source = None, None
+    if km >= 0.8:
+        # Without live routing: about 35 km/h on town roads.
+        drive = math.ceil(km * LEAVE_ROAD_FACTOR / (35 / 60)) + LEAVE_DRIVE_EXTRA_MINUTES
+        drive_source = "estimate"
+        if road_journey_planner.configured and _billing_context(request).has("journey_planner"):
+            set_off = None
+            try:
+                train_at = datetime.fromisoformat(str(depart)) if depart else None
+                if train_at is not None and train_at.tzinfo is None:
+                    train_at = train_at.replace(tzinfo=timezone.utc)
+                if train_at is not None:
+                    set_off = train_at - timedelta(minutes=drive)
+                    if set_off <= datetime.now(timezone.utc) + timedelta(minutes=2):
+                        set_off = None              # leaving now: live traffic
+            except ValueError:
+                set_off = None
+            try:
+                routes = road_journey_planner.plan(lat, lon, row["lat"], row["lon"], "car", depart_at=set_off)
+                seconds = [r["duration_seconds"] for r in routes.get("itineraries") or [] if r.get("duration_seconds")]
+                if seconds:
+                    drive = math.ceil(min(seconds) / 60) + LEAVE_DRIVE_EXTRA_MINUTES
+                    drive_source = "traffic"
+            except (ValueError, requests.RequestException, KeyError, TypeError):
+                pass
+    suggest = "walk" if drive is None or walk <= 25 else "drive"
+    return {"station": rail_planner._name(crs), "crs": crs, "km": round(km, 1),
+            "walk_minutes": walk, "drive_minutes": drive, "drive_source": drive_source,
+            "suggest": suggest, "minutes": walk if suggest == "walk" else drive}
+
+
 @app.get("/api/rail/status")
 def rail_operator_status(request: Request):
     """Each passenger operator: good service, minor or severe delays."""
