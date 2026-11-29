@@ -222,7 +222,7 @@ def _incident_note(incident: dict, operator: str | None = None) -> dict:
 
 
 def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list[dict]], limit: int = 6,
-                     incidents=None, max_incidents: int = 10) -> None:
+                     incidents=None, max_incidents: int = 10, today=None) -> None:
     """National Rail notices for each train leg: what is wrong, why and where.
 
     Station notices for the stations a leg uses, and the train company's own
@@ -266,6 +266,20 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
             if leg.get("mode", "train") != "train":
                 continue
             when = _parse(leg.get("departs"))
+            # A journey on a later day: a problem in force now (with no end
+            # date) may be over by then, so it says so; planned works show
+            # only when they are on that day.
+            later_day = bool(when and when.date() > (today or _today()))
+
+            def timed(note: dict, incident: dict | None) -> dict | None:
+                if not later_day:
+                    return note
+                if incident is not None and incident.get("planned"):
+                    return note if active_at(incident, when) else None
+                if incident is not None and incident.get("ends"):
+                    return note if active_at(incident, when) else None
+                note["now_only"] = True
+                return note
             notes = [{"text": "This train is cancelled.", "kind": "rail", "cancellation": True}] if leg.get("cancelled") else []
             for crs in (leg.get("from_crs"), leg.get("to_crs")):
                 for row in asked.get(crs) or []:
@@ -273,7 +287,10 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
                     if leg.get("operator") and _named_operator(text) and not _names_company(text, leg["operator"]):
                         continue                                   # another company's problem
                     incident = incidents.for_link(row.get("link")) if incidents is not None and row.get("link") else None
+                    if incident is not None and not later_day and not active_at(incident, when):
+                        continue
                     note = _incident_note(incident, leg.get("operator")) if incident else _notice(text, "rail")
+                    note = timed(note, incident) if note else None
                     key = (note or {}).get("incident") or (note or {}).get("text")
                     if note is None or key in shown:
                         continue
@@ -293,11 +310,19 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
                         continue
                     if not mentions(routes_for(incident, leg["operator"]), names):
                         continue                               # not this company's part of the line
+                    note = timed(_incident_note(incident, leg["operator"]), incident)
+                    if note is None:
+                        continue
                     shown.add(ident)
-                    notes.append(_incident_note(incident, leg["operator"]))
+                    notes.append(note)
             if notes:
                 leg["alerts"] = notes[:3]
     _mark(journeys)
+
+
+def _today():
+    from .timeutils import london_tz
+    return datetime.now(london_tz()).date()
 
 
 def _parse(value) -> datetime | None:

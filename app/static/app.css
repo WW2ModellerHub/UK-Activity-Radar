@@ -1747,3 +1747,6 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .journey-fare-price s { color: var(--muted); font-size: 12px; }
 .journey-fare-price small { color: var(--muted); font-size: 11px; }
 .journey-fares li.is-advance { border-top: 1px dashed var(--line); padding-top: 4px; }
+
+.journey-alert-later { display: block; margin: 2px 0; font-size: 12px; font-weight: 700; color: #7a4100; opacity: .85; }
+.journey-alerts li.is-later { opacity: .9; }

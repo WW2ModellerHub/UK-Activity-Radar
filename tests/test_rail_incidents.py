@@ -98,3 +98,19 @@ def test_an_incident_for_several_companies_gives_each_its_own_routes():
     add_rail_notices([{"legs": [xc]}, {"legs": [vt]}], lambda crs: [], incidents=index)
     assert "alerts" not in xc                         # Crewe-Stafford is on London Northwestern's line, not CrossCountry's
     assert vt["alerts"][0]["where"] == "Avanti West Coast between Glasgow Central and London Euston"
+
+
+def test_a_journey_on_a_later_day_says_a_problem_now_may_be_over():
+    from datetime import date
+    index = IncidentIndex(INDICATORS, lambda ident: {"A5E369EFAAB542EE890204151633EE2F": RECORD, "B1": PLANNED}[ident])
+    tomorrow = {"mode": "train", "operator": "CrossCountry", "from": "Hinckley", "to": "Leicester", "towards": "Birmingham New Street",
+                "from_crs": "HNK", "to_crs": "LEI", "departs": "2026-11-30T07:30:00+00:00"}
+    today = dict(tomorrow, departs="2026-11-29T11:30:00+00:00")
+    add_rail_notices([{"legs": [tomorrow]}, {"legs": [today]}], lambda crs: [], incidents=index, today=date(2026, 11, 29))
+    assert tomorrow["alerts"][0]["now_only"] is True                 # crew shortage today, no end date: may be over tomorrow
+    assert "now_only" not in today["alerts"][0]
+    # Planned works: shown on a later day only when they are on then.
+    works = {"mode": "train", "operator": "CrossCountry", "from": "Cheltenham Spa", "to": "Gloucester",
+             "from_crs": "CNM", "to_crs": "GCR", "departs": "2026-12-05T10:00:00+00:00"}
+    add_rail_notices([{"legs": [works]}], lambda crs: [], incidents=index, today=date(2026, 11, 29))
+    assert works["alerts"][0]["text"] == "Engineering works at Gloucester" and "now_only" not in works["alerts"][0]
