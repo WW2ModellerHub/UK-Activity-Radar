@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
 from .journey_options import tidy
-from .bus_timetable import REGION_URLS, _service_ids, clean_headsign, region_for, regions_near
+from .bus_timetable import REGION_URLS, _service_ids, clean_headsign, plan_cells, region_for, regions_near
 from .rail_planner import CHANGE_MINUTES as RAIL_CHANGE_MINUTES
 from .timeutils import london_tz
 
@@ -156,6 +156,9 @@ class TransitPlanner:
             except (sqlite3.Error, AttributeError):
                 continue
             with con:
+                if con.execute("SELECT 1 FROM sqlite_master WHERE name='plan_calls'").fetchone():
+                    self._read_plan_calls(con, region, boxes, service_date, days, stops, hops, trips, seen_trips)
+                    continue
                 con.execute("CREATE TEMP TABLE IF NOT EXISTS plan_stops(stop_id TEXT PRIMARY KEY)")
                 con.execute("CREATE TEMP TABLE IF NOT EXISTS plan_services(service_id TEXT PRIMARY KEY)")
                 con.execute("DELETE FROM plan_stops")
@@ -211,6 +214,55 @@ class TransitPlanner:
                 con.execute("DELETE FROM plan_stops")
         hops.sort()
         return stops, hops, trips, missing
+
+    @staticmethod
+    def _read_plan_calls(con, region, boxes, service_date, days, stops, hops, trips, seen_trips) -> None:
+        """The area's bus calls from the planner table: each map square's window is one run of rows."""
+        numbered: dict[int, str] = {}
+        for south, north, west, east in boxes:
+            for number, stop_id, name, lat, lon in con.execute(
+                    """SELECT p.stop, s.stop_id, s.name, s.lat, s.lon FROM stops s JOIN plan_stop_ids p ON p.stop_id=s.stop_id
+                       WHERE s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?""", (south, north, west, east)):
+                numbered[int(number)] = str(stop_id)
+                stops[str(stop_id)] = (str(name or stop_id), float(lat), float(lon))
+        cells = sorted({cell for box in boxes for cell in plan_cells(*box)})
+        con.execute("CREATE TEMP TABLE IF NOT EXISTS plan_cell_list(cell INTEGER PRIMARY KEY)")
+        con.execute("CREATE TEMP TABLE IF NOT EXISTS plan_day_services(service_id TEXT PRIMARY KEY)")
+        con.execute("CREATE TEMP TABLE IF NOT EXISTS plan_day_trips(trip INTEGER PRIMARY KEY)")
+        con.execute("DELETE FROM plan_cell_list")
+        con.executemany("INSERT INTO plan_cell_list VALUES(?)", [(cell,) for cell in cells])
+        for day_offset, low, high in days:
+            con.execute("DELETE FROM plan_day_services")
+            con.execute("DELETE FROM plan_day_trips")
+            con.executemany("INSERT OR IGNORE INTO plan_day_services VALUES(?)",
+                            [(sid,) for sid in _service_ids(con, service_date + timedelta(days=day_offset))])
+            names = {}
+            for trip, trip_id, route_id, headsign in con.execute(
+                    "SELECT p.trip, p.trip_id, p.route_id, p.headsign FROM plan_day_services d "
+                    "JOIN plan_trip_ids p ON p.service_id=d.service_id"):
+                names[trip] = (str(trip_id), route_id, headsign)
+            con.executemany("INSERT OR IGNORE INTO plan_day_trips VALUES(?)", [(trip,) for trip in names])
+            rows = con.execute(
+                """SELECT c.trip, c.seq, c.stop, c.at, c.arr FROM plan_cell_list l
+                   CROSS JOIN plan_calls c ON c.cell=l.cell AND c.at BETWEEN ? AND ?
+                   WHERE c.trip IN plan_day_trips""", (low - 1, high)).fetchall()
+            by_trip: dict[int, list] = {}
+            for trip, seq, stop, at, arr in rows:
+                stop_id = numbered.get(stop)
+                if stop_id is not None:             # the squares reach a little past the area
+                    by_trip.setdefault(trip, []).append((seq, stop_id, at, arr))
+            shift = day_offset * 1440
+            for trip, calls in by_trip.items():
+                trip_id, route_id, headsign = names[trip]
+                key = ("B", trip_id, day_offset)
+                if key in seen_trips:            # the same trip in two regional bundles
+                    continue
+                seen_trips.add(key)
+                calls.sort()
+                trips[key] = {"region": region, "route_id": route_id, "headsign": headsign}
+                for (seq_a, stop_a, dep, _), (seq_b, stop_b, _, arr) in zip(calls, calls[1:]):
+                    if arr >= dep:
+                        hops.append((dep + shift, arr + shift, "B:" + stop_a, "B:" + stop_b, key, seq_a, seq_b))
 
     def _bus_names(self, trips: dict[tuple, dict], keys: set[tuple]) -> None:
         """Route number and operator for the bus trips used, from their timetables."""
