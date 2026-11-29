@@ -54,8 +54,9 @@ def test_a_direct_train_and_the_next_ones_are_offered(tmp_path):
     planner = _planner(tmp_path)
     when = datetime(2026, 12, 1, 9, 50, tzinfo=london_tz())
     result = planner.plan({"LEI": 0}, {"BHM": 0}, when)
-    assert [j["legs"][0]["headcode"] for j in result["journeys"]] == ["1N10", "1N12"]
+    assert [j["legs"][0]["headcode"] for j in result["journeys"]] == ["1N10"]
     first = result["journeys"][0]
+    assert [t[11:16] for t in first["also_at"]] == ["11:00"]          # the next direct train, folded in
     assert first["type"] == "Direct" and first["duration_minutes"] == 65
     assert first["legs"][0]["platform"] == "4" and first["legs"][0]["destination"] == "Birmingham New Street"
 
@@ -70,8 +71,8 @@ def test_a_journey_with_a_change_allows_time_to_change(tmp_path):
         ("1N10", "Leicester", "Nuneaton"), ("2C40", "Nuneaton", "Coventry")]   # 8 minutes to change
     assert first["arrives"].endswith("10:55:00+00:00")
     # The fast 1N20 reaches Nuneaton at 10:35: 3 minutes is too tight for the 10:38, so it takes the 10:42.
-    second = journeys[1]
-    assert [l["headcode"] for l in second["legs"]] == ["1N20", "2C30"]
+    # Same stations and change: shown as "Also at 10:15" on the first card.
+    assert [t[11:16] for t in first.get("also_at", [])] == ["10:15"]
 
 
 def test_a_place_is_planned_from_the_stations_within_walking_distance(tmp_path):
