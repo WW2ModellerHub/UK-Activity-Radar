@@ -2610,6 +2610,24 @@ test('a map link with a place and a layer opens the map there with that layer on
   expect(new URL(page.url()).search).toBe('');
 });
 
+test('airports can be switched off and on from the Aircraft chips, and stay off after a reload', async ({ page }) => {
+  await page.route('**/api/airports*', route => route.fulfill({ json:[{ name:'East Midlands', iata:'EMA', lat:52.83, lon:-1.33, path:'/airport/east-midlands-ema' }] }));
+  await page.locator('[data-layer-chip="aircraft"]').click();
+  const chip = page.locator('[data-sub-action="airports"]');
+  await expect(page.locator('.airport-marker')).toHaveText('EMA');
+  await expect(chip).toHaveAttribute('aria-pressed','true');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('.airport-marker')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout:5000 });
+  if(await page.locator('[data-layer-chip="aircraft"]').getAttribute('aria-pressed')!=='true')await page.locator('[data-layer-chip="aircraft"]').click();
+  await expect(chip).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('.airport-marker')).toHaveCount(0);
+  await chip.click();
+  await expect(page.locator('.airport-marker')).toHaveText('EMA');
+});
+
 test('tapping an airport shows its planes in the app, grouped, each one tappable', async ({ page }) => {
   await page.route('**/api/airports*', route => route.fulfill({ json:[{ name:'East Midlands', iata:'EMA', lat:52.83, lon:-1.33, path:'/airport/east-midlands-ema' }] }));
   await page.route('**/api/aircraft/nearby**', route => route.fulfill({ json:{ source:'test', checked:2, radius_miles:50, activities:[

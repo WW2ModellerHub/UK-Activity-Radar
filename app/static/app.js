@@ -273,14 +273,8 @@
     ? L.markerClusterGroup({ disableClusteringAtZoom: 10, maxClusterRadius: 48, showCoverageOnHover: false, spiderfyOnMaxZoom: true })
     : L.layerGroup();
   markerGroup.addTo(map);
-  // At national zoom, thousands of individual aircraft obscure the map. Keep
-  // them selectable from regional zoom while clustering the country-wide view.
-  const aerialMarkerGroup = typeof L.markerClusterGroup === 'function'
-    ? L.markerClusterGroup({ disableClusteringAtZoom: 8, maxClusterRadius: 56, showCoverageOnHover: false,
-        spiderfyOnMaxZoom: true, iconCreateFunction: cluster => L.divIcon({
-          html:`<span>${cluster.getChildCount()}</span>`, className:'aerial-cluster', iconSize:[34,34]
-        }) })
-    : L.layerGroup();
+  // Every aircraft is shown on its own at every zoom: never grouped behind a number.
+  const aerialMarkerGroup = L.layerGroup();
   aerialMarkerGroup.addTo(map);
   const cameraMarkerGroup = L.layerGroup().addTo(map);
   const cameraMarkers = new Map();
@@ -1614,6 +1608,7 @@
     row.querySelectorAll('[data-late-only]').forEach(chip=>chip.setAttribute('aria-pressed',String(lateTrainsOnly)));
     row.querySelectorAll('[data-sub-action="bus-stops"]').forEach(chip=>chip.setAttribute('aria-pressed',String(placeMode==='bus')));
     row.querySelectorAll('[data-sub-action="traffic"]').forEach(chip=>chip.setAttribute('aria-pressed',String(trafficMode!=='off')));
+    row.querySelectorAll('[data-sub-action="airports"]').forEach(chip=>chip.setAttribute('aria-pressed',String(airportsShown)));
     row.querySelectorAll('[data-sub-action="webcams"]').forEach(chip=>chip.setAttribute('aria-pressed',String(webcamsEnabled)));
     row.querySelectorAll('[data-sub-action="planes"]').forEach(chip=>chip.setAttribute('aria-pressed',String(overheadActive&&nearbyState.source==='device')));
     row.querySelectorAll('[data-sub-action="radar"]').forEach(chip=>chip.setAttribute('aria-pressed',String(rainRadar.wanted)));
@@ -3464,8 +3459,11 @@
   // cached in browsers for a day.
   const AIRPORTS_URL='/api/airports?v=2';
   const airportLayer={markers:null,loading:false,rows:[]};
+  // Airports can be switched off (Aircraft > Airports); remembered on this device.
+  let airportsShown=true;
+  try{airportsShown=localStorage.getItem('radar.airports')!=='off';}catch{}
   async function syncAirports(){
-    const wanted=enabledActivityTypes.has('aircraft');
+    const wanted=enabledActivityTypes.has('aircraft')&&airportsShown;
     if(!wanted){if(airportLayer.markers)map.removeLayer(airportLayer.markers);return;}
     if(airportLayer.markers){if(!map.hasLayer(airportLayer.markers))airportLayer.markers.addTo(map);return;}
     if(airportLayer.loading)return;
@@ -3478,7 +3476,7 @@
         marker.on('click',()=>openAirport(a));
         return marker;
       }));
-      if(enabledActivityTypes.has('aircraft'))airportLayer.markers.addTo(map);
+      if(enabledActivityTypes.has('aircraft')&&airportsShown)airportLayer.markers.addTo(map);
       // Planes drawn before the list arrived can now say "Landing at …".
       if(airportLayer.rows.length)renderMap();
     }catch{}finally{airportLayer.loading=false;}
@@ -7919,6 +7917,12 @@
       fetchPlaces(); updateLayerToggleUi();
     }
     else if(action==='bus-disruptions')showBusDisruptions();
+    else if(action==='airports'){
+      airportsShown=!airportsShown;
+      try{localStorage.setItem('radar.airports',airportsShown?'on':'off');}catch{}
+      syncAirports();updateSubChips();
+      showToast(airportsShown?'Airports shown on the map.':'Airports hidden.');
+    }
     else if(action==='planes')jobPlanes();
     else if(action==='sky')startSkyPointer();
     else if(action==='camera')startCameraView(chip.dataset.subFor);

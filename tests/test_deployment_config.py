@@ -220,9 +220,9 @@ def test_long_lived_service_rechecks_schedule_and_reference_data():
 def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
-    assert "/static/app.css?v=16437" in index
+    assert "/static/app.css?v=16438" in index
     assert "/static/map-markers.css?v=16426" in index
-    assert "/static/app.js?v=16437" in index
+    assert "/static/app.js?v=16438" in index
     assert "/static/motion-engine.js?v=16410" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16406" in index
@@ -234,12 +234,12 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
         assert f"/static/{retired}" not in worker
         assert not (ROOT / "app" / "static" / retired).exists()
     assert "NETWORK_FIRST_ASSETS" not in worker
-    assert "/static/app.css?v=16437" in worker
+    assert "/static/app.css?v=16438" in worker
     assert "/static/map-markers.css?v=16426" in worker
-    assert "/static/app.js?v=16437" in worker
+    assert "/static/app.js?v=16438" in worker
     assert "/static/motion-engine.js?v=16410" in worker
     assert "/static/live-object-renderer.js?v=16406" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r214" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r215" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():
@@ -306,11 +306,11 @@ def test_map_has_a_max_zoom_before_marker_clusters_are_attached():
     assert "maxZoom: 20" in map_setup
 
 
-def test_national_aircraft_view_clusters_without_the_removed_train_explanation():
+def test_aircraft_are_never_grouped_behind_a_number():
     app_js = (ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
 
-    assert "disableClusteringAtZoom: 8" in app_js
-    assert "className:'aerial-cluster'" in app_js
+    assert "const aerialMarkerGroup = L.layerGroup();" in app_js
+    assert "className:'aerial-cluster'" not in app_js
     assert "Last confirmed railway report" not in app_js
     assert "How the movement works" not in app_js
 
