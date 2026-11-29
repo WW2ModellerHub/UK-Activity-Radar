@@ -1665,3 +1665,5 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .journey-chip.is-train { background: #e6effb; color: #0b4fa3; }
 .journey-chip-sep { color: var(--muted); font-style: normal; }
 .journey-leg.is-walk strong { font-weight: 600; }
+
+.journey-note { margin: -4px 0 10px; padding: 8px 10px; border-radius: 10px; background: #fff7e6; color: #7a4a00; font-size: 13px; line-height: 1.35; }

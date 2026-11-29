@@ -7148,7 +7148,10 @@
     const roadworks=issues.filter(row=>row?.type==='road').length, incidents=issues.filter(row=>row?.type!=='road').length;
     const issueText=issues.length?[roadworks?`${roadworks} roadwork${roadworks===1?'':'s'}`:null,incidents?`${incidents} incident${incidents===1?'':'s'}`:null].filter(Boolean).join(' and ')+' on this route':'No roadworks or incidents on this route';
     const issueBanner=itineraries.length?`<div class="journey-issue-summary ${issues.length?'has-issues':'is-clear'}">${iconSvg(issues.length?'incident':'route')}<span><strong>${esc(issueText)}</strong>${issues.length?`<small>${esc(issues.slice(0,3).map(row=>[row.name,row.road].filter(Boolean).join(' · ')).join(' • '))}</small>`:''}</span></div>`:'';
-    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(payload?.message || (n=>`${n} journey option${n===1?'':'s'}`)(itineraries.length || railJourneys.length))}</strong></div><span>${esc(journeyWhenText())}</span></div>${resolution}<div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
+    // The heading says what was found; anything to know about it is a note under it.
+    const found=itineraries.length || railJourneys.length;
+    const note=[payload?.note, railJourneys.length&&payload?.message?payload.message:null].filter(Boolean)[0];
+    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`))}</strong></div><span>${esc(journeyWhenText())}</span></div>${note?`<p class="journey-note">${esc(note)}</p>`:''}${resolution}<div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
     box.querySelectorAll('.journey-show-map').forEach(button=>button.addEventListener('click',()=>showJourneyRoute(button.dataset.journeyOption)));
     renderJourneyWatch();
   }

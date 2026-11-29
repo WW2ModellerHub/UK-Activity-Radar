@@ -80,3 +80,12 @@ def test_too_far_for_buses_alone_says_so(tmp_path):
     planner = TransitPlanner(None, _buses(tmp_path))
     result = planner.plan((52.54, -1.37), (51.50, -0.12), WHEN, modes=frozenset({"bus"}))
     assert result["journeys"] == [] and "Bus + train" in result["message"]
+
+
+
+def test_a_region_still_loading_is_a_note_naming_it_not_the_headline(tmp_path):
+    rail = RailPlanner(_Store(tmp_path, TRAINS))
+    planner = TransitPlanner(rail, _buses(tmp_path))
+    result = planner.plan((52.5652, -1.4052), (52.4785, -1.8985), WHEN)      # the Birmingham end is in West Midlands
+    assert result["journeys"] and result["message"] is None
+    assert "West Midlands" in result["note"] and "still loading" in result["note"]

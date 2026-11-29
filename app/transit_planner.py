@@ -265,12 +265,14 @@ class TransitPlanner:
                     journeys.append(self._describe(steps, places, bus_trips, rail_days, service_date))
                 walk_in = steps[0][2] if steps[0][0] == "walk_in" else 0
                 search_from = rides[0][5] - walk_in + 1          # the next way, leaving a minute later
-        message = None
-        if not journeys:
-            message = "No journey found in the next few hours."
+        message, note = None, None
         if missing and use_bus:
-            message = ((message + " ") if message else "") + "Bus timetables for part of this area are still downloading; try again in a few minutes."
-        return {"status": "ok" if journeys else "no_route", "journeys": journeys[: options + 1], "message": message,
+            areas = " and ".join(region.replace("_", " ").title() for region in missing)
+            note = f"Bus times for the {areas} are still loading, so some buses there may be missing. Try again in a few minutes."
+        if not journeys:
+            message = note or "No journey found in the next few hours."
+            note = None if note == message else note
+        return {"status": "ok" if journeys else "no_route", "journeys": journeys[: options + 1], "message": message, "note": note,
                 "took_ms": {"bus_timetables": read_ms, "total": round((time.perf_counter() - started) * 1000)},
                 "bus_hops": len(bus_hops)}
 
