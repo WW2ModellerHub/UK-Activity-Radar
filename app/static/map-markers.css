@@ -208,3 +208,10 @@ body[data-experience="cool"] .marker-cluster div{background:rgba(215,125,47,.72)
 .train-route-stop-label{background:#fff; border:1px solid rgba(17,24,39,.16); border-radius:7px; padding:1px 6px; font:600 11px/15px Inter,system-ui,sans-serif; color:#111827; box-shadow:0 1px 3px rgba(0,0,0,.16);}
 .train-route-stop-label::before{display:none;}
 .train-route-stop-label.is-next{color:#0b63ce;}
+
+/* Every aircraft is on the map: ordinary ones small and quiet, their label
+   only when zoomed in close; military, rescue and rare ones stand out. */
+.aerial-map-marker.is-ordinary { opacity: .82; }
+.aerial-map-marker.is-ordinary .aircraft-silhouette { transform-origin: center; scale: .78; filter: grayscale(.6); }
+.aerial-map-marker.is-ordinary .ac-block { display: none; }
+.zoom-close .aerial-map-marker.is-ordinary .ac-block { display: grid; }

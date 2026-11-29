@@ -343,6 +343,8 @@ class Settings:
     # One regional request per interval. The default adapts to provider quota;
     # operators with a contracted allowance can still override it explicitly.
     adsb_sar_poll_seconds: int = _adsb_poll_seconds()
+    # Every aircraft on the map, not only military/rescue/rare ones (those still stand out).
+    all_aircraft_enabled: bool = os.getenv("ALL_AIRCRAFT_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
 
     @property
     def adsb_sar_points(self) -> list[tuple[float, float, int]]:

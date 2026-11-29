@@ -577,6 +577,13 @@ class ADSBLolSARCollector:
         self._thread = threading.Thread(target=self._run, name="adsb-sar", daemon=True)
         self._thread.start()
 
+    # The map shows every aircraft when the whole UK is re-read at least this often.
+    ALL_AIRCRAFT_MAX_CYCLE_SECONDS = 240
+
+    def shows_all_aircraft(self) -> bool:
+        cycle = len(self.settings.adsb_sar_points) * max(1, int(self.settings.adsb_sar_poll_seconds))
+        return bool(getattr(self.settings, "all_aircraft_enabled", True)) and cycle <= self.ALL_AIRCRAFT_MAX_CYCLE_SECONDS
+
     def stop(self) -> None:
         self._stop.set()
         if self._thread and self._thread.is_alive():
@@ -656,7 +663,7 @@ class ADSBLolSARCollector:
                 # them filled everyone's Aircraft layer with ordinary traffic that
                 # then went stale.
                 for row in rows:
-                    if row.interesting or row.type == "sar":
+                    if row.interesting or row.type == "sar" or self.shows_all_aircraft():
                         self.state.upsert(row)
                 self._nearby_cache[key] = (now, rows, checked, source_name)
                 if len(self._nearby_cache) > 40:
@@ -812,7 +819,11 @@ class ADSBLolSARCollector:
                 )
                 self._point_index = (index + 1) % point_count
                 vehicles, all_special, checked = self._cached_snapshot()
-                for v in [*rows, *special]:
+                # Every aircraft goes on the map (special ones stand out there),
+                # as long as each region is refreshed often enough that an
+                # ordinary airliner is not left where it was minutes ago.
+                everyone = nearby if self.shows_all_aircraft() else []
+                for v in [*everyone, *rows, *special]:
                     self.state.upsert(v)
                 self._seen += total
                 cycle_seconds = point_count * self.settings.adsb_sar_poll_seconds
