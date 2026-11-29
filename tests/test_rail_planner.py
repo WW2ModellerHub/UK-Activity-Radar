@@ -81,6 +81,10 @@ def test_a_place_is_planned_from_the_stations_within_walking_distance(tmp_path):
     walk = {crs: km / 0.075 for crs, km in near}
     result = planner.plan(walk, {"BHM": 0}, datetime(2026, 12, 1, 10, 0, tzinfo=london_tz()))
     assert result["journeys"][0]["legs"][0]["origin"] == "Hinckley"
+    # The time at the top is door to door: leave home in time for the walk.
+    walked = planner.plan({"HNK": 13}, {"BHM": 0}, datetime(2026, 12, 1, 10, 0, tzinfo=london_tz()))["journeys"][0]
+    assert walked["train_departs"].startswith("2026-12-01T10:21") and walked["departs"].startswith("2026-12-01T10:08")
+    assert walked["duration_minutes"] == 57 and walked["legs"][0]["departs"].startswith("2026-12-01T10:21")
     assert planner.station_by_name("Coventry") == "COV" and planner.station_by_name("nun") == "NUN" and planner.station_by_name("nowhere") is None
 
 
