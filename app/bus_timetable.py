@@ -283,15 +283,15 @@ class BusTimetableService:
         # Upgrade previously downloaded regional databases without making the
         # first user click pay the CREATE INDEX cost. Fresh downloads already
         # receive these indexes inside _index_zip.
-        for database in self.data_dir.glob("*.sqlite"):
-            region = database.stem
-            if region in REGION_URLS and not self.needs_refresh(region):
-                threading.Thread(
-                    target=self._ensure_query_indexes,
-                    args=(region,),
-                    name=f"bods-index-{region}",
-                    daemon=True,
-                ).start()
+        # One region after another: building an index over millions of stop
+        # times is heavy, and the server has one core for everything else too.
+        regions = [database.stem for database in sorted(self.data_dir.glob("*.sqlite"))
+                   if database.stem in REGION_URLS and not self.needs_refresh(database.stem)]
+        if regions:
+            threading.Thread(
+                target=lambda: [self._ensure_query_indexes(region) for region in regions],
+                name="bods-index", daemon=True,
+            ).start()
 
     def _db(self, region: str) -> Path:
         return self.data_dir / f"{region}.sqlite"
@@ -306,6 +306,7 @@ class BusTimetableService:
                 con.executescript("""
                     CREATE INDEX IF NOT EXISTS idx_trips_route ON trips(route_id);
                     CREATE INDEX IF NOT EXISTS idx_routes_short_name ON routes(short_name);
+                    CREATE INDEX IF NOT EXISTS idx_stop_times_stop_dep ON stop_times(stop_id, departure_time);
                 """)
                 con.commit()
         except sqlite3.Error:
@@ -480,6 +481,7 @@ class BusTimetableService:
                 CREATE INDEX idx_stops_code ON stops(stop_code);
                 CREATE INDEX idx_stops_latlon ON stops(lat,lon);
                 CREATE INDEX idx_stop_times_stop ON stop_times(stop_id);
+                CREATE INDEX idx_stop_times_stop_dep ON stop_times(stop_id, departure_time);
                 CREATE INDEX idx_stop_times_trip ON stop_times(trip_id);
                 CREATE INDEX idx_trips_service ON trips(service_id);
                 CREATE INDEX idx_trips_route ON trips(route_id);
