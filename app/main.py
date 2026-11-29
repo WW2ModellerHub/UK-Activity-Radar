@@ -2179,6 +2179,9 @@ def journey_page_route(pair: str, request: Request):
             # Timetables still loading: no half page for a crawler to keep.
             raise HTTPException(status_code=503, detail="Timetables are loading", headers={"Retry-After": "300"})
         buses = planner.plan(*ends, when, modes=frozenset({"bus"}))
+        for run, result in (("page:transit", transit), ("page:bus", buses)):
+            _planner_timings.append({"at": datetime.now(timezone.utc).strftime("%H:%M:%S"), "mode": run,
+                                     "journeys": len(result.get("journeys") or []), **(result.get("took_ms") or {})})
         try:
             _add_train_fares(transit.get("journeys") or [])
         except Exception:
@@ -2669,6 +2672,7 @@ def health():
         "outbound_proxy_blocked": bool(blocked_proxy_variables()),
         "rail_fares": rail_fares.status(),
         "planner_timings_ms": list(_planner_timings),
+        "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
         "open_trip_planner_configured": bool(settings.otp_graphql_url),
