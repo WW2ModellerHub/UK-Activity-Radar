@@ -40,11 +40,17 @@ BUS_TO_TRAIN_MINUTES = 5
 TRAIN_TO_BUS_MINUTES = 3
 WINDOW_HOURS = 5               # buses read for this long after leaving
 CORRIDOR_KM = 60               # bus-only journeys up to about this far
+CORRIDOR_MARGIN = 0.3          # buses read this far either side of the line, as a share of the distance
 END_AREA_KM = 8                # around each end, to reach the railway
 NETWORK_KEEP_SECONDS = 300     # a bus network read is reused this long
 NETWORKS_KEPT = 4
 _NETWORKS: dict[tuple, tuple[float, tuple]] = {}
 _NETWORK_LOCK = threading.Lock()
+
+
+def bus_window_hours(distance_km: float) -> float:
+    """Hours of buses to read: enough for the slow, changing way round on a longer journey."""
+    return WINDOW_HOURS if distance_km <= 25 else min(WINDOW_HOURS, 1.5 + distance_km / 15)
 
 
 def _walked(journey: dict) -> int:
@@ -266,7 +272,10 @@ class TransitPlanner:
         if use_bus and (distance <= CORRIDOR_KM * (0.6 if use_train else 1)):
             south, north = min(olat, dlat), max(olat, dlat)
             west, east = min(olon, dlon), max(olon, dlon)
-            margin = _box((south + north) / 2, (west + east) / 2, 4)
+            # A bus route rarely runs straight: the margin grows with the
+            # distance so the town it goes round by is in (Hinckley to
+            # Birmingham changes in Coventry, well south of the line).
+            margin = _box((south + north) / 2, (west + east) / 2, max(4.0, distance * CORRIDOR_MARGIN))
             boxes = [(south - (margin[1] - margin[0]) / 2, north + (margin[1] - margin[0]) / 2,
                       west - (margin[3] - margin[2]) / 2, east + (margin[3] - margin[2]) / 2)]
         elif use_bus:
@@ -275,7 +284,7 @@ class TransitPlanner:
             boxes = []
         started = time.perf_counter()
         # A longer area holds far more buses: read fewer hours of it.
-        hours = WINDOW_HOURS if distance <= 25 else 3
+        hours = bus_window_hours(distance)
         stops, bus_hops, bus_trips, missing = self._bus_network(boxes, service_date, start, hours) if boxes else ({}, [], {}, [])
         read_ms = round((time.perf_counter() - started) * 1000)
         rail_days = self._rail_days(service_date, start) if use_train else []

@@ -141,3 +141,51 @@ def test_planner_index_replaces_the_old_stop_index_and_compacts(tmp_path):
     assert "idx_stop_times_window" in plan                    # "calls at this stop" look-ups use the new index
     assert service.index_status()["west_midlands"] is True
     assert service._db("west_midlands").stat().st_size > 0 and before > 0
+
+
+def test_route_shapes_are_packed_a_row_per_shape_and_still_drawn_in_order(tmp_path):
+    from app.bus_timetable import _unpack_shape
+    service = BusTimetableService(tmp_path, _State())
+    with sqlite3.connect(service._db("west_midlands")) as con:
+        con.executescript("""
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT,shape_id TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            CREATE TABLE shapes(shape_id TEXT,lat REAL,lon REAL,sequence INTEGER);
+            CREATE INDEX idx_shapes_shape_sequence ON shapes(shape_id,sequence);
+            INSERT INTO shapes VALUES('s1',52.3,-1.9,3); INSERT INTO shapes VALUES('s1',52.1,-1.7,1);
+            INSERT INTO shapes VALUES('s1',52.2,-1.8,2); INSERT INTO shapes VALUES('s2',51.5,-0.1,1);
+        """)
+    service._ensure_query_indexes("west_midlands")
+    with sqlite3.connect(service._db("west_midlands")) as con:
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        lines = dict(con.execute("SELECT shape_id, points FROM shape_lines"))
+    assert "shapes" not in tables
+    assert _unpack_shape(lines["s1"]) == [[52.1, -1.7], [52.2, -1.8], [52.3, -1.9]]
+    assert _unpack_shape(lines["s2"]) == [[51.5, -0.1]]
+    assert service.index_status()["west_midlands"] is True
+
+
+def test_a_downloaded_timetable_stores_shapes_packed_in_sequence_order(tmp_path):
+    import zipfile
+    from app.bus_timetable import _unpack_shape
+    files = {
+        "agency.txt": "agency_id,agency_name\na,Buses\n",
+        "stops.txt": "stop_id,stop_code,stop_name,stop_lat,stop_lon\nS1,,One,52.1,-1.7\nS2,,Two,52.3,-1.9\n",
+        "routes.txt": "route_id,agency_id,route_short_name,route_long_name\nr,a,7,\n",
+        "trips.txt": "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\nr,d,t,Town,0,s1\n",
+        "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nd,1,1,1,1,1,1,1,20200101,20991231\n",
+        "stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nt,10:00:00,10:00:00,S1,1\nt,10:10:00,10:10:00,S2,2\n",
+        "shapes.txt": "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\ns1,52.3,-1.9,3\ns1,52.2,-1.8,2\ns1,52.1,-1.7,1\n",
+    }
+    zip_path = tmp_path / "gtfs.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    service = BusTimetableService(tmp_path, _State())
+    service._index_zip("west_midlands", zip_path)
+    with sqlite3.connect(service._db("west_midlands")) as con:
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        points = con.execute("SELECT points FROM shape_lines WHERE shape_id='s1'").fetchone()[0]
+    assert "shapes" not in tables
+    assert _unpack_shape(points) == [[52.1, -1.7], [52.2, -1.8], [52.3, -1.9]]

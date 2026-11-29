@@ -179,3 +179,41 @@ def test_bus_reads_start_from_the_areas_stops_not_every_stop_time(tmp_path):
     assert not any(step.startswith("SCAN st") for step in plan), plan
     # From the index alone: no stop time row read from disk.
     assert any("COVERING INDEX idx_stop_times_window" in step for step in plan), plan
+
+
+def test_a_longer_bus_journey_changes_in_a_town_off_the_straight_line(tmp_path):
+    # Hinckley to Birmingham by bus goes round by Coventry, well south of the
+    # line between them, and takes over three hours: both were cut off before.
+    service = BusTimetableService(tmp_path, _State())
+    service.ensure_region = lambda region: None
+    with sqlite3.connect(service._db("east_midlands")) as con:
+        con.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT);
+            CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
+            CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            CREATE INDEX idx_stop_times_stop ON stop_times(stop_id);
+            INSERT INTO agencies VALUES('a','Buses');
+            INSERT INTO routes VALUES('r158','a','158',''); INSERT INTO routes VALUES('rX1','a','X1','');
+            INSERT INTO calendar VALUES('daily',1,1,1,1,1,1,1,'20200101','20991231');
+            INSERT INTO stops VALUES('H','','Hinckley Bus Station',52.5390,-1.3730);
+            INSERT INTO stops VALUES('C','','Pool Meadow',52.4100,-1.5070);
+            INSERT INTO stops VALUES('B','','Bullring',52.4780,-1.8930);
+            INSERT INTO trips VALUES('t158','r158','daily','Coventry','0');
+            INSERT INTO trips VALUES('tX1','rX1','daily','Birmingham','0');
+            INSERT INTO stop_times VALUES('H','t158','10:00:00','10:00:00',1); INSERT INTO stop_times VALUES('C','t158','11:20:00','11:20:00',2);
+            INSERT INTO stop_times VALUES('C','tX1','11:45:00','11:45:00',1); INSERT INTO stop_times VALUES('B','tX1','13:20:00','13:20:00',2);
+        """)
+    result = TransitPlanner(None, service).plan((52.5389, -1.3727), (52.4797, -1.9026), WHEN, modes=frozenset({"bus"}))
+    rides = [leg["route"] for leg in result["journeys"][0]["legs"] if leg["mode"] == "bus"]
+    assert rides == ["158", "X1"]
+
+
+def test_longer_journeys_read_enough_hours_of_buses():
+    from app.transit_planner import WINDOW_HOURS, bus_window_hours
+    assert bus_window_hours(10) == WINDOW_HOURS
+    assert bus_window_hours(37) >= 3.9         # Hinckley to Birmingham: over three hours by bus
+    assert bus_window_hours(60) <= WINDOW_HOURS
