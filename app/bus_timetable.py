@@ -147,6 +147,13 @@ def regions_near(lat: float, lon: float, reach: float = 0.3) -> list[str]:
     return out
 
 
+def clean_headsign(value: str | None) -> str | None:
+    """'SN St Margaret's Bus Station' -> 'St Margaret's Bus Station' (a stand code in front)."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    text = re.sub(r"^(?:[A-Z]{1,3}\d{0,2})\s+(?=[A-Z][a-z'])", "", text)
+    return text or None
+
+
 def route_via(long_name: str | None) -> str | None:
     """'Leicester - Lutterworth via Blaby, Whetstone' -> 'Blaby'."""
     found = re.search(r"\bvia\s+([^,;/()\-–]+)", str(long_name or ""), re.I)
@@ -539,12 +546,15 @@ class BusTimetableService:
                     q_stop=','.join('?' for _ in stop_ids)
                     q_service=','.join('?' for _ in ids)
                     sql=f"""SELECT st.stop_id,st.trip_id,st.arrival_time,st.departure_time,st.stop_sequence,
-                             t.route_id,t.service_id,t.headsign,r.short_name,r.long_name,a.name AS agency_name
+                             t.route_id,t.service_id,t.headsign,r.short_name,r.long_name,a.name AS agency_name,
+                             (SELECT MAX(x.stop_sequence) FROM stop_times x WHERE x.trip_id=st.trip_id) AS last_seq
                              FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
                              LEFT JOIN routes r ON r.route_id=t.route_id
                              LEFT JOIN agencies a ON a.agency_id=r.agency_id
                              WHERE st.stop_id IN ({q_stop}) AND t.service_id IN ({q_service})"""
                     for r in con.execute(sql,[*stop_ids,*ids]).fetchall():
+                        if r['last_seq'] is not None and r['stop_sequence']==r['last_seq']:
+                            continue        # it ends here: nothing to catch
                         clock=r['departure_time'] or r['arrival_time']
                         mins=_gtfs_minutes(clock)
                         if mins is None:
@@ -556,10 +566,23 @@ class BusTimetableService:
                         rows.append({
                             "scheduled":due.isoformat(),"clock":due.strftime("%H:%M"),"minutes":max(0,int(delta)),
                             "route":r['short_name'] or r['route_id'],"route_long_name":r['long_name'],
-                            "destination":r['headsign'],"operator":r['agency_name'],"trip_id":r['trip_id'],
+                            "destination":clean_headsign(r['headsign']),"via":route_via(r['long_name']),
+                            "operator":r['agency_name'],"trip_id":r['trip_id'],
                             "stop_id":r['stop_id'],"status":"Scheduled",
                         })
         rows.sort(key=lambda x:x['scheduled'])
+        # Where each bus finishes, with its position for the town: the
+        # headsign when it says where (not this stop), else the last stop.
+        here = str(place.get("name") or "").casefold()
+        with sqlite3.connect(db) as con:
+            for row in rows[: limit * 3]:
+                last = con.execute(
+                    """SELECT s.name, s.lat, s.lon FROM stop_times x JOIN stops s ON s.stop_id=x.stop_id
+                       WHERE x.trip_id=? ORDER BY x.stop_sequence DESC LIMIT 1""", (row["trip_id"],)).fetchone()
+                if last:
+                    if not row["destination"] or row["destination"].casefold() == here:
+                        row["destination"] = clean_headsign(last[0])
+                    row["end_lat"], row["end_lon"] = last[1], last[2]
         dedup=[]
         seen=set()
         for row in rows:

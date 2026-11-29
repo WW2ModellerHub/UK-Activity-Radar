@@ -177,6 +177,7 @@ traffic_incident_service: TrafficIncidentService | None = None
 smart_places: SmartPlacesService | None = None
 from .rail_planner import RailPlanner, WALK_KM_PER_MINUTE  # noqa: E402
 rail_planner = RailPlanner(schedules, state)
+bus_towns_service = None      # set at start-up: the town of a bus stop
 road_journey_planner = TomTomRoutingClient(
     settings.tomtom_traffic_api_key if settings.tomtom_routing_enabled else "",
     settings.tomtom_traffic_base_url,
@@ -1096,7 +1097,8 @@ async def lifespan(app: FastAPI):
             # ...and the town of their destination stop ("Bus Station" -> Hinckley).
             from .bus_towns import BusTowns
             _places = smart_places
-            bus_towns = BusTowns(
+            global bus_towns_service
+            bus_towns = bus_towns_service = BusTowns(
                 DATA_DIR / "bus_towns.json",
                 lambda lat, lon: _places.rail_places((lon - 0.03, lat - 0.02, lon + 0.03, lat + 0.02), 20),
                 activity_search.reverse_town,
@@ -2855,7 +2857,18 @@ def place_board(place_id: str, request: Request, limit: int = 10):
                 payload["station_notices"] = disruption_items(payload["official_disruptions"])
             except (ValueError, RuntimeError, requests.RequestException):
                 payload["official_disruptions_unavailable"] = True
-    elif typ == "bus_stop": payload=smart_places.bus_board(place, limit)
+    elif typ == "bus_stop":
+        payload=smart_places.bus_board(place, limit)
+        # "To Nuneaton Bus Station", not just "Bus Station": the town where each bus finishes.
+        if bus_towns_service is not None and isinstance(payload, dict):
+            from .bus_towns import with_town
+            for row in payload.get("rows") or []:
+                if row.get("destination") and row.get("end_lat") is not None:
+                    try:
+                        town = bus_towns_service.town(row["end_lat"], row["end_lon"])
+                    except Exception:
+                        town = None
+                    row["destination"] = with_town(row["destination"], town) or row["destination"]
     elif typ == "ferry_terminal": payload=smart_places.ferry_board(place, limit)
     elif typ == "rain_gauge": payload=smart_places.rain_board(place)
     else: payload={"rows": []}
