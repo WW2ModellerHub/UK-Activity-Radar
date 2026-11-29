@@ -1,6 +1,6 @@
 """Walk-up rail fares from the official fares data (RJFAF, Rail Delivery Group).
 
-The supplied distribution (data/rail_fares_archive/RJFAF952.zip) is read once
+The supplied distribution (sources/rail_fares/RJFAF952.zip) is read once
 into a small SQLite file holding only what a traveller is shown: adult,
 standard class, walk-up tickets (Anytime, Off-Peak and Super Off-Peak,
 singles and returns, day and open). A price for two stations is the cheapest
