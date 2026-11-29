@@ -7185,7 +7185,8 @@
   function legAlerts(leg){
     const rows=Array.isArray(leg?.alerts)?leg.alerts:[];
     if(!rows.length)return '';
-    return `<ul class="journey-alerts">${rows.slice(0,3).map(row=>`<li class="${row.cancellation?'is-cancel':''}">${icons.incident||'!'}<span>${esc(row.text)}</span></li>`).join('')}</ul>`;
+    const link=row=>/^https:\/\//.test(String(row.link||''))?` <a href="${esc(row.link)}" target="_blank" rel="noopener">Details</a>`:'';
+    return `<ul class="journey-alerts">${rows.slice(0,3).map(row=>`<li class="${row.cancellation?'is-cancel':''}">${icons.incident||'!'}<span>${esc(row.text)}${link(row)}</span></li>`).join('')}</ul>`;
   }
   function journeyAlertBadge(option){
     const count=Number(option?.alerts)||0;

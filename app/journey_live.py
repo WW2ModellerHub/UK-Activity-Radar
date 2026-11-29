@@ -12,6 +12,7 @@ Nothing here is invented: a leg with no matching bus or notice is left as it is.
 """
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
@@ -170,8 +171,28 @@ def add_bus_notices(journeys: list[dict], events: Iterable) -> None:
     _mark(journeys)
 
 
+def _named_operator(text: str) -> str | None:
+    """The train company a notice is about, when it names one ("A reduced CrossCountry service...")."""
+    from .line_status import PASSENGER_OPERATORS
+    lowered = str(text or "").casefold()
+    for name in sorted(set(PASSENGER_OPERATORS.values()), key=len, reverse=True):
+        if re.search(r"\b" + re.escape(name.casefold()) + r"\b", lowered):
+            return name
+    return None
+
+
+def _same_operator(a: str | None, b: str | None) -> bool:
+    from .line_status import PASSENGER_OPERATORS
+    norm = lambda v: PASSENGER_OPERATORS.get(str(v or "").strip().casefold(), str(v or "").strip()).casefold()
+    return bool(a and b) and norm(a) == norm(b)
+
+
 def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list[dict]], limit: int = 6) -> None:
-    """National Rail train-service notices for the stations each train leg uses."""
+    """National Rail train-service notices for the stations each train leg uses.
+
+    A notice naming a train company goes only on that company's trains, and
+    each notice is shown once per journey, on the first leg it concerns.
+    """
     wanted: list[str] = []
     for journey in journeys:
         for leg in journey.get("legs") or []:
@@ -191,15 +212,24 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
         with ThreadPoolExecutor(max_workers=len(wanted)) as pool:     # one slow station must not hold up the rest
             asked = dict(zip(wanted, pool.map(ask, wanted)))
     for journey in journeys:
+        shown: set[str] = set()
         for leg in journey.get("legs") or []:
             if leg.get("mode", "train") != "train":
                 continue
             notes = [{"text": "This train is cancelled.", "kind": "rail", "cancellation": True}] if leg.get("cancelled") else []
             for crs in (leg.get("from_crs"), leg.get("to_crs")):
                 for row in asked.get(crs) or []:
-                    note = _notice(row.get("text"), "rail")
-                    if note and note not in notes:
-                        notes.append(note)
+                    text = row.get("text")
+                    about = _named_operator(text)
+                    if about and leg.get("operator") and not _same_operator(about, leg.get("operator")):
+                        continue                                   # another company's problem
+                    note = _notice(text, "rail")
+                    if note is None or note["text"] in shown:
+                        continue
+                    if row.get("link"):
+                        note["link"] = row["link"]
+                    shown.add(note["text"])
+                    notes.append(note)
             if notes:
                 leg["alerts"] = notes[:3]
     _mark(journeys)

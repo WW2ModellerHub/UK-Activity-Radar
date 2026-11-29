@@ -166,6 +166,9 @@ def disruption_items(payload) -> list[dict]:
             continue
         seen.add(text)
         text = re.sub(r"\s*Latest information can be found in the Disruptions area of the\s*National Rail website\.?", "", text).strip()
+        # "More details and the full impact to your journey can be found in the
+        # Disruptions area of the National Rail website.": the link says that.
+        text = re.sub(r"\s*More details(?: and the full impact to your journey)? can be found (?:in|on) the Disruptions area of the\s*National Rail website\.?", "", text, flags=re.I).strip()
         text = re.sub(r"\s+([.,;:])", r"\1", text)
         text = re.sub(r"\.(?:\s*\.)+", ".", text)
         link = next((url for url in _LINK.findall(str(raw or "")) if url.startswith("https://")), None)
