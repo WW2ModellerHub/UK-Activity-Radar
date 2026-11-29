@@ -132,3 +132,13 @@ def test_query_historical_and_reference_products_use_their_own_keys():
     ref = RailDataMarketplace(settings(rdm_performance_reference_api_key="ref-key"), session=ref_session)
     assert ref.performance_reference("routes") == [{"code": "WC"}]
     assert ref_session.calls[0][0].endswith("/referenceData/route")
+
+
+def test_service_indicators_and_incidents_are_readable(monkeypatch):
+    from fastapi.testclient import TestClient
+    import app.main as main
+    monkeypatch.setattr(main.rdm, "service_indicators", lambda: [{"tocCode": "XC", "tocStatus": "Custom"}])
+    monkeypatch.setattr(main.rdm, "incident", lambda i: {"id": i, "summary": "Reduced service"})
+    client = TestClient(main.app)
+    assert client.get("/api/rail-data/service-indicators").json() == {"indicators": [{"tocCode": "XC", "tocStatus": "Custom"}]}
+    assert client.get("/api/rail-data/incidents/ABCDEF1234").json()["incident"]["summary"] == "Reduced service"

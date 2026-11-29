@@ -2979,6 +2979,26 @@ def rail_data_station_disruptions(crs: str, request: Request):
         raise HTTPException(status_code=503, detail=_rdm_unavailable(exc)) from exc
 
 
+@app.get("/api/rail-data/service-indicators")
+def rail_data_service_indicators(request: Request):
+    """National Rail's status for every train company, as published (Open Government Licence)."""
+    _enforce_public_budget(request, lookup_request_budget)
+    try:
+        return {"indicators": rdm.service_indicators()}
+    except (ValueError, RuntimeError, requests.RequestException) as exc:
+        raise _rdm_error(exc) from exc
+
+
+@app.get("/api/rail-data/incidents/{incident_id}")
+def rail_data_incident(incident_id: str, request: Request):
+    """One National Rail incident in full: what, why, where and until when."""
+    _enforce_public_budget(request, lookup_request_budget)
+    try:
+        return {"incident": rdm.incident(incident_id)}
+    except (ValueError, RuntimeError, requests.RequestException) as exc:
+        raise _rdm_error(exc) from exc
+
+
 def _rdm_unavailable(exc: Exception) -> str:
     """Say why the Marketplace refused (its HTTP status and path), never the key."""
     response = getattr(exc, "response", None)
