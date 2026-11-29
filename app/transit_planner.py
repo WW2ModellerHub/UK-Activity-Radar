@@ -32,6 +32,11 @@ WALK_TO_STOP_KM = 1.8          # walking to a first or from a last stop (a town'
 STOP_TRANSFER_KM = 0.3         # walking between two bus stops to change
 STATION_TRANSFER_KM = 0.5      # bus stop to railway station
 BUS_CHANGE_MINUTES = 1
+# Changing between bus and train is where people miss connections: buses run
+# late and a station takes time to cross. On top of the walk, allow
+# this long to catch a train after a bus, and a bus after a train.
+BUS_TO_TRAIN_MINUTES = 5
+TRAIN_TO_BUS_MINUTES = 3
 WINDOW_HOURS = 5               # buses read for this long after leaving
 CORRIDOR_KM = 60               # bus-only journeys up to about this far
 END_AREA_KM = 8                # around each end, to reach the railway
@@ -251,7 +256,8 @@ class TransitPlanner:
             leave = datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz()) + timedelta(minutes=start)
             journeys.append({"type": "Walk", "changes": 0, "departs": leave.isoformat(),
                              "arrives": (leave + timedelta(minutes=minutes)).isoformat(), "duration_minutes": minutes,
-                             "legs": [{"mode": "walk", "minutes": minutes, "to": "your destination"}]})
+                             "legs": [{"mode": "walk", "minutes": minutes, "to": "your destination",
+                                       "path": [[round(olat, 5), round(olon, 5)], [round(dlat, 5), round(dlon, 5)]]}]})
         if origins and targets:
             search_from = start
             for _ in range(options * 4):
@@ -270,7 +276,7 @@ class TransitPlanner:
                 key = tuple((step[1], step[2], step[3]) for step in rides)
                 if key not in seen:
                     seen.add(key)
-                    journeys.append(self._describe(steps, places, bus_trips, rail_days, service_date))
+                    journeys.append(self._describe(steps, places, bus_trips, rail_days, service_date, origin, destination))
                 walk_in = steps[0][2] if steps[0][0] == "walk_in" else 0
                 search_from = rides[0][5] - walk_in + 1          # the next way, leaving a minute later
         # Keep only journeys worth offering: one that leaves earlier without
@@ -332,6 +338,24 @@ class TransitPlanner:
         return out
 
     @staticmethod
+    def _change_slack(how: dict, src: str) -> float:
+        """Minutes needed at `src`, beyond getting there, before boarding."""
+        step = how[src]
+        if step[0] == "walk_in":
+            return 0
+        if step[0] == "ride":                       # staying put: same stop or station
+            came_by_train = step[1][0] == "R"
+            if src.startswith("R:"):
+                return RAIL_CHANGE_MINUTES
+            return TRAIN_TO_BUS_MINUTES if came_by_train else BUS_CHANGE_MINUTES
+        came_from = step[1]                         # walked from another stop or station
+        if src.startswith("R:") and not came_from.startswith("R:"):
+            return BUS_TO_TRAIN_MINUTES
+        if not src.startswith("R:") and came_from.startswith("R:"):
+            return TRAIN_TO_BUS_MINUTES
+        return 0
+
+    @staticmethod
     def _scan(hops, origins: dict, targets: dict, footpaths: dict, start: float):
         """Connection scan with walking; the steps of the earliest arrival, or None."""
         earliest = {place: start + walk for place, walk in origins.items()}
@@ -346,8 +370,7 @@ class TransitPlanner:
                 reached = earliest.get(src)
                 if reached is None:
                     continue
-                kind = how[src][0]
-                slack = 0 if kind in ("walk_in", "walk") else (RAIL_CHANGE_MINUTES if src.startswith("R:") else BUS_CHANGE_MINUTES)
+                slack = TransitPlanner._change_slack(how, src)
                 if dep < reached + slack:
                     continue
                 boarded[trip] = (i, src, dep)
@@ -380,26 +403,60 @@ class TransitPlanner:
         steps.append(("walk_out", best_place, targets[best_place]))
         return steps
 
-    def _describe(self, steps, places, bus_trips, rail_days, service_date: date) -> dict:
+    def _bus_stops(self, trips: dict[tuple, dict], keys: set[tuple]) -> None:
+        """Every call of the bus trips used (position and time), for the map and live matching."""
+        by_region: dict[str, list[tuple]] = {}
+        for key in keys:
+            info = trips.get(key)
+            if info is not None and "calls" not in info:
+                by_region.setdefault(info["region"], []).append(key)
+        for region, region_keys in by_region.items():
+            try:
+                with sqlite3.connect(self.buses._db(region), timeout=10) as con:
+                    for key in region_keys:
+                        calls = []
+                        for sequence, name, lat, lon, arrival, departure in con.execute(
+                                """SELECT st.stop_sequence, s.name, s.lat, s.lon, st.arrival_time, st.departure_time
+                                   FROM stop_times st JOIN stops s ON s.stop_id=st.stop_id
+                                   WHERE st.trip_id=? ORDER BY st.stop_sequence""", (key[1],)):
+                            minutes = _gtfs_minutes(departure or arrival)
+                            if lat is None or lon is None or minutes is None:
+                                continue
+                            calls.append((int(sequence), str(name or ""), float(lat), float(lon), minutes + key[2] * 1440))
+                        trips[key]["calls"] = calls
+            except (sqlite3.Error, AttributeError):
+                for key in region_keys:
+                    trips[key]["calls"] = []
+
+    def _describe(self, steps, places, bus_trips, rail_days, service_date: date,
+                  origin: tuple[float, float] | None = None, destination: tuple[float, float] | None = None) -> dict:
         midnight = datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz())
 
         def at(minutes: float) -> str:
             return (midnight + timedelta(minutes=round(minutes))).isoformat()
 
-        self._bus_names(bus_trips, {step[1] for step in steps if step[0] == "ride" and step[1][0] == "B"})
+        def point(place: str) -> list[float]:
+            return [round(places[place][1], 5), round(places[place][2], 5)]
+
+        bus_keys = {step[1] for step in steps if step[0] == "ride" and step[1][0] == "B"}
+        self._bus_names(bus_trips, bus_keys)
+        self._bus_stops(bus_trips, bus_keys)
         legs, kinds = [], []
         for step in steps:
             kind = step[0]
             if kind == "walk_in":
                 if round(step[2]) >= 2:
-                    legs.append({"mode": "walk", "minutes": round(step[2]), "to": places[step[1]][0]})
+                    legs.append({"mode": "walk", "minutes": round(step[2]), "to": places[step[1]][0],
+                                 "path": ([[round(origin[0], 5), round(origin[1], 5)]] if origin else []) + [point(step[1])]})
             elif kind == "walk":
                 _, start_place, minutes, _, end_place = step
                 legs.append({"mode": "walk", "minutes": max(1, round(minutes)),
-                             "from": places[start_place][0], "to": places[end_place][0]})
+                             "from": places[start_place][0], "to": places[end_place][0],
+                             "path": [point(start_place), point(end_place)]})
             elif kind == "walk_out":
                 if round(step[2]) >= 2:
-                    legs.append({"mode": "walk", "minutes": round(step[2]), "from": places[step[1]][0], "to": "your destination"})
+                    legs.append({"mode": "walk", "minutes": round(step[2]), "from": places[step[1]][0], "to": "your destination",
+                                 "path": [point(step[1])] + ([[round(destination[0], 5), round(destination[1], 5)]] if destination else [])})
             else:
                 _, trip, board_i, alight_j, board_place, board_dep, arrive, alight_place = step
                 leg = {"departs": at(board_dep), "arrives": at(arrive),
@@ -407,13 +464,30 @@ class TransitPlanner:
                 if trip[0] == "R":
                     day, _ = rail_days[trip[1]]
                     train = day.trips[trip[2]]
+                    path = []
+                    for crs, *_ in train.stops[board_i:alight_j + 1]:
+                        row = self.rail.stations.get(crs) or {}
+                        if row.get("lat") is not None:
+                            path.append([round(row["lat"], 5), round(row["lon"], 5)])
                     leg.update({"mode": "train", "headcode": train.headcode, "operator": train.operator,
                                 "towards": train.destination, "platform": train.stops[board_i][3],
-                                "stops": alight_j - board_i, **self.rail._live(train, day)})
+                                "from_crs": board_place[2:], "to_crs": alight_place[2:],
+                                "stops": alight_j - board_i, "path": path or [point(board_place), point(alight_place)],
+                                **self.rail._live(train, day)})
                 else:
                     info = bus_trips.get(trip, {})
+                    calls = info.get("calls") or []
+                    ride = [c for c in calls if board_i <= c[0] <= alight_j]
                     leg.update({"mode": "bus", "route": info.get("route"), "operator": info.get("operator"),
-                                "towards": clean_headsign(info.get("headsign"))})
+                                "towards": clean_headsign(info.get("headsign")),
+                                "stops": max(1, len(ride) - 1) if ride else None,
+                                "path": [[round(c[2], 5), round(c[3], 5)] for c in ride] or [point(board_place), point(alight_place)]})
+                    if calls:
+                        # Not sent to browsers: the whole trip, to find its bus on the road.
+                        leg["_calls"] = [(c[2], c[3], midnight + timedelta(minutes=c[4]), c[1]) for c in calls]
+                        leg["_board"] = next((n for n, c in enumerate(calls) if c[0] == board_i), 0)
+                if leg.get("stops") is None:
+                    leg.pop("stops", None)
                 kinds.append(leg["mode"])
                 legs.append(leg)
         rides = [step for step in steps if step[0] == "ride"]

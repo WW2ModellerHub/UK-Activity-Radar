@@ -1687,3 +1687,21 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .journey-use.is-on { border-color: var(--accent, #0b63ce); background: #e6effb; color: #0b4fa3; }
 .journey-use.is-on::before { content: "✓ "; }
 .journey-also { display: block; margin-top: 2px; color: var(--accent, #0b63ce); font-size: 13px; font-weight: 600; }
+
+/* Journey results: the chosen route on a map, notices and live buses on each leg. */
+.journey-map-wrap { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2, #eef1f4); }
+.journey-map-wrap.hidden { display: none; }
+.journey-map { height: 230px; width: 100%; }
+@media (max-width: 760px) { .journey-map { height: 190px; } }
+.journey-map-wrap .journey-show-map { position: absolute; right: 10px; top: 10px; z-index: 500; display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 999px; border: 0; background: rgba(255,255,255,.96); color: #1d1d1f; font: 700 13px/1 inherit; box-shadow: 0 2px 8px rgba(0,0,0,.18); cursor: pointer; }
+.journey-map-wrap .journey-show-map .ico, .journey-map-wrap .journey-show-map svg { width: 16px; height: 16px; }
+.journey-option[data-journey-option] { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.journey-options .journey-option.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.journey-options .journey-option:first-child:not(.is-selected) { border-color: var(--line); box-shadow: none; }
+.journey-alerts { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.journey-alerts li { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; background: #fff4e5; color: #7a4100; font-size: 13px; line-height: 1.35; }
+.journey-alerts li.is-cancel { background: #fde8e8; color: #9b1c1c; }
+.journey-alerts li svg, .journey-alerts li .ico { flex: none; width: 15px; height: 15px; margin-top: 1px; }
+.journey-alert-badge { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; width: max-content; padding: 3px 8px; border-radius: 999px; background: #fff4e5; color: #7a4100; font-size: 12px; font-weight: 700; }
+.journey-alert-badge svg, .journey-alert-badge .ico { width: 13px; height: 13px; }
+.journey-live-where { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; text-align: right; }

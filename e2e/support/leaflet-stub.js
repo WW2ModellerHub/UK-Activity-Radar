@@ -92,7 +92,7 @@
   }
   class MapStub extends Events {
     constructor(id) {
-      super(); this._container = document.getElementById(id); this._layers = new Set(); this._zoom = 6;
+      super(); this._container = typeof id === 'string' ? document.getElementById(id) : id; this._layers = new Set(); this._zoom = 6;
       this._center = { lat: 54.1, lng: -2.5 }; this._panes = {};
       this._container.classList.add('leaflet-container');
       this._markerPane = document.createElement('div'); this._markerPane.className = 'leaflet-marker-pane';
@@ -117,6 +117,7 @@
     hasLayer(layer) { return this._layers.has(layer); }
     removeLayer(layer) { this._layers.delete(layer); if (layer._isHeatLayer) stats.heatLayersRemoved += 1; layer._detach?.(); layer._el?.remove(); layer._el = null; return this; }
     invalidateSize() { return this; }
+    remove() { this._layers.forEach(layer => { layer._detach?.(); layer._el?.remove(); }); this._layers.clear(); return this; }
   }
   const passive = () => new Layer();
   window.L = {

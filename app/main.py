@@ -2994,9 +2994,9 @@ def plan_journey(request: Request, plan: JourneyPlanIn):
     _require_plus(request, "journey_planner")
     mode = str(plan.mode or "car").strip().casefold()
     if mode == "train":
-        return _plan_train_journey(plan)
+        return _journey_now(_plan_train_journey(plan))
     if mode in {"bus", "transit"}:
-        return _plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"}))
+        return _journey_now(_plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"})))
     if mode != "car":
         raise HTTPException(status_code=400, detail="The journey planner supports driving, train, bus and bus + train journeys")
     coordinates = (
@@ -3051,6 +3051,24 @@ def _journey_time(plan: JourneyPlanIn) -> datetime | None:
     except ValueError:
         return None
     return when if when.tzinfo else when.replace(tzinfo=london_tz())
+
+
+def _journey_now(result: dict) -> dict:
+    """Live buses, bus disruptions and rail notices on planned journeys."""
+    from .journey_live import add_bus_notices, add_live_buses, add_rail_notices, strip_private
+    journeys = result.get("journeys") or []
+    try:
+        def buses_near(box):
+            return [v for v in state.all(bbox=box, include_trains=False, include_vessels=False) if v.type == "bus"]
+        add_live_buses(journeys, buses_near, datetime.now(timezone.utc))
+        add_bus_notices(journeys, state.all_events())
+        from .station_knowledge import disruption_items
+        rail_on = bool(rdm.status().get("disruptions"))
+        add_rail_notices(journeys, lambda crs: disruption_items(rdm.station_disruptions(crs)) if rail_on else [])
+    except Exception:                 # what is happening now must never lose the journeys
+        pass
+    strip_private(journeys)
+    return result
 
 
 def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:

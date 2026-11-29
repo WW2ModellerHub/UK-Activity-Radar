@@ -1,0 +1,219 @@
+"""What is happening now on a planned journey.
+
+* The bus that will run a bus leg, found on the road: the same route number,
+  on the trip's own stops, not yet past the stop you get on at, and about
+  where the timetable says it should be now. Its lateness is how far behind
+  the timetable it is at the stop it is nearest.
+* Official disruption notices that touch a leg: BODS bus disruptions and
+  cancellations for its route near its stops, and National Rail notices for
+  the stations a train leg uses.
+
+Nothing here is invented: a leg with no matching bus or notice is left as it is.
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from math import asin, cos, radians, sin, sqrt
+from typing import Callable, Iterable
+
+from .bus_timetable import same_place
+
+ON_ROUTE_KM = 0.35         # a bus this close to the line through its stops is on it
+LIVE_WITHIN_MINUTES = 90   # only buses leaving this soon are looked for
+MAX_OFF_MINUTES = 40       # further from its timetable than this, it is another trip
+NOTICE_NEAR_KM = 0.4       # a bus notice this close to the leg's stops concerns it
+
+
+def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = radians(lat1), radians(lat2)
+    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * asin(sqrt(min(1.0, a)))
+
+
+def _to_line_km(lat: float, lon: float, path: list) -> float:
+    """Distance from a point to a line through the leg's stops (flat-earth, fine over a few km)."""
+    if not path:
+        return 99.0
+    scale = cos(radians(lat))
+    x, y = lon * scale, lat
+    best = _km(lat, lon, path[0][0], path[0][1])
+    for (lat1, lon1), (lat2, lon2) in zip(path, path[1:]):
+        x1, y1, x2, y2 = lon1 * scale, lat1, lon2 * scale, lat2
+        dx, dy = x2 - x1, y2 - y1
+        t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)))
+        best = min(best, _km(lat, lon, y1 + t * dy, (x1 + t * dx) / scale))
+    return best
+
+
+def _same_route(a, b) -> bool:
+    return bool(a) and bool(b) and str(a).strip().casefold() == str(b).strip().casefold()
+
+
+def _along(lat: float, lon: float, calls: list[tuple]) -> tuple[float, float, datetime]:
+    """(km off the trip's line, position in stops e.g. 1.4, when the timetable has it there)."""
+    scale = cos(radians(lat))
+    x, y = lon * scale, lat
+    if len(calls) == 1:
+        return _km(lat, lon, calls[0][0], calls[0][1]), 0.0, calls[0][2]
+    best = None
+    for k, (a, b) in enumerate(zip(calls, calls[1:])):
+        x1, y1, x2, y2 = a[1] * scale, a[0], b[1] * scale, b[0]
+        dx, dy = x2 - x1, y2 - y1
+        t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)))
+        off = _km(lat, lon, y1 + t * dy, (x1 + t * dx) / scale)
+        if best is None or off < best[0] - 1e-9:
+            best = (off, k + t, a[2] + (b[2] - a[2]) * t)
+    return best
+
+
+def match_bus(calls: list[tuple], board: int, route: str | None, vehicles: Iterable, now: datetime) -> dict | None:
+    """The live bus for a trip, or None.
+
+    calls: [(lat, lon, scheduled datetime, stop name)] for the whole trip;
+    board: index of the stop you get on at.
+    """
+    if not calls or not route:
+        return None
+    first_name, last_name = calls[0][3], calls[-1][3]
+    best = None
+    for vehicle in vehicles:
+        if not _same_route(getattr(vehicle, "route", None), route):
+            continue
+        try:
+            lat, lon = float(vehicle.lat), float(vehicle.lon)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        destination = getattr(vehicle, "destination", None)
+        # Heading the other way: its destination is where this trip starts.
+        if destination and same_place(destination, first_name) and not same_place(destination, last_name):
+            continue
+        off, position, due = _along(lat, lon, calls)
+        if off > ON_ROUTE_KM or position > board + 0.05:
+            continue                                   # not on this road, or already past your stop
+        late = (now - due).total_seconds() / 60
+        if abs(late) > MAX_OFF_MINUTES:
+            continue
+        score = abs(late) + off * 4
+        if best is None or score < best[0]:
+            best = (score, vehicle, position, late)
+    if best is None:
+        return None
+    _, vehicle, position, late = best
+    return {"live": True, "vehicle_id": getattr(vehicle, "id", None),
+            "delay_minutes": max(0, round(late)), "early_minutes": max(0, round(-late)),
+            "stops_away": max(0, board - int(position + 1e-6))}
+
+
+def add_live_buses(journeys: list[dict], vehicles_near: Callable[[tuple], list], now: datetime) -> None:
+    """Mark each soon-leaving bus leg with its bus on the road, when found."""
+    for journey in journeys:
+        for leg in journey.get("legs") or []:
+            calls = leg.get("_calls")
+            if leg.get("mode") != "bus" or not calls:
+                continue
+            try:
+                leaves = datetime.fromisoformat(leg["departs"])
+            except (KeyError, ValueError):
+                continue
+            if leaves - now > timedelta(minutes=LIVE_WITHIN_MINUTES) or leaves < now - timedelta(minutes=5):
+                continue
+            board = int(leg.get("_board") or 0)
+            lats = [c[0] for c in calls[: board + 1]]
+            lons = [c[1] for c in calls[: board + 1]]
+            box = (min(lons) - 0.01, min(lats) - 0.01, max(lons) + 0.01, max(lats) + 0.01)
+            try:
+                found = match_bus(calls, board, leg.get("route"), vehicles_near(box), now)
+            except Exception:
+                found = None
+            if found:
+                leg.update(found)
+
+
+def _notice(text: str | None, kind: str, cancelled: bool = False) -> dict | None:
+    text = " ".join(str(text or "").split())
+    if not text:
+        return None
+    return {"text": text[:220], "kind": kind, **({"cancellation": True} if cancelled else {})}
+
+
+def add_bus_notices(journeys: list[dict], events: Iterable) -> None:
+    """BODS disruptions and cancellations for a bus leg's route near its stops."""
+    rows = []
+    for event in events:
+        details = getattr(event, "details", None) or {}
+        if not details.get("bus_disruption"):
+            continue
+        rows.append((event, details))
+    if not rows:
+        return
+    for journey in journeys:
+        for leg in journey.get("legs") or []:
+            if leg.get("mode") != "bus":
+                continue
+            path = leg.get("path") or []
+            notes = leg.setdefault("alerts", [])
+            for event, details in rows:
+                line = details.get("line")
+                if line and not _same_route(line, leg.get("route")):
+                    continue
+                near = _to_line_km(event.lat, event.lon, path)
+                # A notice for this route anywhere along it, or one with no route at a stop used.
+                if near > (NOTICE_NEAR_KM if line else 0.15):
+                    continue
+                note = _notice(event.name if line else (details.get("stop") and f"{details['stop']}: {event.name}") or event.name,
+                               "bus", bool(details.get("cancellation")))
+                if note and note not in notes:
+                    notes.append(note)
+            if not notes:
+                leg.pop("alerts")
+    _mark(journeys)
+
+
+def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list[dict]], limit: int = 6) -> None:
+    """National Rail train-service notices for the stations each train leg uses."""
+    wanted: list[str] = []
+    for journey in journeys:
+        for leg in journey.get("legs") or []:
+            if leg.get("mode", "train") == "train":
+                for crs in (leg.get("from_crs"), leg.get("to_crs")):
+                    if crs and crs not in wanted and len(wanted) < limit:
+                        wanted.append(crs)
+
+    def ask(crs: str) -> list[dict]:
+        try:
+            return [row for row in station_notices(crs) or [] if row.get("category") == "Train service"]
+        except Exception:
+            return []
+
+    asked: dict[str, list[dict]] = {}
+    if wanted:
+        with ThreadPoolExecutor(max_workers=len(wanted)) as pool:     # one slow station must not hold up the rest
+            asked = dict(zip(wanted, pool.map(ask, wanted)))
+    for journey in journeys:
+        for leg in journey.get("legs") or []:
+            if leg.get("mode", "train") != "train":
+                continue
+            notes = [{"text": "This train is cancelled.", "kind": "rail", "cancellation": True}] if leg.get("cancelled") else []
+            for crs in (leg.get("from_crs"), leg.get("to_crs")):
+                for row in asked.get(crs) or []:
+                    note = _notice(row.get("text"), "rail")
+                    if note and note not in notes:
+                        notes.append(note)
+            if notes:
+                leg["alerts"] = notes[:3]
+    _mark(journeys)
+
+
+def _mark(journeys: list[dict]) -> None:
+    for journey in journeys:
+        count = sum(len(leg.get("alerts") or []) for leg in journey.get("legs") or [])
+        if count:
+            journey["alerts"] = count
+
+
+def strip_private(journeys: list[dict]) -> None:
+    for journey in journeys:
+        for leg in journey.get("legs") or []:
+            for key in [k for k in leg if k.startswith("_")]:
+                leg.pop(key)
