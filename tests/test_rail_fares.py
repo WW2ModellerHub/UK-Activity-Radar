@@ -100,3 +100,10 @@ def test_a_journey_gets_one_through_fare_for_its_trains(monkeypatch):
     assert asked == [("HNK", "COV", date(2026, 12, 1))]                  # first station to last, one ticket
     assert journeys[0]["fares"] == {"from": "Hinckley", "to": "Coventry", "tickets": [{"name": "Off-Peak Day Single", "pence": 1200, "route": None}]}
     assert "fares" not in journeys[1]                                     # buses only: no train fare
+
+
+def test_the_fares_archive_is_committed_outside_the_render_disk():
+    """Render mounts its persistent disk over data/: an archive there would be hidden."""
+    import app.main as main
+    archive = main._fares_archive()
+    assert archive.exists() and archive.parent.name == "rail_fares" and "data" not in archive.relative_to(main.BASE_DIR).parts

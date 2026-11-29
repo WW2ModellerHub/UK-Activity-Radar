@@ -183,9 +183,13 @@ popular_routes = PopularRoutes(DATA_DIR / "popular_routes.json")
 
 
 def _fares_archive() -> Path:
-    """The newest supplied fares distribution (data/rail_fares_archive/RJFAF*.zip)."""
-    found = sorted((BASE_DIR / "data" / "rail_fares_archive").glob("RJFAF*.zip"))
-    return found[-1] if found else BASE_DIR / "data" / "rail_fares_archive" / "RJFAF.zip"
+    """The newest supplied fares distribution (sources/rail_fares/RJFAF*.zip).
+
+    Not under data/: on Render the persistent disk is mounted over data/ and
+    hides anything committed there.
+    """
+    found = sorted((BASE_DIR / "sources" / "rail_fares").glob("RJFAF*.zip"))
+    return found[-1] if found else BASE_DIR / "sources" / "rail_fares" / "RJFAF.zip"
 
 
 rail_fares = RailFares(_fares_archive(), DATA_DIR / "rail_fares.sqlite")
