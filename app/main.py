@@ -1313,6 +1313,25 @@ app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def redirect_render_hostname(request: Request, call_next):
+    """Make Render's service hostname forward to the public canonical site.
+
+    Keep the private health probe local: Render must be able to verify the
+    process directly without depending on custom-domain DNS or following a
+    redirect. A 308 preserves the method for old POST links as well as GETs.
+    """
+    if (
+        (request.url.hostname or "").casefold() == "uk-activity-radar.onrender.com"
+        and request.url.path != "/api/health/runtime"
+    ):
+        destination = f"{_site_origin()}{request.url.path}"
+        if request.url.query:
+            destination = f"{destination}?{request.url.query}"
+        return RedirectResponse(destination, status_code=308)
+    return await call_next(request)
+
+
 def _valid_ga4_measurement_id(value: str) -> bool:
     return bool(re.fullmatch(r"G-[A-Z0-9]{6,20}", value or ""))
 
