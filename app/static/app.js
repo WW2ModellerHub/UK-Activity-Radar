@@ -16,6 +16,7 @@
   let liveObjectRenderer = null;
   let bookingAffiliates = {};
   let baseMapConfigAttempt = 0;
+  let lastBaseMapConfig = null;   // the base map's tiles, reused by the journey preview map
   let baseMapRetryTimer = null;
   let baseMapConfigInFlight = false;
   // Hover cards only make sense with a mouse. On touch screens a tap would open
@@ -96,6 +97,7 @@
     if(config?.aircraft_attribution){
       map.attributionControl?.addAttribution?.(config.aircraft_attribution);
     }
+    lastBaseMapConfig=config;
     tileSets.standard=baseTileLayer(config);
     tileSets.rail=config?.configured&&config?.rail_tile_url
       ? baseTileLayer({...config,tile_url:config.rail_tile_url})
@@ -6972,23 +6974,78 @@
     const geometry=Array.isArray(option?.geometry)?option.geometry:[];
     const traffic=Number.isFinite(trafficDelay)&&trafficDelay>0 ? `Traffic adds ${durationText(trafficDelay)}` : (geometry.length>1?'No reported traffic delay':null);
     const issueRows=issues.slice(0,5).map(issue=>`<li><span>${issue.type==='incident'?icons.incident:icons.road}</span><div><strong>${esc(issue.name || issue.reason || 'Road issue')}</strong><small>${esc([issue.road,issue.status,Number.isFinite(Number(issue.distance_km))?`${Number(issue.distance_km).toFixed(1)} km from route`:null].filter(Boolean).join(' • '))}</small></div></li>`).join('');
-    const mapButton=geometry.length>1?`<button type="button" class="primary-button journey-show-map" data-journey-option="${index}">Show on map</button>`:'';
     const directionRows=instructions.slice(0,30).map(step=>`<li><span>${esc(step.message)}</span>${step.road?`<small>${esc(step.road)}</small>`:''}</li>`).join('');
     const directions=directionRows?`<details class="journey-directions"><summary>Driving directions (${instructions.length})</summary><ol>${directionRows}</ol></details>`:'';
     const walkText=Number.isFinite(walking)&&walking>0?`${walking>=1000?(walking/1000).toFixed(1)+' km':Math.round(walking)+' m'} walking`:null;
     const facts=[traffic,walkText].filter(Boolean).map(value=>`<span>${esc(value)}</span>`).join('');
-    const steps=legs?`<details class="journey-steps"><summary>View journey steps</summary><ol class="journey-legs">${legs}</ol></details>`:'<p class="transport-empty">Detailed steps are not available for this option.</p>';
-    return `<article class="journey-option"><div class="journey-option-head"><div><small>${index===0?'BEST MATCH':`OPTION ${index+1}`}</small><strong>${esc([duration,changeText].filter(Boolean).join(' • ') || 'Journey option')}</strong></div><b>${esc([depart,arrive].filter(Boolean).join(' → '))}</b></div>${facts?`<div class="journey-summary-facts">${facts}</div>`:''}${steps}${issueRows?`<details class="journey-issues journey-steps"><summary>Issues near this route</summary><ul>${issueRows}</ul></details>`:''}${directions}<div class="journey-option-actions">${mapButton}</div></article>`;
+    const steps=legs?`<ol class="journey-legs">${legs}</ol>`:'';
+    return `<article class="journey-option" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'BEST MATCH':`OPTION ${index+1}`}</small><strong>${esc([duration,changeText].filter(Boolean).join(' • ') || 'Journey option')}</strong></div><b>${esc([depart,arrive].filter(Boolean).join(' → '))}</b></div>${facts?`<div class="journey-summary-facts">${facts}</div>`:''}${steps}${issueRows?`<details class="journey-issues journey-steps"><summary>Issues near this route</summary><ul>${issueRows}</ul></details>`:''}${directions}</article>`;
+  }
+
+  // A journey as lines on a map: the drive, or each walk, bus and train.
+  function journeyOptionAt(index){
+    const rows=lastJourneyPayload?.itineraries?.length?lastJourneyPayload.itineraries:(lastJourneyPayload?.journeys||[]);
+    return rows[Number(index)]||null;
+  }
+  function journeyRouteParts(option){
+    const clean=rows=>(Array.isArray(rows)?rows:[]).map(point=>Array.isArray(point)?[Number(point[0]),Number(point[1])]:[Number(point?.lat),Number(point?.lon)]).filter(([lat,lon])=>Number.isFinite(lat)&&Number.isFinite(lon));
+    if(Array.isArray(option?.geometry)&&option.geometry.length>1)return [{mode:'car',points:clean(option.geometry)}];
+    return (Array.isArray(option?.legs)?option.legs:[]).map(leg=>({mode:leg?.mode||'train',points:clean(leg?.path),label:leg?.mode==='bus'?(leg.route||'Bus'):null})).filter(part=>part.points.length>1);
+  }
+  const JOURNEY_LINE={car:{color:'#1a73e8',weight:7},train:{color:'#5b2a86',weight:6},bus:{color:'#0b8a5f',weight:6},walk:{color:'#5f6b76',weight:4,dashArray:'2 9'}};
+  function drawJourneyParts(target,parts,pane){
+    const layers=[];
+    parts.forEach(part=>{
+      const style=JOURNEY_LINE[part.mode]||JOURNEY_LINE.train;
+      if(part.mode!=='walk')layers.push(L.polyline(part.points,{pane,color:'#ffffff',weight:style.weight+5,opacity:.95,interactive:false,className:'journey-route-outline'}).addTo(target));
+      layers.push(L.polyline(part.points,{pane,color:style.color,weight:style.weight,opacity:1,dashArray:style.dashArray,lineCap:'round',interactive:false,className:`journey-route-line is-${part.mode}`}).addTo(target));
+    });
+    const all=parts.flatMap(part=>part.points);
+    if(all.length>1){
+      const end=(point,cls)=>layers.push(L.circleMarker(point,{pane,radius:7,color:'#ffffff',weight:3,fillColor:cls==='start'?'#1d1d1f':'#d93025',fillOpacity:1,interactive:false,className:`journey-end is-${cls}`}).addTo(target));
+      end(all[0],'start');end(all[all.length-1],'finish');
+    }
+    return {layers,points:all};
+  }
+
+  // The route is on a map as soon as journeys are found: the chosen option
+  // (tap another card to switch) in the results, full screen on request.
+  let journeyMiniMap=null, journeyMiniLayers=[], journeySelected=0;
+  function dropJourneyMiniMap(){
+    if(journeyMiniMap){try{journeyMiniMap.remove();}catch{} journeyMiniMap=null;}
+    journeyMiniLayers=[];
+  }
+  function showJourneyPreview(index){
+    journeySelected=Number(index)||0;
+    document.querySelectorAll('#journey-results .journey-option').forEach(card=>card.classList.toggle('is-selected',Number(card.dataset.journeyOption)===journeySelected));
+    const node=$('journey-map'), parts=journeyRouteParts(journeyOptionAt(journeySelected));
+    const wrap=node?.closest('.journey-map-wrap');
+    if(!node||!parts.length){wrap?.classList.add('hidden');return;}
+    wrap?.classList.remove('hidden');
+    const full=wrap?.querySelector('.journey-show-map');if(full)full.dataset.journeyOption=String(journeySelected);
+    if(!journeyMiniMap){
+      journeyMiniMap=L.map(node,{zoomControl:false,attributionControl:true,preferCanvas:true,maxZoom:18,scrollWheelZoom:false});
+      journeyMiniMap.attributionControl?.setPrefix?.(false);
+      const config=lastBaseMapConfig;
+      baseTileLayer(config?.configured?config:null).addTo(journeyMiniMap);
+      journeyMiniMap.createPane('journeyMiniPane');
+    }
+    journeyMiniLayers.forEach(layer=>{try{journeyMiniMap.removeLayer(layer);}catch{}});
+    const drawn=drawJourneyParts(journeyMiniMap,parts,'journeyMiniPane');
+    journeyMiniLayers=drawn.layers;
+    node.dataset.routePoints=String(drawn.points.length);
+    // The dialog lays out first: size the map once it is on screen.
+    requestAnimationFrame(()=>{if(!journeyMiniMap)return;journeyMiniMap.invalidateSize();journeyMiniMap.fitBounds(L.latLngBounds(drawn.points),{padding:[22,22],maxZoom:15});});
   }
 
   function showJourneyRoute(index) {
-    const option=lastJourneyPayload?.itineraries?.[Number(index)];
-    const geometry=Array.isArray(option?.geometry)?option.geometry:[];
-    const points=geometry.map(point=>[Number(point.lat),Number(point.lon)]).filter(([lat,lon])=>Number.isFinite(lat)&&Number.isFinite(lon));
-    if(points.length<2){showToast('This route can’t be drawn on the map.');return;}
+    const option=journeyOptionAt(index);
+    const parts=journeyRouteParts(option);
+    if(!parts.length){showToast('This route can’t be drawn on the map.');return;}
     clearJourneyRoute();
-    journeyRouteOutline=L.polyline(points,{pane:'journeyPane',color:'#071019',weight:13,opacity:.92,interactive:false,className:'journey-route-outline'}).addTo(map);
-    journeyRouteLayer=L.polyline(points,{pane:'journeyPane',color:'#77f3ff',weight:7,opacity:1,interactive:false,className:'journey-route-line'}).addTo(map);
+    const drawn=drawJourneyParts(map,parts,'journeyPane');
+    journeyRouteLayer=L.layerGroup(drawn.layers).addTo(map);
+    const points=drawn.points;
     (Array.isArray(option.route_issues)?option.route_issues:[]).forEach(issue=>{
       const lat=Number(issue.lat), lon=Number(issue.lon); if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
       const marker=L.marker([lat,lon],{icon:L.divIcon({className:'journey-issue-icon',html:`<span>${issue.type==='incident'?icons.incident:icons.road}</span>`,iconSize:[30,30],iconAnchor:[15,15]})}).addTo(map);
@@ -6998,15 +7055,16 @@
     const mapNode=$('map'); if(mapNode)mapNode.dataset.journeyRoutePoints=String(points.length);
     $('journey-route-clear')?.classList.remove('hidden');
     // Only the route: the map's buttons and panels step aside until it is closed.
-    const minutes=Math.round((Number(option.duration_seconds)||0)/60);
-    const summary=[minutes?durationText(null,minutes):null,journeyIssueMarkers.length?`${journeyIssueMarkers.length} issue${journeyIssueMarkers.length===1?'':'s'} on the way`:'Nothing reported on the way'].filter(Boolean).join(' · ');
+    const minutes=Math.round((Number(option.duration_seconds)||0)/60)||Number(option.duration_minutes)||0;
+    const alerts=journeyIssueMarkers.length||Number(option.alerts)||0;
+    const summary=[minutes?durationText(null,minutes):null,alerts?`${alerts} problem${alerts===1?'':'s'} on the way`:'Nothing reported on the way'].filter(Boolean).join(' · ');
     if($('journey-route-summary'))$('journey-route-summary').textContent=summary;
     $('journey-route-bar')?.classList.remove('hidden');
     document.body.classList.add('journey-route-focus');
     diagnostics.journeyRoutesShown=(diagnostics.journeyRoutesShown||0)+1;
     closeJourneyPlanner();
-    map.fitBounds(L.latLngBounds(points),{padding:[45,45],maxZoom:13});
-    showToast(journeyIssueMarkers.length?`Route shown with ${journeyIssueMarkers.length} problem${journeyIssueMarkers.length===1?'':'s'} on the way.`:'Route shown on the map.');
+    map.fitBounds(L.latLngBounds(points),{padding:[45,45],maxZoom:15});
+    showToast(alerts?`Route shown with ${alerts} problem${alerts===1?'':'s'} on the way.`:'Route shown on the map.');
   }
 
   function clearJourneyRoute() {
@@ -7095,6 +7153,25 @@
     return '';
   }
 
+  // The bus on the road for this leg: how late it is and how far away.
+  function busLegLive(leg){
+    if(!leg?.live)return '';
+    const late=Number(leg.delay_minutes)||0, early=Number(leg.early_minutes)||0, away=Number(leg.stops_away);
+    const where=Number.isFinite(away)?(away===0?'at your stop':`${away} stop${away===1?'':'s'} away`):'';
+    const timing=late>=2?`${late} min late`:early>=2?`${early} min early`:'On time';
+    return `<em class="journey-live ${late>=5?'is-late':early>=2?'is-late':'is-good'}" title="Live position of this bus">${esc(timing)}</em>${where?`<small class="journey-live-where">${esc(where)}</small>`:''}`;
+  }
+  // Official notices that touch a leg: closed stops, diversions, cancellations, line problems.
+  function legAlerts(leg){
+    const rows=Array.isArray(leg?.alerts)?leg.alerts:[];
+    if(!rows.length)return '';
+    return `<ul class="journey-alerts">${rows.slice(0,3).map(row=>`<li class="${row.cancellation?'is-cancel':''}">${icons.incident||'!'}<span>${esc(row.text)}</span></li>`).join('')}</ul>`;
+  }
+  function journeyAlertBadge(option){
+    const count=Number(option?.alerts)||0;
+    return count?`<span class="journey-alert-badge">${icons.incident||'!'}${count} notice${count===1?'':'s'} on this journey</span>`:'';
+  }
+
   // "Also at 10:16 & 11:16": later departures of the same journey.
   function journeyAlsoAt(option){
     const times=(option?.also_at||[]).map(providerClock).filter(Boolean);
@@ -7117,9 +7194,10 @@
       const what=leg.mode==='bus'
         ? [leg.route?`Bus ${leg.route}`:'Bus',leg.towards?`towards ${leg.towards}`:null,leg.operator].filter(Boolean).join(' · ')
         : [leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
-      return `<li class="journey-leg"><span class="journey-leg-icon">${leg.mode==='bus'?icons.bus:icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.from)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Get off at ${esc(leg.to||'')} ${esc(providerClock(leg.arrives))}</span></div><b>${leg.mode==='train'?railLegLive(leg):''}</b></li>`;
+      const stops=Number(leg.stops);
+      return `<li class="journey-leg is-${leg.mode}"><span class="journey-leg-icon">${leg.mode==='bus'?icons.bus:icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.from)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Get off at ${esc(leg.to||'')} ${esc(providerClock(leg.arrives))}${stops>0?` · ${stops} stop${stops===1?'':'s'}`:''}</span>${legAlerts(leg)}</div><b>${leg.mode==='train'?railLegLive(leg):busLegLive(leg)}</b></li>`;
     }).join('');
-    return `<article class="journey-option rail-journey transit-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${rides?`<span class="journey-chips">${rides}</span>`:''}</div></div><ol class="journey-legs">${steps}</ol></article>`;
+    return `<article class="journey-option rail-journey transit-journey" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${rides?`<span class="journey-chips">${rides}</span>`:''}${journeyAlertBadge(option)}</div></div><ol class="journey-legs">${steps}</ol></article>`;
   }
 
   function renderRailJourney(option,index) {
@@ -7142,10 +7220,10 @@
           steps.push(`<li class="journey-change"><span>Change at ${esc(leg.origin)}${Number.isFinite(wait)?` · ${wait} min`:''}</span></li>`);
         }
         const what=[leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
-        steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span></div><b>${railLegLive(leg)}</b></li>`);
+        steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span>${legAlerts(leg)}</div><b>${railLegLive(leg)}</b></li>`);
       });
       if(walkOut>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk from ${esc(option.legs[option.legs.length-1].destination)}</strong><span>About ${walkOut} min</span></div><b></b></li>`);
-      return `<article class="journey-option rail-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}</div></div><ol class="journey-legs">${steps.join('')}</ol></article>`;
+      return `<article class="journey-option rail-journey" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${journeyAlertBadge(option)}</div></div><ol class="journey-legs">${steps.join('')}</ol></article>`;
     }
     const depart=providerClock(option?.departs || option?.departure || option?.depart_at);
     const arrive=providerClock(option?.arrives || option?.arrival || option?.arrive_at);
@@ -7177,6 +7255,7 @@
     // Train journeys name their stations in each step: the map look-up is not shown.
     const resolution=resolved.length&&!railJourneys.length?`<p class="journey-resolution">Using ${esc(resolved.join(' • '))}</p>`:'';
     const errors=(Array.isArray(payload?.routing_errors)?payload.routing_errors:[]).map(row=>row?.description).filter(Boolean);
+    dropJourneyMiniMap();
     if(!results){
       lastJourneyPayload=null;
       box.innerHTML=`<div class="journey-unavailable"><strong>${payload?.status==='no_route'?'No route found':'Journey planning unavailable'}</strong><span>${esc(journeyErrorText(payload,'No source returned a route for that request.'))}</span>${errors.length?`<small>${esc(errors.join(' • '))}</small>`:''}</div>${resolution}`;
@@ -7191,8 +7270,16 @@
     // The heading says what was found; anything to know about it is a note under it.
     const found=itineraries.length || railJourneys.length;
     const note=[payload?.note, railJourneys.length&&payload?.message?payload.message:null].filter(Boolean)[0];
-    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`))}</strong></div><span>${esc(journeyWhenText())}</span></div>${note?`<p class="journey-note">${esc(note)}</p>`:''}${resolution}<div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
+    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`))}</strong></div><span>${esc(journeyWhenText())}</span></div>${note?`<p class="journey-note">${esc(note)}</p>`:''}${resolution}<div class="journey-map-wrap hidden"><div id="journey-map" class="journey-map" aria-label="Route map"></div><button type="button" class="journey-show-map" data-journey-option="0">${iconSvg('route')}<span>Full screen</span></button></div><div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
     box.querySelectorAll('.journey-show-map').forEach(button=>button.addEventListener('click',()=>showJourneyRoute(button.dataset.journeyOption)));
+    box.querySelectorAll('.journey-option[data-journey-option]').forEach(card=>{
+      const pick=event=>{if(event.target.closest('a,button,summary'))return;showJourneyPreview(card.dataset.journeyOption);};
+      card.addEventListener('click',pick);
+      card.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();pick(event);}});
+    });
+    showJourneyPreview(0);
+    // On a phone the results start below the form: bring the map and first journey into view.
+    if(window.matchMedia?.('(max-width: 760px)')?.matches)box.scrollIntoView?.({behavior:'smooth',block:'start'});
     renderJourneyWatch();
   }
 
@@ -7266,6 +7353,7 @@
     setJourneyMode(rememberedJourney()?.mode||$('journey-mode')?.value||'car');
     fillJourneyDays();
     if(typeof dialog.showModal==='function')dialog.showModal(); else dialog.setAttribute('open','');
+    if(journeyMiniMap&&lastJourneyPayload)showJourneyPreview(journeySelected);   // sized again now it is on screen
     if(!window.matchMedia('(max-width: 760px)').matches)setTimeout(()=>$('journey-origin')?.focus(),30);
     trackProduct('journey_planner_opened','journey');
   }

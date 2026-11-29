@@ -367,6 +367,15 @@ class RailPlanner:
             out["delay_minutes"] = int(train.delay_minutes)
         return out
 
+    def _path(self, calls) -> list[list[float]]:
+        """The stations a train calls at, as points for the map."""
+        out = []
+        for crs, *_ in calls:
+            row = self.stations.get(crs) or {}
+            if row.get("lat") is not None and row.get("lon") is not None:
+                out.append([round(float(row["lat"]), 5), round(float(row["lon"]), 5)])
+        return out
+
     def _describe(self, days: list[tuple[Day, float]], legs: list[tuple], origins: dict[str, float], targets: dict[str, float]) -> dict:
         rows = []
         for (day_no, trip_index), board, alight in legs:
@@ -379,7 +388,8 @@ class RailPlanner:
                 "from_crs": start[0], "to_crs": end[0],
                 "departs": self._clock_text(day, start[2]), "arrives": self._clock_text(day, end[1]),
                 "platform": start[3], "towards": trip.destination,
-                "stops": alight - board, **self._live(trip, day),
+                "stops": alight - board, "path": self._path(trip.stops[board:alight + 1]),
+                **self._live(trip, day),
             })
         first, last = rows[0], rows[-1]
         departs, arrives = datetime.fromisoformat(first["departs"]), datetime.fromisoformat(last["arrives"])

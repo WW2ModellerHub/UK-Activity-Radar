@@ -1201,12 +1201,15 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
     sent = JSON.parse(route.request().postData() || '{}');
     await route.fulfill({ json: { status:'ok', note:'Bus times for the West Midlands are still loading, so some buses there may be missing. Try again in a few minutes.', journeys:[
       { type:'Bus + Train', changes:1, departs:'2026-12-01T09:57:00+00:00', arrives:'2026-12-01T11:05:00+00:00', duration_minutes:68, legs:[
-        { mode:'walk', minutes:5, to:'Barwell Road' },
+        { mode:'walk', minutes:5, to:'Barwell Road', path:[[52.57,-1.41],[52.565,-1.405]] },
         { mode:'bus', route:'9', operator:'Arriva Midlands', towards:'Railway Station', from:'Barwell Road', to:'Station Road',
-          departs:'2026-12-01T10:02:00+00:00', arrives:'2026-12-01T10:12:00+00:00' },
-        { mode:'walk', minutes:2, from:'Station Road', to:'Hinckley' },
+          departs:'2026-12-01T10:02:00+00:00', arrives:'2026-12-01T10:12:00+00:00', stops:6, path:[[52.565,-1.405],[52.55,-1.39],[52.5368,-1.3712]],
+          live:true, delay_minutes:4, early_minutes:0, stops_away:3,
+          alerts:[{ text:'Castle Street stop closed: use the stop opposite', kind:'bus' }] },
+        { mode:'walk', minutes:2, from:'Station Road', to:'Hinckley', path:[[52.5368,-1.3712],[52.5363,-1.3730]] },
         { mode:'train', headcode:'1N10', operator:'East Midlands Railway', towards:'Birmingham New Street', from:'Hinckley', to:'Birmingham New Street',
-          departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T11:05:00+00:00', platform:'1', running:true } ] } ] } });
+          departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T11:05:00+00:00', platform:'1', running:true, path:[[52.5363,-1.3730],[52.52,-1.47],[52.4785,-1.8985]] } ],
+        alerts:1 } ] } });
   });
   await page.locator('#journey-planner').click();
   await page.locator('[data-journey-mode="transit"]').click();
@@ -1227,6 +1230,18 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   await expect(card).toContainText('Get off at Birmingham New Street');
   await expect(card).toContainText('Platform 1');
   expect(sent.mode).toBe('transit');
+  // What is happening now: the bus on the road, and a notice on its route.
+  await expect(card.locator('.journey-leg.is-bus .journey-live')).toHaveText('4 min late');
+  await expect(card.locator('.journey-leg.is-bus .journey-live-where')).toHaveText('3 stops away');
+  await expect(card.locator('.journey-alerts')).toContainText('Castle Street stop closed');
+  await expect(card.locator('.journey-alert-badge')).toHaveText('1 notice on this journey');
+  // The route is on a map straight away, with no tap: walk, bus, walk, train.
+  await expect(card).toHaveClass(/is-selected/);
+  await expect(page.locator('#journey-map')).toHaveAttribute('data-route-points','10');
+  await expect(page.locator('#journey-map .journey-route-line')).toHaveCount(4);
+  await page.locator('.journey-show-map').click();
+  await expect(page.locator('#journey-dialog')).not.toBeVisible();
+  await expect(page.locator('#map')).toHaveAttribute('data-journey-route-points','10');
 });
 
 test('Station Board opens a real fixture station and departure', async ({ page }) => {
