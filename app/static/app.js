@@ -7556,6 +7556,11 @@
     const dialog=$('journey-dialog');
     if(dialog&&typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal(); else dialog?.setAttribute('open','');
   });
+  // Leaving directions leaves nothing behind: the route stays only while it is
+  // being looked at full screen (its bar has the way back and the close).
+  $('journey-dialog')?.addEventListener('close',()=>{
+    if(!document.body.classList.contains('journey-route-focus'))clearJourneyRoute();
+  });
   $('directions-fab')?.addEventListener('click',()=>{trackProduct('directions_fab','journey');openJourneyPlanner();});
   $('journey-close')?.addEventListener('click',closeJourneyPlanner);
   $('journey-form')?.addEventListener('submit',submitJourney);

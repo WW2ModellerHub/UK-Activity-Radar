@@ -1149,6 +1149,12 @@ test('driving planner resolves places and renders a traffic-aware car route', as
   await page.locator('#journey-route-back').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();
   await expect(page.locator('#journey-results .journey-option')).not.toHaveCount(0);
+  // Leaving the planner from the route list takes the route off the map.
+  await page.locator('#journey-close').click();
+  await expect(page.locator('#map')).not.toHaveAttribute('data-journey-route-points');
+  await expect(page.locator('#map .journey-route-line')).toHaveCount(0);
+  await page.locator('#directions-fab').click();
+  await expect(page.locator('#journey-results .journey-option')).not.toHaveCount(0);
   await page.locator('.journey-show-map').first().click();
   await page.locator('#journey-route-clear').click();
   await expect(page.locator('#map')).not.toHaveAttribute('data-journey-route-points');
