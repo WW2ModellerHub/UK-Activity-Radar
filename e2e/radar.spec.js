@@ -1293,6 +1293,24 @@ test('clicking a bus stop opens live timetable information', async ({ page }) =>
   await expect(page.locator('#detail-placeboard')).toContainText('City Centre');
 });
 
+test('a bus stop board reads time, route, where to and how soon', async ({ page }) => {
+  await page.route('**/api/places/bus*490000077A/board*', route => route.fulfill({ json: { board: { mode:'published_timetable', rows:[
+    { clock:'08:12', route:'148', destination:"St Margaret's Bus Station, Leicester", via:'Earl Shilton', operator:'Stagecoach Midlands', minutes:7, trip_id:'t1' },
+    { clock:'09:18', route:'158', destination:'Nuneaton Bus Station', operator:'Arriva Midlands', minutes:73, trip_id:'t2' } ] } } }));
+  await page.locator('.useful-details summary').click();
+  await page.locator('#place-mode').selectOption('all');
+  const stop = page.locator('.place-marker.place-bus_stop');
+  await stop.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  const rows = page.locator('#detail-placeboard .bus-board-row');
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator('#detail-placeboard')).toContainText('Next buses');
+  await expect(rows.first().locator('.bus-board-route')).toHaveText('148');
+  await expect(rows.first()).toContainText("to St Margaret's Bus Station, Leicester");
+  await expect(rows.first()).toContainText('via Earl Shilton · Stagecoach Midlands');
+  await expect(rows.first().locator('.bus-board-soon')).toHaveText('in 7 min');
+  await expect(rows.nth(1).locator('.bus-board-soon')).toHaveText('');     // over an hour: the time says it
+});
+
 test('TomTom flow toggle exposes active map state', async ({ page }) => {
   await page.locator('#traffic-quick').click();
   await expect(page.locator('#traffic-quick')).toHaveAttribute('aria-pressed','true');

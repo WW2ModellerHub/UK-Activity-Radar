@@ -89,3 +89,27 @@ def test_a_region_still_loading_is_a_note_naming_it_not_the_headline(tmp_path):
     result = planner.plan((52.5652, -1.4052), (52.4785, -1.8985), WHEN)      # the Birmingham end is in West Midlands
     assert result["journeys"] and result["message"] is None
     assert "West Midlands" in result["note"] and "still loading" in result["note"]
+
+
+def test_a_stop_board_leaves_out_buses_ending_there_and_cleans_destinations(tmp_path):
+    from datetime import datetime as dt
+    from app.bus_timetable import clean_headsign
+    assert clean_headsign("SN St Margaret's Bus Station") == "St Margaret's Bus Station"
+    assert clean_headsign("Leicester") == "Leicester" and clean_headsign("X84 Lutterworth") == "Lutterworth"
+    service = _buses(tmp_path)
+    now = dt.now(tz=london_tz())
+    soon = now.hour * 60 + now.minute + 10
+    clock = f"{soon // 60 % 24:02d}:{soon % 60:02d}:00"
+    later = soon + 15
+    end = f"{later // 60 % 24:02d}:{later % 60:02d}:00"
+    with sqlite3.connect(service._db("east_midlands")) as con:
+        con.executescript(f"""
+            INSERT INTO trips VALUES('ends','r7','daily','Market Place','0');
+            INSERT INTO stop_times VALUES('A','ends','{clock}','{clock}',1); INSERT INTO stop_times VALUES('B','ends','{end}','{end}',2);
+            INSERT INTO trips VALUES('goes','r8','daily','SN Earl Shilton','0');
+            INSERT INTO stop_times VALUES('B','goes','{clock}','{clock}',1); INSERT INTO stop_times VALUES('E','goes','{end}','{end}',2);
+        """)
+    board = service.board_for_stop({"name": "Market Place", "atco_code": "B", "lat": 52.545, "lon": -1.36})
+    trips = [(row["trip_id"], row["destination"]) for row in board["rows"]]
+    assert ("goes", "Earl Shilton") in trips
+    assert not any(trip == "ends" for trip, _ in trips)          # it finishes here

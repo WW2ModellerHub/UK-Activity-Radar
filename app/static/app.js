@@ -2491,7 +2491,27 @@
     return Number.isFinite(parsed.getTime()) ? parsed.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}) : '';
   }
 
+  // NaPTAN stop indicators in plain words: "opp" -> "Opposite", "o/s" -> "Outside".
+  function busStopIndicator(value){
+    const raw=String(value||'').trim();
+    const words={'opp':'Opposite','opposite':'Opposite','o/s':'Outside','os':'Outside','adj':'Next to','nr':'Near','near':'Near','by':'By','in':'In','at':'At','before':'Before','after':'After','bay':'Bay','stand':'Stand','stop':'Stop'};
+    if(!raw)return 'Bus stop';
+    const key=raw.toLowerCase().replace(/\.$/,'');
+    if(words[key]&&!/^(bay|stand|stop)$/.test(key))return `Bus stop · ${words[key]}`;
+    return `Bus stop · ${raw.replace(/^(opp|o\/s|adj|nr)\b\.?/i,m=>words[m.toLowerCase().replace('.','')]||m)}`;
+  }
+  // A bus at a stop: the time, a bold route number, "to" where it finishes,
+  // and how soon only when it is soon.
+  function busBoardRow(row) {
+    const clock=boardClock(row.scheduled || row.clock || row.expected) || '—';
+    const minutes=Number(row.minutes);
+    const soon=Number.isFinite(minutes)&&minutes<60 ? (minutes<=0?'Due':`in ${minutes} min`) : '';
+    const live=row.live_vehicle_id||row.live_train_id;
+    const sub=[row.via?`via ${humanTransitLabel(row.via)}`:null, humanTransitLabel(row.operator||'')||null].filter(Boolean).join(' · ');
+    return `<div class="board-row bus-board-row" ${live?`data-live-id="${esc(live)}" tabindex="0" role="button"`:''}${row.trip_id?` data-trip-id="${esc(row.trip_id)}"`:''}><b class="bus-board-time">${esc(clock)}</b><span class="bus-board-route">${esc(row.route||'Bus')}</span><span class="bus-board-where"><strong>to ${esc(humanTransitLabel(row.destination||'its last stop'))}</strong>${sub?`<small>${esc(sub)}</small>`:''}</span><em class="bus-board-soon${minutes<=1?' is-due':''}">${esc(soon)}</em></div>`;
+  }
   function boardRow(row, kind) {
+    if(kind==='bus'&&!row.live_vehicle_id&&!row.vehicle_ref)return busBoardRow(row);
     // One readable line per service: booked time, where it goes (or comes
     // from), platform and operator, and a plain status on the right.
     const booked=boardClock(row.scheduled || row.clock || row.expected || row.actual) || (row.minutes!=null?`${row.minutes} min`:'—');
@@ -2756,7 +2776,7 @@
       const targeted=(board.targeted_live||[]).map(r=>boardRow(r,'bus')).join('');
       let mode='Bus stop';
       if(board.mode==='live_predictions') mode='Live predicted buses';
-      else if(board.mode==='published_timetable') mode='Next published buses';
+      else if(board.mode==='published_timetable') mode='Next buses';
       else if(board.mode==='live_next_stop') mode='Live bus targeting this stop';
       else if(board.mode==='timetable_sync') mode='Loading timetable…';
       else mode='No due services found';
@@ -2831,7 +2851,7 @@
     $('detail-panel')?.classList.add('has-selection');
     $('detail-sidebar')?.classList.remove('is-empty');
     $('detail-title').textContent=humanTransitLabel(p.name);
-    $('detail-subtitle').textContent=p.subtitle || ({rail_station:'Rail station',bus_stop:'Bus stop',rain_gauge:'Rain gauge'}[p.place_type]||'Place');
+    $('detail-subtitle').textContent=p.place_type==='bus_stop' ? busStopIndicator(p.subtitle) : (p.subtitle || ({rail_station:'Rail station',rain_gauge:'Rain gauge'}[p.place_type]||'Place'));
     $('detail-fields').innerHTML=[field('Type',(p.place_type||'').replaceAll('_',' ')),field('Code',p.crs||p.atco_code||p.naptan_code),field('Operator',p.operator),field('Source',p.source),field('Latitude',Number(p.lat).toFixed(5)),field('Longitude',Number(p.lon).toFixed(5))].join('');
     $('follow').classList.add('hidden'); $('track-activity')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden');
     const savePlace=$('save-place'); if(savePlace){savePlace.classList.remove('hidden');savePlace.textContent=savedPlaces.has(p.id)?'Saved ✓':'Save place';}
