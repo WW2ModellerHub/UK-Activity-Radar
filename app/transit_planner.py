@@ -167,19 +167,22 @@ class TransitPlanner:
                                     [(sid,) for sid in _service_ids(con, service_date + timedelta(days=day_offset))])
                     # Only the window's calls at each stop, read through the
                     # (stop, departure time) index; a last stop with only an
-                    # arrival time is read by that instead.
+                    # arrival time is read by that instead. CROSS JOIN fixes
+                    # the order: from the area's stops outwards. Left to
+                    # itself SQLite scanned every stop time in the region
+                    # (millions of rows from disk) for each day read.
                     window = (_clock(low - 1), _clock(high))
                     rows = con.execute(
                         """SELECT st.trip_id, st.stop_sequence, st.stop_id, st.arrival_time, st.departure_time,
                                   t.route_id, t.headsign
-                           FROM plan_stops b JOIN stop_times st ON st.stop_id=b.stop_id AND st.departure_time BETWEEN ? AND ?
-                           JOIN trips t ON t.trip_id=st.trip_id JOIN plan_services s ON s.service_id=t.service_id
+                           FROM plan_stops b CROSS JOIN stop_times st ON st.stop_id=b.stop_id AND st.departure_time BETWEEN ? AND ?
+                           CROSS JOIN trips t ON t.trip_id=st.trip_id CROSS JOIN plan_services s ON s.service_id=t.service_id
                            UNION ALL
                            SELECT st.trip_id, st.stop_sequence, st.stop_id, st.arrival_time, st.departure_time,
                                   t.route_id, t.headsign
-                           FROM plan_stops b JOIN stop_times st ON st.stop_id=b.stop_id
+                           FROM plan_stops b CROSS JOIN stop_times st ON st.stop_id=b.stop_id
                                 AND (st.departure_time IS NULL OR st.departure_time='') AND st.arrival_time BETWEEN ? AND ?
-                           JOIN trips t ON t.trip_id=st.trip_id JOIN plan_services s ON s.service_id=t.service_id""",
+                           CROSS JOIN trips t ON t.trip_id=st.trip_id CROSS JOIN plan_services s ON s.service_id=t.service_id""",
                         (*window, *window)).fetchall()
                     by_trip: dict[str, list] = {}
                     for trip_id, sequence, stop_id, arrival, departure, route_id, headsign in rows:
