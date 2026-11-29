@@ -1716,6 +1716,11 @@ def station_page_route(name: str, request: Request):
         by_crs = {row["crs"]: row for row in _stations()}
         popular = [{"name": by_crs[b]["name"], "path": paths[b], "trains": n}
                    for b, n in popular_routes.from_station(crs) if b in by_crs and b in paths]
+        if isinstance(board, dict):
+            try:
+                _board_fares(crs, board.get("departures") or [])
+            except Exception:
+                pass
         return station_page(origin, station, board, others, _operator_rows(), settings.trainline_affiliate_url, facts, paths, popular)
     # A reduced station shell is not a safe crawl fallback: at scale it makes
     # thousands of distinct URLs look like thin duplicates. The cache helper
@@ -2920,8 +2925,28 @@ def nearest_bus_place(request: Request, lat: float, lon: float):
     return {"place":place}
 
 
+def _board_fares(crs: str, rows: list[dict], railcard: str | None = None) -> None:
+    """Each departure's cheapest walk-up single from this station to where the train is going."""
+    from .rail_fares import RAILCARDS, cheapest_single
+    railcard = railcard if railcard in RAILCARDS else None
+    if not rows or not rail_fares.ready():
+        return
+    found: dict[str, dict | None] = {}
+    for row in rows:
+        dest = rail_planner.station_by_name(row.get("destination") or "")
+        if not dest or dest == crs:
+            continue
+        if dest not in found:
+            try:
+                found[dest] = cheapest_single(rail_fares.between(crs, dest, None, railcard))
+            except Exception:
+                found[dest] = None
+        if found[dest]:
+            row["fare"] = dict(found[dest], **({"railcard": RAILCARDS[railcard]} if railcard and "railcard_pence" in found[dest] else {}))
+
+
 @app.get("/api/places/{place_id:path}/board")
-def place_board(place_id: str, request: Request, limit: int = 10):
+def place_board(place_id: str, request: Request, limit: int = 10, railcard: str | None = None):
     _enforce_public_budget(request, lookup_request_budget)
     if smart_places is None:
         raise HTTPException(status_code=503, detail="Smart places are not ready")
@@ -2935,6 +2960,10 @@ def place_board(place_id: str, request: Request, limit: int = 10):
         payload=smart_places.rail_board(crs, limit)
         if isinstance(payload, dict):
             payload["replacement_stops"]=rail_replacement.at(crs)
+            try:
+                _board_fares(crs, payload.get("departures") or [], railcard)
+            except Exception:
+                pass
         # Official RDM context is additive: a slow or temporarily unavailable
         # product must never make the working local/live station board fail.
         if rdm.status().get("stations"):
