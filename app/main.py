@@ -2693,6 +2693,7 @@ def health():
         "planner_timings_ms": list(_planner_timings),
         "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
         "bus_planner_index": _bus_index_status(),
+        "data_disk": _data_disk(),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
         "open_trip_planner_configured": bool(settings.otp_graphql_url),
@@ -3222,6 +3223,25 @@ def _journey_time(plan: JourneyPlanIn) -> datetime | None:
     except ValueError:
         return None
     return when if when.tzinfo else when.replace(tzinfo=london_tz())
+
+
+def _data_disk() -> dict:
+    """How full the data disk is, and its biggest files (names and sizes only)."""
+    try:
+        usage = shutil.disk_usage(DATA_DIR)
+        files = []
+        for path in DATA_DIR.rglob("*"):
+            try:
+                if path.is_file():
+                    files.append((path.stat().st_size, str(path.relative_to(DATA_DIR))))
+            except OSError:
+                continue
+        files.sort(reverse=True)
+        gb = lambda n: round(n / 1e9, 2)
+        return {"total_gb": gb(usage.total), "used_gb": gb(usage.used), "free_gb": gb(usage.free),
+                "biggest": [[name, gb(size)] for size, name in files[:15]]}
+    except OSError as exc:
+        return {"error": str(exc)}
 
 
 def _bus_index_status() -> dict:
