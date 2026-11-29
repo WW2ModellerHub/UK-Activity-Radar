@@ -1197,7 +1197,7 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   let sent = null;
   await page.route('**/api/journeys/plan', async route => {
     sent = JSON.parse(route.request().postData() || '{}');
-    await route.fulfill({ json: { status:'ok', journeys:[
+    await route.fulfill({ json: { status:'ok', note:'Bus times for the West Midlands are still loading, so some buses there may be missing. Try again in a few minutes.', journeys:[
       { type:'Bus + Train', changes:1, departs:'2026-12-01T09:57:00+00:00', arrives:'2026-12-01T11:05:00+00:00', duration_minutes:68, legs:[
         { mode:'walk', minutes:5, to:'Barwell Road' },
         { mode:'bus', route:'9', operator:'Arriva Midlands', towards:'Railway Station', from:'Barwell Road', to:'Station Road',
@@ -1212,6 +1212,8 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   await page.locator('#journey-origin').fill('Barwell');
   await page.locator('#journey-destination').fill('Birmingham');
   await page.locator('#journey-submit').click();
+  await expect(page.locator('.journey-result-head strong')).toHaveText('1 journey option');
+  await expect(page.locator('.journey-note')).toContainText('West Midlands are still loading');
   const card = page.locator('.transit-journey').first();
   await expect(card).toContainText('Bus + Train · 1 change');
   await expect(card.locator('.journey-chip.is-bus')).toContainText('9');
