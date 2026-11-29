@@ -63,6 +63,8 @@ const discoveryMissionsFixture = {
 
 async function installAppFixture(page) {
   await page.addInitScript(payload => {
+    // A returning visitor unless a test says otherwise (a first visit turns Trains on).
+    try { if (!sessionStorage.getItem('__firstVisitTest')) localStorage.setItem('radar.seen', '1'); } catch {}
     Date.now = () => Date.parse('2026-10-05T10:01:00Z');
     HTMLMediaElement.prototype.play = async function () { this.dataset.played = 'true'; };
     const geolocationCounterKey = '__radarTestGeolocationRequests';
