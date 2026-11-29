@@ -18,6 +18,7 @@ from __future__ import annotations
 import bisect
 import heapq
 import sqlite3
+import threading
 import time
 from datetime import date, datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
@@ -40,6 +41,10 @@ TRAIN_TO_BUS_MINUTES = 3
 WINDOW_HOURS = 5               # buses read for this long after leaving
 CORRIDOR_KM = 60               # bus-only journeys up to about this far
 END_AREA_KM = 8                # around each end, to reach the railway
+NETWORK_KEEP_SECONDS = 300     # a bus network read is reused this long
+NETWORKS_KEPT = 4
+_NETWORKS: dict[tuple, tuple[float, tuple]] = {}
+_NETWORK_LOCK = threading.Lock()
 
 
 def _walked(journey: dict) -> int:
@@ -102,7 +107,32 @@ class TransitPlanner:
         return ready, missing
 
     def _bus_network(self, boxes, service_date: date, start: float, hours: float = WINDOW_HOURS):
-        """Stops, and bus hops sorted by time, in the boxes from `start` (minutes after midnight of service_date)."""
+        """Stops, and bus hops sorted by time, in the boxes from `start` (minutes after midnight of service_date).
+
+        Kept for a few minutes: a search again (another railcard, the bus-only
+        run of a journey page, the next person going the same way) reuses it.
+        The window starts at a whole 10 minutes before `start`, so searches a
+        few minutes apart share it.
+        """
+        begin = int(start) // 10 * 10
+        key = (str(getattr(self.buses, "data_dir", id(self.buses))), tuple(tuple(round(v, 3) for v in box) for box in boxes),
+               service_date, begin, hours)
+        now = time.monotonic()
+        with _NETWORK_LOCK:
+            for old_key in [k for k, (at, _) in _NETWORKS.items() if now - at > NETWORK_KEEP_SECONDS]:
+                _NETWORKS.pop(old_key, None)
+            hit = _NETWORKS.get(key)
+        if hit is not None:
+            return hit[1]                       # trips gain names and calls as used: shared on purpose
+        result = self._read_bus_network(boxes, service_date, begin, hours + 10 / 60)
+        if not result[3]:                      # only complete reads are kept
+            with _NETWORK_LOCK:
+                _NETWORKS[key] = (now, result)
+                while len(_NETWORKS) > NETWORKS_KEPT:
+                    _NETWORKS.pop(min(_NETWORKS, key=lambda k: _NETWORKS[k][0]))
+        return result
+
+    def _read_bus_network(self, boxes, service_date: date, start: float, hours: float = WINDOW_HOURS):
         stops: dict[str, tuple[str, float, float]] = {}
         hops: list[tuple] = []
         trips: dict[tuple, dict] = {}
@@ -135,13 +165,22 @@ class TransitPlanner:
                     con.execute("DELETE FROM plan_services")
                     con.executemany("INSERT OR IGNORE INTO plan_services VALUES(?)",
                                     [(sid,) for sid in _service_ids(con, service_date + timedelta(days=day_offset))])
+                    # Only the window's calls at each stop, read through the
+                    # (stop, departure time) index; a last stop with only an
+                    # arrival time is read by that instead.
+                    window = (_clock(low - 1), _clock(high))
                     rows = con.execute(
                         """SELECT st.trip_id, st.stop_sequence, st.stop_id, st.arrival_time, st.departure_time,
                                   t.route_id, t.headsign
-                           FROM plan_stops b JOIN stop_times st ON st.stop_id=b.stop_id
+                           FROM plan_stops b JOIN stop_times st ON st.stop_id=b.stop_id AND st.departure_time BETWEEN ? AND ?
                            JOIN trips t ON t.trip_id=st.trip_id JOIN plan_services s ON s.service_id=t.service_id
-                           WHERE st.departure_time BETWEEN ? AND ? OR st.arrival_time BETWEEN ? AND ?""",
-                        (_clock(low - 1), _clock(high), _clock(low - 1), _clock(high))).fetchall()
+                           UNION ALL
+                           SELECT st.trip_id, st.stop_sequence, st.stop_id, st.arrival_time, st.departure_time,
+                                  t.route_id, t.headsign
+                           FROM plan_stops b JOIN stop_times st ON st.stop_id=b.stop_id
+                                AND (st.departure_time IS NULL OR st.departure_time='') AND st.arrival_time BETWEEN ? AND ?
+                           JOIN trips t ON t.trip_id=st.trip_id JOIN plan_services s ON s.service_id=t.service_id""",
+                        (*window, *window)).fetchall()
                     by_trip: dict[str, list] = {}
                     for trip_id, sequence, stop_id, arrival, departure, route_id, headsign in rows:
                         by_trip.setdefault(str(trip_id), []).append((int(sequence), str(stop_id), arrival, departure, route_id, headsign))
@@ -251,6 +290,7 @@ class TransitPlanner:
         bus_departures = [hop[0] for hop in bus_hops]
 
         journeys, seen = [], set()
+        scan_ms, scans = 0.0, 0
         if distance <= 2.0:
             minutes = round(distance * 1.25 / WALK_KM_PER_MINUTE)
             leave = datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz()) + timedelta(minutes=start)
@@ -260,16 +300,20 @@ class TransitPlanner:
                                        "path": [[round(olat, 5), round(olon, 5)], [round(dlat, 5), round(dlon, 5)]]}]})
         if origins and targets:
             search_from = start
-            for _ in range(options * 4):
-                if len(journeys) >= options * 3:      # enough to choose from and fold repeats into
+            scans = 0
+            for _ in range(options * 3):
+                if len(journeys) >= options * 2:      # enough to choose from and fold repeats into
                     break
+                scans += 1
                 hops = []
                 if bus_hops:
                     first = bisect.bisect_left(bus_departures, search_from)
                     hops.append(bus_hops[k] for k in range(first, len(bus_hops)))
                 if rail_days:
                     hops.append(self._rail_hops(rail_days, search_from))
+                scan_started = time.perf_counter()
                 steps = self._scan(heapq.merge(*hops), origins, targets, footpaths, search_from)
+                scan_ms += (time.perf_counter() - scan_started) * 1000
                 rides = [step for step in steps or [] if step[0] == "ride"]
                 if not rides:
                     break
@@ -297,7 +341,8 @@ class TransitPlanner:
             message = note or "No journey found in the next few hours."
             note = None if note == message else note
         return {"status": "ok" if journeys else "no_route", "journeys": journeys[: options + 1], "message": message, "note": note,
-                "took_ms": {"bus_timetables": read_ms, "total": round((time.perf_counter() - started) * 1000)},
+                "took_ms": {"bus_timetables": read_ms, "scans": scans if origins and targets else 0,
+                            "scanning": round(scan_ms), "total": round((time.perf_counter() - started) * 1000)},
                 "bus_hops": len(bus_hops)}
 
     def _walks_from(self, lat: float, lon: float, places: dict, use_train: bool) -> dict[str, float]:

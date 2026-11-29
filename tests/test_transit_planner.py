@@ -137,3 +137,28 @@ def test_more_changes_for_little_gain_are_dropped_and_repeats_fold_into_also_at(
     later_direct = j("10:01", "11:28", 0, ["148"])
     kept = tidy([messy, later_direct, direct], 4)
     assert kept == [direct] and [t[11:16] for t in direct["also_at"]] == ["10:01"]
+
+
+def test_a_bus_network_read_is_reused_for_the_next_search(tmp_path):
+    from app import transit_planner
+    transit_planner._NETWORKS.clear()
+    buses = _buses(tmp_path)
+    planner = TransitPlanner(None, buses)
+    reads = []
+    original = planner._read_bus_network
+    planner._read_bus_network = lambda *a, **k: reads.append(a) or original(*a, **k)
+    first = planner.plan((52.5402, -1.3752), (52.5772, -1.3062), WHEN, modes=frozenset({"bus"}))
+    again = planner.plan((52.5402, -1.3752), (52.5772, -1.3062), WHEN.replace(minute=55), modes=frozenset({"bus"}))
+    assert len(reads) == 1                                   # five minutes later, the same window: read once
+    assert first["journeys"][0]["arrives"] == again["journeys"][0]["arrives"]
+    assert first["took_ms"]["scans"] >= 1
+
+
+def test_a_last_stop_with_only_an_arrival_time_is_still_reached(tmp_path):
+    from app import transit_planner
+    transit_planner._NETWORKS.clear()
+    buses = _buses(tmp_path)
+    with sqlite3.connect(buses._db("east_midlands")) as con:
+        con.execute("UPDATE stop_times SET departure_time='' WHERE trip_id='t8' AND stop_id='E'")
+    result = TransitPlanner(None, buses).plan((52.5402, -1.3752), (52.5772, -1.3062), WHEN, modes=frozenset({"bus"}))
+    assert result["journeys"][0]["arrives"].endswith("10:40:00+00:00")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import hashlib
 import hmac
 import json
@@ -2667,6 +2668,7 @@ def health():
         "version": APP_VERSION,
         "outbound_proxy_blocked": bool(blocked_proxy_variables()),
         "rail_fares": rail_fares.status(),
+        "planner_timings_ms": list(_planner_timings),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
         "open_trip_planner_configured": bool(settings.otp_graphql_url),
@@ -3134,10 +3136,14 @@ def plan_journey(request: Request, plan: JourneyPlanIn):
     _enforce_public_budget(request, lookup_request_budget)
     _require_plus(request, "journey_planner")
     mode = str(plan.mode or "car").strip().casefold()
-    if mode == "train":
-        return _journey_now(_plan_train_journey(plan), plan.railcard)
-    if mode in {"bus", "transit"}:
-        return _journey_now(_plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"})), plan.railcard)
+    if mode in {"train", "bus", "transit"}:
+        started = time.perf_counter()
+        result = _plan_train_journey(plan) if mode == "train" else \
+            _plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"}))
+        took = result.setdefault("took_ms", {})
+        if isinstance(took, dict):
+            took.update(mode=mode, planning=round((time.perf_counter() - started) * 1000))
+        return _journey_now(result, plan.railcard)
     if mode != "car":
         raise HTTPException(status_code=400, detail="The journey planner supports driving, train, bus and bus + train journeys")
     coordinates = (
@@ -3194,8 +3200,21 @@ def _journey_time(plan: JourneyPlanIn) -> datetime | None:
     return when if when.tzinfo else when.replace(tzinfo=london_tz())
 
 
+_planner_timings: deque = deque(maxlen=12)       # the last searches: where the time went (shown in /api/health)
+
+
 def _journey_now(result: dict, railcard: str | None = None) -> dict:
     """Live buses, bus disruptions and rail notices on planned journeys."""
+    started = time.perf_counter()
+    try:
+        return _journey_now_inner(result, railcard)
+    finally:
+        took = dict(result.get("took_ms") or {})
+        took["live_and_fares"] = round((time.perf_counter() - started) * 1000)
+        _planner_timings.append({"at": datetime.now(timezone.utc).strftime("%H:%M:%S"), "journeys": len(result.get("journeys") or []), **took})
+
+
+def _journey_now_inner(result: dict, railcard: str | None = None) -> dict:
     from .journey_live import add_bus_notices, add_live_buses, add_rail_notices, strip_private
     journeys = result.get("journeys") or []
     try:
