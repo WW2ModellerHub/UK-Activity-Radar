@@ -77,6 +77,14 @@ def _how(journey: dict) -> str:
     return " → ".join(rides) or "Walk"
 
 
+def _fare(journey: dict) -> str:
+    tickets = (journey.get("fares") or {}).get("tickets") or []
+    if not tickets:
+        return ""
+    cheapest = min(tickets, key=lambda t: t["pence"])
+    return f"<small>Train fare from £{cheapest['pence'] / 100:.2f} ({escape(cheapest['name'])})</small>"
+
+
 def _steps(journey: dict) -> str:
     rows = []
     for leg in journey.get("legs") or []:
@@ -117,7 +125,7 @@ def journey_page(origin: str, a: tuple, b: tuple, sa: dict, sb: dict, on: date,
     def table(rows: list[dict]) -> str:
         body = "".join(
             f"<tr><td class=time>{escape(_clock(j['departs']))}</td><td class=time>{escape(_clock(j['arrives']))}</td>"
-            f"<td class=took>{escape(_took(j.get('duration_minutes')))}</td><td><strong>{escape(_how(j))}</strong>"
+            f"<td class=took>{escape(_took(j.get('duration_minutes')))}</td><td><strong>{escape(_how(j))}</strong>{_fare(j)}"
             f"<details><summary>Steps</summary><ol>{_steps(j)}</ol></details></td></tr>" for j in rows)
         return (f'<table class="board route-table"><thead><tr><th>Leave</th><th>Arrive</th><th>Takes</th><th>How</th></tr></thead>'
                 f"<tbody>{body}</tbody></table>")

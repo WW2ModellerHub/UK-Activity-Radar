@@ -46,10 +46,17 @@ def _took(minutes: int) -> str:
     return f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes} min"
 
 
-def _faq(fname: str, tname: str, trains: list[dict]) -> list[dict]:
-    """Questions people ask about a route, answered from today's timetable."""
+def _faq(fname: str, tname: str, trains: list[dict], fares: list[dict] | None = None) -> list[dict]:
+    """Questions people ask about a route, answered from today's timetable and the fares data."""
+    fare_rows = []
+    if fares:
+        cheapest = min(fares, key=lambda f: f["pence"])
+        listed = ", ".join(f"{f['name']} {_money(f['pence'])}" for f in fares[:4])
+        fare_rows.append((f"How much is the train from {fname} to {tname}?",
+                          f"From {_money(cheapest['pence'])} ({cheapest['name']}, adult, standard class, bought on the day). {listed}."))
     if not trains:
-        return []
+        return [{"@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in fare_rows]}] if fare_rows else []
     durations = [t["minutes"] for t in trains]
     operators = sorted({t["operator"] for t in trains if t.get("operator")})
     rows = [
@@ -60,12 +67,30 @@ def _faq(fname: str, tname: str, trains: list[dict]) -> list[dict]:
     ]
     if operators:
         rows.append((f"Who runs trains from {fname} to {tname}?", f"{', '.join(operators)}."))
+    rows = fare_rows + rows
     return [{"@type": "FAQPage", "mainEntity": [
         {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in rows]}]
 
 
+def _money(pence: int) -> str:
+    return f"£{pence / 100:.2f}"
+
+
+def fares_html(fname: str, tname: str, fares: list[dict] | None) -> str:
+    """The walk-up fares table for a route page."""
+    if not fares:
+        return ""
+    def row(fare: dict) -> str:
+        route = "<small>" + escape(fare["route"]) + "</small>" if fare.get("route") else ""
+        return f'<tr><td>{escape(fare["name"])}{route}</td><td class=time>{escape(_money(fare["pence"]))}</td></tr>'
+    rows = "".join(row(fare) for fare in fares)
+    return (f'<h2>{escape(fname)} to {escape(tname)} train fares</h2>'
+            f'<table class="board route-table fares-table"><thead><tr><th>Ticket</th><th>Adult fare</th></tr></thead><tbody>{rows}</tbody></table>'
+            f'<p class="source">Walk-up fares for one adult in standard class, from the official rail fares data. Off-peak tickets are only valid at quieter times; Advance tickets for a booked train can be cheaper, and Railcards take a third off most fares.</p>')
+
+
 def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_affiliate_url: str = "",
-               now: datetime | None = None, engineering_days: list[str] | None = None) -> str:
+               now: datetime | None = None, engineering_days: list[str] | None = None, fares: list[dict] | None = None) -> str:
     trains = (data or {}).get("trains") or []
     now = now or datetime.now(LONDON)
     clock_now = now.strftime("%H:%M")
@@ -121,18 +146,21 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
 {works}
 <p class="station-actions"><a class="button" href="/?place=rail-station:{escape(frm['crs'])}">Live departures from {escape(fname)}</a>{tickets}</p>
 {f'<h2>Every direct train today</h2>{table}' if table else ''}
+{fares_html(fname, tname, fares)}
 {f"<p>Run by {escape(', '.join(operators))}.</p>" if operators else ''}
 <p>Going the other way? See <a href="{escape(back)}">{escape(tname)} to {escape(fname)} trains</a>. Station pages: <a href="{escape(frm['path'])}">{escape(fname)}</a> and <a href="{escape(to['path'])}">{escape(tname)}</a>.</p>
 <p class="source">From the published Network Rail timetable for {escape(now.strftime('%A %-d %B'))}. Times can change: check before you travel. Live running and delays are on the <a href="/?place=rail-station:{escape(frm['crs'])}">live map</a>.</p>"""
     canonical = origin + route_path(frm, to)
     summary = (f"{len(trains)} direct trains today, typically {_took(round(median([t['minutes'] for t in trains])))}"
                if trains else "Direct trains")
+    cheapest = min(fares, key=lambda f: f["pence"]) if fares else None
+    fare_text = f", fares from {_money(cheapest['pence'])}" if cheapest else ""
     return _shell(
-        title=f"{fname} to {tname} trains: times today and journey time | UK Activity Radar",
-        description=f"{summary} from {fname} to {tname}: first and last train, every departure and arrival time, and live running.",
+        title=f"{fname} to {tname} trains: times{', fares' if fares else ''} and journey time | UK Activity Radar",
+        description=f"{summary} from {fname} to {tname}{fare_text}: first and last train, every departure and arrival time, and live running.",
         canonical=canonical, body=body,
         json_ld={"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "name": f"{fname} to {tname} trains", "url": canonical},
-            *_faq(fname, tname, trains),
+            *_faq(fname, tname, trains, fares),
             _breadcrumbs(origin, canonical, [("Home", "/"), ("Stations", "/stations"), (fname, frm["path"]),
                                              (f"to {tname}", route_path(frm, to))])]})
