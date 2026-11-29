@@ -1531,6 +1531,37 @@ test('the train journey shows where the train is, platforms and expected times',
   await expect(page.locator('#detail-fields [data-field="Status"] strong')).toHaveText('4 min late');
 });
 
+test('the train panel shows fares between stops still ahead, with the railcard chosen', async ({ page }) => {
+  await page.evaluate(()=>localStorage.setItem('radar.railcard','YNG'));
+  const asked = [];
+  await page.route('**/api/rail/fares?*', route => {
+    const url = new URL(route.request().url());
+    asked.push([url.searchParams.get('origin'), url.searchParams.get('destination'), url.searchParams.get('railcard')]);
+    return route.fulfill({ json: { from:url.searchParams.get('origin'), to:url.searchParams.get('destination'), railcard:'16-25 Railcard', tickets:[
+      { name:'Anytime Day Single', pence:1100, railcard_pence:730 }, { name:'Off-Peak Day Single', pence:900, railcard_pence:595 }] } });
+  });
+  await page.route('**/api/activity/train-live-1/rail', route => route.fulfill({ json: { activity:'train-live-1', detail:{
+    available:true, source:'Live railway and timetable data',
+    runs:[{ headcode:'1A23', origin:'Leicester', destination:'Birmingham New Street', calling_points:[
+        { name:'Leicester', scheduled:'19:50', state:'passed' },
+        { name:'Nuneaton', scheduled:'20:09', state:'next' },
+        { name:'Coleshill Parkway', scheduled:'20:25', state:'upcoming' },
+        { name:'Birmingham New Street', scheduled:'20:38', state:'upcoming' } ] }],
+  } } }));
+  await page.locator('[data-layer-toggle="train"]').click();
+  await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  const box = page.locator('[data-train-fares]');
+  await expect(box.locator('summary')).toHaveText('Fares on this train');
+  await expect(box.locator('[data-fare-from] option')).toHaveText(['Nuneaton','Coleshill Parkway']);       // not passed, not the last stop
+  await box.locator('summary').click();
+  await expect(box.locator('.journey-fares summary')).toContainText('Train fare from £5.95 with 16-25 Railcard');
+  expect(asked[0]).toEqual(['Nuneaton','Birmingham New Street','YNG']);
+  await box.locator('[data-fare-from]').selectOption('Coleshill Parkway');
+  await expect(box.locator('[data-fare-to] option')).toHaveText(['Birmingham New Street']);
+  await expect.poll(()=>asked.length).toBe(2);
+  expect(asked[1]).toEqual(['Coleshill Parkway','Birmingham New Street','YNG']);
+});
+
 test('map chips switch layers in step with the panel switches', async ({ page }) => {
   const chip = page.locator('[data-layer-chip="train"]');
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
