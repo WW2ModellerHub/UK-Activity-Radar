@@ -2656,6 +2656,7 @@ def health():
         "ok": True,
         "version": APP_VERSION,
         "outbound_proxy_blocked": bool(blocked_proxy_variables()),
+        "rail_fares": rail_fares.status(),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
         "open_trip_planner_configured": bool(settings.otp_graphql_url),

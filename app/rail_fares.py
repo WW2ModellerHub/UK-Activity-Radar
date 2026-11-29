@@ -20,6 +20,7 @@ Fares are not inventable: a pair with no flow shows no price.
 from __future__ import annotations
 
 import io
+import os
 import sqlite3
 import threading
 import zipfile
@@ -56,7 +57,8 @@ def _lines(archive: zipfile.ZipFile, suffix: str):
 
 def build(zip_path: Path, db_path: Path) -> int:
     """Read the fares distribution into db_path. Returns the number of fares kept."""
-    tmp = db_path.with_suffix(".building")
+    # Each build writes its own file, so two builds never trip over each other.
+    tmp = db_path.with_name(f"{db_path.name}.{os.getpid()}.{threading.get_ident()}.building")
     tmp.unlink(missing_ok=True)
     con = sqlite3.connect(tmp)
     con.executescript("""
@@ -136,6 +138,10 @@ class RailFares:
         self._building = False
         self.error: str | None = None
 
+    def status(self) -> dict:
+        return {"archive": self.zip_path.name if self.zip_path.exists() else None, "ready": self.ready(),
+                "building": self._building, "error": self.error}
+
     def ready(self) -> bool:
         if not self.db_path.exists():
             return False
@@ -182,7 +188,10 @@ class RailFares:
 
     def between(self, from_crs: str, to_crs: str, on: date | None = None) -> list[dict]:
         """[{"ticket", "name", "pence", "route"}] cheapest per ticket, in a sensible order; [] if unknown."""
-        if not self.ready() or not from_crs or not to_crs or from_crs == to_crs:
+        if not self.ready():
+            self.ensure()                      # first use after a start-up that skipped it
+            return []
+        if not from_crs or not to_crs or from_crs == to_crs:
             return []
         today = (on or datetime.now().date()).strftime("%Y%m%d")
         with sqlite3.connect(self.db_path) as con:
