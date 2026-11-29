@@ -1244,7 +1244,8 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
           alerts:[{ text:'Castle Street stop closed: use the stop opposite', kind:'bus' }] },
         { mode:'walk', minutes:2, from:'Station Road', to:'Hinckley', path:[[52.5368,-1.3712],[52.5363,-1.3730]] },
         { mode:'train', headcode:'1N10', operator:'East Midlands Railway', towards:'Birmingham New Street', from:'Hinckley', to:'Birmingham New Street',
-          departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T11:05:00+00:00', platform:'1', running:true, path:[[52.5363,-1.3730],[52.52,-1.47],[52.4785,-1.8985]] } ],
+          departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T11:05:00+00:00', platform:'1', running:true, path:[[52.5363,-1.3730],[52.52,-1.47],[52.4785,-1.8985]],
+          alerts:[{ text:'Reduced CrossCountry service on some routes today', why:'There is a shortage of CrossCountry train crew available today.', where:'Between Leeds and Bristol Temple Meads', link:'https://www.nationalrail.co.uk/service-disruptions/reduced-xc-20261127/', kind:'rail' }] } ],
         alerts:1 } ] } });
   });
   await page.locator('#journey-planner').click();
@@ -1269,8 +1270,14 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   // What is happening now: the bus on the road, and a notice on its route.
   await expect(card.locator('.journey-leg.is-bus .journey-live')).toHaveText('4 min late');
   await expect(card.locator('.journey-leg.is-bus .journey-live-where')).toHaveText('3 stops away');
-  await expect(card.locator('.journey-alerts')).toContainText('Castle Street stop closed');
+  await expect(card.locator('.journey-leg.is-bus .journey-alerts')).toContainText('Castle Street stop closed');
   await expect(card.locator('.journey-alert-badge')).toHaveText('1 notice on this journey');
+  // A rail notice says what, why and where, with National Rail's page.
+  const rail = card.locator('.journey-leg.is-train .journey-alerts li');
+  await expect(rail.locator('strong')).toHaveText('Reduced CrossCountry service on some routes today');
+  await expect(rail.locator('.journey-alert-why')).toHaveText('There is a shortage of CrossCountry train crew available today.');
+  await expect(rail.locator('.journey-alert-where summary')).toHaveText('Routes affected');
+  await expect(rail.locator('a')).toHaveAttribute('href','https://www.nationalrail.co.uk/service-disruptions/reduced-xc-20261127/');
   // The route is on a map straight away, with no tap: walk, bus, walk, train.
   await expect(card).toHaveClass(/is-selected/);
   await expect(page.locator('#journey-map')).toHaveAttribute('data-route-points','10');
