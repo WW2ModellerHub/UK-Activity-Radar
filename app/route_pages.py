@@ -46,6 +46,24 @@ def _took(minutes: int) -> str:
     return f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes} min"
 
 
+def _faq(fname: str, tname: str, trains: list[dict]) -> list[dict]:
+    """Questions people ask about a route, answered from today's timetable."""
+    if not trains:
+        return []
+    durations = [t["minutes"] for t in trains]
+    operators = sorted({t["operator"] for t in trains if t.get("operator")})
+    rows = [
+        (f"How long is the train from {fname} to {tname}?",
+         f"Typically {_took(round(median(durations)))}; the fastest direct train takes {_took(min(durations))}."),
+        (f"How many direct trains are there from {fname} to {tname}?",
+         f"{len(trains)} direct trains today, the first at {trains[0]['depart']} and the last at {trains[-1]['depart']}."),
+    ]
+    if operators:
+        rows.append((f"Who runs trains from {fname} to {tname}?", f"{', '.join(operators)}."))
+    return [{"@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in rows]}]
+
+
 def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_affiliate_url: str = "",
                now: datetime | None = None, engineering_days: list[str] | None = None) -> str:
     trains = (data or {}).get("trains") or []
@@ -115,5 +133,6 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
         canonical=canonical, body=body,
         json_ld={"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "name": f"{fname} to {tname} trains", "url": canonical},
+            *_faq(fname, tname, trains),
             _breadcrumbs(origin, canonical, [("Home", "/"), ("Stations", "/stations"), (fname, frm["path"]),
                                              (f"to {tname}", route_path(frm, to))])]})

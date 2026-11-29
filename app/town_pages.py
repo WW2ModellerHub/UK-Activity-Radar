@@ -91,6 +91,14 @@ def town_page(origin: str, town: tuple[str, str, str], centre: dict, stations: l
         f'<li><a href="{escape(s["path"])}">{escape(s["name"])}</a> <small>{km(lat, lon, s["lat"], s["lon"]):.1f} km</small></li>'
         for s in nearby)
     line_links = ", ".join(f'<a href="{escape(l["path"])}">{escape(l["name"])}</a>' for l in lines)
+    # Getting to the towns around: each a page of real bus and train journeys.
+    from .journey_pages import JOURNEY_KM, journey_path
+    by_crs = {s["crs"]: s for s in stations}
+    around = sorted(((km(lat, lon, by_crs[t[1]]["lat"], by_crs[t[1]]["lon"]), t[0]) for t in TOWNS
+                     if t[0] != name and t[1] in by_crs), key=lambda row: row[0])
+    journey_links = "".join(f'<li><a href="{escape(journey_path(name, other))}">{escape(name)} to {escape(other)} by bus and train</a></li>'
+                            for distance, other in around if distance <= JOURNEY_KM)
+    journey_links = f'<h2>Getting to nearby towns</h2><ul class="links">{journey_links}</ul>' if journey_links else ""
     body = f"""<p class="eyebrow">Live transport · {escape(area)}</p>
 <h1>{escape(name)} live transport today</h1>
 <p class="lede">{summary}</p>
@@ -102,6 +110,7 @@ def town_page(origin: str, town: tuple[str, str, str], centre: dict, stations: l
 <h2>Buses</h2><p>{len(buses)} bus{'es are' if len(buses) != 1 else ' is'} moving within {BUS_KM} km of the town centre right now{f', on routes {route_list}' if route_list else ''}. Open the live map to see where each one is and when it reaches your stop.</p>
 <h2>Roads</h2>{f'<ul class="links">{road_items}</ul>' if road_items else f'<p>No roadworks or incidents are reported within {ROAD_KM} km right now.</p>'}
 {f'<h2>Stations near {escape(name)}</h2><ul class="links">{station_links}</ul>' if station_links else ''}
+{journey_links}
 {f'<h2>Nearest airport</h2><p><a href="{escape(airport["path"])}">{escape(airport["name"])} Airport</a>, about {airport["km"]:.0f} km away: see what is arriving, leaving and flying over it now.</p>' if airport else ''}
 <p>Live positions come from Network Rail, the Bus Open Data Service and National Highways open data, and update all day. See <a href="/towns">other towns and cities</a>.</p>"""
     canonical = origin + town_path(name)

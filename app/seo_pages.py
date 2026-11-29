@@ -149,7 +149,7 @@ def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: 
 <meta property="og:url" content="{escape(canonical, quote=True)}"><meta property="og:image" content="{escape(site, quote=True)}/card.png">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/static/brand/logo.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><style>{_seo_css()}</style>{ld}</head>
-<body><header class="top"><a class="brand" href="/"><img src="/static/brand/logo.svg" width="32" height="32" alt="">UK Activity Radar</a><nav><a href="/">Live map</a><a href="/towns">Towns</a><a href="/stations">Stations</a><a href="/operators">Operators</a><a href="/railway-lines">Lines</a><a href="/buses">Buses</a><a href="/airports">Airports</a><a href="/discover-archive">Finds</a><a href="/military-aircraft-tracker">Aircraft</a><a href="/guides">Guides</a></nav></header>
+<body><header class="top"><a class="brand" href="/"><img src="/static/brand/logo.svg" width="32" height="32" alt="">UK Activity Radar</a><nav><a href="/">Live map</a><a href="/towns">Towns</a><a href="/journeys">Journeys</a><a href="/stations">Stations</a><a href="/operators">Operators</a><a href="/railway-lines">Lines</a><a href="/buses">Buses</a><a href="/airports">Airports</a><a href="/discover-archive">Finds</a><a href="/military-aircraft-tracker">Aircraft</a><a href="/guides">Guides</a></nav></header>
 <main>{body}</main>
 <footer><a href="/">Live map</a> · <a href="/stations">All stations</a> · <a href="/operators">Train operators</a> · <a href="/military-aircraft-tracker">Aircraft trackers</a> · <a href="/guides">Tracking guides</a> · <a href="/about">About</a> · <a href="/data-licences">Data licences</a><p>Times and delays from Network Rail open data. Contains information of Network Rail Infrastructure Limited.</p></footer>
 </body></html>"""
@@ -371,6 +371,7 @@ def station_page(
     trainline_affiliate_url: str = "",
     facts: dict | None = None,
     paths: dict[str, str] | None = None,
+    popular: list[dict] | None = None,
 ) -> str:
     name, crs = station["name"], station["crs"]
     facts_chips, direct_section = station_facts_html(crs, name, facts or {}, paths or {})
@@ -441,6 +442,12 @@ def station_page(
     affiliate = ""
     if affiliate_url.startswith("https://"):
         affiliate = f'<a class="button secondary" href="{escape(affiliate_url, quote=True)}" target="_blank" rel="sponsored nofollow noopener">Check tickets on Trainline</a><small class="affiliate-note">Affiliate link · UK Activity Radar may earn a commission if you book.</small>'
+    # The busiest direct routes from here, each with its own timetable page.
+    popular_html = ""
+    if popular:
+        items = "".join(f'<li><a href="{escape(row["path"])}">{escape(name)} to {escape(row["name"])} trains</a> '
+                        f'<small>{int(row["trains"])} direct a day</small></li>' for row in popular)
+        popular_html = f'<h2>Popular train routes from {escape(name)}</h2><ul class="links">{items}</ul>'
     body = f"""<p class="eyebrow">Live train times · {escape(crs)}</p>
 <h1>{escape(name)} departures</h1>
 <p class="lede">{summary}</p>
@@ -450,6 +457,7 @@ def station_page(
 {table}
 {f'<h2>Operators at {escape(name)}</h2><ul class="links">{operator_links}</ul>' if operator_links else ''}
 {direct_section}
+{popular_html}
 {station_usage_html(crs, name)}
 <h2>About this page</h2><p>Departures from {escape(name)} ({escape(crs)}) for the next few hours, from the published timetable with live running from Network Rail where the train can be matched. Delays update every minute on the <a href="/?place=rail-station:{escape(crs)}">live map</a>, where you can also save the station, follow a train and get alerts when it is late, cancelled or changes platform. Read <a href="/guides/how-live-train-positions-work">how UK live train positions are estimated between railway reports</a>.</p>
 {f'<h2>Stations near {escape(name)}</h2><ul class="links">{nearby_links}</ul>' if nearby_links else ''}"""
