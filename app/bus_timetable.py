@@ -285,20 +285,25 @@ class BusTimetableService:
         # receive these indexes inside _index_zip.
         # One region after another: building an index over millions of stop
         # times is heavy, and the server has one core for everything else too.
+        # Every regional timetable already here, due a refresh or not: a
+        # stale one is still what journeys are planned on until it is
+        # replaced. A minute after start-up, so the live feeds settle first.
+        self._index_errors: dict[str, str] = {}
         regions = [database.stem for database in sorted(self.data_dir.glob("*.sqlite"))
-                   if database.stem in REGION_URLS and not self.needs_refresh(database.stem)]
+                   if database.stem in REGION_URLS]
         if regions:
-            threading.Thread(
-                target=lambda: [self._ensure_query_indexes(region) for region in regions],
-                name="bods-index", daemon=True,
-            ).start()
+            def build_all():
+                time.sleep(60)
+                for region in regions:
+                    self._ensure_query_indexes(region)
+            threading.Thread(target=build_all, name="bods-index", daemon=True).start()
 
     def _db(self, region: str) -> Path:
         return self.data_dir / f"{region}.sqlite"
 
-    def index_status(self) -> dict[str, bool]:
-        """Which regional timetables have the journey planner's covering index yet."""
-        out = {}
+    def index_status(self) -> dict[str, object]:
+        """Which regional timetables have the journey planner's covering index yet (or why not)."""
+        out: dict[str, object] = {}
         for database in sorted(self.data_dir.glob("*.sqlite")):
             if database.stem not in REGION_URLS:
                 continue
@@ -308,6 +313,11 @@ class BusTimetableService:
                         "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_stop_times_window'").fetchone())
             except sqlite3.Error:
                 out[database.stem] = False
+            if out[database.stem] is False:
+                if database.stem in self._indexing:
+                    out[database.stem] = "building"
+                elif getattr(self, "_index_errors", {}).get(database.stem):
+                    out[database.stem] = self._index_errors[database.stem]
         return out
 
     def _ensure_query_indexes(self, region: str) -> None:
@@ -316,7 +326,7 @@ class BusTimetableService:
                 return
             self._indexing.add(region)
         try:
-            with sqlite3.connect(self._db(region), timeout=30) as con:
+            with sqlite3.connect(self._db(region), timeout=120) as con:
                 con.executescript("""
                     CREATE INDEX IF NOT EXISTS idx_trips_route ON trips(route_id);
                     CREATE INDEX IF NOT EXISTS idx_routes_short_name ON routes(short_name);
@@ -326,10 +336,10 @@ class BusTimetableService:
                     CREATE INDEX IF NOT EXISTS idx_trips_plan ON trips(trip_id, service_id, route_id, headsign);
                 """)
                 con.commit()
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
             # A stale/incomplete cache will be replaced by the normal atomic
             # regional refresh; it must not make the web process fail startup.
-            pass
+            self._index_errors[region] = f"{type(exc).__name__}: {exc}"
         finally:
             with self._lock:
                 self._indexing.discard(region)
