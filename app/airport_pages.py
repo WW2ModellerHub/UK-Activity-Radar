@@ -14,11 +14,13 @@ from .seo_pages import _breadcrumbs, _now_clock, _shell, slug
 
 RADIUS_NM = 12
 
+# lat/lon is the published aerodrome reference point (UK AIP), between the
+# runways: which runway a plane is lined up with is judged from it.
 # elevation_ft is the published aerodrome elevation: a plane on the runway at
 # Birmingham reports about 341 ft, not 0.
 AIRPORTS: tuple[dict, ...] = (
-    {"name": "London Heathrow", "iata": "LHR", "icao": "EGLL", "lat": 51.4700, "lon": -0.4543, "elevation_ft": 83, "runways": "09L/27R and 09R/27L", "area": "west London"},
-    {"name": "London Gatwick", "iata": "LGW", "icao": "EGKK", "lat": 51.1537, "lon": -0.1821, "elevation_ft": 202, "runways": "08R/26L (main) and 08L/26R", "area": "West Sussex"},
+    {"name": "London Heathrow", "iata": "LHR", "icao": "EGLL", "lat": 51.4775, "lon": -0.4614, "elevation_ft": 83, "runways": "09L/27R and 09R/27L", "area": "west London"},
+    {"name": "London Gatwick", "iata": "LGW", "icao": "EGKK", "lat": 51.1481, "lon": -0.1903, "elevation_ft": 202, "runways": "08R/26L (main) and 08L/26R", "area": "West Sussex"},
     {"name": "Manchester", "iata": "MAN", "icao": "EGCC", "lat": 53.3537, "lon": -2.2750, "elevation_ft": 257, "runways": "05L/23R and 05R/23L", "area": "Greater Manchester"},
     {"name": "London Stansted", "iata": "STN", "icao": "EGSS", "lat": 51.8860, "lon": 0.2389, "elevation_ft": 348, "runways": "04/22", "area": "Essex"},
     {"name": "London Luton", "iata": "LTN", "icao": "EGGW", "lat": 51.8747, "lon": -0.3683, "elevation_ft": 526, "runways": "07/25", "area": "Bedfordshire"},
