@@ -2673,6 +2673,7 @@ def health():
         "rail_fares": rail_fares.status(),
         "planner_timings_ms": list(_planner_timings),
         "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
+        "bus_planner_index": _bus_index_status(),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
         "open_trip_planner_configured": bool(settings.otp_graphql_url),
@@ -3202,6 +3203,14 @@ def _journey_time(plan: JourneyPlanIn) -> datetime | None:
     except ValueError:
         return None
     return when if when.tzinfo else when.replace(tzinfo=london_tz())
+
+
+def _bus_index_status() -> dict:
+    service = getattr(smart_places, "bus_timetables", None) if smart_places is not None else None
+    try:
+        return service.index_status() if service is not None else {}
+    except Exception:
+        return {}
 
 
 _planner_timings: deque = deque(maxlen=12)       # the last searches: where the time went (shown in /api/health)
