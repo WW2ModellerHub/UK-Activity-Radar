@@ -184,3 +184,15 @@ def test_a_bus_with_no_route_line_yet_is_asked_about_again_soon(monkeypatch):
     assert client.get("/api/buses/shapes?ids=bus:Y:1").json()["shapes"] == {}     # timetable still indexing
     clock[0] += 61
     assert len(client.get("/api/buses/shapes?ids=bus:Y:1").json()["shapes"]["bus:Y:1"]) == 2
+
+
+def test_every_aircraft_goes_on_the_map_when_the_uk_is_reread_often():
+    from types import SimpleNamespace
+    from app.collectors.adsb_lol import ADSBLolSARCollector
+    points = [(50.8, -3.5, 220)] * 4
+    fast = ADSBLolSARCollector(SimpleNamespace(adsb_sar_points=points, adsb_sar_poll_seconds=15, all_aircraft_enabled=True), None)
+    slow = ADSBLolSARCollector(SimpleNamespace(adsb_sar_points=points, adsb_sar_poll_seconds=180, all_aircraft_enabled=True), None)
+    off = ADSBLolSARCollector(SimpleNamespace(adsb_sar_points=points, adsb_sar_poll_seconds=15, all_aircraft_enabled=False), None)
+    assert fast.shows_all_aircraft() is True          # whole UK every minute
+    assert slow.shows_all_aircraft() is False         # 12 minutes: an airliner would be miles off
+    assert off.shows_all_aircraft() is False

@@ -1032,7 +1032,7 @@ test('train formation paints before a slow full route without moving the route s
   });
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  await expect(page.locator('#detail-intelligence .train-formation')).toContainText('Class 810 Aurora');
+  await expect(page.locator('#detail-train-picture .train-formation')).toContainText('Class 810 Aurora');
   await expect(page.locator('#detail-intelligence .rail-route-loading')).toBeVisible();
   await expect(page.locator('#detail-intelligence .train-full-route')).toContainText('Market Harborough');
   await expect(page.locator('#detail-intelligence .rail-route-loading')).toHaveCount(0);
@@ -1548,6 +1548,8 @@ test('the train journey shows where the train is, platforms and expected times',
   await expect(stops.nth(2).locator('.stop-late')).toHaveText('20:13');
   await expect(stops.nth(0).locator('.stop-late')).toHaveCount(0);
   await expect(page.locator('#detail-fields [data-field="Status"] strong')).toHaveText('4 min late');
+  // "Next" is the next station it calls at, from its stops.
+  await expect(page.locator('#detail-fields [data-field="Next"] strong')).toHaveText('Nuneaton');
 });
 
 test('the train panel shows fares between stops still ahead, with the railcard chosen', async ({ page }) => {
@@ -1703,7 +1705,7 @@ test('a second row under the chips offers options for the layer switched on last
   await expect(row).toBeHidden();
   await page.locator('[data-layer-chip="train"]').click();
   await expect(row).toBeVisible();
-  await expect(row.locator('.sub-chip:visible')).toHaveText(['Delays','Line status','Late only','Near me','Nearest station','Camera view']);
+  await expect(row.locator('.sub-chip:visible')).toHaveText(['Late only','Line status','Nearest station']);
   // Late only hides trains that are on time (the fixture trains have no delay).
   await expect(page.locator('.marker-wrap-train').first()).toBeAttached();
   await row.locator('[data-late-only]').click();
@@ -1713,19 +1715,31 @@ test('a second row under the chips offers options for the layer switched on last
   await expect(page.locator('.marker-wrap-train').first()).toBeAttached();
   // Switching buses on shows the bus options; aircraft and roads have theirs.
   await page.locator('[data-layer-chip="bus"]').click();
-  await expect(row.locator('.sub-chip:visible')).toHaveText(['Next bus','Bus stops','Disruptions','Camera view']);
+  await expect(row.locator('.sub-chip:visible')).toHaveText(['Next bus','Bus stops','Disruptions']);
   await row.locator('[data-sub-action="bus-disruptions"]').click();
   await expect(page.locator('#detail-title')).toHaveText('Bus disruptions');
   await expect(page.locator('#detail-subtitle')).toHaveText('1 in this area');
   await expect(page.locator('[data-bus-disruption="bods-sx:fixture-closure"]')).toContainText('Bus stop closed');
   await expect(page.locator('[data-bus-disruption="bods-sx:fixture-closure"]')).toContainText('Queens Road · Until 18:00');
   await page.locator('[data-layer-chip="aircraft"]').click();
-  await expect(row.locator('.sub-chip:visible')).toHaveText(['Airports','Above me','Point at sky','Camera view']);
+  await expect(row.locator('.sub-chip:visible')).toHaveText(['Above me','Airports','Military']);
+  // Military is a shortcut for the same filter in the Filter drawer.
+  await row.locator('[data-sub-action="military"]').click();
+  await expect(row.locator('[data-sub-action="military"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#aircraft-drawer-label')).toHaveText('Military');
+  await expect(page.locator('#aircraft-drawer-count')).toHaveText('1');
+  await row.locator('[data-sub-action="military"]').click();
+  await expect(page.locator('#aircraft-drawer-label')).toHaveText('Filter');
+  await expect(page.locator('#aircraft-drawer-count')).toBeHidden();
+  // The less-used tools are in the Filter drawer instead.
+  await page.locator('#aircraft-drawer-tab').click();
+  await expect(page.locator('#aircraft-drawer .drawer-more button:visible')).toHaveText(['Trains near me','Point at the sky','Camera view']);
+  await page.locator('#aircraft-drawer-tab').click();
   await page.locator('[data-layer-chip="incident"]').click();
   await expect(row.locator('.sub-chip:visible')).toHaveText(['My journey','Live traffic','Traffic cameras']);
   // Turning the latest layer off falls back to another one that is still on.
   await page.locator('[data-layer-chip="incident"]').click();
-  await expect(row.locator('.sub-chip:visible').first()).toHaveText('Delays');
+  await expect(row.locator('.sub-chip:visible').first()).toHaveText('Late only');
   for (const type of ['train','bus','aircraft']) await page.locator(`[data-layer-chip="${type}"]`).click();
   await expect(row).toBeHidden();
 });
@@ -1739,18 +1753,18 @@ test('on a phone the option row sits just under the layer chips', async ({ page 
   expect(sub.y - (chips.y + chips.height)).toBeLessThan(16);
 });
 
-test('Delays shows the stretches where trains are running late', async ({ page }) => {
-  await expect(page.locator('[data-rail-delays]')).toBeHidden();
+test('Late only also shows the stretches where trains are running late', async ({ page }) => {
+  await expect(page.locator('#sub-chips [data-late-only]')).toBeHidden();
   await page.locator('[data-layer-chip="train"]').click();
-  await page.locator('[data-rail-delays]').click();
-  await expect(page.locator('[data-rail-delays]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#sub-chips [data-late-only]').click();
+  await expect(page.locator('#sub-chips [data-late-only]')).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#detail-title')).toHaveText('Delays now');
   await expect(page.locator('.delay-spot')).toHaveCount(2);
   await expect(page.locator('.delay-spot').first()).toContainText('Milton Keynes Central – Northampton');
   await expect(page.locator('.delay-spot').first()).toContainText('3 late, about 18 min · 1 cancelled');
   await expect(page.locator('#map')).toHaveAttribute('data-delay-hotspots','2');
   await page.locator('[data-layer-chip="train"]').click();
-  await expect(page.locator('[data-rail-delays]')).toBeHidden();
+  await expect(page.locator('#sub-chips [data-late-only]')).toBeHidden();
   await expect(page.locator('#map')).not.toHaveAttribute('data-delay-hotspots', /./);
 });
 
@@ -2210,9 +2224,11 @@ test('pointing the phone at the sky names the aircraft in that direction', async
   const point = (heading, beta) => page.evaluate(([h, b]) => { const e = new Event('deviceorientation'); e.webkitCompassHeading = h; e.beta = b; window.dispatchEvent(e); }, [heading, beta]);
   await page.locator('[data-layer-chip="aircraft"]').click();
   // Without a compass the feature says so instead of opening.
+  await page.locator('#aircraft-drawer-tab').click();
   await page.locator('[data-sub-action="sky"]').click();
   await expect(page.locator('#watch-toast')).toContainText('needs a phone with a compass');
   await page.evaluate(() => { window.DeviceOrientationEvent = class extends Event {}; });
+  await page.locator('#aircraft-drawer-tab').click();
   await page.locator('[data-sub-action="sky"]').click();
   await expect(page.locator('#detail-title')).toHaveText('Point at the sky');
   await expect(page.locator('.sky-match')).toContainText('EZY12AB');
@@ -2250,6 +2266,7 @@ test('the camera view labels the aircraft, train and bus in the direction the ph
     { id:'bus:south', type:'bus', name:'Bus 7', destination:'City Centre', operator:'Stagecoach', lat:54.1073, lon:-2.45 },
   ] } }));
   await page.locator('[data-layer-chip="aircraft"]').click();
+  await page.locator('#aircraft-drawer-tab').click();
   await page.locator('[data-sub-action="camera"]:visible').click();
   await expect(page.locator('#watch-toast')).toContainText('needs a phone with a camera and a compass');
   await page.evaluate(() => {
@@ -2258,6 +2275,7 @@ test('the camera view labels the aircraft, train and bus in the direction the ph
     Object.defineProperty(navigator, 'mediaDevices', { configurable:true, value:{ getUserMedia: async () => stream } });
   });
   const face = (heading, beta) => page.evaluate(([h, b]) => { for (let i = 0; i < 25; i += 1) { const e = new Event('deviceorientation'); e.webkitCompassHeading = h; e.beta = b; window.dispatchEvent(e); } }, [heading, beta]);
+  await page.locator('#aircraft-drawer-tab').click();
   await page.locator('[data-sub-action="camera"]:visible').click();
   await expect(page.locator('#ar-view')).toBeVisible();
   // Facing east and tilted up at the aircraft: it is labelled near the middle of the screen.
@@ -2306,6 +2324,7 @@ test('the camera view shows only what it was opened from, until more is switched
   });
   const face = (heading, beta) => page.evaluate(([h, b]) => { for (let i = 0; i < 25; i += 1) { const e = new Event('deviceorientation'); e.webkitCompassHeading = h; e.beta = b; window.dispatchEvent(e); } }, [heading, beta]);
   await page.locator('[data-layer-chip="train"]').click();
+  await page.locator('#aircraft-drawer-tab').click();
   await page.locator('[data-sub-action="camera"]:visible').click();
   await face(0, 90);
   await expect(page.locator('.ar-label.ar-train')).toHaveCount(1);
@@ -2962,6 +2981,7 @@ test('the camera view says when a train will pass you, and points to trains out 
   });
   const face = (heading, beta) => page.evaluate(([h, b]) => { for (let i = 0; i < 25; i += 1) { const e = new Event('deviceorientation'); e.webkitCompassHeading = h; e.beta = b; window.dispatchEvent(e); } }, [heading, beta]);
   await page.locator('[data-layer-chip="train"]').click();
+  await page.locator('#aircraft-drawer-tab').click();
   await page.locator('[data-sub-action="camera"]:visible').click();
   await face(0, 90);
   const coming = page.locator('.ar-label[data-ar-id="nr:coming"]');
@@ -3195,7 +3215,7 @@ test('a train is drawn coach by coach in its operator colours with a compact car
       coaches:[{letter:'A',first:true,toilet:null},{letter:'B',first:false,toilet:'standard'},{letter:'C',first:false,toilet:'accessible'}] } } } }));
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  const drawn = page.locator('#detail-intelligence .train-formation');
+  const drawn = page.locator('#detail-train-picture .train-formation');
   await expect(drawn).toContainText('Class 170 Turbostar');
   await expect(drawn).toContainText('3 coaches');
   await expect(drawn.locator('.profile-coach')).toHaveCount(3);
@@ -3216,7 +3236,7 @@ test('without a published formation a train is drawn at its usual class length',
     formation:{ class:'390', name:'Pendolino', traction:'electric', operator:'Avanti West Coast', coaches_known:false, usual:[9,11], coaches:[] } } } }));
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  const drawn = page.locator('#detail-intelligence .train-formation');
+  const drawn = page.locator('#detail-train-picture .train-formation');
   await expect(drawn).toContainText('usually 9 or 11 coaches');
   await expect(drawn).toHaveAttribute('aria-label', 'Class 390 Pendolino, usually 9 or 11 coaches');
   await expect(drawn).not.toContainText('Not published');
@@ -3233,7 +3253,7 @@ test('an allocated Turbostar shows facilities without redundant explanatory copy
       coaches:[{letter:'A',first:false,toilet:'standard'},{letter:'B',first:false,toilet:null},{letter:'C',first:false,toilet:'accessible',bicycle:true,wheelchair_space:true}] } } } }));
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  const drawn = page.locator('#detail-intelligence .train-formation');
+  const drawn = page.locator('#detail-train-picture .train-formation');
   await expect(drawn).toContainText('Class 170 Turbostar');
   await expect(drawn).toContainText('Wi-Fi');
   await expect(drawn).toContainText('Cycle spaces');
@@ -3255,7 +3275,7 @@ test('a CrossCountry Turbostar shows class facilities compactly when its unit is
       facilities_source:'CrossCountry fleet information', facilities_source_url:'https://www.crosscountrytrains.co.uk/travel-information/on-board/about-our-trains', coaches:[] } } } }));
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  const drawn = page.locator('#detail-intelligence .train-formation');
+  const drawn = page.locator('#detail-train-picture .train-formation');
   await expect(drawn).toContainText('Wi-Fi');
   await expect(drawn).not.toContainText('Normally provided on CrossCountry Class 170 trains');
   await expect(drawn).not.toContainText('Exact coaches are not published');
@@ -3283,7 +3303,7 @@ test('a generated profile is built coach by coach with facilities under each coa
                {letter:'D'},{letter:'E',toilet:'standard'},{letter:'F',toilet:'accessible'}] } } } }));
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  const drawn = page.locator('#detail-intelligence .train-profile-image');
+  const drawn = page.locator('#detail-train-picture .train-profile-image');
   await expect(drawn.locator('.profile-coach')).toHaveCount(6);
   // Two 3-coach units: cab, middle, cab, then again. Coach A leads on the right.
   const pieces = await drawn.locator('.profile-coach img').evaluateAll(imgs => imgs.map(img => img.getAttribute('src').match(/(\d)\.webp$/)[1]).join(''));
@@ -3307,7 +3327,7 @@ test('an unpublished Pendolino is drawn at a length the class runs at', async ({
     formation:{ class:'390', name:'Pendolino', traction:'electric', operator:'Avanti West Coast', coaches_known:false, usual:[9,11], coaches:[] } } } }));
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  const drawn = page.locator('#detail-intelligence .train-profile-image');
+  const drawn = page.locator('#detail-train-picture .train-profile-image');
   await expect(drawn.locator('.profile-coach')).toHaveCount(11);
   await expect(drawn).toContainText('usually 9 or 11 coaches');
   await expect(drawn).not.toContainText('Not published for this train');
@@ -3341,7 +3361,7 @@ for (const [cls, operator, usual, pieces] of [
       formation:{ class:cls, name:null, traction:'electric', operator, coaches_known:false, usual, coaches:[] } } } }));
     await page.locator('[data-layer-toggle="train"]').click();
     await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-    const drawn = page.locator('#detail-intelligence .train-profile-image');
+    const drawn = page.locator('#detail-train-picture .train-profile-image');
     await expect(drawn).toBeVisible();
     if (pieces) await expect(drawn.locator('.profile-coach')).toHaveCount(pieces);
     else await expect(drawn.locator('.train-profile-stage img')).toHaveAttribute('src', /class-745-greater-anglia\.webp$/);

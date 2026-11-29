@@ -1440,6 +1440,8 @@
   const FILTER_NAMES={military:'Military',helicopters:'Helicopters','big-rare':'Big and rare',low:'Below 10,000 ft',
     passenger:'Passenger trains',freight:'Freight',late:'Late trains',cancelled:'Cancelled',coaches:'Coaches',now:'Closures now'};
   function setAircraftDrawer(open) {
+    // On a phone the panel would cover the open drawer, so lower it first.
+    if(open)collapseWorkspaceOnPhone();
     $('aircraft-drawer')?.classList.toggle('open',open);
     $('aircraft-drawer-tab')?.setAttribute('aria-expanded',String(open));
   }
@@ -1453,7 +1455,7 @@
     const drawer=$('aircraft-drawer');
     if(!drawer)return;
     const on=type=>enabledActivityTypes.has(type);
-    const sections={train:on('train'),bus:on('bus'),operator:on('train')||on('bus'),road:on('road')||on('incident'),aircraft:on('aircraft')};
+    const sections={train:on('train'),bus:on('bus'),operator:on('train')||on('bus'),road:on('road')||on('incident'),aircraft:on('aircraft'),more:on('train')||on('bus')||on('aircraft')};
     drawer.hidden=!Object.values(sections).some(Boolean);
     if(drawer.hidden)setAircraftDrawer(false);
     if(sections.operator)fillDrawerOperators();
@@ -1464,6 +1466,8 @@
       button.setAttribute('aria-pressed',String(value[group]===choice));
     });
     drawer.querySelectorAll('[data-aircraft-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.aircraftFilter===aircraftFilter)));
+    // The less-used tools (camera, sky, trains near me) live here, for the layers that are on.
+    drawer.querySelectorAll('[data-tool-for]').forEach(button=>{button.hidden=!button.dataset.toolFor.split(' ').some(on);});
     // Only filters on a visible layer count.
     const active=[sections.aircraft&&aircraftFilter,sections.train&&trainFilter,sections.bus&&busFilter,sections.road&&roadFilter].filter(Boolean);
     const operator=sections.operator&&selectedOperator!=='all'?selectedOperator:null;
@@ -1471,6 +1475,9 @@
     drawer.classList.toggle('is-filtering',count>0);
     const label=$('aircraft-drawer-label');
     if(label)label.textContent=count===0?'Filter':count>1?`${count} filters`:(operator||FILTER_NAMES[active[0]]||'Filter');
+    const badge=$('aircraft-drawer-count');
+    if(badge){badge.hidden=count===0;badge.textContent=String(count);}
+    $('aircraft-drawer-tab')?.setAttribute('title',label?.textContent||'Filter');
   }
   function applyMapFilters() {
     filteredCacheKey='';
@@ -1562,6 +1569,11 @@
   // was switched on last (Trains -> Delays, Late only, Near me...).
   const SUB_LAYERS=['train','bus','aircraft','road','incident','weather'];
   function subLayerGroup(type){return type==='incident'?'road':type;}
+  // The layer the camera view labels when opened from the Filter drawer.
+  function cameraLayer(){
+    const group=activeSubLayer();
+    return ['train','bus','aircraft'].includes(group)?group:['train','bus','aircraft'].find(type=>enabledActivityTypes.has(type));
+  }
   function activeSubLayer(){
     if(lastEnabledLayer&&enabledActivityTypes.has(lastEnabledLayer)&&SUB_LAYERS.includes(lastEnabledLayer))return subLayerGroup(lastEnabledLayer);
     const first=SUB_LAYERS.find(type=>enabledActivityTypes.has(type));
@@ -1636,6 +1648,7 @@
     row.querySelectorAll('[data-late-only]').forEach(chip=>chip.setAttribute('aria-pressed',String(lateTrainsOnly)));
     row.querySelectorAll('[data-sub-action="bus-stops"]').forEach(chip=>chip.setAttribute('aria-pressed',String(placeMode==='bus')));
     row.querySelectorAll('[data-sub-action="traffic"]').forEach(chip=>chip.setAttribute('aria-pressed',String(trafficMode!=='off')));
+    row.querySelectorAll('[data-sub-action="military"]').forEach(chip=>chip.setAttribute('aria-pressed',String(aircraftFilter==='military')));
     row.querySelectorAll('[data-sub-action="airports"]').forEach(chip=>chip.setAttribute('aria-pressed',String(airportsShown)));
     row.querySelectorAll('[data-sub-action="webcams"]').forEach(chip=>chip.setAttribute('aria-pressed',String(webcamsEnabled)));
     row.querySelectorAll('[data-sub-action="planes"]').forEach(chip=>chip.setAttribute('aria-pressed',String(overheadActive&&nearbyState.source==='device')));
@@ -2279,7 +2292,7 @@
       const kind=identity&&identity!==callsign?`<i class="ac-type">${esc(identity)}</i>`:'';
       return L.divIcon({
         className:'marker-wrap aerial-marker-wrap',
-        html:`<div class="motion-shell aerial-motion-shell"><div class="aerial-map-marker aerial-${esc(type)} ac-${shape.kind} aircraft-shape-${shape.kind}${aircraftIsStale(v)?' is-stale':''}" title="${esc(callsign)} · ${esc(identity)}"><span class="aircraft-silhouette${shape.rotorcraft?' rotorcraft-silhouette':''}" style="transform:rotate(${rotation}deg)">${shape.html}</span><span class="ac-block"><b class="ac-callsign">${esc(callsign)}</b>${kind}<small class="ac-data">${esc(aircraftDataLine(v))}</small></span>${priority}</div>${pointer}</div>`,
+        html:`<div class="motion-shell aerial-motion-shell"><div class="aerial-map-marker aerial-${esc(type)} ac-${shape.kind} aircraft-shape-${shape.kind}${aircraftIsStale(v)?' is-stale':''}${type==='aircraft'&&!v.interesting?' is-ordinary':' is-special'}" title="${esc(callsign)} · ${esc(identity)}"><span class="aircraft-silhouette${shape.rotorcraft?' rotorcraft-silhouette':''}" style="transform:rotate(${rotation}deg)">${shape.html}</span><span class="ac-block"><b class="ac-callsign">${esc(callsign)}</b>${kind}<small class="ac-data">${esc(aircraftDataLine(v))}</small></span>${priority}</div>${pointer}</div>`,
         iconSize:[44,44],iconAnchor:[22,22]
       });
     }
@@ -4302,7 +4315,20 @@
   // screen); it goes when something else is opened or the map is tapped.
   let keptBusRoute=false;
   function dropKeptBusRoute(){ if(!keptBusRoute)return; keptBusRoute=false; $('map')?.removeAttribute('data-bus-route-kept'); clearBusRoute(); }
+  // Stops first, then Save/Share/Follow, then the train picture: the picture is
+  // drawn inside the journey block and moved to its own place below the actions.
+  (()=>{
+    const intel=$('detail-intelligence'),picture=$('detail-train-picture');
+    if(!intel||!picture||typeof MutationObserver!=='function')return;
+    new MutationObserver(()=>{
+      const drawn=intel.querySelector('.rail-intelligence-shell > .train-formation');
+      if(!drawn)return;
+      picture.replaceChildren(drawn);picture.classList.remove('hidden');
+    }).observe(intel,{childList:true,subtree:true});
+  })();
+  function clearTrainPicture(){const picture=$('detail-train-picture');if(picture){picture.replaceChildren();picture.classList.add('hidden');}}
   function clearActivityIntelligence(keepRoute=false) {
+    clearTrainPicture();
     if(keepRoute&&busRouteLayer){keptBusRoute=true;$('map')?.setAttribute('data-bus-route-kept','1');}
     else{keptBusRoute=false;$('map')?.removeAttribute('data-bus-route-kept');clearBusRoute();}
     clearTimeout(intelligenceRefreshTimer);
@@ -4574,6 +4600,26 @@
     loadTrainFare();
   });
 
+  // A train named only by its code ("1D17") is headed by where it goes:
+  // "07:35 Birmingham International → Holyhead", the code small beside it.
+  // The time is added once the stops are known (trainTitleTimes).
+  const trainTitleTimes=new Map();
+  function trainRouteTitle(a){
+    if(a?.type!=='train'||!a.origin||!a.destination)return '';
+    const code=String(a.headcode||a.name||'').trim();
+    if(!/^[0-9][A-Z][0-9]{2}$/i.test(String(a.name||'').trim()))return '';
+    const when=trainTitleTimes.get(a.id);
+    return `${when?`${esc(when)} `:''}${esc(humanTransitLabel(a.origin))} → ${esc(humanTransitLabel(a.destination))} <small class="detail-headcode">${esc(code)}</small>`;
+  }
+  // "Next": the next station the train calls at, never a junction or signal.
+  const nextStationById=new Map();
+  const NOT_A_STATION=/\b(jn|jcn|jct|junction|sig|signal|loop|sdgs?|sidings?|yard|depot|goods|ssn|tmd|gbrf|dgl|carriage|chord|crossover|xover|n\.?\s?jn)\b/i;
+  function nextStationLabel(a){
+    const known=nextStationById.get(a?.id);
+    if(known)return known;
+    const raw=humanTransitLabel(a?.next_location||'');
+    return raw&&!NOT_A_STATION.test(raw)?raw:null;
+  }
   function renderRailRun(run, index) {
     const train=run?.train && typeof run.train==='object' ? run.train : {};
     const progress=run?.progress && typeof run.progress==='object' ? run.progress : {};
@@ -4605,6 +4651,18 @@
       return {name:name||`Call ${pointIndex+1}`,booked,lateClock:expected&&expected!==booked?expected:'',detailHtml,state:point?.state,cancelled};
     }).filter(Boolean);
     const points=stopTimelineHtml(rows,{vehicle:'Train',hasProgress,className:'train-full-route'});
+    if(index===0&&selectedId){
+      // The departure time for the heading, and the real next station for "Next".
+      const firstTime=rows[0]?.booked||'';
+      const next=callingPoints.find(point=>['next','upcoming'].includes(point?.state)&&!point?.cancelled&&!point?.passes);
+      const nextName=next?providerName(next.station||next.location||next.name):'';
+      const changed=(firstTime&&trainTitleTimes.get(selectedId)!==firstTime)||(nextName&&nextStationById.get(selectedId)!==nextName);
+      if(firstTime)trainTitleTimes.set(selectedId,firstTime);
+      if(nextName)nextStationById.set(selectedId,humanTransitLabel(nextName));
+      // Redraw the heading and fields once with what the stops told us
+      // (only when it changed, so this never loops).
+      if(changed){const id=selectedId;setTimeout(()=>{const live=activityById(id);if(live&&live.type==='train'&&selectedId===id)selectActivity(id,false);},0);}
+    }
     // Only facts a traveller uses: lateness, the stops and, for special
     // workings, what kind of service it is. The route is already the panel
     // subtitle; data-source and inference notes are not shown.
@@ -5326,7 +5384,7 @@
     const detailCool=coolInfo(a);
     const roadImpact=a.kind==='event'?a.impact:null;
     $('detail-panel')?.classList.toggle('is-traffic',Boolean(roadImpact));
-    $('detail-title').innerHTML = roadImpact ? esc(roadImpact.title||roadImpact.what||a.name) : `${currentWorkspace==='cool' && detailCool.score>=45 ? coolBadgeHtml(a,true)+' ' : ''}${esc(a.name)}`;
+    $('detail-title').innerHTML = roadImpact ? esc(roadImpact.title||roadImpact.what||a.name) : `${currentWorkspace==='cool' && detailCool.score>=45 ? coolBadgeHtml(a,true)+' ' : ''}${trainRouteTitle(a) || esc(a.name)}`;
     const flightRoute=['sar','aircraft'].includes(a.type) ? flightRouteById.get(a.id) : null;
     const providerFlightRoute=['sar','aircraft'].includes(a.type)&&a.origin&&a.destination ? `${a.origin} → ${a.destination}` : '';
     // Aircraft: the route, or nothing. Registration, type and operator are
@@ -5334,7 +5392,7 @@
     // Aircraft: the route; and when no airline line will show (military,
     // private), the type and registration, so a Hawk says it is a Hawk.
     const aircraftIdentity=['aircraft','sar'].includes(a.type)&&!operatorTheme(a)?[a.aircraft_model||a.aircraft_type_code,a.vehicle_ref].filter(Boolean).join(' • '):'';
-    $('detail-subtitle').textContent = a.type==='bus'&&busRouteEnds.has(a.id) ? busRouteEnds.get(a.id) : roadImpact ? humanTransitLabel(roadImpact.where||'') : ['aircraft','sar'].includes(a.type) ? [flightRoute?flightRouteText(flightRoute):providerFlightRoute,aircraftIdentity].filter(Boolean).join(' · ') : humanTransitLabel(a.kind === 'event' ? (a.subtitle || a.category || a.position_label) : (a.origin && a.destination ? `${a.origin} → ${a.destination}` : (a.subtitle || a.route || a.position_label)));
+    $('detail-subtitle').textContent = trainRouteTitle(a) ? '' : a.type==='bus'&&busRouteEnds.has(a.id) ? busRouteEnds.get(a.id) : roadImpact ? humanTransitLabel(roadImpact.where||'') : ['aircraft','sar'].includes(a.type) ? [flightRoute?flightRouteText(flightRoute):providerFlightRoute,aircraftIdentity].filter(Boolean).join(' · ') : humanTransitLabel(a.kind === 'event' ? (a.subtitle || a.category || a.position_label) : (a.origin && a.destination ? `${a.origin} → ${a.destination}` : (a.subtitle || a.route || a.position_label)));
     renderOperatorIdentity(a);
     renderInsight(a);
     if (selectionChanged) loadUsually(a);
@@ -5386,7 +5444,7 @@
         $('detail-fields').innerHTML = [
           // "Live" says nothing a moving marker does not, and "Last known" is
           // already the heading above the title; leave both out.
-          field('Status', ['Live','Last known'].includes(trainStatusLabel(a)) ? null : trainStatusLabel(a)), field('Next', humanTransitLabel(a.next_location)), field('Updated', age),
+          field('Status', ['Live','Last known'].includes(trainStatusLabel(a)) ? null : trainStatusLabel(a)), field('Next', nextStationLabel(a)), field('Updated', age),
           field('Headcode', a.headcode), field('Train UID', a.train_uid), field('Position', a.position_label),
           field('Source', a.source), field('Latitude', Number.isFinite(Number(a.lat)) ? Number(a.lat).toFixed(5) : null),
           field('Longitude', Number.isFinite(Number(a.lon)) ? Number(a.lon).toFixed(5) : null),
@@ -7580,6 +7638,9 @@
   let mapSettledTimer=null;
   map.on('zoomstart',()=>map.getContainer().classList.add('map-zooming-fast'));
   map.on('moveend zoomend', () => { $('nothing-in-view')?.classList.add('hidden'); scheduleNothingInView(); });
+  // Ordinary aircraft show their label only when zoomed in close.
+  const syncZoomClose=()=>$('map')?.classList.toggle('zoom-close',(map.getZoom?.()??0)>=10);
+  map.on('zoomend',syncZoomClose); syncZoomClose();
   map.on('moveend zoomend', () => {
     map.getContainer().classList.remove('map-zooming-fast');
     clearTimeout(mapSettledTimer);
@@ -8058,6 +8119,8 @@
   document.querySelectorAll('[data-late-only]').forEach(chip=>chip.addEventListener('click',()=>{
     lateTrainsOnly=!lateTrainsOnly;
     trainFilter=lateTrainsOnly?'late':(trainFilter==='late'?'':trainFilter);
+    // One chip for lateness: the late trains, and the stretches where they are.
+    setDelayHotspots(lateTrainsOnly);
     saveMapFilters();updateAircraftFilterUi();
     trackProduct('sub_chip',lateTrainsOnly?'late-only-on':'late-only-off');
     updateSubChips();
@@ -8067,6 +8130,7 @@
   document.querySelectorAll('[data-sub-action]').forEach(chip=>chip.addEventListener('click',()=>{
     const action=chip.dataset.subAction;
     trackProduct('sub_chip',action);
+    if(chip.closest('#aircraft-drawer'))setAircraftDrawer(false);
     if(action==='line-status')showLineStatus();
     else if(action==='trains-near')jobTrains();
     else if(action==='station')$('station-boards')?.click();
@@ -8086,7 +8150,8 @@
     }
     else if(action==='planes')jobPlanes();
     else if(action==='sky')startSkyPointer();
-    else if(action==='camera')startCameraView(chip.dataset.subFor);
+    else if(action==='camera')startCameraView(chip.dataset.subFor||cameraLayer());
+    else if(action==='military'){aircraftFilter=aircraftFilter==='military'?'':'military';applyMapFilters();}
     else if(action==='journey')jobJourney();
     else if(action==='traffic')$('traffic-quick')?.click();
     else if(action==='webcams'){$('live-webcams')?.click();updateSubChips();}

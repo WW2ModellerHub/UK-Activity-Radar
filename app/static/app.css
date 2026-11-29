@@ -642,13 +642,15 @@ body:has(.detail-sidebar:not(.is-empty):not(.route-view)) #recenter { right: cal
 .detail-actions .primary-button { flex: 1 1 auto; }
 /* Train panel follows the agreed design: who and where, three facts, the
    actions, then the stops. */
-.detail-panel.is-train > * { order: 6; }
 .detail-panel.is-train > .detail-head { order: 0; }
 .detail-panel.is-train > #detail-subtitle { order: 1; }
 .detail-panel.is-train > .detail-operator { order: 2; }
 .detail-panel.is-train > .detail-fields { order: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.detail-panel.is-train > .detail-actions { order: 4; }
-.detail-panel.is-train > .detail-intelligence { order: 5; }
+/* Train panel: where it is and its stops, then Save/Share/Follow, then the picture, then the rest. */
+.detail-panel.is-train > .detail-intelligence { order: 4; }
+.detail-panel.is-train > .detail-actions { order: 5; }
+.detail-panel.is-train > .detail-train-picture { order: 6; }
+.detail-panel.is-train > * { order: 7; }
 .detail-panel.is-train .detail-field { border-right: 1px solid var(--line); }
 .detail-panel.is-train .detail-field:nth-child(3n) { border-right: 0; }
 .detail-related, .detail-coverage { display: grid; gap: 8px; font-size: 14px; }
@@ -1490,20 +1492,26 @@ strong[data-plus].needs-plus::after,
 .brand-mark { background: none; overflow: hidden; }
 .brand-mark img { width: 34px; height: 34px; display: block; }
 
-.aircraft-drawer{position:absolute;right:0;top:170px;z-index:1100;display:flex;align-items:flex-start}
+.aircraft-drawer{position:absolute;right:10px;top:170px;z-index:1100;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .aircraft-drawer[hidden]{display:none}
-.aircraft-drawer-tab{writing-mode:vertical-rl;display:flex;align-items:center;gap:6px;padding:14px 8px;border:1px solid var(--line,#d6dde6);border-right:0;border-radius:12px 0 0 12px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer}
-.aircraft-drawer-tab .ico{width:16px;height:16px;transform:rotate(90deg)}
-.aircraft-drawer.is-filtering .aircraft-drawer-tab{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
-.aircraft-drawer-body{width:0;overflow:hidden;transition:width .2s ease;background:var(--surface,#fff);box-shadow:0 2px 12px rgba(0,0,0,.16);border-radius:12px 0 0 12px}
-.aircraft-drawer.open .aircraft-drawer-body{width:210px}
+/* On a computer it sits just under the full-screen button. */
+@media (min-width:761px){.aircraft-drawer{top:120px}}
+/* A round button like the other map controls; the label is for screen readers, a badge shows how many filters are on. */
+.aircraft-drawer-tab{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line,#d6dde6);border-radius:50%;background:var(--surface,#fff);color:inherit;font:inherit;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer}
+.aircraft-drawer-tab .ico{width:20px;height:20px}
+.aircraft-drawer-tab .drawer-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.aircraft-drawer-tab .drawer-count{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:var(--accent);color:var(--accent-ink,#fff);font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.aircraft-drawer-tab .drawer-count[hidden]{display:none}
+.aircraft-drawer.is-filtering .aircraft-drawer-tab,.aircraft-drawer.open .aircraft-drawer-tab{border-color:var(--accent);color:var(--accent)}
+.aircraft-drawer-body{display:none;background:var(--surface,#fff);box-shadow:0 2px 12px rgba(0,0,0,.16);border-radius:12px}
+.aircraft-drawer.open .aircraft-drawer-body{display:block}
 .aircraft-drawer-inner{width:210px;box-sizing:border-box;padding:12px;display:flex;flex-direction:column;gap:14px;max-height:min(calc(100dvh - 380px),560px);overflow-y:auto;overscroll-behavior:contain}
-.aircraft-drawer-inner section{display:flex;flex-direction:column;gap:6px}.aircraft-drawer-inner section[hidden]{display:none}
+.aircraft-drawer-inner section{display:flex;flex-direction:column;gap:6px}.aircraft-drawer-inner section[hidden],.aircraft-drawer-inner button[hidden]{display:none}
 .aircraft-drawer-inner select{min-height:40px;border-radius:10px;border:1px solid var(--line,#d6dde6);background:var(--surface,#fff);color:inherit;font:inherit;font-size:14px;padding:0 8px}
 .aircraft-drawer-inner strong{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#5f6b7a)}
 .aircraft-drawer-inner button{min-height:40px;padding:0 12px;text-align:left;border-radius:10px;border:1px solid var(--line,#d6dde6);background:var(--surface,#fff);color:inherit;font:inherit;font-size:14px;cursor:pointer}
 .aircraft-drawer-inner button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
-@media (prefers-reduced-motion:reduce){.aircraft-drawer-body{transition:none}}
+
 .engineering-stops{margin:6px 0 4px}.engineering-stops b{display:block;font-size:12px}.engineering-stops p{margin:2px 0;font-size:13px;line-height:1.4}.engineering-stops .link-button{border:0;background:none;padding:0;color:var(--accent,#1463d8);font:inherit;text-decoration:underline;cursor:pointer}
 
 /* Drawn train: coaches in the operator's colours (trainFormationHtml). */
@@ -1832,3 +1840,7 @@ body.radar-debug .data-feeds-admin { display: block; }
 .spotter-fold > summary { cursor: pointer; padding: 12px 14px; font-weight: 700; }
 .spotter-fold[open] > summary { border-bottom: 1px solid var(--line); }
 .spotter-fold > .spotter-card { margin: 0; border: 0; }
+
+.detail-headcode { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--subtle); color: var(--muted); font-size: 13px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
+.detail-train-picture.hidden { display: none; }
+.detail-train-picture > .train-formation { margin: 0; }
