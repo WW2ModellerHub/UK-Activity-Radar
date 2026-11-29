@@ -3238,7 +3238,13 @@ def _data_disk() -> dict:
                 continue
         files.sort(reverse=True)
         gb = lambda n: round(n / 1e9, 2)
-        return {"total_gb": gb(usage.total), "used_gb": gb(usage.used), "free_gb": gb(usage.free),
+        temp = {}
+        try:
+            import tempfile
+            temp = {"temp_free_gb": gb(shutil.disk_usage(tempfile.gettempdir()).free)}
+        except OSError:
+            pass
+        return {"total_gb": gb(usage.total), "used_gb": gb(usage.used), "free_gb": gb(usage.free), **temp,
                 "biggest": [[name, gb(size)] for size, name in files[:15]]}
     except OSError as exc:
         return {"error": str(exc)}
