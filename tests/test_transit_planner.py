@@ -172,9 +172,10 @@ def test_bus_reads_start_from_the_areas_stops_not_every_stop_time(tmp_path):
     query = re.search(r'rows = con\.execute\(\s*"""(.*?)"""', source, re.S).group(1)
     buses = _buses(tmp_path)
     with sqlite3.connect(buses._db("east_midlands")) as con:
-        con.execute("CREATE INDEX idx_stop_times_stop_dep ON stop_times(stop_id, departure_time)")
+        con.execute("CREATE INDEX idx_stop_times_window ON stop_times(stop_id, departure_time, arrival_time, trip_id, stop_sequence)")
         con.execute("CREATE TEMP TABLE plan_stops(stop_id TEXT PRIMARY KEY)")
         con.execute("CREATE TEMP TABLE plan_services(service_id TEXT PRIMARY KEY)")
         plan = [row[3] for row in con.execute("EXPLAIN QUERY PLAN " + query, ("09:00:00", "12:00:00") * 2)]
     assert not any(step.startswith("SCAN st") for step in plan), plan
-    assert any("idx_stop_times_stop_dep" in step for step in plan), plan
+    # From the index alone: no stop time row read from disk.
+    assert any("COVERING INDEX idx_stop_times_window" in step for step in plan), plan
