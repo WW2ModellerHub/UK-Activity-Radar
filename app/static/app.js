@@ -242,6 +242,7 @@
     database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
     signal:'<path d="M5 12h14M12 5v14"/><circle cx="12" cy="12" r="9"/>',
     car:'<path d="M5 16V11l2-5h10l2 5v5M3 16h18v3H3zM7 19v2M17 19v2"/><path d="M7.5 13.5h.01M16.5 13.5h.01"/>',
+    clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     walk:'<circle cx="13" cy="4" r="1.8"/><path d="M10 21l2-6-2-3 1-5 4 3 3 1M9 11l-2 4M12 15l3 6"/>',
     ticket:'<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="2 2"/>',
     other:'<circle cx="12" cy="12" r="3"/>',
@@ -1941,7 +1942,7 @@
     const movement=a.type==='aircraft'
       ? [a.aircraft_model||a.aircraft_type_code,a.vehicle_ref].filter(Boolean).join(' • ')
       : a.type==='train'
-        ? (a.headcode && a.headcode!==a.name ? a.headcode : '')
+        ? (a.headcode || (/^[0-9][A-Z][0-9]{2}$/i.test(String(a.name||'').trim()) ? String(a.name).trim() : ''))
         : [a.route?`Route ${a.route}`:null,a.vehicle_ref?`Vehicle ${a.vehicle_ref}`:null].filter(Boolean).join(' • ');
     box.innerHTML=`<i aria-hidden="true"></i><span><small>${esc(theme.kind)}</small><strong>${esc(theme.name)}</strong>${movement?`<b>${esc(movement)}</b>`:''}</span>`;
   }
@@ -4564,7 +4565,7 @@
     })).filter(stop=>stop.name&&stop.depart&&new Date(stop.depart).getTime()>Date.now()).slice(0,-1);
     if(!leaveStops.length)return '';
     const options=leaveStops.map((stop,stopIndex)=>`<option value="${stopIndex}"${stop.name===leaveStopChoice?' selected':''}>${esc(humanTransitLabel(stop.name))} · ${esc(new Date(stop.depart).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');
-    return `<details class="leave-plan"${leaveFormOpenFor===selectedId?' open':''}><summary>When should I leave?</summary>${alertsNeedHomeScreen()?HOME_SCREEN_HINT:''}<div class="leave-plan-form"><label><span>Boarding at</span><select data-leave-stop class="tool-select">${options}</select></label><label><span>Minutes to get there</span><input type="number" data-leave-minutes min="1" max="180" inputmode="numeric" value="${esc(leaveMinutesDraft)}"></label><div class="leave-estimate" data-leave-estimate aria-live="polite">${leaveEstimateHtml()}</div><button type="button" class="primary-button" data-leave-set>Tell me when to leave</button></div></details>`;
+    return `<details class="leave-plan"${leaveFormOpenFor===selectedId?' open':''}><summary>${iconSvg('clock')}<span>When should I leave?</span></summary>${alertsNeedHomeScreen()?HOME_SCREEN_HINT:''}<div class="leave-plan-form"><label><span>Boarding at</span><select data-leave-stop class="tool-select">${options}</select></label><label><span>Minutes to get there</span><input type="number" data-leave-minutes min="1" max="180" inputmode="numeric" value="${esc(leaveMinutesDraft)}"></label><div class="leave-estimate" data-leave-estimate aria-live="polite">${leaveEstimateHtml()}</div><button type="button" class="primary-button" data-leave-set>Tell me when to leave</button></div></details>`;
   }
   document.addEventListener('toggle',event=>{
     if(!event.target.matches?.('details.leave-plan'))return;
@@ -4681,7 +4682,8 @@
     const code=String(a.headcode||a.name||'').trim();
     if(!/^[0-9][A-Z][0-9]{2}$/i.test(String(a.name||'').trim()))return '';
     const when=trainTitleTimes.get(a.id);
-    return `${when?`${esc(when)} `:''}${esc(humanTransitLabel(a.origin))} → ${esc(humanTransitLabel(a.destination))} <small class="detail-headcode">${esc(code)}</small>`;
+    // The code goes on the operator line below, not in the heading.
+    return code?`${when?`${esc(when)} `:''}${esc(humanTransitLabel(a.origin))} → ${esc(humanTransitLabel(a.destination))}`:'';
   }
   // "Next": the next station the train calls at, never a junction or signal.
   const nextStationById=new Map();
@@ -4765,7 +4767,7 @@
     const operator=providerName(train.operator || run?.operator || run?.operator_code);
     const operatorTheme=trainLiveryTheme('',operator);
     const operatorStyle=operatorTheme.key!=='reference' ? ` style="--train-primary:${operatorTheme.primary};--train-secondary:${operatorTheme.secondary};--train-accent:${operatorTheme.accent};--train-ink:${operatorTheme.ink}"` : '';
-    return `<article class="transport-run-card${operatorStyle?' operator-themed':''}" data-livery-theme="${esc(operatorTheme.key)}"${operatorStyle}>${cancelledBanner}${specialBox}${whyBox}${leaveBox}${fareBox}${serviceLabel?`<small class="transport-service-label">${esc(serviceLabel)}</small>`:''}${facts.length?`<div class="transport-facts">${facts.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:''}${points}${unknown}</article>`;
+    return `<article class="transport-run-card${operatorStyle?' operator-themed':''}" data-livery-theme="${esc(operatorTheme.key)}"${operatorStyle}>${cancelledBanner}${specialBox}${whyBox}${serviceLabel?`<small class="transport-service-label">${esc(serviceLabel)}</small>`:''}${facts.length?`<div class="transport-facts">${facts.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:''}${points}${unknown}${leaveBox||fareBox?`<div class="train-tools">${leaveBox}${fareBox}</div>`:''}</article>`;
   }
 
   function trainLiveryTheme(livery, operator) {
