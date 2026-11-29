@@ -22,6 +22,7 @@ import time
 from datetime import date, datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
+from .journey_options import tidy
 from .bus_timetable import REGION_URLS, _service_ids, clean_headsign, region_for, regions_near
 from .rail_planner import CHANGE_MINUTES as RAIL_CHANGE_MINUTES
 from .timeutils import london_tz
@@ -253,8 +254,8 @@ class TransitPlanner:
                              "legs": [{"mode": "walk", "minutes": minutes, "to": "your destination"}]})
         if origins and targets:
             search_from = start
-            for _ in range(options * 3):
-                if len(journeys) >= options + (1 if journeys and journeys[0]["type"] == "Walk" else 0):
+            for _ in range(options * 4):
+                if len(journeys) >= options * 3:      # enough to choose from and fold repeats into
                     break
                 hops = []
                 if bus_hops:
@@ -280,6 +281,8 @@ class TransitPlanner:
                     and (a["arrives"] < b["arrives"] or a["departs"] > b["departs"] or _walked(a) < _walked(b)))
         journeys = [j for j in journeys if j["type"] == "Walk" or not any(better(o, j) for o in journeys if o is not j and o["type"] != "Walk")]
         journeys.sort(key=lambda j: (j["type"] != "Walk", j["departs"], j["arrives"]))
+        walks = [j for j in journeys if j["type"] == "Walk"]
+        journeys = walks + tidy([j for j in journeys if j["type"] != "Walk"], options)
         message, note = None, None
         if missing and use_bus:
             areas = " and ".join(region.replace("_", " ").title() for region in missing)

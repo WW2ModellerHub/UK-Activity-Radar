@@ -1165,7 +1165,7 @@ test('train planner finds journeys with changes, platforms and live delays', asy
           departs:'2026-12-01T10:00:00+00:00', arrives:'2026-12-01T10:30:00+00:00', platform:'4', towards:'Birmingham New Street', stops:3, running:true, delay_minutes:4 },
         { headcode:'2C40', operator:'West Midlands Trains', origin:'Nuneaton', destination:'Coventry', from_crs:'NUN', to_crs:'COV',
           departs:'2026-12-01T10:38:00+00:00', arrives:'2026-12-01T10:55:00+00:00', platform:'6', towards:'Coventry', stops:1 } ] },
-      { type:'Direct', changes:0, departs:'2026-12-01T10:15:00+00:00', arrives:'2026-12-01T11:00:00+00:00', duration_minutes:45,
+      { type:'Direct', changes:0, also_at:['2026-12-01T11:15:00+00:00','2026-12-01T12:15:00+00:00'], departs:'2026-12-01T10:15:00+00:00', arrives:'2026-12-01T11:00:00+00:00', duration_minutes:45,
         walk_to_station_minutes:0, walk_from_station_minutes:0, legs:[
         { headcode:'1C99', operator:'CrossCountry', origin:'Leicester', destination:'Coventry', from_crs:'LEI', to_crs:'COV',
           departs:'2026-12-01T10:15:00+00:00', arrives:'2026-12-01T11:00:00+00:00', platform:'2', towards:'Bournemouth', stops:2, cancelled:true } ] } ] } });
@@ -1189,6 +1189,7 @@ test('train planner finds journeys with changes, platforms and live delays', asy
   await expect(cards.first()).toContainText('Walk from Coventry');
   await expect(cards.nth(1)).toContainText('Direct');
   await expect(cards.nth(1)).toContainText('Cancelled');
+  await expect(cards.nth(1).locator('.journey-also')).toHaveText('Also at 11:15 & 12:15');
   expect(sent.mode).toBe('train');
   expect(sent.depart_at).toMatch(/^\d{4}-\d{2}-\d{2}T07:45$/);
   await expect(page.locator('.journey-result-head')).toContainText('Leaving Tomorrow 07:45');

@@ -326,8 +326,8 @@ class RailPlanner:
         start_points = {self.index[c]: w for c, w in origins.items() if c in self.index}
         end_points = {self.index[c]: w for c, w in targets.items() if c in self.index}
         journeys, seen = [], set()
-        for _ in range(options * 3):
-            if len(journeys) >= options:
+        for _ in range(options * 4):
+            if len(journeys) >= options * 3:      # enough to choose from and fold repeats into
                 break
             found = self._scan(days, start_points, end_points, start)
             if not found or not found[1]:
@@ -341,6 +341,8 @@ class RailPlanner:
                 seen.add(key)
                 journeys.append(self._describe(days, legs, origins, targets))
             start = first + 1
+        from .journey_options import tidy
+        journeys = tidy(journeys, options)
         return {"status": "ok" if journeys else "no_route", "journeys": journeys,
                 "message": None if journeys else "No train journey found in the 14 hours after that time."}
 

@@ -1686,3 +1686,4 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .journey-use { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface, #fff); font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .journey-use.is-on { border-color: var(--accent, #0b63ce); background: #e6effb; color: #0b4fa3; }
 .journey-use.is-on::before { content: "✓ "; }
+.journey-also { display: block; margin-top: 2px; color: var(--accent, #0b63ce); font-size: 13px; font-weight: 600; }

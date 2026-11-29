@@ -7095,6 +7095,13 @@
     return '';
   }
 
+  // "Also at 10:16 & 11:16": later departures of the same journey.
+  function journeyAlsoAt(option){
+    const times=(option?.also_at||[]).map(providerClock).filter(Boolean);
+    if(!times.length)return '';
+    const text=times.length===1?times[0]:`${times.slice(0,-1).join(', ')} & ${times[times.length-1]}`;
+    return `<span class="journey-also">Also at ${esc(text)}</span>`;
+  }
   // Door to door: walks, buses and trains, each with where and when.
   function renderTransitJourney(option,index) {
     const legs=option.legs||[];
@@ -7112,7 +7119,7 @@
         : [leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
       return `<li class="journey-leg"><span class="journey-leg-icon">${leg.mode==='bus'?icons.bus:icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.from)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Get off at ${esc(leg.to||'')} ${esc(providerClock(leg.arrives))}</span></div><b>${leg.mode==='train'?railLegLive(leg):''}</b></li>`;
     }).join('');
-    return `<article class="journey-option rail-journey transit-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${rides?`<span class="journey-chips">${rides}</span>`:''}</div></div><ol class="journey-legs">${steps}</ol></article>`;
+    return `<article class="journey-option rail-journey transit-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${rides?`<span class="journey-chips">${rides}</span>`:''}</div></div><ol class="journey-legs">${steps}</ol></article>`;
   }
 
   function renderRailJourney(option,index) {
@@ -7138,7 +7145,7 @@
         steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span></div><b>${railLegLive(leg)}</b></li>`);
       });
       if(walkOut>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk from ${esc(option.legs[option.legs.length-1].destination)}</strong><span>About ${walkOut} min</span></div><b></b></li>`);
-      return `<article class="journey-option rail-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span></div></div><ol class="journey-legs">${steps.join('')}</ol></article>`;
+      return `<article class="journey-option rail-journey"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}</div></div><ol class="journey-legs">${steps.join('')}</ol></article>`;
     }
     const depart=providerClock(option?.departs || option?.departure || option?.depart_at);
     const arrive=providerClock(option?.arrives || option?.arrival || option?.arrive_at);

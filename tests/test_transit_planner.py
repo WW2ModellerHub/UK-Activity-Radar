@@ -123,3 +123,17 @@ def test_a_destination_beyond_the_last_stop_is_still_reached_by_bus_and_a_walk(t
     journey = result["journeys"][0]
     assert [leg["mode"] for leg in journey["legs"]][-1] == "walk"
     assert [leg.get("route") for leg in journey["legs"] if leg["mode"] == "bus"][-1] == "8"
+
+
+
+def test_more_changes_for_little_gain_are_dropped_and_repeats_fold_into_also_at():
+    from app.journey_options import tidy
+
+    def j(dep, arr, changes, routes):
+        legs = [{"mode": "bus", "route": r, "from": f"S{i}", "to": f"S{i + 1}"} for i, r in enumerate(routes)]
+        return {"type": "Bus", "changes": changes, "departs": f"2026-12-01T{dep}:00+00:00", "arrives": f"2026-12-01T{arr}:00+00:00", "legs": legs}
+    direct = j("09:01", "10:28", 0, ["148"])
+    messy = j("09:16", "10:58", 2, ["148", "158", "148"])          # leaves 15 min later, two changes, arrives later
+    later_direct = j("10:01", "11:28", 0, ["148"])
+    kept = tidy([messy, later_direct, direct], 4)
+    assert kept == [direct] and [t[11:16] for t in direct["also_at"]] == ["10:01"]
