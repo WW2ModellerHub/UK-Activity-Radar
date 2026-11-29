@@ -7195,6 +7195,17 @@
     return count?`<span class="journey-alert-badge">${icons.incident||'!'}${count} notice${count===1?'':'s'} on this journey</span>`:'';
   }
 
+  // Walk-up train fares for the journey's trains (one ticket, first station to last).
+  function journeyFares(option){
+    const tickets=Array.isArray(option?.fares?.tickets)?option.fares.tickets:[];
+    if(!tickets.length)return '';
+    const money=p=>`£${(Number(p)/100).toFixed(2)}`;
+    const cheapest=tickets.reduce((a,b)=>Number(b.pence)<Number(a.pence)?b:a);
+    const rows=tickets.map(t=>`<li><span>${esc(t.name)}${t.route?` <small>${esc(t.route)}</small>`:''}</span><b>${money(t.pence)}</b></li>`).join('');
+    const where=[option.fares.from,option.fares.to].filter(Boolean).join(' → ');
+    return `<details class="journey-fares"><summary><span>Train fare from <b>${money(cheapest.pence)}</b></span><small>${esc(cheapest.name)}</small></summary><ul>${rows}</ul><p>Adult, standard class, bought on the day${where?`, ${esc(where)}`:''}. Off-peak tickets are only valid at quieter times; Advance tickets can be cheaper.</p></details>`;
+  }
+
   // "Also at 10:16 & 11:16": later departures of the same journey.
   function journeyAlsoAt(option){
     const times=(option?.also_at||[]).map(providerClock).filter(Boolean);
@@ -7220,7 +7231,7 @@
       const stops=Number(leg.stops);
       return `<li class="journey-leg is-${leg.mode}"><span class="journey-leg-icon">${leg.mode==='bus'?icons.bus:icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.from)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Get off at ${esc(leg.to||'')} ${esc(providerClock(leg.arrives))}${stops>0?` · ${stops} stop${stops===1?'':'s'}`:''}</span>${legAlerts(leg)}</div><b>${leg.mode==='train'?railLegLive(leg):busLegLive(leg)}</b></li>`;
     }).join('');
-    return `<article class="journey-option rail-journey transit-journey" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${rides?`<span class="journey-chips">${rides}</span>`:''}${journeyAlertBadge(option)}</div></div><ol class="journey-legs">${steps}</ol></article>`;
+    return `<article class="journey-option rail-journey transit-journey" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${rides?`<span class="journey-chips">${rides}</span>`:''}${journeyAlertBadge(option)}</div></div>${journeyFares(option)}<ol class="journey-legs">${steps}</ol></article>`;
   }
 
   function renderRailJourney(option,index) {
@@ -7246,7 +7257,7 @@
         steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span>${legAlerts(leg)}</div><b>${railLegLive(leg)}</b></li>`);
       });
       if(walkOut>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk from ${esc(option.legs[option.legs.length-1].destination)}</strong><span>About ${walkOut} min</span></div><b></b></li>`);
-      return `<article class="journey-option rail-journey" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${journeyAlertBadge(option)}</div></div><ol class="journey-legs">${steps.join('')}</ol></article>`;
+      return `<article class="journey-option rail-journey" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${journeyAlertBadge(option)}</div></div>${journeyFares(option)}<ol class="journey-legs">${steps.join('')}</ol></article>`;
     }
     const depart=providerClock(option?.departs || option?.departure || option?.depart_at);
     const arrive=providerClock(option?.arrives || option?.arrival || option?.arrive_at);

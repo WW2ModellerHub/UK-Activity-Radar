@@ -177,8 +177,18 @@ traffic_incident_service: TrafficIncidentService | None = None
 smart_places: SmartPlacesService | None = None
 from .rail_planner import RailPlanner, WALK_KM_PER_MINUTE  # noqa: E402
 rail_planner = RailPlanner(schedules, state)
+from .rail_fares import RailFares  # noqa: E402
 from .popular_routes import PopularRoutes  # noqa: E402
 popular_routes = PopularRoutes(DATA_DIR / "popular_routes.json")
+
+
+def _fares_archive() -> Path:
+    """The newest supplied fares distribution (data/rail_fares_archive/RJFAF*.zip)."""
+    found = sorted((BASE_DIR / "data" / "rail_fares_archive").glob("RJFAF*.zip"))
+    return found[-1] if found else BASE_DIR / "data" / "rail_fares_archive" / "RJFAF.zip"
+
+
+rail_fares = RailFares(_fares_archive(), DATA_DIR / "rail_fares.sqlite")
 bus_towns_service = None      # set at start-up: the town of a bus stop
 road_journey_planner = TomTomRoutingClient(
     settings.tomtom_traffic_api_key if settings.tomtom_routing_enabled else "",
@@ -1045,6 +1055,7 @@ async def lifespan(app: FastAPI):
             darwin_collector = DarwinKafkaFeed(settings, state, store_path=str(DATA_DIR / "darwin_formations.json"))
             darwin_collector.start()
 
+        rail_fares.ensure(delay_seconds=60)      # walk-up fares, read once from the supplied distribution
         if schedules.ready():
             state.set_source(SourceStatus(
                 name="schedule", enabled=True, connected=True, mode="ready",
@@ -1733,7 +1744,11 @@ def route_page_route(pair: str, request: Request):
             works = sorted(ends[0] & ends[1])
         except Exception:
             works = []
-        return route_page(origin, frm, to, data, settings.trainline_affiliate_url, engineering_days=works)
+        try:
+            fares = rail_fares.between(frm["crs"], to["crs"])
+        except Exception:
+            fares = []
+        return route_page(origin, frm, to, data, settings.trainline_affiliate_url, engineering_days=works, fares=fares)
     return _cached_page(f"route:{frm['crs']}:{to['crs']}", 600, build, heavy=True)
 
 
@@ -2153,6 +2168,10 @@ def journey_page_route(pair: str, request: Request):
             # Timetables still loading: no half page for a crawler to keep.
             raise HTTPException(status_code=503, detail="Timetables are loading", headers={"Retry-After": "300"})
         buses = planner.plan(*ends, when, modes=frozenset({"bus"}))
+        try:
+            _add_train_fares(transit.get("journeys") or [])
+        except Exception:
+            pass
         direct = any(x == b[1] for x, _ in popular_routes.from_station(a[1]))
         train_path = route_path(sa, sb) if direct else None
         return journey_page(origin, a, b, sa, sb, on, transit, buses, train_path)
@@ -3162,8 +3181,32 @@ def _journey_now(result: dict) -> dict:
                          incidents=incidents)
     except Exception:                 # what is happening now must never lose the journeys
         pass
+    try:
+        _add_train_fares(journeys)
+    except Exception:
+        pass
     strip_private(journeys)
     return result
+
+
+def _add_train_fares(journeys: list[dict]) -> None:
+    """The walk-up fares for each journey's trains, first station to last (one through ticket)."""
+    seen: dict[tuple, list] = {}
+    for journey in journeys:
+        trains = [leg for leg in journey.get("legs") or [] if leg.get("mode", "train") == "train" and leg.get("from_crs")]
+        if not trains:
+            continue
+        start, end = trains[0].get("from_crs"), trains[-1].get("to_crs")
+        try:
+            on = datetime.fromisoformat(str(trains[0].get("departs"))).date()
+        except ValueError:
+            on = None
+        key = (start, end, on)
+        if key not in seen:
+            seen[key] = rail_fares.between(start, end, on)
+        if seen[key]:
+            journey["fares"] = {"from": trains[0].get("from") or trains[0].get("origin"),
+                                "to": trains[-1].get("to") or trains[-1].get("destination"), "tickets": seen[key]}
 
 
 def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
