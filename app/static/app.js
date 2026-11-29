@@ -6893,24 +6893,46 @@
         if (row.kind === 'route' && row.url) return `<a class="search-result" href="${esc(row.url)}"><span class="search-result-icon">${icons.bus || '•'}</span><span><strong>${esc(row.name)}</strong><span>${esc(humanTransitLabel(row.subtitle || 'Timetable and live buses'))}</span></span></a>`;
         const attr = isPlace ? `data-place="${esc(row.id)}"` : `data-activity="${esc(row.id)}"`;
         const icon = isPlace ? (placeIcons[row.place_type] || iconSvg('pin')) : (icons[row.type] || '•');
-        return `<button type="button" class="search-result" ${attr}><span class="search-result-icon">${icon}</span><span><strong>${esc(row.name)}</strong><span>${esc([row.distance_km != null ? `${row.distance_km} km away` : null,row.subtitle || row.source || (isPlace?'Place':'Live activity')].filter(Boolean).join(' • '))}</span></span></button>`;
+        const result = `<button type="button" class="search-result" ${attr}><span class="search-result-icon">${icon}</span><span><strong>${esc(row.name)}</strong><span>${esc([row.distance_km != null ? `${row.distance_km} km away` : null,row.subtitle || row.source || (isPlace?'Place':'Live activity')].filter(Boolean).join(' • '))}</span></span></button>`;
+        return isPlace ? searchRowWithDirections(result,row.name,row.lat,row.lon) : result;
       });
       // The place itself first: "Market Bosworth" → the town, then anything live there.
       if (payload.location) {
         const [first, ...rest] = String(payload.location.name || raw).split(',').map(part => part.trim()).filter(Boolean);
-        buttons.unshift(`<button type="button" class="search-result search-place-result" data-location="1"><span class="search-result-icon">${iconSvg('pin')}</span><span><strong>${esc(first || raw)}</strong><span>${esc(rest.slice(0,2).join(', ') || 'Go to this place')}</span></span></button>`);
+        buttons.unshift(searchRowWithDirections(`<button type="button" class="search-result search-place-result" data-location="1"><span class="search-result-icon">${iconSvg('pin')}</span><span><strong>${esc(first || raw)}</strong><span>${esc(rest.slice(0,2).join(', ') || 'Go to this place')}</span></span></button>`,first || raw,payload.location.lat,payload.location.lon));
       }
       const noRoute = payload.intent?.route ? `No buses on route ${esc(payload.intent.route)} are reporting right now.` : 'No matching place or live activity.';
       box.innerHTML = buttons.length ? buttons.join('') : `<div class="search-empty">${noRoute}</div>`;
       box.querySelectorAll('[data-activity]').forEach(btn => btn.addEventListener('click',async()=>{ const id=btn.dataset.activity; searchText=''; $('search').value=''; hideSearchResults(); await focusActivityById(id,11); }));
       box.querySelectorAll('[data-place]').forEach(btn => btn.addEventListener('click',()=>{ const id=btn.dataset.place; const row=rows.find(x=>x.id===id); if(row){ if(!places.some(p=>p.id===id)) places.push(row); renderPlaces(); searchText=''; $('search').value=''; map.setView([row.lat,row.lon],row.place_type==='bus_stop'?15:12,{animate:true}); selectPlace(id,false); } hideSearchResults(); }));
+      box.querySelectorAll('[data-directions-to]').forEach(btn => btn.addEventListener('click',event=>{ event.stopPropagation(); const {directionsTo,lat,lon}=btn.dataset; searchText=''; $('search').value=''; hideSearchResults(); directionsToPlace(directionsTo,Number(lat),Number(lon)); }));
       const locationButton=box.querySelector('[data-location]'); if(locationButton && payload.location) locationButton.addEventListener('click',()=>{ addSearchLocation(payload.location); hideSearchResults(); });
     } catch { if (requestId === searchRequest) box.innerHTML = '<div class="search-empty">Search is busy for a moment. Try again.</div>'; }
+  }
+
+  // "Directions" beside a place in search: the planner, going there from where you are.
+  function searchRowWithDirections(result,name,lat,lon){
+    if(!Number.isFinite(Number(lat))||!Number.isFinite(Number(lon)))return result;
+    return `<div class="search-row">${result}<button type="button" class="search-directions" data-directions-to="${esc(name)}" data-lat="${esc(lat)}" data-lon="${esc(lon)}" title="Directions here">${iconSvg('route')}<span>Directions</span></button></div>`;
+  }
+  // A place chosen from search keeps its exact position: the planner does not search for its name again.
+  let journeyKnownPlaces=new Map();
+  function directionsToPlace(name,lat,lon){
+    trackProduct('directions_to_here','journey');
+    if(name&&Number.isFinite(lat)&&Number.isFinite(lon))journeyKnownPlaces.set(name.toLocaleLowerCase('en-GB'),{name,lat,lon});
+    openJourneyPlanner();
+    if(!$('journey-dialog')?.open)return;               // Radar+ needed: the offer is shown instead
+    const origin=$('journey-origin'), destination=$('journey-destination');
+    if(destination)destination.value=name;
+    if(origin&&(!origin.value.trim()||origin.value.trim().toLocaleLowerCase('en-GB')===String(name).toLocaleLowerCase('en-GB')))origin.value='My location';
+    $('journey-form')?.requestSubmit?.();
   }
 
   async function resolveJourneyPlace(query) {
     const raw=String(query || '').trim();
     if(raw.length<2)return null;
+    const known=journeyKnownPlaces.get(raw.toLocaleLowerCase('en-GB'));
+    if(known)return {...known,query:raw};
     if(/^my location$/i.test(raw)){const fix=await currentFix();return {query:raw,name:'Your location',lat:fix.lat,lon:fix.lon};}
     const response=await fetch(`/api/search?q=${encodeURIComponent(raw)}`,{cache:'no-store'});
     if(!response.ok)throw new Error('Place search is unavailable.');

@@ -476,13 +476,13 @@ test('Useful and Cool workspaces alter visible layers and render Cool badges', a
   await page.getByRole('button', { name: /Discover/ }).click();
   await expect(page.locator('body')).toHaveAttribute('data-experience', 'cool');
   await expect(page.locator('.cool-map-marker')).toHaveCount(2);
-  // Rail discoveries follow the national decluttering policy at country zoom.
-  await expect(page.locator('.cool-marker-wrap').first()).toHaveAttribute('data-clustered','true');
+  // Discoveries share the aircraft layer: each shown on its own, never grouped behind a number.
+  await expect(page.locator('.cool-marker-wrap').first()).toHaveAttribute('data-clustered','false');
   await expect(page.locator('#cool-summary .discover-row').filter({ hasText: 'Steam locomotive' }).first()).toBeVisible();
   // Cool markers come from the national Cool feed, not only the current
   // viewport snapshot, so zooming out cannot silently discard a category.
   await expect(page.locator('.aerial-map-marker')).toHaveCount(3);
-  await expect(page.locator('.aerial-marker-wrap').first()).toHaveAttribute('data-clustered', 'true');
+  await expect(page.locator('.aerial-marker-wrap').first()).toHaveAttribute('data-clustered', 'false');
   await expect(page.locator('#ranking-title')).toHaveText(/Cool stuff now • UK/);
   await expect(page.locator('#ranking')).toContainText('RAF AWACS SENTINEL01');
   await expect(page.locator('#ranking')).toContainText('RNLI RESCUE CONTEXT');
@@ -1094,6 +1094,24 @@ test('clicked trains and buses load source-backed route intelligence', async ({ 
   await expect(page.locator('#detail-photo img')).toHaveCount(0);
 });
 
+test('Directions beside a searched place plans the journey there from my location', async ({ page }) => {
+  await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:52.036,longitude:-0.772}});}}}));
+  let sent=null;
+  await page.route('**/api/journeys/plan', async route => { sent=JSON.parse(route.request().postData()||'{}'); await route.fallback(); });
+  await page.locator('#search').fill('Leicester');
+  await page.locator('#search').press('Enter');
+  const directions = page.locator('.search-row [data-directions-to="Leicester city centre"]');
+  await expect(directions).toContainText('Directions');
+  await directions.click();
+  await expect(page.locator('#journey-dialog')).toBeVisible();
+  await expect(page.locator('#journey-destination')).toHaveValue('Leicester city centre');
+  await expect(page.locator('#journey-origin')).toHaveValue('My location');
+  await expect(page.locator('#journey-results .journey-option')).not.toHaveCount(0);
+  // The searched place's own position is used, and the route starts where I am.
+  expect([sent.destination_lat, sent.destination_lon]).toEqual([52.6369, -1.1398]);
+  expect([sent.origin_lat, sent.origin_lon]).toEqual([52.036, -0.772]);
+});
+
 test('driving planner resolves places and renders a traffic-aware car route', async ({ page }) => {
   await page.locator('#journey-planner').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();
@@ -1611,7 +1629,7 @@ test('a second row under the chips offers options for the layer switched on last
   await expect(page.locator('[data-bus-disruption="bods-sx:fixture-closure"]')).toContainText('Bus stop closed');
   await expect(page.locator('[data-bus-disruption="bods-sx:fixture-closure"]')).toContainText('Queens Road · Until 18:00');
   await page.locator('[data-layer-chip="aircraft"]').click();
-  await expect(row.locator('.sub-chip:visible')).toHaveText(['Above me','Point at sky','Camera view']);
+  await expect(row.locator('.sub-chip:visible')).toHaveText(['Airports','Above me','Point at sky','Camera view']);
   await page.locator('[data-layer-chip="incident"]').click();
   await expect(row.locator('.sub-chip:visible')).toHaveText(['My journey','Live traffic','Traffic cameras']);
   // Turning the latest layer off falls back to another one that is still on.

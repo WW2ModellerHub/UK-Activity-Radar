@@ -1705,3 +1705,11 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .journey-alert-badge { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; width: max-content; padding: 3px 8px; border-radius: 999px; background: #fff4e5; color: #7a4100; font-size: 12px; font-weight: 700; }
 .journey-alert-badge svg, .journey-alert-badge .ico { width: 13px; height: 13px; }
 .journey-live-where { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; text-align: right; }
+
+/* Search: Directions beside a place. */
+.search-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.search-row:last-child { border-bottom: 0; }
+.search-row .search-result { border-bottom: 0; flex: 1; min-width: 0; }
+.search-directions { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 76px; padding: 6px 10px; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--accent); font-size: 12px; font-weight: 700; cursor: pointer; }
+.search-directions:hover { background: var(--subtle); }
+.search-directions svg { width: 20px; height: 20px; }
