@@ -1800,3 +1800,7 @@ body.journey-route-focus .empty-map-hint { display: none; }
   .focus-map-button { top: 64px; right: 12px; }
 }
 #radar-plus { border-radius: 20px; padding-left: 14px; padding-right: 14px; }
+/* Full screen: the icon centred on its own (the hidden "Focus map" text still
+   takes grid rows), and a clear "on" state now there is no border to colour. */
+.focus-map-button::before { position: absolute; inset: 0; margin: auto; }
+.focus-map-button[aria-pressed="true"] { background: var(--accent, #0b63ce); color: #fff; }
