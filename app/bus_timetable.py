@@ -13,6 +13,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
+import struct
+
 import requests
 
 from .models import SourceStatus
@@ -247,6 +249,51 @@ def _read_csv(zf: zipfile.ZipFile, name: str) -> Iterable[dict[str, str]]:
             yield from csv.DictReader(text)
 
 
+# A route's shape is kept as one row of packed points (latitude and longitude
+# in 1/100,000 of a degree, about a metre), not one row per point: a region
+# has ten million shape points, which as rows (and their index) took over
+# 1 GB of a 10 GB disk. Packed they take under 100 MB.
+SHAPE_SCALE = 100_000
+
+
+def _pack_shape(points: list[tuple[int, float, float]]) -> bytes:
+    """(sequence, lat, lon) points, in any order, to packed bytes in sequence order."""
+    points = sorted(points, key=lambda point: point[0])
+    flat = [round(value * SHAPE_SCALE) for _, lat, lon in points for value in (lat, lon)]
+    return struct.pack(f"<{len(flat)}i", *flat)
+
+
+def _unpack_shape(blob: bytes | None) -> list[list[float]]:
+    if not blob:
+        return []
+    flat = struct.unpack(f"<{len(blob) // 4}i", blob)
+    return [[flat[i] / SHAPE_SCALE, flat[i + 1] / SHAPE_SCALE] for i in range(0, len(flat) - 1, 2)]
+
+
+def _write_shapes(con: sqlite3.Connection, rows: Iterable[tuple[str, int, float, float]]) -> int:
+    """Pack (shape_id, sequence, lat, lon) rows, grouped by shape, into shape_lines."""
+    count, current, points = 0, None, []
+
+    def flush() -> None:
+        if current is None or not points:
+            return
+        old = con.execute("SELECT points FROM shape_lines WHERE shape_id=?", (current,)).fetchone()
+        if old:              # a shape listed in two parts: the second follows the first
+            blob = old[0] + _pack_shape(points)
+        else:
+            blob = _pack_shape(points)
+        con.execute("INSERT OR REPLACE INTO shape_lines VALUES(?,?)", (current, blob))
+
+    for shape_id, sequence, lat, lon in rows:
+        if shape_id != current:
+            flush()
+            current, points = shape_id, []
+        points.append((sequence, lat, lon))
+        count += 1
+    flush()
+    return count
+
+
 def _thin_shape(points: list[list[float]], limit: int = 1200) -> list[list[float]]:
     """Bound GTFS shape payloads while retaining endpoints and road bends."""
     if len(points) <= limit:
@@ -333,6 +380,22 @@ class BusTimetableService:
                 # single-column index is only taking space (the data disk is
                 # 10 GB and was full). Dropped first, so its pages are reused.
                 compact = "idx_stop_times_stop" in indexes or "idx_stop_times_stop_dep" in indexes
+                tables = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "shapes" in tables:
+                    # Route shapes, a row per point, to a row per shape: frees
+                    # most of a gigabyte inside the file, which the planner's
+                    # index below then reuses, and the disk gets the rest back.
+                    self._progress[region] = f"Packing {region.replace('_', ' ')} route shapes…"
+                    con.execute("CREATE TABLE IF NOT EXISTS shape_lines(shape_id TEXT PRIMARY KEY,points BLOB) WITHOUT ROWID")
+                    con.execute("DELETE FROM shape_lines")
+                    # Read in shape order from the old (shape, sequence) index, a row at a time.
+                    old_rows = con.cursor().execute(
+                        "SELECT shape_id, sequence, lat, lon FROM shapes WHERE lat IS NOT NULL AND lon IS NOT NULL "
+                        "ORDER BY shape_id, sequence")
+                    _write_shapes(con, ((str(a), int(b or 0), float(c), float(d)) for a, b, c, d in old_rows))
+                    con.executescript("DROP INDEX IF EXISTS idx_shapes_shape_sequence; DROP TABLE shapes;")
+                    con.commit()
+                    compact = True
                 con.executescript("""
                     DROP INDEX IF EXISTS idx_stop_times_stop;
                     DROP INDEX IF EXISTS idx_stop_times_stop_dep;
@@ -467,7 +530,7 @@ class BusTimetableService:
                 CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
                 CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
                 CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
-                CREATE TABLE shapes(shape_id TEXT,lat REAL,lon REAL,sequence INTEGER);
+                CREATE TABLE shape_lines(shape_id TEXT PRIMARY KEY,points BLOB) WITHOUT ROWID;
                 CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);
             """)
             with zipfile.ZipFile(zip_path) as zf:
@@ -492,19 +555,15 @@ class BusTimetableService:
                     for r in _read_csv(zf,"trips.txt") if r.get("trip_id")
                 ))
                 if "shapes.txt" in names:
-                    shape_batch=[]
-                    for r in _read_csv(zf,"shapes.txt"):
-                        if not r.get("shape_id"):
-                            continue
-                        try:
-                            shape_batch.append((r.get("shape_id"),float(r.get("shape_pt_lat") or 0),float(r.get("shape_pt_lon") or 0),int(r.get("shape_pt_sequence") or 0)))
-                        except (TypeError, ValueError):
-                            continue
-                        if len(shape_batch)>=25000:
-                            con.executemany("INSERT INTO shapes VALUES(?,?,?,?)",shape_batch)
-                            shape_batch.clear()
-                    if shape_batch:
-                        con.executemany("INSERT INTO shapes VALUES(?,?,?,?)",shape_batch)
+                    def shape_rows():
+                        for r in _read_csv(zf,"shapes.txt"):
+                            if not r.get("shape_id"):
+                                continue
+                            try:
+                                yield (r.get("shape_id"),int(r.get("shape_pt_sequence") or 0),float(r.get("shape_pt_lat") or 0),float(r.get("shape_pt_lon") or 0))
+                            except (TypeError, ValueError):
+                                continue
+                    _write_shapes(con, shape_rows())
                 if "calendar.txt" in names:
                     con.executemany("INSERT OR REPLACE INTO calendar VALUES(?,?,?,?,?,?,?,?,?,?)", (
                         (r.get("service_id"),int(r.get("monday") or 0),int(r.get("tuesday") or 0),int(r.get("wednesday") or 0),int(r.get("thursday") or 0),int(r.get("friday") or 0),int(r.get("saturday") or 0),int(r.get("sunday") or 0),r.get("start_date"),r.get("end_date"))
@@ -538,7 +597,6 @@ class BusTimetableService:
                 CREATE INDEX idx_trips_service ON trips(service_id);
                 CREATE INDEX idx_trips_route ON trips(route_id);
                 CREATE INDEX idx_trips_shape ON trips(shape_id);
-                CREATE INDEX idx_shapes_shape_sequence ON shapes(shape_id,sequence);
                 CREATE INDEX idx_routes_short_name ON routes(short_name);
                 CREATE INDEX idx_calendar_dates ON calendar_dates(date,service_id);
             """)
@@ -1007,7 +1065,10 @@ class BusTimetableService:
                 (str(trip["trip_id"]),),
             ).fetchall()
             shape_id = str(trip["shape_id"] or "").strip()
-            if shape_id and "shapes" in tables:
+            if shape_id and "shape_lines" in tables:
+                row = con.execute("SELECT points FROM shape_lines WHERE shape_id=?", (shape_id,)).fetchone()
+                route_shape = _thin_shape(_unpack_shape(row[0] if row else None))
+            elif shape_id and "shapes" in tables:
                 route_shape = _thin_shape([
                     [float(row[0]), float(row[1])]
                     for row in con.execute(
