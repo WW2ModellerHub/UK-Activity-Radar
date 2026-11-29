@@ -21,6 +21,10 @@ local-server*.log
 # Deterministic test fixtures belong under tests/fixtures or e2e/fixtures.
 data/*
 !data/README.md
+!data/rail_fares_archive/
+data/rail_fares_archive/*
+!data/rail_fares_archive/README.md
+!data/rail_fares_archive/RJFAF952.zip
 node_modules/
 test-results/
 playwright-report/

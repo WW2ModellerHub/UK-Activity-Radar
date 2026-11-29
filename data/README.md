@@ -7,4 +7,8 @@ Runtime data is created here.
 - naptan_rail.json — DfT NaPTAN rail coordinate cache
 - schedule.sqlite — locally indexed Network Rail SCHEDULE/VSTP data
 
+The exception is `rail_fares_archive/`: it contains the supplied fares
+distribution as a compressed, versioned source archive. The extracted working
+copy under `rail_imports/fares/` remains ignored.
+
 The distributed ZIP intentionally contains no credentials.
