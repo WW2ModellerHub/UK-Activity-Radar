@@ -1851,3 +1851,28 @@ body.radar-debug .data-feeds-admin { display: block; }
 .detail-headcode { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--subtle); color: var(--muted); font-size: 13px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
 .detail-train-picture.hidden { display: none; }
 .detail-train-picture > .train-formation { margin: 0; }
+
+/* Train panel: "When should I leave?" and "Fares" as one list under the
+   stops, each row an icon, a label and a chevron. */
+.train-tools { margin: 14px 0 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.train-tools > .leave-plan, .train-tools > .train-fares { margin: 0; border: 0; border-radius: 0; padding: 0; background: none; }
+.train-tools > * + * { border-top: 1px solid var(--line) !important; }
+.train-tools > details > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+.train-tools > details > summary::-webkit-details-marker { display: none; }
+.train-tools > details > summary svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.train-tools > details > summary > span { flex: 1; }
+.train-tools > details > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); margin-right: 4px; transition: transform .15s; flex: none; }
+.train-tools > details[open] > summary::after { transform: rotate(45deg); }
+.train-tools > details > :not(summary) { padding-left: 14px; padding-right: 14px; }
+.train-tools > details[open] { padding-bottom: 12px; }
+.train-tools > details > .leave-plan-form { padding-top: 0; }
+.train-tools > p.leave-plan.is-set { padding: 10px 14px; border-radius: 0; }
+
+/* The heading is the time and route; the update time is quiet text, not a chip. */
+.detail-panel.is-train .detail-head h2 { font-size: 19px; line-height: 1.3; }
+.detail-panel:is(.is-train,.is-bus,.is-aircraft) > .detail-fields > .detail-field[data-field="Updated"] { background: none; padding-left: 2px; padding-right: 2px; }
+.detail-panel:is(.is-train,.is-bus,.is-aircraft) > .detail-fields > .detail-field[data-field="Updated"] strong { font-weight: 400; color: var(--muted); font-size: 12px; }
+/* "Show the route" is a round icon button beside close, so the heading has the width. */
+.detail-route-view { width: 36px; padding: 0; justify-content: center; border-radius: 50%; }
+.detail-route-view > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.detail-route-view svg { width: 18px; height: 18px; }

@@ -2089,7 +2089,7 @@ test('a Special train says why it is special, and there is one Share button', as
     window.__fixtureSocket.onmessage({ data: JSON.stringify(snapshot) });
   });
   await page.locator('.marker-wrap-train .marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
-  await expect(page.locator('#detail-title')).toContainText('1Z64');
+  await expect(page.locator('#detail-operator')).toContainText('1Z64');        // the code is on the operator line, the heading is the route
   await expect(page.locator('.special-why')).toContainText('a Z in the headcode marks a one-off working');
   await expect(page.locator('.detail-actions button:visible', { hasText: /^Share$/ })).toHaveCount(1);
 });
