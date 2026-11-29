@@ -1,0 +1,114 @@
+"""Pages for search: the busiest train routes, and town to town bus and train journeys."""
+from datetime import date
+from types import SimpleNamespace
+
+import app.main as main
+from app.journey_pages import journey_page, journey_path, next_weekday, resolve, town_pairs
+from app.popular_routes import PopularRoutes, busiest_pairs
+from app.route_pages import route_page
+from tests.test_seo_pages import _client
+
+
+def _trip(*codes):
+    return SimpleNamespace(stops=[(code, None, None, None) for code in codes])
+
+
+def test_each_stations_busiest_direct_destinations():
+    trips = [_trip("NUN", "HNK", "LEI")] * 5 + [_trip("NUN", "COV")] * 8 + [_trip("NUN", "RUG")] * 2
+    pairs = busiest_pairs(trips, per_station=2, min_trains=4)
+    assert ("NUN", "COV", 8) in pairs and ("NUN", "HNK", 5) in pairs
+    assert not any(a == "NUN" and b == "LEI" for a, b, _ in pairs)       # third busiest: not kept
+    assert not any(b == "RUG" for _, b, _ in pairs)                      # too few trains a day
+    assert ("HNK", "LEI", 5) in pairs and not any(a == "LEI" for a, _, _ in pairs)
+
+
+def test_busiest_routes_are_kept_on_disk(tmp_path):
+    routes = PopularRoutes(tmp_path / "popular.json")
+    routes.refresh([_trip("NUN", "COV")] * 6, "2026-12-01")
+    again = PopularRoutes(tmp_path / "popular.json")
+    assert again.pairs() == [("NUN", "COV", 6)] and again.from_station("NUN") == [("COV", 6)]
+
+
+def test_popular_train_routes_are_in_the_sitemap_and_on_station_pages(monkeypatch, tmp_path):
+    client = _client(monkeypatch)
+    routes = PopularRoutes(tmp_path / "popular.json")
+    routes.refresh([_trip("RUG", "COV")] * 30, "2026-12-01")
+    monkeypatch.setattr(main, "popular_routes", routes)
+    assert "http://testserver/trains/rugby-to-coventry</loc>" in client.get("/sitemap.xml").text
+    page = client.get("/station/rugby-rug").text
+    assert "Popular train routes from Rugby" in page
+    assert '<a href="/trains/rugby-to-coventry">Rugby to Coventry trains</a> <small>30 direct a day</small>' in page
+
+
+def test_train_route_pages_answer_the_usual_questions():
+    frm = {"name": "Rugby", "crs": "RUG", "lat": 52.379, "lon": -1.25, "path": "/station/rugby-rug"}
+    to = {"name": "Coventry", "crs": "COV", "lat": 52.401, "lon": -1.513, "path": "/station/coventry-cov"}
+    trains = [{"depart": "07:10", "arrive": "07:22", "minutes": 12, "operator": "Avanti West Coast"},
+              {"depart": "08:10", "arrive": "08:25", "minutes": 15, "operator": "West Midlands Trains"}]
+    page = route_page("https://x.test", frm, to, {"trains": trains})
+    assert '"@type": "FAQPage"' in page or '"@type":"FAQPage"' in page
+    assert "How long is the train from Rugby to Coventry?" in page
+    assert "2 direct trains today, the first at 07:10 and the last at 08:10." in page
+
+
+def test_town_pairs_and_their_addresses():
+    assert journey_path("Stratford-upon-Avon", "Leamington Spa") == "/journeys/stratford-upon-avon-to-leamington-spa"
+    a, b = resolve("stratford-upon-avon-to-leamington-spa")
+    assert (a[0], b[0]) == ("Stratford-upon-Avon", "Leamington Spa")
+    assert resolve("hinckley-to-nowhere") is None
+    stations = {"HNK": {"lat": 52.535, "lon": -1.372}, "COV": {"lat": 52.401, "lon": -1.513}, "EDB": {"lat": 55.952, "lon": -3.189}}
+    names = {(a[0], b[0]) for a, b in town_pairs(stations)}
+    assert ("Hinckley", "Coventry") in names and ("Coventry", "Hinckley") in names
+    assert not any("Edinburgh" in pair for pair in names)                # too far for a bus page
+    assert next_weekday(date(2026, 12, 4)) == date(2026, 12, 7)          # Friday → Monday
+
+
+JOURNEY = {"type": "Bus + Train", "changes": 1, "departs": "2026-12-01T08:05:00+00:00", "arrives": "2026-12-01T08:52:00+00:00",
+           "duration_minutes": 47, "legs": [
+               {"mode": "bus", "route": "158", "from": "Hinckley Bus Station", "to": "Nuneaton Bus Station",
+                "departs": "2026-12-01T08:05:00+00:00", "arrives": "2026-12-01T08:30:00+00:00", "towards": "Nuneaton"},
+               {"mode": "walk", "minutes": 4, "from": "Nuneaton Bus Station", "to": "Nuneaton"},
+               {"mode": "train", "operator": "West Midlands Trains", "from": "Nuneaton", "to": "Coventry",
+                "departs": "2026-12-01T08:38:00+00:00", "arrives": "2026-12-01T08:52:00+00:00"}]}
+BUS = {"type": "Bus", "changes": 0, "departs": "2026-12-01T08:10:00+00:00", "arrives": "2026-12-01T09:05:00+00:00",
+       "duration_minutes": 55, "legs": [{"mode": "bus", "route": "48", "from": "Hinckley", "to": "Coventry Pool Meadow",
+                                          "departs": "2026-12-01T08:10:00+00:00", "arrives": "2026-12-01T09:05:00+00:00"}]}
+
+
+def test_a_journey_page_gives_the_quickest_way_and_the_bus_only_way():
+    hinckley, coventry = resolve("hinckley-to-coventry")
+    sa, sb = {"lat": 52.535, "lon": -1.372}, {"lat": 52.401, "lon": -1.513}
+    page = journey_page("https://x.test", hinckley, coventry, sa, sb, date(2026, 12, 1),
+                        {"journeys": [JOURNEY, BUS]}, {"journeys": [BUS]}, "/trains/hinckley-to-coventry")
+    assert "<h1>Hinckley to Coventry by bus and train</h1>" in page
+    assert "the quickest way is <strong>Bus 158 → Train</strong>: leave at 08:05 and arrive in Coventry at 08:52, 47 min door to door, 1 change." in page
+    assert "By bus alone: Bus 48, leaving 08:10, arriving 09:05 (55 min)." in page
+    assert "08:05 Bus 158 towards Nuneaton from Hinckley Bus Station, get off at Nuneaton Bus Station 08:30" in page
+    assert 'href="/journeys/coventry-to-hinckley"' in page and 'href="/trains/hinckley-to-coventry"' in page
+    assert "Is there a bus from Hinckley to Coventry?" in page
+    assert "<title>Hinckley to Coventry by bus and train: times and journey planner | UK Activity Radar</title>" in page
+
+
+def test_journey_pages_are_served_listed_and_linked(monkeypatch):
+    client = _client(monkeypatch)
+    stations = [{"name": "Hinckley", "crs": "HNK", "lat": 52.535, "lon": -1.372, "path": "/station/hinckley-hnk"},
+                {"name": "Coventry", "crs": "COV", "lat": 52.401, "lon": -1.513, "path": "/station/coventry-cov"}]
+    monkeypatch.setattr(main, "_stations", lambda: stations)
+    calls = []
+
+    class Planner:
+        def __init__(self, *_):
+            pass
+
+        def plan(self, origin, destination, when, modes=frozenset({"bus", "train"})):
+            calls.append((origin, when.weekday(), when.hour, modes))
+            return {"journeys": [JOURNEY, BUS] if "train" in modes else [BUS]}
+    monkeypatch.setattr("app.transit_planner.TransitPlanner", Planner)
+    page = client.get("/journeys/hinckley-to-coventry")
+    assert page.status_code == 200 and "Bus 158 → Train" in page.text
+    assert calls[0][0] == (52.535, -1.372) and calls[0][1] < 5 and calls[0][2] == 8     # a weekday, 8am
+    assert client.get("/journeys/Hinckley-to-Coventry", follow_redirects=False).status_code == 301
+    assert client.get("/journeys/hinckley-to-atlantis").status_code == 404
+    assert "/journeys/hinckley-to-coventry" in client.get("/journeys").text
+    sitemap = client.get("/sitemap.xml").text
+    assert "http://testserver/journeys/hinckley-to-coventry</loc>" in sitemap and "http://testserver/journeys</loc>" in sitemap

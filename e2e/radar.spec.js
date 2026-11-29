@@ -1112,6 +1112,18 @@ test('Directions beside a searched place plans the journey there from my locatio
   expect([sent.origin_lat, sent.origin_lon]).toEqual([52.036, -0.772]);
 });
 
+test('a journey page link opens the planner filled in and runs it', async ({ page }) => {
+  let sent=null;
+  await page.route('**/api/journeys/plan', async route => { sent=JSON.parse(route.request().postData()||'{}'); await route.fulfill({ json:{ status:'ok', journeys:[] , message:'No journey found in the next few hours.' } }); });
+  await page.goto('/?from=Milton%20Keynes&to=London&mode=transit');
+  await expect(page.locator('#journey-dialog')).toBeVisible();
+  await expect(page.locator('#journey-origin')).toHaveValue('Milton Keynes');
+  await expect(page.locator('#journey-destination')).toHaveValue('London');
+  await expect(page.locator('#journey-mode')).toHaveValue('transit');
+  await expect.poll(()=>sent?.mode).toBe('transit');
+  expect(new URL(page.url()).search).toBe('');
+});
+
 test('driving planner resolves places and renders a traffic-aware car route', async ({ page }) => {
   await page.locator('#journey-planner').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();

@@ -8113,6 +8113,25 @@
       if(airport)setTimeout(()=>openAirport(airport),300);
     }).catch(()=>{});
   })();
+  // /?from=Hinckley&to=Coventry&mode=transit (from a journey page): the planner,
+  // filled in and run.
+  (()=>{
+    const q=new URLSearchParams(location.search);
+    const from=(q.get('from')||'').trim().slice(0,80), to=(q.get('to')||'').trim().slice(0,80);
+    if(!from||!to)return;
+    history.replaceState(null,'',location.pathname+location.hash);
+    trackProduct('deep_link_opened','journey');
+    setTimeout(async()=>{
+      // Radar+ is checked after start-up: know it before opening the planner.
+      if(!hasPlusFeature('journey_planner'))await loadBillingStatus();
+      openJourneyPlanner();
+      if(!$('journey-dialog')?.open)return;
+      const mode=['car','transit','train','bus'].includes(q.get('mode'))?q.get('mode'):'transit';
+      setJourneyMode(mode);
+      $('journey-origin').value=from;$('journey-destination').value=to;
+      $('journey-form')?.requestSubmit?.();
+    },0);
+  })();
   // /?lat=..&lon=..&zoom=..&layer=aircraft (from an airport page): open the
   // map there with that layer on.
   (()=>{

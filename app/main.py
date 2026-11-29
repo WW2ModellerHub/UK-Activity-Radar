@@ -177,6 +177,8 @@ traffic_incident_service: TrafficIncidentService | None = None
 smart_places: SmartPlacesService | None = None
 from .rail_planner import RailPlanner, WALK_KM_PER_MINUTE  # noqa: E402
 rail_planner = RailPlanner(schedules, state)
+from .popular_routes import PopularRoutes  # noqa: E402
+popular_routes = PopularRoutes(DATA_DIR / "popular_routes.json")
 bus_towns_service = None      # set at start-up: the town of a bus stop
 road_journey_planner = TomTomRoutingClient(
     settings.tomtom_traffic_api_key if settings.tomtom_routing_enabled else "",
@@ -1054,6 +1056,9 @@ async def lifespan(app: FastAPI):
             tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_replacement_index)))
             # Today's train journey planner timetable, once start-up work has settled.
             rail_planner.warm(delay_seconds=180)
+            # The busiest direct routes, for the sitemap, from that same timetable.
+            from .timeutils import london_tz as _london
+            popular_routes.keep_fresh(rail_planner, lambda: datetime.now(_london()).date(), delay_seconds=420)
         if settings.auto_sync_schedule:
             tasks.append(asyncio.create_task(_schedule_sync_loop()))
 
@@ -1692,7 +1697,10 @@ def station_page_route(name: str, request: Request):
         # Each direct destination links to its route page ("Hinckley to Leicester trains").
         from .route_pages import route_path
         paths = {row["crs"]: route_path(station, row) for row in _stations() if row["crs"] != crs}
-        return station_page(origin, station, board, others, _operator_rows(), settings.trainline_affiliate_url, facts, paths)
+        by_crs = {row["crs"]: row for row in _stations()}
+        popular = [{"name": by_crs[b]["name"], "path": paths[b], "trains": n}
+                   for b, n in popular_routes.from_station(crs) if b in by_crs and b in paths]
+        return station_page(origin, station, board, others, _operator_rows(), settings.trainline_affiliate_url, facts, paths, popular)
     # A reduced station shell is not a safe crawl fallback: at scale it makes
     # thousands of distinct URLs look like thin duplicates. The cache helper
     # will serve an expired complete copy while this page is rebuilding, or a
@@ -2094,6 +2102,63 @@ def aircraft_landing_page_route(request: Request):
     )
 
 
+def _popular_route_paths(stations: list[dict]) -> list[str]:
+    """Each station's busiest direct train routes ("Coventry to Birmingham New Street trains")."""
+    from .route_pages import route_path
+    by_crs = {row["crs"]: row for row in stations}
+    return [route_path(by_crs[a], by_crs[b]) for a, b, _ in popular_routes.pairs() if a in by_crs and b in by_crs]
+
+
+def _journey_paths() -> list[str]:
+    from .journey_pages import journey_path, town_pairs
+    pairs = town_pairs({row["crs"]: row for row in _stations()})
+    return (["/journeys"] + [journey_path(a[0], b[0]) for a, b in pairs]) if pairs else []
+
+
+@app.get("/journeys", include_in_schema=False)
+def journeys_index_route(request: Request):
+    from .journey_pages import journeys_index, town_pairs
+    origin = _site_origin(request)
+    return _cached_page("journeys:index", 3600, lambda: journeys_index(origin, town_pairs({row["crs"]: row for row in _stations()})))
+
+
+@app.get("/journeys/{pair}", include_in_schema=False)
+def journey_page_route(pair: str, request: Request):
+    """"Hinckley to Coventry by bus and train": real planned journeys for a weekday morning."""
+    from .journey_pages import JOURNEY_KM, LEAVE_AT, journey_page, journey_path, km, next_weekday, resolve
+    from .route_pages import route_path
+    from .timeutils import london_tz
+    from .transit_planner import TransitPlanner
+    found = resolve(pair)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Journey not found")
+    a, b = found
+    if pair != journey_path(a[0], b[0]).rsplit("/", 1)[-1]:
+        return RedirectResponse(journey_path(a[0], b[0]), status_code=301)
+    by_crs = {row["crs"]: row for row in _stations()}
+    sa, sb = by_crs.get(a[1]), by_crs.get(b[1])
+    if sa is None or sb is None:
+        raise HTTPException(status_code=503, detail="Station directory is loading", headers={"Retry-After": "60"})
+    if km(sa["lat"], sa["lon"], sb["lat"], sb["lon"]) > JOURNEY_KM:
+        raise HTTPException(status_code=404, detail="Journey not found")
+    origin = _site_origin(request)
+
+    def build() -> str:
+        on = next_weekday(datetime.now(london_tz()).date())
+        when = datetime(on.year, on.month, on.day, *LEAVE_AT, tzinfo=london_tz())
+        planner = TransitPlanner(rail_planner, getattr(smart_places, "bus_timetables", None) if smart_places is not None else None)
+        ends = ((sa["lat"], sa["lon"]), (sb["lat"], sb["lon"]))
+        transit = planner.plan(*ends, when)
+        if transit.get("status") == "preparing" or transit.get("note"):
+            # Timetables still loading: no half page for a crawler to keep.
+            raise HTTPException(status_code=503, detail="Timetables are loading", headers={"Retry-After": "300"})
+        buses = planner.plan(*ends, when, modes=frozenset({"bus"}))
+        direct = any(x == b[1] for x, _ in popular_routes.from_station(a[1]))
+        train_path = route_path(sa, sb) if direct else None
+        return journey_page(origin, a, b, sa, sb, on, transit, buses, train_path)
+    return _cached_page(f"journey:{a[1]}:{b[1]}", 6 * 3600, build, heavy=True)
+
+
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap(request: Request):
     from .aircraft_seo_pages import aircraft_landing_paths
@@ -2125,7 +2190,9 @@ def sitemap(request: Request):
             *(f"/guides/{slug}" for slug in guide_slugs()),
             *(station_letter_path(letter) for letter in letters),
             *(operator_path(op) for op in sorted(set(PASSENGER_OPERATORS.values()))),
-            *(row["path"] for row in stations))
+            *(row["path"] for row in stations),
+            *_popular_route_paths(stations),
+            *_journey_paths())
     entries = "".join(f"<url><loc>{origin}{path}</loc></url>" for path in urls)
     body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>'
     return Response(body, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})

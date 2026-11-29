@@ -220,9 +220,9 @@ def test_long_lived_service_rechecks_schedule_and_reference_data():
 def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
-    assert "/static/app.css?v=16439" in index
+    assert "/static/app.css?v=16441" in index
     assert "/static/map-markers.css?v=16426" in index
-    assert "/static/app.js?v=16439" in index
+    assert "/static/app.js?v=16440" in index
     assert "/static/motion-engine.js?v=16410" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16406" in index
@@ -234,12 +234,12 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
         assert f"/static/{retired}" not in worker
         assert not (ROOT / "app" / "static" / retired).exists()
     assert "NETWORK_FIRST_ASSETS" not in worker
-    assert "/static/app.css?v=16439" in worker
+    assert "/static/app.css?v=16441" in worker
     assert "/static/map-markers.css?v=16426" in worker
-    assert "/static/app.js?v=16439" in worker
+    assert "/static/app.js?v=16440" in worker
     assert "/static/motion-engine.js?v=16410" in worker
     assert "/static/live-object-renderer.js?v=16406" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r216" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r218" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():
@@ -332,3 +332,9 @@ def test_the_app_page_has_no_inline_scripts_the_csp_would_block():
         # Only data blocks (structured data) may be inline; code must be a file.
         assert 'src="' in attrs or "application/ld+json" in attrs, attrs
     assert (ROOT / "app" / "static" / "vendor" / "maplibre" / "maplibre-gl-worker.mjs").exists()
+
+
+def test_text_boxes_are_large_enough_that_iphone_does_not_zoom_in():
+    css = (ROOT / "app" / "static" / "app.css").read_text(encoding="utf-8")
+    rule = css[css.index("@media (pointer: coarse) {\n  input:not("):]
+    assert "font-size: 16px !important" in rule.split("}")[0]
