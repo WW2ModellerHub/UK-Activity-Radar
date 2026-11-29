@@ -3836,6 +3836,26 @@ def rail_delay_hotspots(request: Request):
 _operator_status_cache: tuple[float, list[dict]] = (-1e9, [])
 
 
+@app.get("/api/rail/fares")
+def rail_fares_between(request: Request, origin: str, destination: str, railcard: str | None = None):
+    """Walk-up and Advance fares between two stations (names as trains call them, or CRS codes)."""
+    from .rail_fares import RAILCARDS
+    _enforce_public_budget(request, lookup_request_budget)
+    origin, destination = str(origin or "").strip()[:80], str(destination or "").strip()[:80]
+    a, b = rail_planner.station_by_name(origin), rail_planner.station_by_name(destination)
+    if not a or not b:
+        raise HTTPException(status_code=404, detail="Station not found")
+    if not rail_fares.ready():
+        rail_fares.ensure()
+        raise HTTPException(status_code=503, detail="Fares are loading", headers={"Retry-After": "60"})
+    card = railcard if railcard in RAILCARDS else None
+    result = {"from": rail_planner._name(a), "to": rail_planner._name(b), "from_crs": a, "to_crs": b,
+              "tickets": rail_fares.between(a, b, None, card)}
+    if card:
+        result["railcard"] = RAILCARDS[card]
+    return result
+
+
 @app.get("/api/rail/status")
 def rail_operator_status(request: Request):
     """Each passenger operator: good service, minor or severe delays."""

@@ -197,3 +197,30 @@ def test_station_pages_show_a_fare_on_each_departure():
     from app.seo_pages import _fare_note
     assert _fare_note({"fare": {"name": "Off-Peak Day Single", "pence": 1200}}) == " · from £12.00"
     assert _fare_note({}) == ""
+
+
+def test_fares_between_two_stations_by_name(monkeypatch):
+    from fastapi.testclient import TestClient
+    import app.main as main
+
+    class Fares:
+        def ready(self):
+            return True
+
+        def between(self, a, b, on=None, railcard=None):
+            return [{"name": "Off-Peak Single", "pence": 3140, "route": None, **({"railcard_pence": 2090} if railcard else {})}]
+
+    class Planner:
+        def station_by_name(self, name):
+            return {"RUGBY": "RUG", "LONDON EUSTON": "EUS", "RUG": "RUG", "EUS": "EUS"}.get(name.upper())
+
+        def _name(self, crs):
+            return {"RUG": "Rugby", "EUS": "London Euston"}[crs]
+    monkeypatch.setattr(main, "rail_fares", Fares())
+    monkeypatch.setattr(main, "rail_planner", Planner())
+    client = TestClient(main.app)
+    body = client.get("/api/rail/fares", params={"origin": "Rugby", "destination": "LONDON EUSTON", "railcard": "YNG"}).json()
+    assert body == {"from": "Rugby", "to": "London Euston", "from_crs": "RUG", "to_crs": "EUS", "railcard": "16-25 Railcard",
+                    "tickets": [{"name": "Off-Peak Single", "pence": 3140, "route": None, "railcard_pence": 2090}]}
+    assert "railcard" not in client.get("/api/rail/fares", params={"origin": "RUG", "destination": "EUS", "railcard": "nope"}).json()
+    assert client.get("/api/rail/fares", params={"origin": "Atlantis", "destination": "EUS"}).status_code == 404

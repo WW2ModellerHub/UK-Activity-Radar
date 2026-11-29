@@ -243,6 +243,7 @@
     signal:'<path d="M5 12h14M12 5v14"/><circle cx="12" cy="12" r="9"/>',
     car:'<path d="M5 16V11l2-5h10l2 5v5M3 16h18v3H3zM7 19v2M17 19v2"/><path d="M7.5 13.5h.01M16.5 13.5h.01"/>',
     walk:'<circle cx="13" cy="4" r="1.8"/><path d="M10 21l2-6-2-3 1-5 4 3 3 1M9 11l-2 4M12 15l3 6"/>',
+    ticket:'<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="2 2"/>',
     other:'<circle cx="12" cy="12" r="3"/>',
   };
   const CATEGORY_ICON = { rail:'train', air:'aircraft', sea:'vessel', rescue:'rescue', rare:'space', steam:'train', naval:'vessel' };
@@ -4488,6 +4489,64 @@
     if(live&&selectedId===trainId)loadActivityIntelligence(live,true);
   });
 
+  // Fares on this train: from a stop still ahead to a later one (next stop to
+  // the end unless chosen), with the railcard chosen in the planner.
+  let trainFare={id:null,from:'',to:'',open:false,data:null,key:''};
+  function trainFaresHtml(callingPoints){
+    const stops=[...new Set(callingPoints.filter(point=>point?.state!=='passed'&&!point?.cancelled)
+      .map(point=>providerName(point?.station||point?.location||point?.name)).filter(Boolean))];
+    if(stops.length<2)return '';
+    if(trainFare.id!==selectedId)trainFare={id:selectedId,from:stops[0],to:stops[stops.length-1],open:false,data:null,key:''};
+    if(!stops.includes(trainFare.from))trainFare.from=stops[0];
+    if(!stops.includes(trainFare.to)||stops.indexOf(trainFare.to)<=stops.indexOf(trainFare.from))trainFare.to=stops[stops.length-1];
+    const options=(list,chosen)=>list.map(name=>`<option value="${esc(name)}"${name===chosen?' selected':''}>${esc(humanTransitLabel(name))}</option>`).join('');
+    const froms=stops.slice(0,-1), tos=stops.slice(stops.indexOf(trainFare.from)+1);
+    return `<details class="train-fares"${trainFare.open?' open':''} data-train-fares><summary>${iconSvg('ticket')}<span>Fares on this train</span></summary><div class="train-fare-pick"><label><span>From</span><select class="tool-select" data-fare-from>${options(froms,trainFare.from)}</select></label><label><span>To</span><select class="tool-select" data-fare-to>${options(tos,trainFare.to)}</select></label></div><div class="train-fare-result">${trainFareResult()}</div></details>`;
+  }
+  function trainFareResult(){
+    const data=trainFare.data;
+    if(!data)return trainFare.loading?'<p class="transport-empty">Finding fares…</p>':'';
+    if(data.error)return `<p class="transport-empty">${esc(data.error)}</p>`;
+    if(!data.tickets?.length)return '<p class="transport-empty">No fare is published between these stations.</p>';
+    return journeyFares({fares:data},true);
+  }
+  async function loadTrainFare(){
+    const key=`${trainFare.from}|${trainFare.to}|${chosenRailcard()}`;
+    if(trainFare.key===key&&trainFare.data)return;
+    trainFare.key=key;trainFare.loading=true;trainFare.data=null;paintTrainFare();
+    const card=chosenRailcard();
+    try{
+      const response=await fetch(`/api/rail/fares?origin=${encodeURIComponent(trainFare.from)}&destination=${encodeURIComponent(trainFare.to)}${card?`&railcard=${encodeURIComponent(card)}`:''}`,{cache:'no-store'});
+      const payload=await response.json().catch(()=>({}));
+      if(trainFare.key!==key)return;
+      trainFare.data=response.ok?payload:{error:response.status===503?'Fares are loading. Try again in a minute.':'No fare is published between these stations.'};
+    }catch{ if(trainFare.key===key)trainFare.data={error:'Fares couldn’t be loaded just now.'}; }
+    if(trainFare.key===key){trainFare.loading=false;paintTrainFare();}
+  }
+  function paintTrainFare(){
+    const box=document.querySelector('[data-train-fares] .train-fare-result');
+    if(box)box.innerHTML=trainFareResult();
+  }
+  document.addEventListener('toggle',event=>{
+    if(!event.target.matches?.('details[data-train-fares]'))return;
+    trainFare.open=event.target.open;
+    if(event.target.open)loadTrainFare();
+  },true);
+  document.addEventListener('change',event=>{
+    const from=event.target.closest?.('[data-fare-from]'),to=event.target.closest?.('[data-fare-to]');
+    if(!from&&!to)return;
+    if(from)trainFare.from=from.value; else trainFare.to=to.value;
+    const box=event.target.closest('[data-train-fares]');
+    // The To list starts after the chosen From.
+    if(from&&box){
+      const all=[...from.options].map(o=>o.value).concat([...box.querySelector('[data-fare-to]').options].map(o=>o.value));
+      const stops=[...new Set(all)], after=stops.slice(stops.indexOf(trainFare.from)+1);
+      if(!after.includes(trainFare.to))trainFare.to=after[after.length-1]||'';
+      box.querySelector('[data-fare-to]').innerHTML=after.map(name=>`<option value="${esc(name)}"${name===trainFare.to?' selected':''}>${esc(humanTransitLabel(name))}</option>`).join('');
+    }
+    loadTrainFare();
+  });
+
   function renderRailRun(run, index) {
     const train=run?.train && typeof run.train==='object' ? run.train : {};
     const progress=run?.progress && typeof run.progress==='object' ? run.progress : {};
@@ -4542,13 +4601,14 @@
       ? `${headcode.slice(0,4)}: a Z in the headcode marks a one-off working that is not in the regular timetable. On a normal operator's route like this it is usually an extra or relief train; it can also be a charter. It is not a railtour unless it says so.`
       : subtype==='locomotive-move' ? `${headcode.slice(0,4)}: a locomotive running on its own, with no passengers or wagons, usually to or from a depot or a job.` : '';
     const leaveBox=index===0&&!run?.cancelled&&!run?.freight ? leavePlanHtml(callingPoints) : '';
+    const fareBox=index===0&&!run?.cancelled&&!run?.freight ? trainFaresHtml(callingPoints) : '';
     const specialTitle=subtype==='special-passenger'&&coolInfo(selected).score<45?'Extra train':'Why is it special?';
     const specialBox=specialText ? `<p class="delay-why special-why"><strong>${specialTitle}</strong> <span>${esc(specialText)}</span></p>` : '';
     const cancelledBanner=run?.cancelled ? `<p class="train-cancelled-banner">${iconSvg('incident')}<span>${cancelledFrom?`Cancelled from ${esc(humanTransitLabel(cancelledFrom))}`:'This train is cancelled'}</span></p>` : '';
     const operator=providerName(train.operator || run?.operator || run?.operator_code);
     const operatorTheme=trainLiveryTheme('',operator);
     const operatorStyle=operatorTheme.key!=='reference' ? ` style="--train-primary:${operatorTheme.primary};--train-secondary:${operatorTheme.secondary};--train-accent:${operatorTheme.accent};--train-ink:${operatorTheme.ink}"` : '';
-    return `<article class="transport-run-card${operatorStyle?' operator-themed':''}" data-livery-theme="${esc(operatorTheme.key)}"${operatorStyle}>${cancelledBanner}${specialBox}${whyBox}${leaveBox}${serviceLabel?`<small class="transport-service-label">${esc(serviceLabel)}</small>`:''}${facts.length?`<div class="transport-facts">${facts.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:''}${points}${unknown}</article>`;
+    return `<article class="transport-run-card${operatorStyle?' operator-themed':''}" data-livery-theme="${esc(operatorTheme.key)}"${operatorStyle}>${cancelledBanner}${specialBox}${whyBox}${leaveBox}${fareBox}${serviceLabel?`<small class="transport-service-label">${esc(serviceLabel)}</small>`:''}${facts.length?`<div class="transport-facts">${facts.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:''}${points}${unknown}</article>`;
   }
 
   function trainLiveryTheme(livery, operator) {
@@ -7216,7 +7276,7 @@
   }
 
   // Walk-up train fares for the journey's trains (one ticket, first station to last).
-  function journeyFares(option){
+  function journeyFares(option,open=false){
     const tickets=Array.isArray(option?.fares?.tickets)?option.fares.tickets:[];
     if(!tickets.length)return '';
     const money=p=>`£${(Number(p)/100).toFixed(2)}`;
@@ -7233,7 +7293,7 @@
     const rows=tickets.map(t=>`<li${t.advance?' class="is-advance"':''}><span>${esc(t.name)}${t.advance?' <small>one booked train · sells out</small>':''}${t.route?` <small>${esc(t.route)}</small>`:''}</span><span class="journey-fare-price">${price(t)}</span></li>`).join('');
     const where=[option.fares.from,option.fares.to].filter(Boolean).join(' → ');
     const adv=advance?`<small class="journey-fare-advance">Advance from ${money(pay(advance))}</small>`:'';
-    return `<details class="journey-fares"><summary><span>Train fare from <b>${money(pay(cheapest))}</b>${card?` <em>with ${esc(card)}</em>`:''}</span><small>${esc(cheapest.name)}</small>${adv}</summary><ul>${rows}</ul><p>${card?`Per person with a ${esc(card)}${card.startsWith('Child')?'':', rounded down to 5p'}. `:'One adult. '}Standard class${where?`, ${esc(where)}`:''}. Off-peak tickets are only valid at quieter times; Advance tickets are for one booked train and sell out. Railcard time limits and minimum fares can apply.</p></details>`;
+    return `<details class="journey-fares"${open?' open':''}><summary><span>Train fare from <b>${money(pay(cheapest))}</b>${card?` <em>with ${esc(card)}</em>`:''}</span><small>${esc(cheapest.name)}</small>${adv}</summary><ul>${rows}</ul><p>${card?`Per person with a ${esc(card)}${card.startsWith('Child')?'':', rounded down to 5p'}. `:'One adult. '}Standard class${where?`, ${esc(where)}`:''}. Off-peak tickets are only valid at quieter times; Advance tickets are for one booked train and sell out. Railcard time limits and minimum fares can apply.</p></details>`;
   }
 
   // "Also at 10:16 & 11:16": later departures of the same journey.
