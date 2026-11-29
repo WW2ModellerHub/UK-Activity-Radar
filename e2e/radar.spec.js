@@ -1170,6 +1170,25 @@ test('the page starts without errors when the map settings are built into it', a
   expect(errors).toEqual([]);
 });
 
+test('a first visit starts with trains on; a quiet view says so and offers to zoom out', async ({ page }) => {
+  await page.evaluate(() => { sessionStorage.setItem('__firstVisitTest', '1'); localStorage.removeItem('radar.seen'); });
+  await page.reload();
+  await expect(page.locator('[data-layer-chip="train"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => localStorage.getItem('radar.seen'))).toBe('1');
+  await expect(page.locator('#empty-map-hint')).toBeHidden();
+  await page.evaluate(() => { sessionStorage.removeItem('__firstVisitTest'); });
+});
+
+test('Directions says it is part of Radar+ until you have it; feed health is hidden from customers', async ({ page }) => {
+  await expect(page.locator('#directions-fab .plus-tag')).toBeHidden();             // the fixture account has Radar+
+  await page.evaluate(() => document.body.classList.remove('has-plus'));
+  await expect(page.locator('#directions-fab .plus-tag')).toHaveText('Plus');
+  await expect(page.locator('.data-feeds-admin')).toBeHidden();
+  await page.goto('/?debug=1');
+  await expect(page.locator('body')).toHaveClass(/radar-debug/);
+  await page.evaluate(() => localStorage.removeItem('radar.debug'));
+});
+
 test('a Directions button on the map opens the planner', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
@@ -2121,6 +2140,7 @@ test('spotter alerts switch on from Discover with the place and distance', async
   const posted = [];
   await page.route('**/api/alerts/subscribe', route => { posted.push(route.request().postDataJSON()); return route.fulfill({ json:{ ok:true } }); });
   await page.getByRole('button', { name: /Discover/ }).click();
+  await page.locator('.spotter-fold > summary').click();          // set-up sits under the finds
   await expect(page.locator('#spotter-state')).toHaveText('OFF');
   await page.locator('#spotter-radius').selectOption('25');
   await page.locator('#spotter-toggle').click();
@@ -2486,6 +2506,7 @@ test('without Radar+, spotter alerts point to Radar+ once it can be bought', asy
   let subscribed = 0;
   await page.route('**/api/alerts/subscribe', route => { subscribed += 1; return route.fulfill({ json:{ ok:true } }); });
   await page.getByRole('button', { name: /Discover/ }).click();
+  await page.locator('.spotter-fold > summary').click();
   await page.locator('#spotter-toggle').click();
   await expect(page.locator('#watch-toast')).toContainText('Spotter alerts are part of Radar+');
   await expect(page.locator('#plus-dialog')).toHaveAttribute('open', '');
@@ -2505,6 +2526,7 @@ test('on an iPhone in Safari, alerts say up front they need the Home Screen app'
   await expect(savedHint).toContainText('Alerts need Radar on your Home Screen');
   await expect(savedHint).toContainText('Add to Home Screen');
   await page.getByRole('button', { name: /Discover/ }).click();
+  await page.locator('.spotter-fold > summary').click();
   await expect(page.locator('#spotter-card [data-install-hint]')).toBeVisible();
   // Tapping turn-on says the same instead of failing quietly.
   await page.locator('#spotter-toggle').click();

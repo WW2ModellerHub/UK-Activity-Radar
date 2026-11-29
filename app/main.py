@@ -3591,7 +3591,10 @@ def search(request: Request, q: str, lat: float | None = None, lon: float | None
     payload = activity_search.search(q, lat=lat, lon=lon)
     if smart_places is not None:
         try:
-            place_matches = smart_places.search_places(q, limit=8)
+            from .search_places_tidy import tidy_places
+            place_matches = tidy_places(smart_places.search_places(q, limit=8),
+                                        near=(lat, lon) if lat is not None and lon is not None else None,
+                                        town=bus_towns_service.town if bus_towns_service is not None else None)
             existing = payload.get("matches") or []
             payload["matches"] = place_matches + existing
         except Exception:

@@ -615,6 +615,8 @@
     const trial=$('plus-trial');
     if(trial){const days=Number(billingState.trial_days)||0;trial.classList.toggle('hidden',plus||!billingState.enabled||!days);trial.textContent=days?`Free for ${days} days, then charged unless you cancel. Cancel any time.`:'';}
     $('radar-plus-portal')?.classList.toggle('hidden',!plus);
+    // Directions needs Radar+: say so on the button, before the tap.
+    document.body.classList.toggle('has-plus',plus);
     $('radar-plus-logout')?.classList.toggle('hidden',!plus);
     $('radar-plus-preview')?.classList.toggle('hidden',plus||!billingState.preview_available);
     $('radar-plus-device')?.classList.toggle('hidden',!plus||!billingState.enabled);
@@ -1504,8 +1506,33 @@
     try{ empty=enabledActivityTypes.size===0&&!selectedId&&!selectedPlaceId&&currentWorkspace==='useful'; }catch{}
     hint.classList.toggle('hidden',!empty);
   }
+  // Layers on but nothing of them in view (zoomed in on a quiet place): say
+  // so, and offer to zoom out, instead of a map that looks broken.
+  let nothingInViewTimer=null;
+  function scheduleNothingInView(delay=3500){clearTimeout(nothingInViewTimer);nothingInViewTimer=setTimeout(syncNothingInView,delay);}
+  function syncNothingInView(){
+    let box=$('nothing-in-view');
+    const kinds=[['train','trains'],['bus','buses'],['aircraft','aircraft']].filter(([t])=>enabledActivityTypes.has(t));
+    let show=false;
+    try{
+      if(kinds.length&&!selectedId&&!selectedPlaceId&&currentWorkspace==='useful'&&!document.body.classList.contains('journey-route-focus')){
+        const bounds=map.getBounds();
+        show=!activities.some(a=>kinds.some(([t])=>t===a.type)&&Number.isFinite(a.lat)&&bounds.contains([a.lat,a.lon]));
+      }
+    }catch{show=false;}
+    if(!show){box?.classList.add('hidden');return;}
+    if(!box){
+      box=document.createElement('div');box.id='nothing-in-view';box.className='nothing-in-view';box.setAttribute('role','status');
+      document.body.appendChild(box);
+      box.addEventListener('click',event=>{if(event.target.closest('[data-zoom-out]'))map.setZoom(Math.max(6,map.getZoom()-3));});
+    }
+    const names=kinds.map(([,n])=>n), list=names.length>1?`${names.slice(0,-1).join(', ')} or ${names[names.length-1]}`:names[0];
+    box.innerHTML=`<span>No ${esc(list)} in view right now</span>${map.getZoom()>6?'<button type="button" data-zoom-out>Zoom out</button>':''}`;
+    box.classList.remove('hidden');
+  }
   function updateLayerToggleUi() {
     setTimeout(syncEmptyMapHint,0);
+    scheduleNothingInView();
     // A bus route left on the map goes once buses are switched off.
     try { if(!enabledActivityTypes.has('bus')&&!(selectedId&&activityById(selectedId)?.type==='bus'))dropKeptBusRoute(); } catch (error) { console.warn('bus route clear',error); }
     updateAircraftFilterUi();
@@ -6262,6 +6289,8 @@
     if(!state||!note||!button)return;
     const spotter=commuteAlertStatus.subscribed?commuteAlertStatus.preferences?.spotter:null;
     state.textContent=spotter?'ON':'OFF';state.classList.toggle('active',Boolean(spotter));
+    // Alerts already on: the folded set-up opens so you can see it.
+    if(spotter){const fold=state.closest('details.spotter-fold');if(fold)fold.open=true;}
     button.textContent=spotter?'Turn off':'Turn on';
     button.classList.toggle('primary-button',!spotter);button.classList.toggle('mini-button',Boolean(spotter));
     if(spotter&&radius)radius.value=String(spotter.radius_miles);
@@ -6539,7 +6568,7 @@
     renderMyRadarInterests();renderSavedPlaces();renderMyRadarArea();renderYours();
     badge.textContent = followed.size;
     badge.classList.toggle('hidden', !followed.size);
-    if (!followed.size) { box.innerHTML = '<p class="my-radar-empty">Nothing saved yet. Tap Save on a train to be told if it runs late, is cancelled, changes platform or gets a confirmed formation.</p>'; return; }
+    if (!followed.size) { box.innerHTML = '<p class="my-radar-empty">Nothing saved yet. Tap Save on a train to be told if it runs late, is cancelled or changes platform.</p>'; return; }
     // Everything saved is listed. What is not on the map right now (a plane
     // out of range, a train that has finished) says so instead of vanishing.
     const rows=[...followed].map(id=>{
@@ -6964,7 +6993,7 @@
         const attr = isPlace ? `data-place="${esc(row.id)}"` : `data-activity="${esc(row.id)}"`;
         const icon = isPlace ? (placeIcons[row.place_type] || iconSvg('pin')) : (icons[row.type] || '•');
         const result = `<button type="button" class="search-result" ${attr}><span class="search-result-icon">${icon}</span><span><strong>${esc(row.name)}</strong><span>${esc([row.distance_km != null ? `${row.distance_km} km away` : null,row.subtitle || row.source || (isPlace?'Place':'Live activity')].filter(Boolean).join(' • '))}</span></span></button>`;
-        return isPlace ? searchRowWithDirections(result,row.name,row.lat,row.lon) : result;
+        return isPlace&&row.place_type!=='bus_stop' ? searchRowWithDirections(result,row.name,row.lat,row.lon) : result;
       });
       // The place itself first: "Market Bosworth" → the town, then anything live there.
       if (payload.location) {
@@ -7550,6 +7579,7 @@
   });
   let mapSettledTimer=null;
   map.on('zoomstart',()=>map.getContainer().classList.add('map-zooming-fast'));
+  map.on('moveend zoomend', () => { $('nothing-in-view')?.classList.add('hidden'); scheduleNothingInView(); });
   map.on('moveend zoomend', () => {
     map.getContainer().classList.remove('map-zooming-fast');
     clearTimeout(mapSettledTimer);
@@ -7960,9 +7990,9 @@
         const beyondFree=alertsLimited()&&savedTrainIds().indexOf(selectedId)>0;
         if(beyondFree)trackProduct('plus_limit_reached','saved-train-alerts');
         showToast(beyondFree?'Saved. On the free plan, phone alerts cover your first saved train. Radar+ covers them all.'
-          : enabled?'Saved. Your phone will tell you if this train is late, cancelled, changes platform or gets a confirmed formation.'
+          : enabled?'Saved. Your phone will tell you if this train is late, cancelled or changes platform.'
           : unsupported&&commuteAlertStatus.configured?`Saved. ${unsupported}`
-          : 'Saved. You will be told here if this train is late, cancelled, changes platform or gets a confirmed formation.');
+          : 'Saved. You will be told here if this train is late, cancelled or changes platform.');
       }
       syncSavedTrainsToPush();
       renderCommuteAlertStatus();
@@ -8221,6 +8251,26 @@
       const airport=rows.find(a=>a.iata===code);
       if(airport)setTimeout(()=>openAirport(airport),300);
     }).catch(()=>{});
+  })();
+  // Feed health is for the team: /?debug=1 shows it on this device from then on.
+  (()=>{
+    try{
+      const q=new URLSearchParams(location.search);
+      if(q.has('debug'))localStorage.setItem('radar.debug',q.get('debug')==='0'?'0':'1');
+      if(localStorage.getItem('radar.debug')==='1')document.body.classList.add('radar-debug');
+    }catch{}
+  })();
+  // A first visit starts with something moving: Trains on, unless a link
+  // opened the map somewhere particular. Later visits start as left.
+  (()=>{
+    let seen=true;
+    try{seen=localStorage.getItem('radar.seen')==='1';localStorage.setItem('radar.seen','1');}catch{}
+    if(seen)return;
+    setTimeout(()=>{
+      if(mapPlacedByLink||enabledActivityTypes.size||selectedId||selectedPlaceId)return;
+      document.querySelector('[data-layer-chip="train"]')?.click();
+      trackProduct('first_visit_trains','map');
+    },400);
   })();
   // /?from=Hinckley&to=Coventry&mode=transit (from a journey page): the planner,
   // filled in and run.
