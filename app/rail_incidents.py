@@ -17,6 +17,37 @@ from typing import Callable
 from .station_knowledge import plain
 
 _PARAGRAPH = re.compile(r"<p[^>]*>(.*?)</p>", re.I | re.S)
+_HEADING = re.compile(r"<h[1-6][^>]*>(.*?)</h[1-6]>", re.I | re.S)
+
+
+def sections(description: str | None) -> list[tuple[str, list[str]]]:
+    """[(heading, [paragraphs])] of an incident's description; the first heading is ''."""
+    text = str(description or "")
+    out: list[tuple[str, list[str]]] = []
+    marks = [(m.start(), m.end(), plain(m.group(1)) or "") for m in _HEADING.finditer(text)]
+    starts = [(0, 0, "")] + marks
+    for n, (_, end, heading) in enumerate(starts):
+        stop = starts[n + 1][0] if n + 1 < len(starts) else len(text)
+        paragraphs = [p for p in (plain(p) for p in _PARAGRAPH.findall(text[end:stop])) if p]
+        if paragraphs:
+            out.append((heading.rstrip(":").strip(), paragraphs))
+    return out
+
+
+def ticket_advice(description: str | None) -> str | None:
+    """What your ticket lets you do: other trains, refunds, compensation (from the incident's own sections)."""
+    picked: list[str] = []
+    for heading, paragraphs in sections(description):
+        key = heading.casefold()
+        if any(word in key for word in ("ticket", "refund", "compensation", "delay repay")):
+            for paragraph in paragraphs:
+                if re.search(r"\b(contact your train company|speak to a member of)", paragraph, re.I):
+                    continue                                  # general signposting, not what the ticket allows
+                picked.append(paragraph)
+                if len(picked) >= 3:
+                    break
+    text = " ".join(picked)
+    return (text[:800].rsplit(" ", 1)[0] + "…") if len(text) > 800 else (text or None)
 
 
 def slug(url: str | None) -> str:
@@ -39,10 +70,16 @@ def describe(record: dict | None) -> dict | None:
         return None
     if str(record.get("status") or "Active").casefold() not in {"active", ""}:
         return None
-    paragraphs = [plain(p) for p in _PARAGRAPH.findall(str(record.get("description") or ""))]
-    paragraphs = [p for p in paragraphs if p]
-    cause = paragraphs[0] if paragraphs else None
-    routes = "; ".join(p for p in (plain(r.get("routeDetails")) for r in record.get("affectedRoutes") or [] if isinstance(r, dict)) if p)
+    parts = sections(record.get("description"))
+    cause = parts[0][1][0] if parts and not parts[0][0] else None
+    # One line per route; an incident for several companies has a line for each ("CrossCountry between ...").
+    route_lines = []
+    for row in record.get("affectedRoutes") or []:
+        if isinstance(row, dict):
+            html_text = str(row.get("routeDetails") or "")
+            found = [p for p in (plain(p) for p in _PARAGRAPH.findall(html_text)) if p] or [p for p in [plain(html_text)] if p]
+            route_lines.extend(found)
+    routes = "; ".join(route_lines)
     link = next((l.get("uri") for l in record.get("disruptionLinks") or []
                  if isinstance(l, dict) and str(l.get("uri") or "").startswith("https://")), None)
     return {
@@ -50,11 +87,13 @@ def describe(record: dict | None) -> dict | None:
         "summary": plain(record.get("summary")),
         "cause": cause if cause and cause.casefold() != str(plain(record.get("summary")) or "").casefold() else None,
         "routes": routes or None,
+        "route_lines": route_lines,
         "operators": [str(o.get("tocName")) for o in record.get("affectedOperators") or [] if isinstance(o, dict) and o.get("tocName")],
         "planned": bool(record.get("isPlanned")),
         "starts": record.get("startDateTime"),
         "ends": record.get("endDateTime"),
         "link": link,
+        "ticket": ticket_advice(record.get("description")),
     }
 
 
@@ -71,6 +110,18 @@ def mentions(routes: str | None, names: list[str]) -> bool:
     """Does a route description name one of these stations ("Birmingham New Street")?"""
     text = str(routes or "").casefold()
     return any(name and re.search(r"\b" + re.escape(name.casefold()) + r"\b", text) for name in names)
+
+
+def routes_for(incident: dict, operator: str | None) -> str | None:
+    """The incident's routes for one company: lines naming another company are left out."""
+    from .journey_live import _named_operator, _names_company
+    lines = incident.get("route_lines") or ([incident["routes"]] if incident.get("routes") else [])
+    kept = []
+    for line in lines:
+        if operator and _named_operator(line) and not _names_company(line, operator):
+            continue
+        kept.append(line)
+    return "; ".join(kept) or None
 
 
 class IncidentIndex:
