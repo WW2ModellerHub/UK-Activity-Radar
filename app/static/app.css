@@ -1680,7 +1680,7 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .bus-board-row:last-of-type { border-bottom: 0; }
 
 /* Public transport: which kinds to use. */
-.journey-uses { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; }
+.journey-uses { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; flex-wrap: wrap; }
 .journey-uses.hidden { display: none; }
 .journey-uses > span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-right: 4px; }
 .journey-use { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface, #fff); font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
@@ -1736,3 +1736,14 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .journey-fares li { display: flex; justify-content: space-between; gap: 10px; }
 .journey-fares li small { color: var(--muted); }
 .journey-fares p { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+
+.journey-railcard { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.journey-railcard > span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.journey-railcard select { width: auto !important; min-width: 0; max-width: 46vw; }
+.journey-fares summary em { font-style: normal; color: var(--muted); font-size: 12px; }
+.journey-fare-advance { flex-basis: 100%; color: var(--accent) !important; font-weight: 600; }
+.journey-fares summary { flex-wrap: wrap; }
+.journey-fare-price { display: grid; justify-items: end; text-align: right; }
+.journey-fare-price s { color: var(--muted); font-size: 12px; }
+.journey-fare-price small { color: var(--muted); font-size: 11px; }
+.journey-fares li.is-advance { border-top: 1px dashed var(--line); padding-top: 4px; }

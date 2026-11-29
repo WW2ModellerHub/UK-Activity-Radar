@@ -37,7 +37,19 @@ TICKETS = {
     "CBA": ("Super Off-Peak Day Return", 10),
     "SSR": ("Super Off-Peak Return", 11), "OPR": ("Super Off-Peak Return", 11),
 }
-SCHEMA_VERSION = "1"
+ADVANCE = ("Advance Single", 20)        # one booked train; the cheapest standard Advance
+SCHEMA_VERSION = "2"
+
+# Railcards offered, and the child fare. Discounts come from the data: each
+# railcard's status (RLC), the discount for a ticket's category (DIS) and any
+# minimum fare (RCM).
+RAILCARDS = {
+    "YNG": "16-25 Railcard", "TST": "26-30 Railcard", "SRN": "Senior Railcard",
+    "2TR": "Two Together Railcard", "FAM": "Family & Friends Railcard", "DIS": "Disabled Persons Railcard",
+    "VET": "Veterans Railcard", "HMF": "HM Forces Railcard", "NEW": "Network Railcard",
+    "CHILD": "Child (5 to 15)",
+}
+CHILD_STATUS = "001"
 
 
 def _day(text: str) -> str:
@@ -71,8 +83,37 @@ def build(zip_path: Path, db_path: Path) -> int:
         CREATE TABLE flows(id INTEGER PRIMARY KEY, origin TEXT, dest TEXT, route TEXT, reversible INTEGER, starts TEXT, ends TEXT);
         CREATE TABLE fares(flow INTEGER, ticket TEXT, pence INTEGER, restriction TEXT);
     """)
+    con.executescript("""
+        CREATE TABLE tickets(code TEXT PRIMARY KEY, name TEXT, ord INTEGER, category TEXT);
+        CREATE TABLE railcards(code TEXT, status TEXT, starts TEXT, ends TEXT);
+        CREATE TABLE discounts(status TEXT, category TEXT, allowed INTEGER, tenths INTEGER, ends TEXT);
+        CREATE TABLE minimums(railcard TEXT, ticket TEXT, starts TEXT, ends TEXT, pence INTEGER);
+    """)
     kept = 0
     with zipfile.ZipFile(zip_path) as archive:
+        # Ticket types: the walk-up ones shown, and every standard-class Advance single.
+        wanted: dict[str, tuple] = {}
+        for line in _lines(archive, "TTY.TXT"):
+            if len(line) < 46 or line[0] != "R":
+                continue
+            code, description = line[1:4], line[28:43].strip()
+            category = line.rstrip()[-2:]
+            if code in TICKETS:
+                wanted[code] = (*TICKETS[code], category)
+            elif description == "ADVANCE" and line[43:44] == "2" and line[44:45] == "S" and _day(line[4:12]) >= datetime.now().strftime("%Y%m%d"):
+                wanted[code] = (*ADVANCE, category)
+        con.executemany("INSERT OR REPLACE INTO tickets VALUES(?,?,?,?)", ((c, n, o, cat) for c, (n, o, cat) in wanted.items()))
+        for line in _lines(archive, "RLC.TXT"):
+            # ... PHYSICAL_CARD(1) CAPRI_TYPE(3) ADULT_STATUS(3) CHILD_STATUS(3) AA_STATUS(3), at the end.
+            if len(line) >= 121 and line[:3] in RAILCARDS:
+                con.execute("INSERT INTO railcards VALUES(?,?,?,?)", (line[:3], line[118:121], _day(line[11:19]), _day(line[3:11])))
+        for line in _lines(archive, "DIS.TXT"):
+            if line[:1] == "D" and len(line) >= 18:
+                con.execute("INSERT INTO discounts VALUES(?,?,?,?,?)",
+                            (line[1:4], line[12:14], int(line[14:15] != "X"), int(line[15:18] or 0), _day(line[4:12])))
+        for line in _lines(archive, "RCM.TXT"):
+            if len(line) >= 30 and line[:3] in RAILCARDS:
+                con.execute("INSERT INTO minimums VALUES(?,?,?,?,?)", (line[:3], line[3:6], _day(line[14:22]), _day(line[6:14]), int(line[22:30])))
         rows = []
         for line in _lines(archive, "LOC.TXT"):
             if line[:2] == "RL" and len(line) >= 72:
@@ -96,7 +137,7 @@ def build(zip_path: Path, db_path: Path) -> int:
                 if line[15:18] == "000" and line[18:19] == "A":
                     batch_flows.append((int(line[42:49]), line[2:6], line[6:10], line[10:15], int(line[19:20] == "R"),
                                         _day(line[28:36]), _day(line[20:28])))
-            elif kind == "T" and line[9:12] in TICKETS:
+            elif kind == "T" and line[9:12] in wanted:
                 batch_fares.append((int(line[2:9]), line[9:12], int(line[12:20]), line[20:22].strip()))
             if len(batch_flows) >= 50000:
                 con.executemany("INSERT OR IGNORE INTO flows VALUES(?,?,?,?,?,?,?)", batch_flows)
@@ -118,6 +159,7 @@ def build(zip_path: Path, db_path: Path) -> int:
         CREATE INDEX locations_crs ON locations(crs);
         CREATE INDEX members_crs ON members(crs);
         CREATE INDEX clusters_nlc ON clusters(nlc);
+        CREATE INDEX minimums_rt ON minimums(railcard, ticket);
     """)
     kept = con.execute("SELECT COUNT(*) FROM fares").fetchone()[0]
     con.execute("INSERT INTO meta VALUES('schema', ?)", (SCHEMA_VERSION,))
@@ -127,6 +169,18 @@ def build(zip_path: Path, db_path: Path) -> int:
     con.close()
     tmp.replace(db_path)
     return kept
+
+
+_WORDS = {"VIA", "AND", "NOT", "ANY", "ONLY", "OR", "THE", "OF", "TO", "ON"}
+
+
+def route_title(name: str) -> str:
+    """'XC ONLY' -> 'XC Only', 'LNR & WMR ONLY' -> 'LNR & WMR Only', 'NOT VIA BIRMINGHAM' -> 'Not Via Birmingham'."""
+    def word(w: str) -> str:
+        if "&" in w or (len(w) <= 3 and w.isalpha() and w not in _WORDS):
+            return w                           # operator codes: XC, LNR, GWR
+        return w.capitalize()
+    return " ".join(word(w) for w in name.split())
 
 
 class RailFares:
@@ -186,8 +240,25 @@ class RailFares:
                 f"SELECT cluster FROM clusters WHERE nlc IN ({marks}) AND starts<=? AND ends>=?", (*codes, today, today)))
         return codes
 
-    def between(self, from_crs: str, to_crs: str, on: date | None = None) -> list[dict]:
-        """[{"ticket", "name", "pence", "route"}] cheapest per ticket, in a sensible order; [] if unknown."""
+    @staticmethod
+    def _status(con: sqlite3.Connection, railcard: str | None, today: str) -> str | None:
+        if not railcard:
+            return None
+        if railcard == "CHILD":
+            return CHILD_STATUS
+        row = con.execute("SELECT status FROM railcards WHERE code=? AND starts<=? AND ends>=? AND status GLOB '[0-9][0-9][0-9]'",
+                          (railcard, today, today)).fetchone()
+        return row[0] if row else None
+
+    def between(self, from_crs: str, to_crs: str, on: date | None = None, railcard: str | None = None) -> list[dict]:
+        """[{"name", "pence", "route", "advance"?, "railcard_pence"?, "railcard_minimum"?}] cheapest per ticket; [] if unknown.
+
+        With a railcard (or "CHILD"), each ticket also carries its price with
+        it: the data's discount for that ticket, rounded down to 5p, and the
+        railcard's minimum fare for the ticket when that is higher (it applies
+        at some times only). A ticket the railcard does not discount keeps no
+        railcard price.
+        """
         if not self.ready():
             self.ensure()                      # first use after a start-up that skipped it
             return []
@@ -200,22 +271,49 @@ class RailFares:
                 return []
             o, d = ",".join("?" for _ in origins), ",".join("?" for _ in dests)
             rows = con.execute(f"""
-                SELECT fa.ticket, fa.pence, f.route FROM flows f JOIN fares fa ON fa.flow=f.id
+                SELECT fa.ticket, fa.pence, f.route, t.name, t.ord, t.category FROM flows f
+                JOIN fares fa ON fa.flow=f.id JOIN tickets t ON t.code=fa.ticket
                 WHERE f.starts<=? AND f.ends>=? AND (
                       (f.origin IN ({o}) AND f.dest IN ({d}))
                    OR (f.reversible=1 AND f.origin IN ({d}) AND f.dest IN ({o})))""",
                 (today, today, *origins, *dests, *dests, *origins)).fetchall()
             names = dict(con.execute("SELECT code, name FROM routes"))
-        best: dict[str, tuple] = {}
-        for ticket, pence, route in rows:
-            name, order = TICKETS[ticket]
+            status = self._status(con, railcard, today)
+            discounts = {cat: (allowed, tenths) for cat, allowed, tenths in con.execute(
+                "SELECT category, allowed, tenths FROM discounts WHERE status=? AND ends>=?", (status, today))} if status else {}
+            minimums = {ticket: pence for ticket, pence in con.execute(
+                "SELECT ticket, pence FROM minimums WHERE railcard=? AND starts<=? AND ends>=?", (railcard, today, today))} if status else {}
+
+        def with_card(ticket: str, category: str, pence: int) -> tuple[int | None, int | None]:
+            if not status:
+                return None, None
+            allowed, tenths = discounts.get(category, (0, 0))
+            if not allowed:
+                return None, None
+            price = pence * (1000 - tenths) // 1000 // 5 * 5        # discounted, rounded down to 5p
+            # A railcard minimum fare only applies at some times (a 16-25 card
+            # before 10am on weekdays), so it is shown beside the price, not in it.
+            minimum = minimums.get(ticket)
+            return price, (minimum if minimum and price < minimum else None)
+
+        best: dict[str, dict] = {}
+        for ticket, pence, route, name, order, category in rows:
             if pence <= 0:
                 continue
-            if name not in best or pence < best[name][1]:
-                best[name] = (order, pence, route)
+            card, minimum = with_card(ticket, category, pence)
+            row = {"name": name, "pence": pence, "route": route, "order": order}
+            if card is not None:
+                row["railcard_pence"] = card
+                if minimum:
+                    row["railcard_minimum"] = minimum
+            if name not in best or pence < best[name]["pence"]:
+                best[name] = row
         out = []
-        for name, (order, pence, route) in sorted(best.items(), key=lambda item: item[1][0]):
-            route_name = (names.get(route) or "").strip()
-            out.append({"name": name, "pence": pence,
-                        "route": None if route_name in {"", ".", "ANY PERMITTED"} else route_name.title()})
+        for row in sorted(best.values(), key=lambda r: r["order"]):
+            route_name = (names.get(row.pop("route")) or "").strip()
+            order = row.pop("order")
+            row["route"] = None if route_name in {"", ".", "ANY PERMITTED"} else route_title(route_name)
+            if order == ADVANCE[1]:
+                row["advance"] = True
+            out.append({k: row[k] for k in ("name", "pence", "route", "advance", "railcard_pence", "railcard_minimum") if k in row})
         return out
