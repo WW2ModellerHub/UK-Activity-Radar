@@ -129,6 +129,7 @@ def test_planner_index_replaces_the_old_stop_index_and_compacts(tmp_path):
             CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
             CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
             CREATE INDEX idx_stop_times_stop ON stop_times(stop_id);
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
         """)
         con.executemany("INSERT INTO stop_times VALUES(?,?,?,?,?)",
                         [(f"s{i % 500}", f"t{i}", "10:00:00", "10:00:00", 1) for i in range(20000)])
@@ -199,3 +200,7 @@ def test_a_downloaded_timetable_stores_shapes_packed_in_sequence_order(tmp_path)
         points = con.execute("SELECT points FROM shape_lines WHERE shape_id='s1'").fetchone()[0]
     assert "shapes" not in tables
     assert _unpack_shape(points) == [[52.1, -1.7], [52.2, -1.8], [52.3, -1.9]]
+    with sqlite3.connect(service._db("west_midlands")) as con:
+        calls = con.execute("SELECT at, arr, seq FROM plan_calls ORDER BY seq").fetchall()
+    assert calls == [(600, 600, 1), (610, 610, 2)]              # 10:00 and 10:10 as minutes after midnight
+    assert service.index_status()["west_midlands"] is True

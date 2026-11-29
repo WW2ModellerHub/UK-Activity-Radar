@@ -300,6 +300,58 @@ def _write_shapes(con: sqlite3.Connection, rows: Iterable[tuple[str, int, float,
     return count
 
 
+# The journey planner's own copy of the stop times: integers (minutes after
+# midnight, numbered stops and trips), grouped by a ~2 km map square and then
+# by time. A search reads each square's window as one run of neighbouring
+# rows, instead of one look-up per bus stop (11,000 of them between Hinckley
+# and Birmingham), which on the server's disk took 10 s and more.
+PLAN_CELL_LAT = 0.02
+PLAN_CELL_LON = 0.03
+
+
+def plan_cell(lat: float, lon: float) -> int:
+    return int((lat - 49) / PLAN_CELL_LAT) * 1000 + int((lon + 9) / PLAN_CELL_LON)
+
+
+def plan_cells(south: float, north: float, west: float, east: float) -> list[int]:
+    rows = range(int((south - 49) / PLAN_CELL_LAT), int((north - 49) / PLAN_CELL_LAT) + 1)
+    cols = range(int((west + 9) / PLAN_CELL_LON), int((east + 9) / PLAN_CELL_LON) + 1)
+    return [r * 1000 + c for r in rows for c in cols]
+
+
+def _gtfs_sql_minutes(column: str) -> str:
+    return (f"CAST(substr({column},1,instr({column},':')-1) AS INTEGER)*60"
+            f" + CAST(substr({column},instr({column},':')+1,2) AS INTEGER)")
+
+
+def build_plan_tables(con: sqlite3.Connection) -> None:
+    """Write the planner's tables (plan_stop_ids, plan_trip_ids, plan_calls) from stops, trips and stop_times."""
+    con.executescript(f"""
+        DROP TABLE IF EXISTS plan_calls;
+        DROP TABLE IF EXISTS plan_stop_ids;
+        DROP TABLE IF EXISTS plan_trip_ids;
+        CREATE TABLE plan_stop_ids(stop INTEGER PRIMARY KEY, stop_id TEXT UNIQUE, cell INTEGER);
+        INSERT INTO plan_stop_ids(stop_id, cell)
+            SELECT stop_id, CAST((lat-49)/{PLAN_CELL_LAT} AS INTEGER)*1000 + CAST((lon+9)/{PLAN_CELL_LON} AS INTEGER)
+            FROM stops WHERE lat IS NOT NULL AND lon IS NOT NULL;
+        CREATE TABLE plan_trip_ids(trip INTEGER PRIMARY KEY, trip_id TEXT UNIQUE, service_id TEXT, route_id TEXT, headsign TEXT);
+        INSERT INTO plan_trip_ids(trip_id, service_id, route_id, headsign) SELECT trip_id, service_id, route_id, headsign FROM trips;
+        CREATE INDEX plan_trip_service ON plan_trip_ids(service_id, trip);
+        CREATE TABLE plan_calls(cell INTEGER, at INTEGER, trip INTEGER, seq INTEGER, stop INTEGER, arr INTEGER,
+                                PRIMARY KEY(cell, at, trip, seq)) WITHOUT ROWID;
+        INSERT OR IGNORE INTO plan_calls
+            SELECT cell, at, trip, seq, stop, COALESCE(arr, at) FROM (
+                SELECT s.cell AS cell,
+                       CASE WHEN st.departure_time > '' THEN {_gtfs_sql_minutes('st.departure_time')}
+                            WHEN st.arrival_time > '' THEN {_gtfs_sql_minutes('st.arrival_time')} END AS at,
+                       CASE WHEN st.arrival_time > '' THEN {_gtfs_sql_minutes('st.arrival_time')} END AS arr,
+                       t.trip AS trip, st.stop_sequence AS seq, s.stop AS stop
+                FROM stop_times st JOIN plan_stop_ids s ON s.stop_id=st.stop_id JOIN plan_trip_ids t ON t.trip_id=st.trip_id)
+            WHERE at IS NOT NULL ORDER BY cell, at, trip, seq;
+    """)
+    con.commit()
+
+
 def _thin_shape(points: list[list[float]], limit: int = 1200) -> list[list[float]]:
     """Bound GTFS shape payloads while retaining endpoints and road bends."""
     if len(points) <= limit:
@@ -362,8 +414,8 @@ class BusTimetableService:
                 continue
             try:
                 with sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=2) as con:
-                    out[database.stem] = bool(con.execute(
-                        "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_stop_times_window'").fetchone())
+                    names = {row[0] for row in con.execute("SELECT name FROM sqlite_master")}
+                    out[database.stem] = "idx_stop_times_window" in names and "plan_calls" in names
             except sqlite3.Error:
                 out[database.stem] = False
             if out[database.stem] is False:
@@ -409,6 +461,9 @@ class BusTimetableService:
                     con.commit()
                     raise
                 con.commit()
+                if not con.execute("SELECT 1 FROM sqlite_master WHERE name='plan_calls'").fetchone():
+                    self._progress[region] = f"Building {region.replace('_', ' ')} journey planner table…"
+                    build_plan_tables(con)
                 if compact:
                     # Give the dropped indexes' space back to the disk. VACUUM
                     # builds its copy in the temp directory (not the data
@@ -652,6 +707,7 @@ class BusTimetableService:
                 CREATE INDEX idx_routes_short_name ON routes(short_name);
                 CREATE INDEX idx_calendar_dates ON calendar_dates(date,service_id);
             """)
+            build_plan_tables(con)
             con.execute("INSERT OR REPLACE INTO meta VALUES('built_at',?)",(datetime.now(tz=london_tz()).isoformat(),))
             con.commit()
         finally:

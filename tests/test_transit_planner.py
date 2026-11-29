@@ -217,3 +217,28 @@ def test_longer_journeys_read_enough_hours_of_buses():
     assert bus_window_hours(10) == WINDOW_HOURS
     assert bus_window_hours(37) >= 3.9         # Hinckley to Birmingham: over three hours by bus
     assert bus_window_hours(60) <= WINDOW_HOURS
+
+
+def test_the_planner_table_gives_the_same_journeys_as_the_stop_times(tmp_path):
+    # The planner reads its own table (map square, then time) when a region
+    # has one: the same buses, found with far fewer reads from disk.
+    from app.bus_timetable import build_plan_tables
+    service = _buses(tmp_path)
+    before = TransitPlanner(None, service).plan((52.5402, -1.3752), (52.5772, -1.3062), WHEN, modes=frozenset({"bus"}))
+    with sqlite3.connect(service._db("east_midlands")) as con:
+        build_plan_tables(con)
+        assert con.execute("SELECT COUNT(*) FROM plan_calls").fetchone()[0] == 6
+    from app import transit_planner
+    transit_planner._NETWORKS.clear()
+    after = TransitPlanner(None, service).plan((52.5402, -1.3752), (52.5772, -1.3062), WHEN, modes=frozenset({"bus"}))
+    legs = lambda result: [(leg["route"], leg["from"], leg["to"], leg.get("departs"), leg.get("arrives"))
+                           for leg in result["journeys"][0]["legs"] if leg["mode"] == "bus"]
+    assert legs(after) == legs(before) and len(legs(after)) == 2
+
+
+def test_map_squares_cover_the_whole_area():
+    from app.bus_timetable import plan_cell, plan_cells
+    cells = set(plan_cells(52.39, 52.63, -2.04, -1.23))
+    for lat in (52.39, 52.5, 52.629):
+        for lon in (-2.04, -1.6, -1.231):
+            assert plan_cell(lat, lon) in cells
