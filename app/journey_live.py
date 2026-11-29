@@ -187,19 +187,39 @@ def _same_operator(a: str | None, b: str | None) -> bool:
     return bool(a and b) and norm(a) == norm(b)
 
 
-def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list[dict]], limit: int = 6) -> None:
-    """National Rail train-service notices for the stations each train leg uses.
+def _incident_note(incident: dict) -> dict:
+    note = {"text": incident["summary"][:220], "kind": "rail", "incident": incident.get("id")}
+    for key, field in (("why", "cause"), ("where", "routes")):
+        if incident.get(field):
+            note[key] = incident[field][:400]
+    if incident.get("link"):
+        note["link"] = incident["link"]
+    if incident.get("planned"):
+        note["planned"] = True
+    return note
 
-    A notice naming a train company goes only on that company's trains, and
-    each notice is shown once per journey, on the first leg it concerns.
+
+def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list[dict]], limit: int = 6,
+                     incidents=None, max_incidents: int = 10) -> None:
+    """National Rail notices for each train leg: what is wrong, why and where.
+
+    Station notices for the stations a leg uses, and the train company's own
+    incidents whose routes name a station on the leg, when they are in force
+    at that time. A notice naming another company is left off; each is shown
+    once per journey. With National Rail's incident records (`incidents`, an
+    IncidentIndex), a notice says why ("a shortage of train crew") and where.
     """
+    from .rail_incidents import active_at, mentions
     wanted: list[str] = []
+    operators: list[str] = []
     for journey in journeys:
         for leg in journey.get("legs") or []:
             if leg.get("mode", "train") == "train":
                 for crs in (leg.get("from_crs"), leg.get("to_crs")):
                     if crs and crs not in wanted and len(wanted) < limit:
                         wanted.append(crs)
+                if leg.get("operator") and leg["operator"] not in operators:
+                    operators.append(leg["operator"])
 
     def ask(crs: str) -> list[dict]:
         try:
@@ -207,15 +227,23 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
         except Exception:
             return []
 
+    ids: list[str] = []
+    if incidents is not None:
+        for operator in operators:
+            ids.extend(i for i in incidents.for_operator(_canonical_operator(operator)) if i not in ids)
+        ids = ids[:max_incidents]
     asked: dict[str, list[dict]] = {}
-    if wanted:
-        with ThreadPoolExecutor(max_workers=len(wanted)) as pool:     # one slow station must not hold up the rest
+    jobs = len(wanted) + len(ids)
+    if jobs:
+        with ThreadPoolExecutor(max_workers=min(12, jobs)) as pool:     # one slow call must not hold up the rest
             asked = dict(zip(wanted, pool.map(ask, wanted)))
+            list(pool.map(incidents.get, ids)) if ids else None
     for journey in journeys:
         shown: set[str] = set()
         for leg in journey.get("legs") or []:
             if leg.get("mode", "train") != "train":
                 continue
+            when = _parse(leg.get("departs"))
             notes = [{"text": "This train is cancelled.", "kind": "rail", "cancellation": True}] if leg.get("cancelled") else []
             for crs in (leg.get("from_crs"), leg.get("to_crs")):
                 for row in asked.get(crs) or []:
@@ -223,16 +251,42 @@ def add_rail_notices(journeys: list[dict], station_notices: Callable[[str], list
                     about = _named_operator(text)
                     if about and leg.get("operator") and not _same_operator(about, leg.get("operator")):
                         continue                                   # another company's problem
-                    note = _notice(text, "rail")
-                    if note is None or note["text"] in shown:
+                    incident = incidents.for_link(row.get("link")) if incidents is not None and row.get("link") else None
+                    note = _incident_note(incident) if incident else _notice(text, "rail")
+                    key = (note or {}).get("incident") or (note or {}).get("text")
+                    if note is None or key in shown:
                         continue
-                    if row.get("link"):
+                    if row.get("link") and not note.get("link"):
                         note["link"] = row["link"]
+                    shown.add(key)
                     shown.add(note["text"])
                     notes.append(note)
+            # The company's own incidents on this part of the line, in force then.
+            if incidents is not None and leg.get("operator"):
+                names = [leg.get(k) for k in ("from", "to", "origin", "destination", "towards") if leg.get(k)]
+                for ident in incidents.for_operator(_canonical_operator(leg["operator"])):
+                    if ident not in ids:
+                        continue
+                    incident = incidents.get(ident)
+                    if not incident or ident in shown or not active_at(incident, when) or not mentions(incident.get("routes"), names):
+                        continue
+                    shown.add(ident)
+                    notes.append(_incident_note(incident))
             if notes:
                 leg["alerts"] = notes[:3]
     _mark(journeys)
+
+
+def _parse(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _canonical_operator(name: str | None) -> str:
+    from .line_status import PASSENGER_OPERATORS
+    return PASSENGER_OPERATORS.get(str(name or "").strip().casefold(), str(name or "").strip())
 
 
 def _mark(journeys: list[dict]) -> None:

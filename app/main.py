@@ -3151,7 +3151,15 @@ def _journey_now(result: dict) -> dict:
         add_bus_notices(journeys, state.all_events())
         from .station_knowledge import disruption_items
         rail_on = bool(rdm.status().get("disruptions"))
-        add_rail_notices(journeys, lambda crs: disruption_items(rdm.station_disruptions(crs)) if rail_on else [])
+        incidents = None
+        if rail_on:
+            from .rail_incidents import IncidentIndex
+            try:
+                incidents = IncidentIndex(rdm.service_indicators(), rdm.incident)
+            except Exception:
+                incidents = None
+        add_rail_notices(journeys, lambda crs: disruption_items(rdm.station_disruptions(crs)) if rail_on else [],
+                         incidents=incidents)
     except Exception:                 # what is happening now must never lose the journeys
         pass
     strip_private(journeys)
