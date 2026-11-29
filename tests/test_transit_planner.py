@@ -162,3 +162,19 @@ def test_a_last_stop_with_only_an_arrival_time_is_still_reached(tmp_path):
         con.execute("UPDATE stop_times SET departure_time='' WHERE trip_id='t8' AND stop_id='E'")
     result = TransitPlanner(None, buses).plan((52.5402, -1.3752), (52.5772, -1.3062), WHEN, modes=frozenset({"bus"}))
     assert result["journeys"][0]["arrives"].endswith("10:40:00+00:00")
+
+
+def test_bus_reads_start_from_the_areas_stops_not_every_stop_time(tmp_path):
+    """The query plan must walk the (stop, departure) index, never scan stop_times."""
+    import re
+    from app import transit_planner
+    source = open(transit_planner.__file__, encoding="utf-8").read()
+    query = re.search(r'rows = con\.execute\(\s*"""(.*?)"""', source, re.S).group(1)
+    buses = _buses(tmp_path)
+    with sqlite3.connect(buses._db("east_midlands")) as con:
+        con.execute("CREATE INDEX idx_stop_times_stop_dep ON stop_times(stop_id, departure_time)")
+        con.execute("CREATE TEMP TABLE plan_stops(stop_id TEXT PRIMARY KEY)")
+        con.execute("CREATE TEMP TABLE plan_services(service_id TEXT PRIMARY KEY)")
+        plan = [row[3] for row in con.execute("EXPLAIN QUERY PLAN " + query, ("09:00:00", "12:00:00") * 2)]
+    assert not any(step.startswith("SCAN st") for step in plan), plan
+    assert any("idx_stop_times_stop_dep" in step for step in plan), plan
