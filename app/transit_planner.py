@@ -22,18 +22,22 @@ import time
 from datetime import date, datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
-from .bus_timetable import REGION_URLS, _service_ids, region_for
+from .bus_timetable import REGION_URLS, _service_ids, region_for, regions_near
 from .rail_planner import CHANGE_MINUTES as RAIL_CHANGE_MINUTES
 from .timeutils import london_tz
 
 WALK_KM_PER_MINUTE = 0.075     # 4.5 km/h
-WALK_TO_STOP_KM = 1.0          # walking to a first or from a last stop
+WALK_TO_STOP_KM = 1.8          # walking to a first or from a last stop (a town's buses may stop short of its centre)
 STOP_TRANSFER_KM = 0.3         # walking between two bus stops to change
 STATION_TRANSFER_KM = 0.5      # bus stop to railway station
 BUS_CHANGE_MINUTES = 1
 WINDOW_HOURS = 5               # buses read for this long after leaving
 CORRIDOR_KM = 60               # bus-only journeys up to about this far
 END_AREA_KM = 8                # around each end, to reach the railway
+
+
+def _walked(journey: dict) -> int:
+    return sum(int(leg.get("minutes") or 0) for leg in journey.get("legs", []) if leg.get("mode") == "walk")
 
 
 def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -68,13 +72,16 @@ class TransitPlanner:
     # ---- buses for the area of one journey --------------------------------
     def _bus_regions(self, boxes) -> tuple[list[str], list[str]]:
         """(ready regions covering the boxes, regions still downloading)."""
+        # The regional boxes are rough (Coventry falls in the East Midlands box
+        # but its city buses are in the West Midlands bundle): the regions
+        # near each point are read too.
         wanted = []
         for south, north, west, east in boxes:
             for lat in (south, (south + north) / 2, north):
                 for lon in (west, (west + east) / 2, east):
-                    region = region_for(lat, lon)
-                    if region not in wanted:
-                        wanted.append(region)
+                    for region in regions_near(lat, lon, 0.12):
+                        if region not in wanted:
+                            wanted.append(region)
         ready, missing = [], []
         for region in wanted:
             if self.buses is not None and self.buses.ready(region):
@@ -168,7 +175,7 @@ class TransitPlanner:
                 names = {}
             for key in keys:
                 info = trips.get(key)
-                if info and info["region"] == region:
+                if info and info["region"] == region and "route" not in info:
                     short, agency = names.get(str(info["route_id"]), (None, None))
                     info["route"], info["operator"] = short, agency
 
@@ -265,6 +272,14 @@ class TransitPlanner:
                     journeys.append(self._describe(steps, places, bus_trips, rail_days, service_date))
                 walk_in = steps[0][2] if steps[0][0] == "walk_in" else 0
                 search_from = rides[0][5] - walk_in + 1          # the next way, leaving a minute later
+        # Keep only journeys worth offering: one that leaves earlier without
+        # arriving sooner (or walks further for the same times) is dropped.
+        def better(a, b):
+            return (a["arrives"] <= b["arrives"] and a["departs"] >= b["departs"]
+                    and (a["arrives"], a["departs"], -_walked(a)) != (b["arrives"], b["departs"], -_walked(b))
+                    and (a["arrives"] < b["arrives"] or a["departs"] > b["departs"] or _walked(a) < _walked(b)))
+        journeys = [j for j in journeys if j["type"] == "Walk" or not any(better(o, j) for o in journeys if o is not j and o["type"] != "Walk")]
+        journeys.sort(key=lambda j: (j["type"] != "Walk", j["departs"], j["arrives"]))
         message, note = None, None
         if missing and use_bus:
             areas = " and ".join(region.replace("_", " ").title() for region in missing)

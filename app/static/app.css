@@ -1678,3 +1678,11 @@ body.journey-route-focus .empty-map-hint { display: none; }
 .bus-board-soon { font-style: normal; font-size: 13px; font-weight: 700; color: var(--accent, #0b63ce); white-space: nowrap; }
 .bus-board-soon.is-due { color: var(--good, #1e7a54); }
 .bus-board-row:last-of-type { border-bottom: 0; }
+
+/* Public transport: which kinds to use. */
+.journey-uses { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; }
+.journey-uses.hidden { display: none; }
+.journey-uses > span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-right: 4px; }
+.journey-use { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface, #fff); font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.journey-use.is-on { border-color: var(--accent, #0b63ce); background: #e6effb; color: #0b4fa3; }
+.journey-use.is-on::before { content: "✓ "; }

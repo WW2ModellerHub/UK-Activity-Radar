@@ -113,3 +113,13 @@ def test_a_stop_board_leaves_out_buses_ending_there_and_cleans_destinations(tmp_
     trips = [(row["trip_id"], row["destination"]) for row in board["rows"]]
     assert ("goes", "Earl Shilton") in trips
     assert not any(trip == "ends" for trip, _ in trips)          # it finishes here
+
+
+
+def test_a_destination_beyond_the_last_stop_is_still_reached_by_bus_and_a_walk(tmp_path):
+    """Coventry: the 148 finishes about 1.5 km from where "Coventry" is put on the map."""
+    planner = TransitPlanner(None, _buses(tmp_path))
+    result = planner.plan((52.5402, -1.3752), (52.5770, -1.2840), WHEN, modes=frozenset({"bus"}))   # 1.5 km past Earl Shilton Square
+    journey = result["journeys"][0]
+    assert [leg["mode"] for leg in journey["legs"]][-1] == "walk"
+    assert [leg.get("route") for leg in journey["legs"] if leg["mode"] == "bus"][-1] == "8"
