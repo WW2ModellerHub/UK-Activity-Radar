@@ -7162,6 +7162,15 @@
     const day=$('journey-day')?.selectedOptions?.[0]?.textContent||'';
     return `Leaving ${day} ${when.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`;
   }
+  // The railcard you hold, remembered on this device.
+  (()=>{
+    const select=$('journey-railcard');if(!select)return;
+    try{const kept=localStorage.getItem('radar.railcard');if(kept&&[...select.options].some(o=>o.value===kept))select.value=kept;}catch{}
+    select.addEventListener('change',()=>{
+      try{localStorage.setItem('radar.railcard',select.value);}catch{}
+      if(lastJourneyPayload?.journeys?.length&&($('journey-origin')?.value||'').trim())$('journey-form')?.requestSubmit?.();   // prices again with it
+    });
+  })();
   $('journey-now')?.addEventListener('click',()=>{fillJourneyDays();if($('journey-day'))$('journey-day').selectedIndex=0;if($('journey-time'))$('journey-time').value='';});
   $('journey-day')?.addEventListener('change',()=>{if(!$('journey-time').value&&$('journey-day').selectedIndex>0)$('journey-time').value='09:00';});
 
@@ -7200,10 +7209,20 @@
     const tickets=Array.isArray(option?.fares?.tickets)?option.fares.tickets:[];
     if(!tickets.length)return '';
     const money=p=>`£${(Number(p)/100).toFixed(2)}`;
-    const cheapest=tickets.reduce((a,b)=>Number(b.pence)<Number(a.pence)?b:a);
-    const rows=tickets.map(t=>`<li><span>${esc(t.name)}${t.route?` <small>${esc(t.route)}</small>`:''}</span><b>${money(t.pence)}</b></li>`).join('');
+    const card=option.fares.railcard||'';
+    // What you would pay: with your railcard where it gives a price, else the adult fare.
+    const pay=t=>card&&Number.isFinite(Number(t.railcard_pence))?Number(t.railcard_pence):Number(t.pence);
+    const walkUp=tickets.filter(t=>!t.advance), advance=tickets.find(t=>t.advance);
+    const cheapest=(walkUp.length?walkUp:tickets).reduce((a,b)=>pay(b)<pay(a)?b:a);
+    const price=t=>{
+      if(!card)return `<b>${money(t.pence)}</b>`;
+      if(!Number.isFinite(Number(t.railcard_pence)))return `<b>${money(t.pence)}</b><small>no discount</small>`;
+      return `<b>${money(t.railcard_pence)}</b><s>${money(t.pence)}</s>${t.railcard_minimum?`<small>${money(t.railcard_minimum)} minimum at peak times</small>`:''}`;
+    };
+    const rows=tickets.map(t=>`<li${t.advance?' class="is-advance"':''}><span>${esc(t.name)}${t.advance?' <small>one booked train · sells out</small>':''}${t.route?` <small>${esc(t.route)}</small>`:''}</span><span class="journey-fare-price">${price(t)}</span></li>`).join('');
     const where=[option.fares.from,option.fares.to].filter(Boolean).join(' → ');
-    return `<details class="journey-fares"><summary><span>Train fare from <b>${money(cheapest.pence)}</b></span><small>${esc(cheapest.name)}</small></summary><ul>${rows}</ul><p>Adult, standard class, bought on the day${where?`, ${esc(where)}`:''}. Off-peak tickets are only valid at quieter times; Advance tickets can be cheaper.</p></details>`;
+    const adv=advance?`<small class="journey-fare-advance">Advance from ${money(pay(advance))}</small>`:'';
+    return `<details class="journey-fares"><summary><span>Train fare from <b>${money(pay(cheapest))}</b>${card?` <em>with ${esc(card)}</em>`:''}</span><small>${esc(cheapest.name)}</small>${adv}</summary><ul>${rows}</ul><p>${card?`Per person with a ${esc(card)}${card.startsWith('Child')?'':', rounded down to 5p'}. `:'One adult. '}Standard class${where?`, ${esc(where)}`:''}. Off-peak tickets are only valid at quieter times; Advance tickets are for one booked train and sell out. Railcard time limits and minimum fares can apply.</p></details>`;
   }
 
   // "Also at 10:16 & 11:16": later departures of the same journey.
@@ -7369,7 +7388,7 @@
         resolveJourneyPlace(destinationName).catch(()=>null),
       ]);
       if(mode!=='train'&&(!origin || !destination)) throw new Error('Both places must be found on the map. Try a town, postcode or street name.');
-      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false,depart_at:journeyDepartAt()})});
+      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false,depart_at:journeyDepartAt(),railcard:mode==='car'?null:($('journey-railcard')?.value||null)})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(journeyErrorText(payload,'Journey planning is unavailable right now.'));
       renderJourneyResults(payload,origin,destination);

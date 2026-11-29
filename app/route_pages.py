@@ -50,10 +50,13 @@ def _faq(fname: str, tname: str, trains: list[dict], fares: list[dict] | None = 
     """Questions people ask about a route, answered from today's timetable and the fares data."""
     fare_rows = []
     if fares:
-        cheapest = min(fares, key=lambda f: f["pence"])
-        listed = ", ".join(f"{f['name']} {_money(f['pence'])}" for f in fares[:4])
+        walk_up = [f for f in fares if not f.get("advance")] or fares
+        cheapest = min(walk_up, key=lambda f: f["pence"])
+        listed = ", ".join(f"{f['name']} {_money(f['pence'])}" for f in walk_up[:4])
+        advance = next((f for f in fares if f.get("advance")), None)
+        extra = f" Advance tickets for one booked train from {_money(advance['pence'])}." if advance else ""
         fare_rows.append((f"How much is the train from {fname} to {tname}?",
-                          f"From {_money(cheapest['pence'])} ({cheapest['name']}, adult, standard class, bought on the day). {listed}."))
+                          f"From {_money(cheapest['pence'])} ({cheapest['name']}, adult, standard class, bought on the day). {listed}.{extra}"))
     if not trains:
         return [{"@type": "FAQPage", "mainEntity": [
             {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in fare_rows]}] if fare_rows else []
@@ -80,13 +83,23 @@ def fares_html(fname: str, tname: str, fares: list[dict] | None) -> str:
     """The walk-up fares table for a route page."""
     if not fares:
         return ""
+    card = any("railcard_pence" in fare for fare in fares)
+
     def row(fare: dict) -> str:
-        route = "<small>" + escape(fare["route"]) + "</small>" if fare.get("route") else ""
-        return f'<tr><td>{escape(fare["name"])}{route}</td><td class=time>{escape(_money(fare["pence"]))}</td></tr>'
+        notes = [fare["route"]] if fare.get("route") else []
+        if fare.get("advance"):
+            notes.insert(0, "one booked train, from")
+        small = "<small>" + escape(" · ".join(notes)) + "</small>" if notes else ""
+        with_card = escape(_money(fare["railcard_pence"])) if "railcard_pence" in fare else "—"
+        return (f'<tr><td>{escape(fare["name"])}{small}</td><td class=time>{escape(_money(fare["pence"]))}</td>'
+                + (f'<td class=time>{with_card}</td>' if card else "") + "</tr>")
     rows = "".join(row(fare) for fare in fares)
+    head = "<th>Ticket</th><th>Adult</th>" + ("<th>With a Railcard</th>" if card else "")
     return (f'<h2>{escape(fname)} to {escape(tname)} train fares</h2>'
-            f'<table class="board route-table fares-table"><thead><tr><th>Ticket</th><th>Adult fare</th></tr></thead><tbody>{rows}</tbody></table>'
-            f'<p class="source">Walk-up fares for one adult in standard class, from the official rail fares data. Off-peak tickets are only valid at quieter times; Advance tickets for a booked train can be cheaper, and Railcards take a third off most fares.</p>')
+            f'<table class="board route-table fares-table"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>'
+            f'<p class="source">Fares for one adult in standard class, from the official rail fares data. Off-peak tickets are only valid at quieter times. '
+            f'Advance tickets are for one booked train and sell out; the lowest price is shown. Railcard prices are with a 16-25, 26-30 or Senior Railcard '
+            f'(a third off); minimum fares can apply at peak times. Pick your railcard in the journey planner for exact prices.</p>')
 
 
 def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_affiliate_url: str = "",
@@ -153,7 +166,7 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
     canonical = origin + route_path(frm, to)
     summary = (f"{len(trains)} direct trains today, typically {_took(round(median([t['minutes'] for t in trains])))}"
                if trains else "Direct trains")
-    cheapest = min(fares, key=lambda f: f["pence"]) if fares else None
+    cheapest = min(fares, key=lambda f: f["pence"]) if fares else None        # Advance counts: "fares from"
     fare_text = f", fares from {_money(cheapest['pence'])}" if cheapest else ""
     return _shell(
         title=f"{fname} to {tname} trains: times{', fares' if fares else ''} and journey time | UK Activity Radar",

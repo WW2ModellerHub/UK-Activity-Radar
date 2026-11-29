@@ -266,6 +266,7 @@ class JourneyPlanIn(BaseModel):
     arrive_by: bool = False
     wheelchair: bool = False
     depart_at: str | None = None      # ISO time; now when missing
+    railcard: str | None = None       # a railcard code (rail_fares.RAILCARDS) or "CHILD": fares with it too
 
 
 class CommuteAlertIn(BaseModel):
@@ -1749,7 +1750,7 @@ def route_page_route(pair: str, request: Request):
         except Exception:
             works = []
         try:
-            fares = rail_fares.between(frm["crs"], to["crs"])
+            fares = rail_fares.between(frm["crs"], to["crs"], railcard="YNG")   # with the national ⅓-off railcards too
         except Exception:
             fares = []
         return route_page(origin, frm, to, data, settings.trainline_affiliate_url, engineering_days=works, fares=fares)
@@ -3105,9 +3106,9 @@ def plan_journey(request: Request, plan: JourneyPlanIn):
     _require_plus(request, "journey_planner")
     mode = str(plan.mode or "car").strip().casefold()
     if mode == "train":
-        return _journey_now(_plan_train_journey(plan))
+        return _journey_now(_plan_train_journey(plan), plan.railcard)
     if mode in {"bus", "transit"}:
-        return _journey_now(_plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"})))
+        return _journey_now(_plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"})), plan.railcard)
     if mode != "car":
         raise HTTPException(status_code=400, detail="The journey planner supports driving, train, bus and bus + train journeys")
     coordinates = (
@@ -3164,7 +3165,7 @@ def _journey_time(plan: JourneyPlanIn) -> datetime | None:
     return when if when.tzinfo else when.replace(tzinfo=london_tz())
 
 
-def _journey_now(result: dict) -> dict:
+def _journey_now(result: dict, railcard: str | None = None) -> dict:
     """Live buses, bus disruptions and rail notices on planned journeys."""
     from .journey_live import add_bus_notices, add_live_buses, add_rail_notices, strip_private
     journeys = result.get("journeys") or []
@@ -3187,15 +3188,17 @@ def _journey_now(result: dict) -> dict:
     except Exception:                 # what is happening now must never lose the journeys
         pass
     try:
-        _add_train_fares(journeys)
+        _add_train_fares(journeys, railcard)
     except Exception:
         pass
     strip_private(journeys)
     return result
 
 
-def _add_train_fares(journeys: list[dict]) -> None:
-    """The walk-up fares for each journey's trains, first station to last (one through ticket)."""
+def _add_train_fares(journeys: list[dict], railcard: str | None = None) -> None:
+    """The fares for each journey's trains, first station to last (one through ticket), with a railcard's prices too."""
+    from .rail_fares import RAILCARDS
+    railcard = railcard if railcard in RAILCARDS else None
     seen: dict[tuple, list] = {}
     for journey in journeys:
         trains = [leg for leg in journey.get("legs") or [] if leg.get("mode", "train") == "train" and leg.get("from_crs")]
@@ -3208,10 +3211,12 @@ def _add_train_fares(journeys: list[dict]) -> None:
             on = None
         key = (start, end, on)
         if key not in seen:
-            seen[key] = rail_fares.between(start, end, on)
+            seen[key] = rail_fares.between(start, end, on, railcard)
         if seen[key]:
             journey["fares"] = {"from": trains[0].get("from") or trains[0].get("origin"),
                                 "to": trains[-1].get("to") or trains[-1].get("destination"), "tickets": seen[key]}
+            if railcard:
+                journey["fares"]["railcard"] = RAILCARDS[railcard]
 
 
 def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:

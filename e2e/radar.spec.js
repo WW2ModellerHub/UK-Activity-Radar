@@ -1246,7 +1246,10 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
         { mode:'train', headcode:'1N10', operator:'East Midlands Railway', towards:'Birmingham New Street', from:'Hinckley', to:'Birmingham New Street',
           departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T11:05:00+00:00', platform:'1', running:true, path:[[52.5363,-1.3730],[52.52,-1.47],[52.4785,-1.8985]],
           alerts:[{ text:'Reduced CrossCountry service on some routes today', why:'There is a shortage of CrossCountry train crew available today.', where:'Between Leeds and Bristol Temple Meads', ticket:'If your train is cancelled, you can use another train company within two hours.', link:'https://www.nationalrail.co.uk/service-disruptions/reduced-xc-20261127/', kind:'rail' }] } ],
-        fares:{ from:'Hinckley', to:'Birmingham New Street', tickets:[{ name:'Anytime Day Single', pence:1940, route:'Via Nuneaton' }, { name:'Off-Peak Day Single', pence:1720, route:'Via Nuneaton' }] },
+        fares:{ from:'Hinckley', to:'Birmingham New Street', railcard:'16-25 Railcard', tickets:[
+          { name:'Anytime Day Single', pence:1940, route:'Via Nuneaton', railcard_pence:1290 },
+          { name:'Off-Peak Day Single', pence:1720, route:'Via Nuneaton', railcard_pence:1145, railcard_minimum:1200 },
+          { name:'Advance Single', pence:650, route:'XC Only', advance:true }] },
         alerts:1 } ] } });
   });
   await page.locator('#journey-planner').click();
@@ -1254,6 +1257,7 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   await expect(page.locator('#journey-dialog')).toContainText('PUBLIC TRANSPORT');
   await expect(page.locator('[data-journey-use="bus"]')).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('[data-journey-use="train"]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#journey-railcard').selectOption('YNG');
   await page.locator('#journey-origin').fill('Barwell');
   await page.locator('#journey-destination').fill('Birmingham');
   await page.locator('#journey-submit').click();
@@ -1281,11 +1285,13 @@ test('bus + train journeys show walks, buses and trains door to door', async ({ 
   await rail.locator('.journey-alert-ticket summary').click();
   await expect(rail.locator('.journey-alert-ticket')).toContainText('use another train company within two hours');
   await expect(rail.locator('a')).toHaveAttribute('href','https://www.nationalrail.co.uk/service-disruptions/reduced-xc-20261127/');
-  // The train fare: the cheapest walk-up ticket, every one on tap.
-  await expect(card.locator('.journey-fares summary')).toContainText('Train fare from £17.20');
+  // The train fare with the railcard chosen: the cheapest walk-up ticket, Advance, every one on tap.
+  expect(sent.railcard).toBe('YNG');
+  await expect(card.locator('.journey-fares summary')).toContainText('Train fare from £11.45 with 16-25 Railcard');
   await expect(card.locator('.journey-fares summary')).toContainText('Off-Peak Day Single');
+  await expect(card.locator('.journey-fare-advance')).toHaveText('Advance from £6.50');
   await card.locator('.journey-fares summary').click();
-  await expect(card.locator('.journey-fares li')).toHaveText([/Anytime Day Single.*Via Nuneaton.*£19\.40/, /Off-Peak Day Single.*£17\.20/]);
+  await expect(card.locator('.journey-fares li')).toHaveText([/Anytime Day Single.*Via Nuneaton.*£12\.90.*£19\.40/, /Off-Peak Day Single.*£11\.45.*£17\.20.*£12\.00 minimum at peak times/, /Advance Single.*one booked train.*£6\.50.*no discount/]);
   // The route is on a map straight away, with no tap: walk, bus, walk, train.
   await expect(card).toHaveClass(/is-selected/);
   await expect(page.locator('#journey-map')).toHaveAttribute('data-route-points','10');
