@@ -5,7 +5,9 @@ import io
 import os
 import re
 from math import cos, radians
+import shutil
 import sqlite3
+import tempfile
 import time
 import threading
 import zipfile
@@ -23,6 +25,10 @@ from .timeutils import london_tz
 USER_AGENT = "UKActivityRadar/1.4.0 BODS-GTFS"
 BODS_GTFS = "https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{region}/"
 BODS_CACHE_MAX_AGE_SECONDS = 36 * 3600
+# A region with more dead space than this (pages freed inside the file that
+# only VACUUM gives back) is downloaded and built again instead: a fresh build
+# is compact and needs no room to sort or copy the old file.
+REBUILD_FREE_BYTES = 300_000_000
 
 REGION_URLS = {
     "east_anglia": BODS_GTFS.format(region="east_anglia"),
@@ -373,29 +379,17 @@ class BusTimetableService:
                 return
             self._indexing.add(region)
         try:
+            if self._needs_rebuild(region):
+                self._rebuild(region)
+                return
             with sqlite3.connect(self._db(region), timeout=120) as con:
+                self._use_scratch(con)
                 indexes = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
                 # The journey planner's covering index starts with stop_id, so
                 # it serves every "calls at this stop" look-up too: the old
                 # single-column index is only taking space (the data disk is
                 # 10 GB and was full). Dropped first, so its pages are reused.
                 compact = "idx_stop_times_stop" in indexes or "idx_stop_times_stop_dep" in indexes
-                tables = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                if "shapes" in tables:
-                    # Route shapes, a row per point, to a row per shape: frees
-                    # most of a gigabyte inside the file, which the planner's
-                    # index below then reuses, and the disk gets the rest back.
-                    self._progress[region] = f"Packing {region.replace('_', ' ')} route shapes…"
-                    con.execute("CREATE TABLE IF NOT EXISTS shape_lines(shape_id TEXT PRIMARY KEY,points BLOB) WITHOUT ROWID")
-                    con.execute("DELETE FROM shape_lines")
-                    # Read in shape order from the old (shape, sequence) index, a row at a time.
-                    old_rows = con.cursor().execute(
-                        "SELECT shape_id, sequence, lat, lon FROM shapes WHERE lat IS NOT NULL AND lon IS NOT NULL "
-                        "ORDER BY shape_id, sequence")
-                    _write_shapes(con, ((str(a), int(b or 0), float(c), float(d)) for a, b, c, d in old_rows))
-                    con.executescript("DROP INDEX IF EXISTS idx_shapes_shape_sequence; DROP TABLE shapes;")
-                    con.commit()
-                    compact = True
                 con.executescript("""
                     DROP INDEX IF EXISTS idx_stop_times_stop;
                     DROP INDEX IF EXISTS idx_stop_times_stop_dep;
@@ -431,6 +425,62 @@ class BusTimetableService:
         finally:
             with self._lock:
                 self._indexing.discard(region)
+
+    def scratch_dir(self) -> Path:
+        """Where SQLite sorts (building an index) and copies (VACUUM): the folder with the most room.
+
+        Both need about as much space as the index or file, and the system
+        temp folder on the server is small; the data disk often has more.
+        """
+        best, room = Path(tempfile.gettempdir()), -1
+        for folder in (Path(tempfile.gettempdir()), self.data_dir / ".sqlite-tmp"):
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                free = shutil.disk_usage(folder).free
+            except OSError:
+                continue
+            if free > room:
+                best, room = folder, free
+        return best
+
+    def _use_scratch(self, con: sqlite3.Connection) -> None:
+        try:
+            con.execute("PRAGMA temp_store=FILE")
+            folder = str(self.scratch_dir()).replace("'", "''")
+            con.execute(f"PRAGMA temp_store_directory='{folder}'")
+        except sqlite3.Error:
+            pass                    # a build without the (old) pragma keeps the default folder
+
+    def _needs_rebuild(self, region: str) -> bool:
+        """An old-format region (route shapes a row per point), or one with a lot of dead space."""
+        try:
+            with sqlite3.connect(self._db(region)) as con:
+                tables = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "shapes" in tables:
+                    return True
+                free = con.execute("PRAGMA freelist_count").fetchone()[0] * con.execute("PRAGMA page_size").fetchone()[0]
+                return free > REBUILD_FREE_BYTES
+        except sqlite3.Error:
+            return False
+
+    def _rebuild(self, region: str) -> None:
+        """Download and build a region again, the old file deleted first so the new one has room.
+
+        Its buses are missing from journeys for the few minutes this takes
+        (the planner says the area is still loading).
+        """
+        with self._lock:
+            if region in self._building:
+                return
+            self._building.add(region)
+        self._progress[region] = f"Rebuilding {region.replace('_', ' ')} timetable to save space…"
+        db = self._db(region)
+        for path in (db, db.with_name(db.name + "-journal"), db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+            path.unlink(missing_ok=True)
+        self._ready_cache.pop(region, None)
+        self._build_region(region)
+        if not db.exists():
+            self._index_errors[region] = f"Rebuild failed: {self._progress.get(region, 'download did not finish')}"
 
     def ready(self, region: str) -> bool:
         db = self._db(region)
@@ -519,10 +569,12 @@ class BusTimetableService:
         tmp_db.unlink(missing_ok=True)
         con = sqlite3.connect(tmp_db)
         try:
+            # Indexes over millions of stop times are sorted on disk (in the
+            # folder with most room), not in memory.
+            self._use_scratch(con)
             con.executescript("""
                 PRAGMA journal_mode=OFF;
                 PRAGMA synchronous=OFF;
-                PRAGMA temp_store=MEMORY;
                 CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
                 CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
                 CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);

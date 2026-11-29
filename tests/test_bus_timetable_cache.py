@@ -143,27 +143,37 @@ def test_planner_index_replaces_the_old_stop_index_and_compacts(tmp_path):
     assert service._db("west_midlands").stat().st_size > 0 and before > 0
 
 
-def test_route_shapes_are_packed_a_row_per_shape_and_still_drawn_in_order(tmp_path):
-    from app.bus_timetable import _unpack_shape
+def test_an_old_format_region_is_downloaded_again_with_its_old_file_deleted_first(tmp_path):
+    # Shapes a row per point leave over a gigabyte to reclaim, which needs as
+    # much room again to sort or copy: a fresh build is compact instead.
     service = BusTimetableService(tmp_path, _State())
     with sqlite3.connect(service._db("west_midlands")) as con:
         con.executescript("""
-            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT,shape_id TEXT);
-            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
             CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
             CREATE TABLE shapes(shape_id TEXT,lat REAL,lon REAL,sequence INTEGER);
-            CREATE INDEX idx_shapes_shape_sequence ON shapes(shape_id,sequence);
-            INSERT INTO shapes VALUES('s1',52.3,-1.9,3); INSERT INTO shapes VALUES('s1',52.1,-1.7,1);
-            INSERT INTO shapes VALUES('s1',52.2,-1.8,2); INSERT INTO shapes VALUES('s2',51.5,-0.1,1);
         """)
+    seen = []
+
+    def build(region):
+        seen.append((region, service._db(region).exists()))
+        with sqlite3.connect(service._db(region)) as con:
+            con.execute("CREATE TABLE shape_lines(shape_id TEXT PRIMARY KEY,points BLOB) WITHOUT ROWID")
+        service._building.discard(region)
+    service._build_region = build
     service._ensure_query_indexes("west_midlands")
-    with sqlite3.connect(service._db("west_midlands")) as con:
-        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        lines = dict(con.execute("SELECT shape_id, points FROM shape_lines"))
-    assert "shapes" not in tables
-    assert _unpack_shape(lines["s1"]) == [[52.1, -1.7], [52.2, -1.8], [52.3, -1.9]]
-    assert _unpack_shape(lines["s2"]) == [[51.5, -0.1]]
-    assert service.index_status()["west_midlands"] is True
+    assert seen == [("west_midlands", False)]           # deleted before the new one is built
+    assert service._needs_rebuild("west_midlands") is False
+    service._ensure_query_indexes("west_midlands")      # now current: not built again
+    assert len(seen) == 1
+
+
+def test_sorting_and_compacting_use_the_folder_with_most_room(tmp_path, monkeypatch):
+    import shutil as real_shutil
+    service = BusTimetableService(tmp_path, _State())
+    roomy = str(service.data_dir / ".sqlite-tmp")
+    monkeypatch.setattr("app.bus_timetable.shutil.disk_usage",
+                        lambda folder: real_shutil._ntuple_diskusage(10, 0, 9 if str(folder) == roomy else 1))
+    assert str(service.scratch_dir()) == roomy
 
 
 def test_a_downloaded_timetable_stores_shapes_packed_in_sequence_order(tmp_path):
