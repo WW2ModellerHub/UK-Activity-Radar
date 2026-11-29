@@ -383,10 +383,15 @@ class RailPlanner:
         departs, arrives = datetime.fromisoformat(first["departs"]), datetime.fromisoformat(last["arrives"])
         walk_in, walk_out = origins.get(first["from_crs"], 0), targets.get(last["to_crs"], 0)
         changes = len(rows) - 1
+        # Door to door: leave home in time to walk to the first train, arrive
+        # after the walk from the last (the train times are in each step).
+        leave = departs - timedelta(minutes=round(walk_in))
+        reach = arrives + timedelta(minutes=round(walk_out))
         return {
             "type": "Direct" if not changes else f"{changes} change{'s' if changes > 1 else ''}",
-            "changes": changes, "departs": first["departs"], "arrives": last["arrives"],
-            "duration_minutes": round((arrives - departs).total_seconds() / 60),
+            "changes": changes, "departs": leave.isoformat(), "arrives": reach.isoformat(),
+            "train_departs": first["departs"], "train_arrives": last["arrives"],
+            "duration_minutes": round((reach - leave).total_seconds() / 60),
             "walk_to_station_minutes": round(walk_in), "walk_from_station_minutes": round(walk_out),
             "legs": rows,
         }
