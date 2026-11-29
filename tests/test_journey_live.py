@@ -78,6 +78,32 @@ def test_rail_notices_and_cancellations_on_train_legs():
     assert journeys[0]["alerts"] == 2
 
 
+def test_a_notice_about_one_train_company_goes_on_its_trains_once():
+    legs = [{"mode": "train", "operator": "CrossCountry", "from_crs": "HNK", "to_crs": "NUN"},
+            {"mode": "train", "operator": "West Midlands Trains", "from_crs": "NUN", "to_crs": "RUG"},
+            {"mode": "train", "operator": "Avanti West Coast", "from_crs": "RUG", "to_crs": "COV"},
+            {"mode": "train", "operator": "CrossCountry", "from_crs": "COV", "to_crs": "BHM"}]
+    xc = {"category": "Train service", "text": "A reduced CrossCountry service is in operation on some routes.",
+          "link": "https://www.nationalrail.co.uk/disruptions/reduced-xc-20261127/"}
+    lines = {"category": "Train service", "text": "Lines blocked between Rugby and Coventry."}
+    journeys = [{"legs": legs}]
+    add_rail_notices(journeys, lambda crs: [xc, lines] if crs in {"RUG", "COV"} else [xc])
+    texts = [[row["text"] for row in leg.get("alerts", [])] for leg in legs]
+    assert texts[0] == [xc["text"]]                                   # the CrossCountry train, once
+    assert texts[1] == [lines["text"]]                                # a problem for every company, once
+    assert texts[2] == [] and texts[3] == []                          # not repeated on later legs
+    assert legs[0]["alerts"][0]["link"] == xc["link"]
+
+
+def test_the_national_rail_filler_is_dropped_from_notices():
+    from app.station_knowledge import disruption_items
+    payload = {"station_messages": [{"stationDisruptions": [{"category": "Train service", "severity": "Minor", "summary":
+        'A reduced CrossCountry service is in operation on some routes. More details and the full impact to your journey can be found in the Disruptions area of the <a href="https://www.nationalrail.co.uk/disruptions/reduced-xc-20261127/">National Rail website</a>.'}]}]}
+    row = disruption_items(payload)[0]
+    assert row["text"] == "A reduced CrossCountry service is in operation on some routes."
+    assert row["link"] == "https://www.nationalrail.co.uk/disruptions/reduced-xc-20261127/"
+
+
 def test_changing_between_bus_and_train_allows_time():
     walked_from_stop = {"R:HNK": ("walk", "B:D", 4, 0, "R:HNK")}
     assert TransitPlanner._change_slack(walked_from_stop, "R:HNK") == BUS_TO_TRAIN_MINUTES >= 5
