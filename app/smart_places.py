@@ -283,13 +283,14 @@ class SmartPlacesService:
         schedules,
         state,
         bods_collector_getter=None,
+        fetch_all_bus_regions: bool = False,
     ):
         self.data_dir = data_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.schedules = schedules
         self.state = state
         self._bods_collector_getter = bods_collector_getter or (lambda: None)
-        self.bus_timetables = BusTimetableService(self.data_dir, self.state)
+        self.bus_timetables = BusTimetableService(self.data_dir, self.state, fetch_all=fetch_all_bus_regions)
         self.stop_db = self.data_dir / "naptan_stops.sqlite"
         self.ferry_cache = self.data_dir / "ferry_terminals.json"
         self.rain_cache = self.data_dir / "ea_rain_stations.json"

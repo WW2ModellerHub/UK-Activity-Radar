@@ -35,6 +35,9 @@ REBUILD_FREE_BYTES = 300_000_000
 # the disk to the last few MB and then failed, over and over.
 BUILD_FREE_BYTES = 2_500_000_000
 NO_ROOM_RECHECK_SECONDS = 600
+# Smallest first, so the most of the country is covered if space runs short.
+FETCH_ORDER = ("wales", "north_east", "east_anglia", "east_midlands", "north_west", "yorkshire",
+               "south_west", "west_midlands", "south_east", "london", "scotland")
 
 REGION_URLS = {
     "east_anglia": BODS_GTFS.format(region="east_anglia"),
@@ -376,7 +379,7 @@ class BusTimetableService:
     stop cards show the published times and match live GTFS-RT vehicles by trip_id.
     """
 
-    def __init__(self, data_dir: Path, state) -> None:
+    def __init__(self, data_dir: Path, state, fetch_all: bool = False) -> None:
         self.data_dir = data_dir / "bus_timetables"
         self.data_dir.mkdir(parents=True, exist_ok=True)
         # A download or build cut short by a restart never reaches its
@@ -408,11 +411,13 @@ class BusTimetableService:
         self._index_errors: dict[str, str] = {}
         regions = [database.stem for database in sorted(self.data_dir.glob("*.sqlite"))
                    if database.stem in REGION_URLS]
-        if regions:
+        if regions or fetch_all:
             def build_all():
                 time.sleep(60)
                 for region in regions:
                     self._ensure_query_indexes(region)
+                if fetch_all:
+                    self.fetch_missing_regions()
             threading.Thread(target=build_all, name="bods-index", daemon=True).start()
 
     def _db(self, region: str) -> Path:
@@ -584,6 +589,37 @@ class BusTimetableService:
             return max(0.0, datetime.now().timestamp() - db.stat().st_mtime) >= BODS_CACHE_MAX_AGE_SECONDS
         except (OSError, sqlite3.Error):
             return True
+
+    def fetch_missing_regions(self) -> list[str]:
+        """Fetch every region not on the server yet, one after another.
+
+        Until now a region was fetched only when someone first used a stop
+        there, so most of the country had no bus times. Smaller regions
+        first, so the most of it is covered if the disk runs short; each
+        still needs BUILD_FREE_BYTES free, as ever.
+        """
+        fetched = []
+        for region in FETCH_ORDER:
+            if self.ready(region):
+                continue
+            try:
+                free = shutil.disk_usage(self.data_dir).free
+            except OSError:
+                break
+            if free < BUILD_FREE_BYTES:
+                self._no_room[region] = time.monotonic()
+                self._progress[region] = (f"Bus times for {region.replace('_', ' ')} are not on this server: "
+                                          f"not enough disk space to fetch them ({free / 1e9:.1f} GB free).")
+                continue
+            with self._lock:
+                if region in self._building:
+                    continue
+                self._building.add(region)
+            self._build_region(region)          # clears _building when done
+            if self.ready(region):
+                self._ensure_query_indexes(region)
+                fetched.append(region)
+        return fetched
 
     def no_room(self, region: str) -> bool:
         """True when the region was not fetched lately for want of disk space."""
