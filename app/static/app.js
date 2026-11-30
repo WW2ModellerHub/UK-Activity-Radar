@@ -2024,6 +2024,11 @@
     } finally { clearTimeout(timeout); }
   }
 
+  function aircraftNoPhotoHtml(a, title) {
+    const spotterUrl=a.source_id?`https://www.planespotters.net/hex/${encodeURIComponent(String(a.source_id).toUpperCase())}`:null;
+    return `<div class="detail-photo-copy"><strong>${esc(title)}</strong>${spotterUrl?`<span><a target="_blank" rel="noopener" href="${esc(spotterUrl)}">Check Planespotters ↗</a></span>`:''}</div>`;
+  }
+
   async function loadAircraftInfo(a) {
     const box = $('detail-photo');
     if (!box) return;
@@ -2035,14 +2040,14 @@
     // stable, sized placeholder until the one final image choice is ready.
     box.innerHTML = '<div class="photo-loading aircraft-photo-loading"><i aria-hidden="true"></i><span>Finding this aircraft…</span></div>';
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    // The server gives Planespotters five seconds: wait a little longer, no more.
+    const timeout = setTimeout(() => controller.abort(), 6000);
     try {
       const reference=await mediaFor(a, controller.signal);
       if (requestId !== mediaRequest || selectedId !== a.id) return;
       if(!reference.ok || !reference.thumbnail_url){
-        const spotterUrl=a.source_id?`https://www.planespotters.net/hex/${encodeURIComponent(String(a.source_id).toUpperCase())}`:null;
         box.classList.remove('hidden');
-        box.innerHTML=`<div class="detail-photo-copy"><strong>${reference.reason==='planespotters_unavailable'?'Planespotters photo unavailable':'No Planespotters photo for this aircraft'}</strong>${spotterUrl?`<span><a target="_blank" rel="noopener" href="${esc(spotterUrl)}">Check Planespotters ↗</a></span>`:''}</div>`;
+        box.innerHTML=aircraftNoPhotoHtml(a, reference.reason==='planespotters_unavailable'?'Planespotters photo unavailable':'No Planespotters photo for this aircraft');
         return;
       }
       const reg = a.vehicle_ref || null;
@@ -2063,8 +2068,11 @@
         box.innerHTML=`<div class="detail-photo-copy"><strong>Planespotters photo could not load</strong>${spotterUrl?`<span><a target="_blank" rel="noopener" href="${esc(spotterUrl)}">Open on Planespotters ↗</a></span>`:''}</div>`;
       },{once:true});
     } catch {
-      if (requestId !== mediaRequest) return;
-      box.classList.add('hidden'); box.innerHTML='';
+      // A slow or refused look-up used to leave the panel empty after the
+      // wait: say so, and keep the direct link.
+      if (requestId !== mediaRequest || selectedId !== a.id) return;
+      box.classList.remove('hidden');
+      box.innerHTML=aircraftNoPhotoHtml(a, 'Photo search did not finish');
     } finally {
       clearTimeout(timeout);
     }
@@ -5345,6 +5353,7 @@
     let keepRefreshing=true;
     let responsePayload={};
     let fullRailResponse=false;
+    let failedNow=false;
     if(!force){box.classList.remove('hidden');box.innerHTML=`<small>${a.type==='train'?'LIVE TRAIN JOURNEY':'LIVE BUS JOURNEY'}</small><p class="coverage-loading">Loading route…</p>`;}
     try {
       // The full physical route can take longer on its first request. Fetch a
@@ -5398,18 +5407,29 @@
       const html=a.type==='train' ? renderRailIntelligence(detail) : renderBusIntelligence(detail,a);
       if(a.type==='bus')drawBusRoute(a.id,detail);
       if(box.innerHTML!==html){const panel=$('detail-panel'),scrollTop=panel?.scrollTop||0;box.innerHTML=html;if(panel)panel.scrollTop=scrollTop;}
+      intelligenceFailures.delete(a.id);
     } catch {
       if(requestId!==intelligenceRequest || selectedId!==a.id)return;
-      if(!force)box.innerHTML=`<small>${a.type==='train'?'LIVE TRAIN JOURNEY':'LIVE BUS JOURNEY'}</small><div class="transport-unavailable"><strong>Route details not available yet</strong><span>Live position shown on the map.</span></div>`;
+      // One failed request (a busy moment on the server) is tried again in
+      // three seconds; only after three in a row is the route called missing.
+      failedNow=true;
+      const failures=(intelligenceFailures.get(a.id)||0)+1;
+      intelligenceFailures.set(a.id,failures);
+      const label=a.type==='train'?'LIVE TRAIN JOURNEY':'LIVE BUS JOURNEY';
+      if(failures>=3)box.innerHTML=`<small>${label}</small><div class="transport-unavailable"><strong>Route details not available yet</strong><span>Live position shown on the map.</span></div>`;
+      else if(!force)box.innerHTML=`<small>${label}</small><div class="transport-unavailable"><strong>Loading the route…</strong><span>Live position shown on the map.</span></div>`;
     } finally {
       if(requestId===intelligenceRequest){
         intelligenceController=null;
         const requestedRetry=Number(responsePayload?.detail?.retry_seconds ?? responsePayload?.retry_seconds);
-        const refreshMs=a.type==='train'?10000:(Number.isFinite(requestedRetry)?Math.max(2000,Math.min(20000,requestedRetry*1000)):12000);
+        const quickRetry=failedNow&&(intelligenceFailures.get(a.id)||0)<3;
+        const refreshMs=quickRetry?3000:a.type==='train'?10000:(Number.isFinite(requestedRetry)?Math.max(2000,Math.min(20000,requestedRetry*1000)):12000);
         if(keepRefreshing&&selectedId===a.id)intelligenceRefreshTimer=setTimeout(()=>{const current=activityById(a.id);if(current)loadActivityIntelligence(current,true);},refreshMs);
       }
     }
   }
+
+  const intelligenceFailures=new Map();
 
   async function relinkSelectedTrain(a) {
     const uid=String(a?.train_uid||'').trim();
