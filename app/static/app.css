@@ -1876,3 +1876,30 @@ body.radar-debug .data-feeds-admin { display: block; }
 .detail-route-view { width: 36px; padding: 0; justify-content: center; border-radius: 50%; }
 .detail-route-view > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .detail-route-view svg { width: 18px; height: 18px; }
+
+/* Right now in view: the worst roadworks, incidents and floods on screen. */
+.event-brief {
+  margin: 4px 0 14px; border-radius: 14px; background: #fff; color: #111827; overflow: hidden;
+  border: 1px solid #e5e7eb; border-left: 5px solid var(--sev, #7a8794);
+}
+.event-brief.hidden, body.journey-route-focus .event-brief { display: none; }
+.event-brief.sev-severe { --sev: #d93025; } .event-brief.sev-major { --sev: #ef7d00; }
+.event-brief.sev-minor { --sev: #d79b00; } .event-brief.sev-planned { --sev: #7a8794; }
+.event-brief button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; cursor: pointer; }
+.event-brief .event-brief-head { padding: 9px 12px; font-size: 14px; font-weight: 650; line-height: 1.3; }
+.event-brief .event-brief-head > i { width: 10px; height: 10px; border-radius: 50%; background: var(--sev); flex: none; }
+.event-brief.sev-severe .event-brief-head > i { animation: event-dot 1.6s ease-in-out infinite; }
+@keyframes event-dot { 50% { box-shadow: 0 0 0 5px rgba(217,48,37,.25); } }
+.event-brief .event-brief-head > span { flex: 1; }
+.event-brief em { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase;
+  color: #fff; background: #ef7d00; border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+.event-brief .event-brief-head > b, .event-brief .event-brief-row > b { color: #6b7280; font-weight: 400; }
+.event-brief .event-brief-row { padding: 9px 12px; border-top: 1px solid #eef0f3; }
+.event-brief .event-brief-row > i { width: 6px; align-self: stretch; border-radius: 3px; flex: none; background: #7a8794; }
+.event-brief .event-brief-row.sev-severe > i { background: #d93025; } .event-brief .event-brief-row.sev-major > i { background: #ef7d00; }
+.event-brief .event-brief-row.sev-minor > i { background: #d79b00; }
+.event-brief .event-brief-row > span { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.event-brief .event-brief-row strong { font-size: 14px; font-weight: 650; }
+.event-brief .event-brief-row small { font-size: 12.5px; color: #4b5563; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-brief .event-brief-row:hover, .event-brief .event-brief-head:hover { background: #f6f7f9; }
+@media (prefers-reduced-motion: reduce) { .event-brief-head > i { animation: none !important; } }
