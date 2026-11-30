@@ -101,3 +101,27 @@ def test_route_and_operator_pages_link_to_the_operators_fleet(tmp_path, monkeypa
         page = client.get(path).text
         assert 'href="/fleet/amid"' in page and "Arriva Midlands fleet" in page
         assert "/fleet/scem" not in page
+
+
+def test_each_bus_route_links_its_neighbours_in_number_order():
+    # Bus routes were reached only from their operator page.
+    from app.bus_route_pages import neighbour_routes
+    routes = [{"route": r} for r in ["1", "2", "3", "10", "10A", "X5", "20", "5"]]
+    assert [r["route"] for r in neighbour_routes(routes, "3", 4)] == ["1", "2", "5", "10"]
+    assert [r["route"] for r in neighbour_routes(routes, "X5", 2)] == ["1", "20"]          # wraps round
+    assert neighbour_routes(routes[:1], "1") == []
+
+
+def test_operator_and_hub_pages_carry_breadcrumbs(tmp_path, monkeypatch):
+    service = _service(tmp_path)
+
+    class Places:
+        bus_timetables = service
+    monkeypatch.setattr(main, "smart_places", Places())
+    monkeypatch.setattr(main, "state", LiveState())
+    main._seo_page_cache.clear()
+    client = TestClient(main.app)
+    page = client.get("/bus/arriva-midlands").text
+    assert '"BreadcrumbList"' in page and '"name": "Buses"' in page.replace('"name":"', '"name": "')
+    assert "1 route with timetables" in page
+    assert '"BreadcrumbList"' in client.get("/buses").text

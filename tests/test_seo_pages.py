@@ -133,9 +133,17 @@ def test_operator_pages_and_indexes(monkeypatch):
     assert 'href="/operator/avanti-west-coast"' in client.get("/operators").text
 
 
+def sitemap_text(client) -> str:
+    """The sitemap index and every sitemap it lists, as one text."""
+    index = client.get("/sitemap.xml")
+    assert index.status_code == 200 and "<sitemapindex" in index.text
+    parts = [client.get(loc.replace("http://testserver", "")).text for loc in re.findall(r"<loc>([^<]+)</loc>", index.text)]
+    return index.text + "".join(parts)
+
+
 def test_the_sitemap_lists_every_station_and_operator(monkeypatch):
     client = _client(monkeypatch)
-    sitemap = client.get("/sitemap.xml").text
+    sitemap = sitemap_text(client)
     for path in ("/stations", "/stations/l", "/operators", "/guides", "/guides/how-live-train-positions-work",
                  "/guides/how-ads-b-aircraft-tracking-works",
                  "/military-aircraft-tracker", "/helicopter-tracker", "/police-helicopter-tracker",

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 
 import app.main as main
+from tests.test_seo_pages import sitemap_text
 from app.models import Event, Vehicle
 from app.state import LiveState
 from app.town_pages import TOWNS, town_path
@@ -47,4 +48,4 @@ def test_every_town_is_listed_and_in_the_sitemap(monkeypatch):
     client = TestClient(main.app)
     index = client.get("/towns").text
     assert all(town_path(name) in index for name, _, _ in TOWNS)
-    assert town_path("Hinckley") in client.get("/sitemap.xml").text
+    assert town_path("Hinckley") in sitemap_text(client)

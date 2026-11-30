@@ -57,7 +57,9 @@ def test_robots_and_sitemap_publish_only_preferred_public_pages(monkeypatch):
     monkeypatch.setattr(main, "settings", _settings())
     monkeypatch.setattr(main, "_stations", lambda: [{"name": "Example", "crs": "EXA", "path": "/station/example-exa"}])
     robots = main.robots(_request("/robots.txt")).body.decode()
-    sitemap = main.sitemap(_request("/sitemap.xml")).body.decode()
+    index = main.sitemap(_request("/sitemap.xml")).body.decode()
+    assert "<sitemapindex" in index and "https://example.test/sitemaps/train-routes.xml" in index
+    sitemap = index + "".join(main.sitemap_part(kind, _request(f"/sitemaps/{kind}.xml")).body.decode() for kind in main.SITEMAP_KINDS)
 
     assert "Disallow: /api/" in robots
     # Link-preview crawlers must be able to read shared pages; those pages

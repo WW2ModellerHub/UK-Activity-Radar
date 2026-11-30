@@ -6,7 +6,7 @@ import app.main as main
 from app.journey_pages import journey_page, journey_path, next_weekday, resolve, town_pairs
 from app.popular_routes import PopularRoutes, busiest_pairs
 from app.route_pages import route_page
-from tests.test_seo_pages import _client
+from tests.test_seo_pages import _client, sitemap_text
 
 
 def _trip(*codes):
@@ -34,7 +34,7 @@ def test_popular_train_routes_are_in_the_sitemap_and_on_station_pages(monkeypatc
     routes = PopularRoutes(tmp_path / "popular.json")
     routes.refresh([_trip("RUG", "COV")] * 30, "2026-12-01")
     monkeypatch.setattr(main, "popular_routes", routes)
-    assert "http://testserver/trains/rugby-to-coventry</loc>" in client.get("/sitemap.xml").text
+    assert "http://testserver/trains/rugby-to-coventry</loc>" in sitemap_text(client)
     page = client.get("/station/rugby-rug").text
     assert "Popular train routes from Rugby" in page
     assert '<a href="/trains/rugby-to-coventry">Rugby to Coventry trains</a> <small>30 direct a day</small>' in page
@@ -110,7 +110,7 @@ def test_journey_pages_are_served_listed_and_linked(monkeypatch):
     assert client.get("/journeys/Hinckley-to-Coventry", follow_redirects=False).status_code == 301
     assert client.get("/journeys/hinckley-to-atlantis").status_code == 404
     assert "/journeys/hinckley-to-coventry" in client.get("/journeys").text
-    sitemap = client.get("/sitemap.xml").text
+    sitemap = sitemap_text(client)
     assert "http://testserver/journeys/hinckley-to-coventry</loc>" in sitemap and "http://testserver/journeys</loc>" in sitemap
 
 
@@ -146,3 +146,18 @@ def test_journey_pages_are_built_ahead_so_visitors_never_wait(monkeypatch):
     page = client.get("/journeys/hinckley-to-coventry")
     assert page.status_code == 200 and "Bus 158 → Train" in page.text
     assert len(calls) == planned                                    # served from the page built ahead
+
+
+def test_a_train_route_page_links_the_other_busy_routes_from_both_ends(monkeypatch, tmp_path):
+    # Route pages were reached only from one station page; now from their neighbours too.
+    client = _client(monkeypatch)
+    stations = [{"name": n, "crs": c, "lat": 52.4, "lon": -1.5, "path": f"/station/{n.lower()}-{c.lower()}"}
+                for n, c in (("Rugby", "RUG"), ("Coventry", "COV"), ("Birmingham New Street", "BHM"), ("Nuneaton", "NUN"))]
+    monkeypatch.setattr(main, "_stations", lambda: stations)
+    routes = PopularRoutes(tmp_path / "popular.json")
+    routes.refresh([_trip("RUG", "COV")] * 30 + [_trip("RUG", "NUN")] * 20 + [_trip("COV", "BHM")] * 40, "2026-12-01")
+    monkeypatch.setattr(main, "popular_routes", routes)
+    page = client.get("/trains/rugby-to-coventry").text
+    assert "More direct trains from Rugby" in page and 'href="/trains/rugby-to-nuneaton">Rugby to Nuneaton trains</a>' in page
+    assert "More direct trains from Coventry" in page and 'href="/trains/coventry-to-birmingham-new-street"' in page
+    assert 'href="/trains/rugby-to-coventry">' not in page.split("More direct trains")[1]      # not itself

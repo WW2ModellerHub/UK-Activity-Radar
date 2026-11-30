@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 
 import app.main as main
+from tests.test_seo_pages import sitemap_text
 from app.models import Vehicle
 from app.named_lines import LINES, line_page, line_path, resolve, track_for, trains_on
 from app.seo_pages import slug
@@ -49,7 +50,7 @@ def test_line_pages_are_served_listed_and_in_the_sitemap(monkeypatch):
     assert page.status_code == 200 and "No trains are reporting" in page.text
     assert client.get("/railway-line/not-a-line").status_code == 404
     assert line_path(LINE["name"]) in client.get("/railway-lines").text
-    assert f"/railway-line/{slug(LINES[0]['name'])}" in client.get("/sitemap.xml").text
+    assert f"/railway-line/{slug(LINES[0]['name'])}" in sitemap_text(client)
 
 
 def test_operators_are_ranked_by_official_punctuality():

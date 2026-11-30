@@ -102,8 +102,22 @@ def fares_html(fname: str, tname: str, fares: list[dict] | None) -> str:
             f'(a third off); minimum fares can apply at peak times. Pick your railcard in the journey planner for exact prices.</p>')
 
 
+def related_html(related) -> str:
+    """Other busy direct routes from either end, so each route page is reached
+    from its neighbours and not only from one station page."""
+    groups = [(heading, rows) for heading, rows in related if rows]
+    if not groups:
+        return ""
+    return "".join(
+        f'<h2>{escape(heading)}</h2><ul class="links">' + "".join(
+            f'<li><a href="{escape(path)}">{escape(label)} trains</a>{f" <small>{n} direct a day</small>" if n else ""}</li>'
+            for label, path, n in rows) + "</ul>"
+        for heading, rows in groups)
+
+
 def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_affiliate_url: str = "",
-               now: datetime | None = None, engineering_days: list[str] | None = None, fares: list[dict] | None = None) -> str:
+               now: datetime | None = None, engineering_days: list[str] | None = None, fares: list[dict] | None = None,
+               related=()) -> str:
     trains = (data or {}).get("trains") or []
     now = now or datetime.now(LONDON)
     clock_now = now.strftime("%H:%M")
@@ -162,6 +176,7 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
 {fares_html(fname, tname, fares)}
 {f"<p>Run by {escape(', '.join(operators))}.</p>" if operators else ''}
 <p>Going the other way? See <a href="{escape(back)}">{escape(tname)} to {escape(fname)} trains</a>. Station pages: <a href="{escape(frm['path'])}">{escape(fname)}</a> and <a href="{escape(to['path'])}">{escape(tname)}</a>.</p>
+{related_html(related)}
 <p class="source">From the published Network Rail timetable for {escape(now.strftime('%A %-d %B'))}. Times can change: check before you travel. Live running and delays are on the <a href="/?place=rail-station:{escape(frm['crs'])}">live map</a>.</p>"""
     canonical = origin + route_path(frm, to)
     summary = (f"{len(trains)} direct trains today, typically {_took(round(median([t['minutes'] for t in trains])))}"
