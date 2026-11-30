@@ -132,7 +132,9 @@ def _humanise(value: str | None, *, allow_generic: bool = False) -> str | None:
     # DATEX enumerations are commonly camelCase. Split them into readable text
     # without mangling ordinary descriptions such as "J29 Lofthouse".
     if re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", raw) and (re.search(r"[a-z][A-Z]", raw) or "_" in raw):
-        raw = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", raw)
+        # "roadMaintenance" read "road Maintenance": sentence case instead.
+        words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", raw).replace("_", " ").split()
+        raw = " ".join([words[0].capitalize(), *(w if w.isupper() else w.lower() for w in words[1:])])
     raw = raw.replace("_", " ").strip()
     return re.sub(r"\s+", " ", raw) or None
 
