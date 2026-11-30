@@ -379,6 +379,11 @@ class BusTimetableService:
     def __init__(self, data_dir: Path, state) -> None:
         self.data_dir = data_dir / "bus_timetables"
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        # A download or build cut short by a restart never reaches its
+        # clean-up: half a GB of South East sat on a full disk for days.
+        for pattern in ("*.download.zip", "*.building.sqlite", "*.building.sqlite-journal"):
+            for leftover in self.data_dir.glob(pattern):
+                leftover.unlink(missing_ok=True)
         self.state = state
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": USER_AGENT})
