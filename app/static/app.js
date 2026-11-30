@@ -6988,7 +6988,8 @@
       || (payload.activity_delta.upsert || []).length > 0
     );
     streamMeta = payload.stream || {};
-    latestSources = payload.sources || [];
+    // Sent only when they change: an update without them keeps the last.
+    if (Array.isArray(payload.sources)) latestSources = payload.sources;
     heatSnapshotPending = false;
     diagnostics.appliedSnapshots += 1;
     // Source health can change without a vehicle moving. Refresh the quiet
@@ -7663,11 +7664,32 @@
       catch { $('mode-pill').textContent = 'LIVE DATA ERROR'; }
     };
     socket.onclose = () => {
+      if (socketAsleep) { $('mode-pill').textContent = 'PAUSED'; return; }
       $('mode-pill').textContent = 'RECONNECTING';
       if (!reconnectTimer) reconnectTimer=setTimeout(()=>{ reconnectTimer=null; connect(); },1800);
     };
     socket.onerror = () => socket.close();
   }
+
+  // A map left in a background tab streamed every vehicle, every second, for
+  // hours. After a minute out of sight the live feed stops; it picks up again
+  // the moment the tab is looked at. Saved-train alerts use their own check.
+  const SOCKET_SLEEP_AFTER_MS = 60000;
+  let socketAsleep = false, socketSleepTimer = null;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(socketSleepTimer); socketSleepTimer = null;
+    if (document.hidden) {
+      socketSleepTimer = setTimeout(() => {
+        if (!document.hidden) return;
+        socketAsleep = true;
+        clearTimeout(reconnectTimer); reconnectTimer = null;
+        try { socket?.close(); } catch {}
+      }, SOCKET_SLEEP_AFTER_MS);
+    } else if (socketAsleep) {
+      socketAsleep = false;
+      connect();
+    }
+  });
 
   async function inspectTrafficAt(latlng) {
     if (trafficMode === 'off' || !trafficConfigured) return;
