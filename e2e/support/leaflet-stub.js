@@ -92,7 +92,7 @@
   }
   class MapStub extends Events {
     constructor(id) {
-      super(); this._container = typeof id === 'string' ? document.getElementById(id) : id; this._layers = new Set(); this._zoom = 6;
+      super(); window.__stubMap = this; this._container = typeof id === 'string' ? document.getElementById(id) : id; this._layers = new Set(); this._zoom = 6;
       this._center = { lat: 54.1, lng: -2.5 }; this._panes = {};
       this._container.classList.add('leaflet-container');
       this._markerPane = document.createElement('div'); this._markerPane.className = 'leaflet-marker-pane';

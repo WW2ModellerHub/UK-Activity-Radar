@@ -178,6 +178,8 @@ class Event(BaseModel):
     cool_theme: str | None = None
     cool_icon: str | None = None
     cool_candidate: bool = False
+    # When this event first reached the server, so the map can mark what is new.
+    first_seen: datetime | None = None
     last_updated: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

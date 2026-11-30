@@ -221,8 +221,8 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
     assert "/static/app.css?v=16456" in index
-    assert "/static/map-markers.css?v=16427" in index
-    assert "/static/app.js?v=16470" in index
+    assert "/static/map-markers.css?v=16480" in index
+    assert "/static/app.js?v=16480" in index
     assert "/static/motion-engine.js?v=16410" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16407" in index
@@ -235,11 +235,11 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
         assert not (ROOT / "app" / "static" / retired).exists()
     assert "NETWORK_FIRST_ASSETS" not in worker
     assert "/static/app.css?v=16456" in worker
-    assert "/static/map-markers.css?v=16427" in worker
-    assert "/static/app.js?v=16470" in worker
+    assert "/static/map-markers.css?v=16480" in worker
+    assert "/static/app.js?v=16480" in worker
     assert "/static/motion-engine.js?v=16410" in worker
     assert "/static/live-object-renderer.js?v=16407" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r236" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r237" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():

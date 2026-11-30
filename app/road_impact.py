@@ -197,6 +197,11 @@ def describe(event, now: datetime | None = None) -> dict:
     return {
         "title": title, "what": what, "where": where or None, "impact": impact, "when": when, "why": why,
         "note": details.get("comment"), "active": active, "rank": rank,
+        # One word for the map's colour: severe (closed, crash, long delays),
+        # major, minor, or planned (not happening yet).
+        "level": ("severe" if rank >= 3 else "major" if rank == 2 else "minor") if active else "planned",
+        "starts_at": start.isoformat() if start else None,
+        "ends_at": end.isoformat() if end else None,
         "starts_soon": bool(not active and start and now < start <= now + timedelta(hours=UPCOMING_HOURS)),
         "worth_showing": bool(
             (active or bool(not active and start and now < start <= now + timedelta(hours=UPCOMING_HOURS)))

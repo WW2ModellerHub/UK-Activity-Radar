@@ -2077,6 +2077,27 @@ test('an aircraft gets one stable exact Planespotters photo in one request', asy
   expect(asked[0]).toContain('kind=aircraft');
 });
 
+test('roadworks are coloured by how serious they are, new ones pulse, closures run along the road', async ({ page }) => {
+  await page.locator('[data-layer-toggle="road"]').evaluate(el => el.click());
+  await page.evaluate(() => window.__stubMap.setZoom(11));
+  await page.evaluate(() => {
+    const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
+    const now = new Date().toISOString(), old = new Date(Date.now() - 5 * 3600e3).toISOString();
+    const road = (id, level, extra) => ({ id, kind:'event', type:'road', name:`${id} works`, road:'M1', lat:52.05, lon:-0.75,
+      position_method:'static', source:'National Highways', last_updated:now, first_seen:old,
+      impact:{ title:'Lane closure · M1', what:'Lane closure', level, active:level!=='planned', rank:{severe:3,major:2,minor:1,planned:0}[level], worth_showing:true }, ...extra });
+    snapshot.activities.push(
+      road('nh:closed', 'severe', { lat:52.06, details:{ line:[[52.06,-0.76],[52.07,-0.75],[52.08,-0.74]] } }),
+      road('nh:lanes', 'major', { lat:52.10, first_seen:now }),
+      road('nh:tonight', 'planned', { lat:52.14 }));
+    window.__fixtureSocket.onmessage({ data: JSON.stringify(snapshot) });
+  });
+  await expect(page.locator('.marker-road.sev-severe')).toHaveCount(1);
+  await expect(page.locator('.marker-road.sev-major.is-new')).toHaveCount(1);       // appeared in the last hour
+  await expect(page.locator('.marker-road.sev-planned:not(.is-new)')).toHaveCount(1);
+  await expect(page.locator('.leaflet-path.event-line.sev-severe')).toHaveCount(1);  // drawn along the road
+});
+
 test('a photo search that fails says so and keeps the Planespotters link', async ({ page }) => {
   // It used to spin for eight seconds and then leave nothing at all.
   await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:54.11,longitude:-2.45}});}}}));
