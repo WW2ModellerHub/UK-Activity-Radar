@@ -130,9 +130,9 @@ def test_journey_pages_are_built_ahead_so_visitors_never_wait(monkeypatch):
 
         def plan(self, origin, destination, when, modes=frozenset({"bus", "train"})):
             calls.append(origin)
-            # Building ahead never holds the visitors' planner slot.
-            assert main._planner_build_slots.acquire(blocking=False)
-            main._planner_build_slots.release()
+            # Building ahead holds the one planner slot: two planners at once
+            # took the server past its memory.
+            assert not main._planner_build_slots.acquire(blocking=False)
             return {"journeys": [JOURNEY, BUS] if "train" in modes else [BUS]}
     monkeypatch.setattr("app.transit_planner.TransitPlanner", Planner)
     for key in [k for k in main._seo_page_cache if k.startswith("journey:")]:

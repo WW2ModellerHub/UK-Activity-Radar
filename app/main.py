@@ -1610,6 +1610,10 @@ _seo_build_locks_guard = threading.Lock()
 _seo_heavy_build_slots = threading.BoundedSemaphore(3)
 _planner_build_slots = threading.BoundedSemaphore(1)
 HEAVY_BUILD_WAIT_SECONDS = 8
+# A journey page waits longer: the one planner slot may be building a page
+# ahead (5 to 20 seconds), and two planners at once pushed the server past
+# its memory and restarted it.
+PLANNER_WAIT_SECONDS = 25
 _seo_cache_lock = threading.Lock()
 
 
@@ -1658,7 +1662,7 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
             if hit or light is not None:
                 heavy_slot = slots.acquire(blocking=False)
             else:
-                heavy_slot = slots.acquire(timeout=HEAVY_BUILD_WAIT_SECONDS)
+                heavy_slot = slots.acquire(timeout=PLANNER_WAIT_SECONDS if planner else HEAVY_BUILD_WAIT_SECONDS)
             if not heavy_slot:
                 if hit:
                     return Response(hit[1], media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
@@ -2275,14 +2279,20 @@ def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
         if hit and time.monotonic() - hit[0] < JOURNEY_PREBUILD_AFTER_SECONDS:
             done["fresh"] += 1
             continue
-        # Built on its own, one at a time, never in the visitors' planner slot:
-        # sharing it turned visitors and crawlers away with "Busy" for the
-        # hour the first round takes after a restart.
+        # The one planner slot, shared with visitors: two planners at once
+        # took the server past its memory. A visitor waits for at most the
+        # page being built (PLANNER_WAIT_SECONDS).
+        if not _planner_build_slots.acquire(timeout=60):
+            done["failed"] += 1
+            continue
         try:
             _store_page(key, (time.monotonic(), _journey_builder(origin, a, b, by_crs[a[1]], by_crs[b[1]])()))
             done["built"] += 1
         except Exception:
             done["failed"] += 1
+        finally:
+            _planner_build_slots.release()
+            _memory.trim()
         if progress is not None:
             progress.update(done, running=True)
         time.sleep(JOURNEY_PREBUILD_PAUSE_SECONDS)
@@ -3432,8 +3442,17 @@ def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
     if any(value is None for value in coordinates):
         return {"status": "no_route", "journeys": [], "message": "Both places must be found on the map. Try a town, postcode or street."}
     planner = TransitPlanner(rail_planner, getattr(smart_places, "bus_timetables", None) if smart_places is not None else None)
-    result = planner.plan((float(plan.origin_lat), float(plan.origin_lon)),
-                          (float(plan.destination_lat), float(plan.destination_lon)), _journey_time(plan), modes)
+    # A person planning waits for the page being built ahead to finish (one
+    # planner at a time keeps memory down), and goes ahead regardless after
+    # that wait rather than fail.
+    slot = _planner_build_slots.acquire(timeout=PLANNER_WAIT_SECONDS)
+    try:
+        result = planner.plan((float(plan.origin_lat), float(plan.origin_lon)),
+                              (float(plan.destination_lat), float(plan.destination_lon)), _journey_time(plan), modes)
+    finally:
+        if slot:
+            _planner_build_slots.release()
+        _memory.trim()
     result["provider"] = "BODS bus timetables" + (" and Network Rail timetable" if "train" in modes else "")
     return result
 

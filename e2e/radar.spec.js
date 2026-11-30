@@ -1040,6 +1040,22 @@ test('train formation paints before a slow full route without moving the route s
   await expect(page.locator('#detail-intelligence .train-full-route')).toBeVisible();
 });
 
+test('a route request that fails once is tried again at once, not called missing', async ({ page }) => {
+  let full = 0;
+  await page.route('**/api/activity/train-live-1/rail**', route => {
+    if (new URL(route.request().url()).searchParams.get('summary') === 'true') return route.fulfill({ json:{ detail:{ available:true, mode:'live_summary', runs:[{ operator:'East Midlands Railway' }] } } });
+    full += 1;
+    if (full === 1) return route.fulfill({ status:503, json:{ detail:'Busy' } });
+    return route.fulfill({ json:{ detail:{ available:true, runs:[{ operator:'East Midlands Railway', calling_points:[
+      { name:'Leicester', scheduled:'20:46', state:'current' }, { name:'Market Harborough', scheduled:'21:02', state:'next' } ] }] } } });
+  });
+  await page.locator('[data-layer-toggle="train"]').click();
+  await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#detail-intelligence')).not.toContainText('Route details not available yet');
+  await expect(page.locator('#detail-intelligence .train-full-route')).toContainText('Market Harborough', { timeout:6000 });
+  expect(full).toBe(2);
+});
+
 test('a selected train that the server no longer holds stops polling and says so', async ({ page }) => {
   const railRequests = [];
   await page.route('**/api/activity/train-live-1/rail', route => {
@@ -2059,6 +2075,19 @@ test('an aircraft gets one stable exact Planespotters photo in one request', asy
   await expect(page.locator('#detail-photo')).toContainText('© A Spotter');
   expect(asked.length).toBe(1);
   expect(asked[0]).toContain('kind=aircraft');
+});
+
+test('a photo search that fails says so and keeps the Planespotters link', async ({ page }) => {
+  // It used to spin for eight seconds and then leave nothing at all.
+  await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:54.11,longitude:-2.45}});}}}));
+  await page.route('**/api/activity/**/media**', route => route.fulfill({ status:429, json:{ detail:'Too many requests' } }));
+  await page.locator('[data-job="planes"]').click();
+  await page.locator('[data-job-plane]').first().click();
+  const box=page.locator('#detail-photo');
+  await expect(box).toContainText('Photo search did not finish');
+  await expect(box.locator('a[href^="https://www.planespotters.net/hex/"]')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(box).toContainText('Photo search did not finish');       // no spinner coming back
 });
 
 test('saving a train turns phone alerts on for it, with a test alert to prove it', async ({ page }) => {
