@@ -233,3 +233,24 @@ def test_downloads_cut_short_by_a_restart_are_cleared_at_start(tmp_path):
     (folder / "wales.sqlite").write_bytes(b"x")
     BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
     assert sorted(p.name for p in folder.iterdir()) == ["wales.sqlite"]
+
+
+def test_every_missing_region_is_fetched_one_after_another(tmp_path, monkeypatch):
+    # Only regions someone had looked at were ever fetched: four of eleven.
+    import app.bus_timetable as bt
+    service = BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
+    _ready_region(service, "wales")
+    built = []
+
+    def build(region):
+        built.append(region)
+        _ready_region(service, region)
+        with service._lock:
+            service._building.discard(region)
+    monkeypatch.setattr(service, "_build_region", build)
+    monkeypatch.setattr(service, "_ensure_query_indexes", lambda region: None)
+    free = iter([40e9] * 4 + [1e9] * 20)
+    monkeypatch.setattr(bt.shutil, "disk_usage", lambda _p: SimpleNamespace(free=next(free)))
+    fetched = service.fetch_missing_regions()
+    assert built == fetched == ["north_east", "east_anglia", "east_midlands", "north_west"]   # smallest first, wales already here
+    assert service.no_room("london") and not service.ready("london")                      # out of room: skipped, not tried

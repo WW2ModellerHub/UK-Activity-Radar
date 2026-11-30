@@ -1111,6 +1111,9 @@ async def lifespan(app: FastAPI):
         schedules,
         state,
         bods_collector_getter=lambda: bods_collector,
+        # Every region's bus times on the server, not only where someone
+        # has already looked (there is room since the disk went to 30 GB).
+        fetch_all_bus_regions=settings.public_deployment,
     )
     smart_places.start_background_sync()
     if getattr(smart_places, "bus_timetables", None) is not None:
