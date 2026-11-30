@@ -48,6 +48,7 @@ def _client(monkeypatch):
     monkeypatch.setattr(main, "_seo_page_cache", {})
     monkeypatch.setattr(main, "_seo_build_locks", {})
     monkeypatch.setattr(main, "_seo_heavy_build_slots", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(main, "HEAVY_BUILD_WAIT_SECONDS", 0.2)
     monkeypatch.setattr(main, "_seo_cache_lock", threading.Lock())
     monkeypatch.setattr(main, "settings", replace(
         main.settings,
@@ -357,3 +358,14 @@ def test_partial_station_refresh_keeps_the_last_complete_snapshot(monkeypatch):
     monkeypatch.setattr(main, "_station_directory", (-1e9, complete))
     assert main._stations() is complete
     assert main._station_directory[1] is complete
+
+
+def test_a_journey_page_being_planned_does_not_hold_up_station_pages(monkeypatch):
+    # The route planner has its own slot: a crawler reading station pages is
+    # not turned away while a journey page is being worked out.
+    client = _client(monkeypatch)
+    assert main._planner_build_slots.acquire()
+    try:
+        assert client.get("/station/rugby-rug").status_code == 200
+    finally:
+        main._planner_build_slots.release()

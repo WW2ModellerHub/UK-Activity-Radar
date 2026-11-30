@@ -49,7 +49,13 @@ def live_on_route(profile: dict, buses: list) -> list[dict]:
     return out
 
 
-def route_page(origin: str, profile: dict, live: list[dict]) -> str:
+def _fleet_links(fleets) -> str:
+    """Links to the operator's fleet pages: every bus it ran this week."""
+    links = ", ".join(f'<a href="{escape(path)}">{escape(label)}</a>' for label, path in fleets)
+    return f'<p>Every bus this operator ran this week, and the routes each worked: {links}.</p>' if links else ''
+
+
+def route_page(origin: str, profile: dict, live: list[dict], fleets=()) -> str:
     operator, route = profile["operator"], profile["route"]
     ends = [tidy_name(d["towards"]) for d in profile["directions"]]
     title_route = " – ".join(dict.fromkeys(ends)) if ends else ""
@@ -83,6 +89,7 @@ def route_page(origin: str, profile: dict, live: list[dict]) -> str:
 <p><a class="button" href="{map_link}">See route {escape(route)} buses on the live map</a></p>
 {f'<h2>On the route now</h2><ul class="links">{live_rows}</ul>' if live_rows else ''}
 {''.join(sections)}
+{_fleet_links(fleets)}
 <p class="source">Timetable from the Department for Transport's Bus Open Data Service (BODS); live positions from BODS vehicle locations. Times can change: check with {escape(operator)} before travelling. See <a href="{escape(operator_path(operator))}">all {escape(operator)} routes</a>.</p>"""
     canonical = origin + route_path(operator, route)
     return _shell(
@@ -96,12 +103,12 @@ def route_page(origin: str, profile: dict, live: list[dict]) -> str:
                                              (f"Bus {route}", route_path(operator, route))])]})
 
 
-def operator_routes_page(origin: str, operator: str, routes: list[dict]) -> str:
+def operator_routes_page(origin: str, operator: str, routes: list[dict], fleets=()) -> str:
     items = "".join(
         f'<li><a href="{escape(route_path(operator, r["route"]))}">Bus {escape(r["route"])}</a> <small>{escape(" / ".join(tidy_name(d) for d in r["destinations"][:3]))}</small></li>'
         for r in routes)
     body = f"""<p class="eyebrow">Bus operator</p><h1>{escape(operator)} bus routes</h1>
-<p class="lede">{len(routes)} routes with timetables and live buses.</p><ul class="links">{items}</ul>"""
+<p class="lede">{len(routes)} routes with timetables and live buses.</p><ul class="links">{items}</ul>{_fleet_links(fleets)}"""
     canonical = origin + operator_path(operator)
     return _shell(title=f"{operator} bus routes, timetables and live buses | UK Activity Radar",
                   description=f"Every {operator} bus route: stops, first and last buses and live positions.",

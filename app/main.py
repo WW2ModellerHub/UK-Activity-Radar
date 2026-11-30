@@ -1599,7 +1599,12 @@ def _operator_rows() -> list[dict]:
 # return 503. Locks are therefore scoped to a cache key.
 _seo_build_locks: dict[str, threading.Lock] = {}
 _seo_build_locks_guard = threading.Lock()
-_seo_heavy_build_slots = threading.BoundedSemaphore(1)
+# Pages built from live data (station boards, towns, train and bus routes)
+# mostly wait on other services: a few at once keeps a crawler from being
+# turned away. Journey pages run the route planner, heavy on the one CPU:
+# one at a time, in their own slot.
+_seo_heavy_build_slots = threading.BoundedSemaphore(3)
+_planner_build_slots = threading.BoundedSemaphore(1)
 HEAVY_BUILD_WAIT_SECONDS = 8
 _seo_cache_lock = threading.Lock()
 
@@ -1618,7 +1623,7 @@ def _seo_busy() -> HTTPException:
     )
 
 
-def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = False) -> Response:
+def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = False, planner: bool = False) -> Response:
     now = time.monotonic()
     with _seo_cache_lock:
         hit = _seo_page_cache.get(key)
@@ -1642,13 +1647,14 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
             return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
 
         heavy_slot = False
-        if heavy:
+        slots = _planner_build_slots if planner else _seo_heavy_build_slots
+        if heavy or planner:
             # With nothing else to show (no older copy, no light version),
             # wait a few seconds for the page being built ahead to finish.
             if hit or light is not None:
-                heavy_slot = _seo_heavy_build_slots.acquire(blocking=False)
+                heavy_slot = slots.acquire(blocking=False)
             else:
-                heavy_slot = _seo_heavy_build_slots.acquire(timeout=HEAVY_BUILD_WAIT_SECONDS)
+                heavy_slot = slots.acquire(timeout=HEAVY_BUILD_WAIT_SECONDS)
             if not heavy_slot:
                 if hit:
                     return Response(hit[1], media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
@@ -1660,7 +1666,7 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
             _store_page(key, hit)
         finally:
             if heavy_slot:
-                _seo_heavy_build_slots.release()
+                slots.release()
     finally:
         build_lock.release()
     return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
@@ -1956,7 +1962,23 @@ def bus_operator_page(operator: str, request: Request):
     routes = [r for r in _bus_routes() if slug(r["operator"]) == operator]
     if not routes:
         raise HTTPException(status_code=404, detail="Bus operator not found")
-    return _cached_page(f"bus-op:{operator}", 600, lambda: operator_routes_page(_site_origin(request), routes[0]["operator"], routes))
+    return _cached_page(f"bus-op:{operator}", 600, lambda: operator_routes_page(_site_origin(request), routes[0]["operator"], routes,
+                                                                             _fleets_for(routes[0]["operator"])))
+
+
+def _fleets_for(operator_name: str) -> list[tuple[str, str]]:
+    """The fleet pages (in the sitemap: 5+ buses this week) of the operator with this name."""
+    from .fleet_pages import fleet_path
+    if history_store is None:
+        return []
+    try:
+        names = history_store.operator_names()
+        busy = {row["operator"] for row in history_store.bus_operators() if row["vehicles"] >= 5}
+    except Exception:
+        return []
+    wanted = str(operator_name or "").strip().casefold()
+    return [(f"{name} fleet", fleet_path(code)) for code, name in sorted(names.items())
+            if code in busy and str(name or "").strip().casefold() == wanted]
 
 
 @app.get("/bus/{operator}/{route}", include_in_schema=False)
@@ -1974,7 +1996,7 @@ def bus_route_page(operator: str, route: str, request: Request):
         if profile is None:
             raise HTTPException(status_code=404, detail="Bus route not found")
         buses = [row for row in state.all(include_trains=False, include_vessels=False, bus_limit=20000) if row.type == "bus"]
-        return route_page(origin, profile, live_on_route(profile, buses))
+        return route_page(origin, profile, live_on_route(profile, buses), _fleets_for(found["operator"]))
     return _cached_page(f"bus:{operator}/{route}", 120, build, heavy=True)
 
 
@@ -2192,7 +2214,7 @@ def journey_page_route(pair: str, request: Request):
     if km(sa["lat"], sa["lon"], sb["lat"], sb["lon"]) > JOURNEY_KM:
         raise HTTPException(status_code=404, detail="Journey not found")
     origin = _site_origin(request)
-    return _cached_page(_journey_key(a, b), JOURNEY_PAGE_SECONDS, _journey_builder(origin, a, b, sa, sb), heavy=True)
+    return _cached_page(_journey_key(a, b), JOURNEY_PAGE_SECONDS, _journey_builder(origin, a, b, sa, sb), planner=True)
 
 
 JOURNEY_PAGE_SECONDS = 6 * 3600
@@ -2250,7 +2272,7 @@ def _prebuild_journey_pages_once() -> dict:
             done["fresh"] += 1
             continue
         # Visitors first: wait for the one heavy build slot, never take it from a request for long.
-        if not _seo_heavy_build_slots.acquire(timeout=60):
+        if not _planner_build_slots.acquire(timeout=60):
             done["failed"] += 1
             continue
         try:
@@ -2259,7 +2281,7 @@ def _prebuild_journey_pages_once() -> dict:
         except Exception:
             done["failed"] += 1
         finally:
-            _seo_heavy_build_slots.release()
+            _planner_build_slots.release()
         time.sleep(JOURNEY_PREBUILD_PAUSE_SECONDS)
     return done
 
