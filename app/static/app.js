@@ -371,6 +371,7 @@
   let trainFilter = '', busFilter = '', roadFilter = '';
   try { ({train:trainFilter='',bus:busFilter='',road:roadFilter=''} = JSON.parse(localStorage.getItem('uk-radar-map-filters') || '{}')); } catch {}
   if (trainFilter === 'late') lateTrainsOnly = true;
+  if (!['', 'all', 'closures', 'crashes', 'works', 'soon', 'new', 'motorways', 'bus'].includes(roadFilter)) roadFilter = '';
   let operatorOptionsSignature = '';
   let trackedActivityId = null;
   const usefulActivityTypeOrder = ['train','bus','aircraft','road','roadfeature','incident','weather','flood'];
@@ -1449,7 +1450,8 @@
   // A pull-out Filter drawer on the right of the map, with a section for
   // each layer that is on.
   const FILTER_NAMES={military:'Military',helicopters:'Helicopters','big-rare':'Big and rare',low:'Below 10,000 ft',
-    passenger:'Passenger trains',freight:'Freight',late:'Late trains',cancelled:'Cancelled',coaches:'Coaches',now:'Closures now'};
+    passenger:'Passenger trains',freight:'Freight',late:'Late trains',cancelled:'Cancelled',coaches:'Coaches',
+    all:'All roads, coming up too',closures:'Closures',crashes:'Crashes and breakdowns',works:'Roadworks',soon:'Coming up',new:'New',motorways:'Motorways and A-roads',bus:'Bus disruption'};
   function setAircraftDrawer(open) {
     // On a phone the panel would cover the open drawer, so lower it first.
     if(open)collapseWorkspaceOnPhone();
@@ -1466,7 +1468,7 @@
     const drawer=$('aircraft-drawer');
     if(!drawer)return;
     const on=type=>enabledActivityTypes.has(type);
-    const sections={train:on('train'),bus:on('bus'),operator:on('train')||on('bus'),road:on('road')||on('incident'),aircraft:on('aircraft'),more:on('train')||on('bus')||on('aircraft')};
+    const sections={train:on('train'),bus:on('bus'),operator:on('train')||on('bus'),road:on('road')||on('incident'),aircraft:on('aircraft'),more:on('train')||on('bus')||on('aircraft')||on('road')};
     drawer.hidden=!Object.values(sections).some(Boolean);
     if(drawer.hidden)setAircraftDrawer(false);
     if(sections.operator)fillDrawerOperators();
@@ -1553,6 +1555,7 @@
     scheduleNothingInView();
     // A bus route left on the map goes once buses are switched off.
     try { if(!enabledActivityTypes.has('bus')&&!(selectedId&&activityById(selectedId)?.type==='bus'))dropKeptBusRoute(); } catch (error) { console.warn('bus route clear',error); }
+    if (enabledActivityTypes.has('road') !== enabledActivityTypes.has('incident')) { enabledActivityTypes.add('road'); enabledActivityTypes.add('incident'); }
     updateAircraftFilterUi();
     document.querySelectorAll('[data-layer-chip]').forEach(chip => {
       chip.setAttribute('aria-pressed', String(enabledActivityTypes.has(chip.dataset.layerChip)));
@@ -1661,7 +1664,9 @@
     row.querySelectorAll('[data-sub-action="traffic"]').forEach(chip=>chip.setAttribute('aria-pressed',String(trafficMode!=='off')));
     row.querySelectorAll('[data-sub-action="military"]').forEach(chip=>chip.setAttribute('aria-pressed',String(aircraftFilter==='military')));
     row.querySelectorAll('[data-sub-action="airports"]').forEach(chip=>chip.setAttribute('aria-pressed',String(airportsShown)));
-    row.querySelectorAll('[data-sub-action="webcams"]').forEach(chip=>chip.setAttribute('aria-pressed',String(webcamsEnabled)));
+    document.querySelectorAll('[data-sub-action="webcams"]').forEach(chip=>chip.setAttribute('aria-pressed',String(webcamsEnabled)));
+    document.querySelectorAll('[data-sub-action="traffic"]').forEach(chip=>chip.setAttribute('aria-pressed',String(trafficMode!=='off')));
+    row.querySelectorAll('[data-road-filter]').forEach(chip=>chip.setAttribute('aria-pressed',String(roadFilter===chip.dataset.roadFilter)));
     row.querySelectorAll('[data-sub-action="planes"]').forEach(chip=>chip.setAttribute('aria-pressed',String(overheadActive&&nearbyState.source==='device')));
     row.querySelectorAll('[data-sub-action="radar"]').forEach(chip=>chip.setAttribute('aria-pressed',String(rainRadar.wanted)));
     row.querySelectorAll('[data-sub-action="radar-play"]').forEach(chip=>{chip.setAttribute('aria-pressed',String(Boolean(rainRadar.timer)));chip.hidden=chip.dataset.subFor!==group||!rainRadar.wanted;});
@@ -3008,6 +3013,24 @@
     return true;
   }
 
+  // Roads is one layer (planned roadworks and unplanned incidents); these
+  // narrow it down. The default is what is happening now.
+  function matchesRoadFilter(a) {
+    const impact=a.impact||{}, details=a.details||{};
+    const bus=Boolean(details.bus_disruption);
+    switch(roadFilter){
+      case 'all': return true;
+      case 'closures': return !bus&&impact.active!==false&&/closed|closure/i.test(String(impact.what||''))&&!/lane|hard shoulder|short/i.test(String(impact.what||''));
+      case 'crashes': return a.type==='incident'&&!bus&&impact.active!==false;
+      case 'works': return a.type==='road';
+      case 'soon': return impact.active===false&&Boolean(impact.starts_soon);
+      case 'new': return eventIsNew(a);
+      case 'motorways': return /^(M|A)\d+M?$/i.test(String(a.road||'').trim())&&/national highways/i.test(String(a.source||''));
+      case 'bus': return bus;
+      default: return impact.active!==false;
+    }
+  }
+
   function matchesMapFilters(a) {
     if(!matchesAircraftFilter(a))return false;
     if(a?.type==='train'){
@@ -3017,10 +3040,7 @@
     }
     // Coaches arrive named for their operator ("National Express 420"), buses as "Bus 7".
     if(a?.type==='bus'&&busFilter==='coaches'&&/^bus\b/i.test(String(a.name||'')))return false;
-    if(['road','incident'].includes(a?.type)&&roadFilter==='now'){
-      const impact=a.impact||{};
-      if(!(impact.active&&(impact.rank||0)>=2))return false;
-    }
+    if(['road','incident'].includes(a?.type)&&!matchesRoadFilter(a))return false;
     return true;
   }
 
@@ -7996,7 +8016,9 @@
     if (!toggleableActivityTypes.has(type)) return;
     aircraftLandingView='';
     if(type==='aircraft')enabledActivityTypes.delete('sar');
-    if (enabledActivityTypes.has(type)) enabledActivityTypes.delete(type); else { enabledActivityTypes.add(type); lastEnabledLayer = type; }
+    // Roads is one layer: planned roadworks and unplanned incidents together.
+    const together = ['road','incident'].includes(type) ? ['road','incident'] : [type];
+    if (enabledActivityTypes.has(type)) together.forEach(t => enabledActivityTypes.delete(t)); else { together.forEach(t => enabledActivityTypes.add(t)); lastEnabledLayer = type; }
     // Live incidents (crashes, breakdowns, queues) are fetched by the server
     // for the area on screen, so they need a regional view, not all of Britain.
     if(['incident','road'].includes(type)&&enabledActivityTypes.has(type)&&map.getZoom()<8)showToast('Zoom in to see live incidents and roadworks near you.');
@@ -8445,6 +8467,7 @@
     else if(action==='camera')startCameraView(chip.dataset.subFor||cameraLayer());
     else if(action==='military'){aircraftFilter=aircraftFilter==='military'?'':'military';applyMapFilters();}
     else if(action==='journey')jobJourney();
+    else if(action==='road-filter'){roadFilter=roadFilter===chip.dataset.roadFilter?'':chip.dataset.roadFilter;applyMapFilters();}
     else if(action==='traffic')$('traffic-quick')?.click();
     else if(action==='webcams'){$('live-webcams')?.click();updateSubChips();}
     else if(action==='radar'){rainRadar.wanted=!rainRadar.wanted;syncRainRadar();updateSubChips();}
