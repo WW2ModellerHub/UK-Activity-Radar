@@ -1113,7 +1113,9 @@ async def lifespan(app: FastAPI):
         bods_collector_getter=lambda: bods_collector,
         # Every region's bus times on the server, not only where someone
         # has already looked (there is room since the disk went to 30 GB).
-        fetch_all_bus_regions=settings.public_deployment,
+        # Off: indexing North East restarted the server every few minutes
+        # (out of memory). Back on once building a region is light enough.
+        fetch_all_bus_regions=False,
     )
     smart_places.start_background_sync()
     if getattr(smart_places, "bus_timetables", None) is not None:
