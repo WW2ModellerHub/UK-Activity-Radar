@@ -55,7 +55,48 @@ def _fleet_links(fleets) -> str:
     return f'<p>Every bus this operator ran this week, and the routes each worked: {links}.</p>' if links else ''
 
 
-def route_page(origin: str, profile: dict, live: list[dict], fleets=()) -> str:
+RELATED_ROUTES = 12
+
+
+def _route_order(route: str) -> tuple:
+    """Natural order: 2, 9, 10, 10A, X5 — not 10, 2, 9."""
+    import re as _re
+    return tuple((0, int(part), "") if part.isdigit() else (1, 0, part.lower()) for part in _re.findall(r"\d+|\D+", str(route)))
+
+
+def neighbour_routes(routes: list[dict], route: str, count: int = RELATED_ROUTES) -> list[dict]:
+    """The operator's routes either side of this one, in number order, wrapping round.
+
+    Every route then links to its neighbours, so each is reached from about
+    ``count`` others, not only from the operator page.
+    """
+    ordered = sorted({r["route"]: r for r in routes}.values(), key=lambda r: _route_order(r["route"]))
+    names = [r["route"] for r in ordered]
+    if route not in names or len(ordered) <= 1:
+        return [r for r in ordered if r["route"] != route][:count]
+    at, picked = names.index(route), []
+    for step in range(1, len(ordered)):
+        for index in (at + step, at - step):
+            row = ordered[index % len(ordered)]
+            if row["route"] != route and row not in picked:
+                picked.append(row)
+            if len(picked) >= count:
+                return sorted(picked, key=lambda r: _route_order(r["route"]))
+    return sorted(picked, key=lambda r: _route_order(r["route"]))
+
+
+def _related_routes_html(operator: str, related) -> str:
+    if not related:
+        return ""
+    items = []
+    for r in related:
+        where = " / ".join(tidy_name(d) for d in (r.get("destinations") or [])[:2])
+        items.append(f'<li><a href="{escape(route_path(operator, r["route"]))}">Bus {escape(r["route"])}</a>'
+                     + (f" <small>{escape(where)}</small>" if where else "") + "</li>")
+    return f'<h2>More {escape(operator)} routes</h2><ul class="links">{"".join(items)}</ul>'
+
+
+def route_page(origin: str, profile: dict, live: list[dict], fleets=(), related=()) -> str:
     operator, route = profile["operator"], profile["route"]
     ends = [tidy_name(d["towards"]) for d in profile["directions"]]
     title_route = " – ".join(dict.fromkeys(ends)) if ends else ""
@@ -89,6 +130,7 @@ def route_page(origin: str, profile: dict, live: list[dict], fleets=()) -> str:
 <p><a class="button" href="{map_link}">See route {escape(route)} buses on the live map</a></p>
 {f'<h2>On the route now</h2><ul class="links">{live_rows}</ul>' if live_rows else ''}
 {''.join(sections)}
+{_related_routes_html(operator, related)}
 {_fleet_links(fleets)}
 <p class="source">Timetable from the Department for Transport's Bus Open Data Service (BODS); live positions from BODS vehicle locations. Times can change: check with {escape(operator)} before travelling. See <a href="{escape(operator_path(operator))}">all {escape(operator)} routes</a>.</p>"""
     canonical = origin + route_path(operator, route)
@@ -108,12 +150,14 @@ def operator_routes_page(origin: str, operator: str, routes: list[dict], fleets=
         f'<li><a href="{escape(route_path(operator, r["route"]))}">Bus {escape(r["route"])}</a> <small>{escape(" / ".join(tidy_name(d) for d in r["destinations"][:3]))}</small></li>'
         for r in routes)
     body = f"""<p class="eyebrow">Bus operator</p><h1>{escape(operator)} bus routes</h1>
-<p class="lede">{len(routes)} routes with timetables and live buses.</p><ul class="links">{items}</ul>{_fleet_links(fleets)}"""
+<p class="lede">{len(routes)} route{'' if len(routes) == 1 else 's'} with timetables and live buses.</p><ul class="links">{items}</ul>{_fleet_links(fleets)}"""
     canonical = origin + operator_path(operator)
     return _shell(title=f"{operator} bus routes, timetables and live buses | UK Activity Radar",
                   description=f"Every {operator} bus route: stops, first and last buses and live positions.",
                   canonical=canonical, body=body,
-                  json_ld={"@context": "https://schema.org", "@type": "CollectionPage", "name": f"{operator} bus routes", "url": canonical})
+                  json_ld={"@context": "https://schema.org", "@graph": [
+                      {"@type": "CollectionPage", "name": f"{operator} bus routes", "url": canonical},
+                      _breadcrumbs(origin, canonical, [("Home", "/"), ("Buses", "/buses"), (operator, operator_path(operator))])]})
 
 
 def buses_index(origin: str, routes: list[dict]) -> str:

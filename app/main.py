@@ -1803,8 +1803,28 @@ def route_page_route(pair: str, request: Request):
             fares = rail_fares.between(frm["crs"], to["crs"], railcard="YNG")   # with the national ⅓-off railcards too
         except Exception:
             fares = []
-        return route_page(origin, frm, to, data, settings.trainline_affiliate_url, engineering_days=works, fares=fares)
+        return route_page(origin, frm, to, data, settings.trainline_affiliate_url, engineering_days=works, fares=fares,
+                          related=_related_train_routes(frm, to))
     return _cached_page(f"route:{frm['crs']}:{to['crs']}", 600, build, heavy=True)
+
+
+RELATED_TRAIN_ROUTES = 8
+
+
+def _related_train_routes(frm: dict, to: dict) -> list[tuple[str, list]]:
+    """The other busiest direct routes from each end, linked from a route page.
+
+    A route page was reached only from its first station's page; now each is
+    also linked from its neighbours' pages.
+    """
+    from .route_pages import route_path
+    by_crs = {row["crs"]: row for row in _stations()}
+    groups = []
+    for here, skip in ((frm, to), (to, frm)):
+        rows = [(f"{here['name']} to {by_crs[b]['name']}", route_path(here, by_crs[b]), n)
+                for b, n in popular_routes.from_station(here["crs"]) if b in by_crs and b != skip["crs"]]
+        groups.append((f"More direct trains from {here['name']}", rows[:RELATED_TRAIN_ROUTES]))
+    return groups
 
 
 @app.get("/operators", include_in_schema=False)
@@ -2007,7 +2027,10 @@ def bus_route_page(operator: str, route: str, request: Request):
         if profile is None:
             raise HTTPException(status_code=404, detail="Bus route not found")
         buses = [row for row in state.all(include_trains=False, include_vessels=False, bus_limit=20000) if row.type == "bus"]
-        return route_page(origin, profile, live_on_route(profile, buses), _fleets_for(found["operator"]))
+        from .bus_route_pages import neighbour_routes
+        siblings = [r for r in _bus_routes() if r["operator"] == found["operator"]]
+        return route_page(origin, profile, live_on_route(profile, buses), _fleets_for(found["operator"]),
+                          related=neighbour_routes(siblings, found["route"]))
     return _cached_page(f"bus:{operator}/{route}", 120, build, heavy=True)
 
 
@@ -2321,12 +2344,15 @@ async def _journey_prebuild_loop() -> None:
         await asyncio.sleep(600 if result.get("failed") or result.get("error") else 1800)
 
 
-@app.get("/sitemap.xml", include_in_schema=False)
-def sitemap(request: Request):
+# One sitemap per kind of page, listed in /sitemap.xml, so Search Console
+# shows how many of each (stations, train routes, bus routes…) are indexed.
+SITEMAP_KINDS = ("pages", "stations", "train-routes", "bus-routes", "journeys", "fleet")
+
+
+def _sitemap_paths(kind: str) -> list[str]:
     from .aircraft_seo_pages import aircraft_landing_paths
     from .line_status import PASSENGER_OPERATORS
     from .seo_pages import guide_slugs, operator_path, station_letter_path
-    origin = html_escape(_site_origin(request), quote=True)
     stations = _stations()
     if settings.public_deployment and len(stations) < _MIN_PUBLIC_STATION_DIRECTORY:
         # A partial 200 sitemap can cause Google to forget thousands of valid
@@ -2334,28 +2360,52 @@ def sitemap(request: Request):
         # available instead.
         raise HTTPException(status_code=503, detail="Station directory is loading",
                             headers={"Retry-After": "60", "Cache-Control": "no-store"})
-    letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
     from .airport_pages import AIRPORTS, airport_path
     from .named_lines import LINES, line_path
     from .town_pages import TOWNS, town_path
     from .bus_route_pages import operator_path as bus_operator_path, route_path as bus_route_path
-    urls = ("/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-            "/operators/league-table",
-            "/railway-lines", *(line_path(line["name"]) for line in LINES),
-            "/airports", *(airport_path(a) for a in AIRPORTS),
-            "/towns", *(town_path(t[0]) for t in TOWNS),
-            "/buses", *dict.fromkeys(bus_operator_path(r["operator"]) for r in _bus_routes()),
-            *(bus_route_path(r["operator"], r["route"]) for r in _bus_routes()),
-            "/discover-archive", *(f"/discover/{d}" for d, n in (history_store.sighting_days(limit=400) if history_store else []) if n >= 3),
-            "/fleet", *(f"/fleet/{o['operator'].lower()}" for o in (history_store.bus_operators() if history_store else []) if o["vehicles"] >= 5),
-            *aircraft_landing_paths(),
-            *(f"/guides/{slug}" for slug in guide_slugs()),
-            *(station_letter_path(letter) for letter in letters),
-            *(operator_path(op) for op in sorted(set(PASSENGER_OPERATORS.values()))),
-            *(row["path"] for row in stations),
-            *_popular_route_paths(stations),
-            *_journey_paths())
-    entries = "".join(f"<url><loc>{origin}{path}</loc></url>" for path in urls)
+    if kind == "pages":
+        letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
+        return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
+                "/operators/league-table",
+                "/railway-lines", *(line_path(line["name"]) for line in LINES),
+                "/airports", *(airport_path(a) for a in AIRPORTS),
+                "/towns", *(town_path(t[0]) for t in TOWNS),
+                "/discover-archive", *(f"/discover/{d}" for d, n in (history_store.sighting_days(limit=400) if history_store else []) if n >= 3),
+                *aircraft_landing_paths(),
+                *(f"/guides/{slug}" for slug in guide_slugs()),
+                *(station_letter_path(letter) for letter in letters),
+                *(operator_path(op) for op in sorted(set(PASSENGER_OPERATORS.values())))]
+    if kind == "stations":
+        return [row["path"] for row in stations]
+    if kind == "train-routes":
+        return list(_popular_route_paths(stations))
+    if kind == "bus-routes":
+        routes = _bus_routes()
+        return ["/buses", *dict.fromkeys(bus_operator_path(r["operator"]) for r in routes),
+                *(bus_route_path(r["operator"], r["route"]) for r in routes)]
+    if kind == "journeys":
+        return list(_journey_paths())
+    if kind == "fleet":
+        return ["/fleet", *(f"/fleet/{o['operator'].lower()}" for o in (history_store.bus_operators() if history_store else []) if o["vehicles"] >= 5)]
+    raise HTTPException(status_code=404, detail="Sitemap not found")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap(request: Request):
+    origin = html_escape(_site_origin(request), quote=True)
+    _sitemap_paths("stations")                     # 503 while the station directory is partial
+    entries = "".join(f"<sitemap><loc>{origin}/sitemaps/{kind}.xml</loc></sitemap>" for kind in SITEMAP_KINDS)
+    body = f'<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</sitemapindex>'
+    return Response(body, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/sitemaps/{name}.xml", include_in_schema=False)
+def sitemap_part(name: str, request: Request):
+    if name not in SITEMAP_KINDS:
+        raise HTTPException(status_code=404, detail="Sitemap not found")
+    origin = html_escape(_site_origin(request), quote=True)
+    entries = "".join(f"<url><loc>{origin}{path}</loc></url>" for path in _sitemap_paths(name))
     body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>'
     return Response(body, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
 

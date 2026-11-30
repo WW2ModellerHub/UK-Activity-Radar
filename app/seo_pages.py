@@ -137,8 +137,25 @@ def _seo_css() -> str:
     return _SEO_CSS.replace("</", "<\\/")
 
 
+# The hub pages one level under the home page, and what their breadcrumb says.
+HUB_NAMES = {"/stations": "Stations", "/towns": "Towns", "/journeys": "Journeys", "/buses": "Buses", "/fleet": "Bus fleets",
+             "/airports": "Airports", "/operators": "Train operators", "/railway-lines": "Railway lines"}
+
+
+def _with_hub_breadcrumb(canonical: str, json_ld: dict | None) -> dict | None:
+    """A hub page (Stations, Towns…) gets Home › Hub, like every page under it."""
+    site = re.match(r"https?://[^/]+", canonical)
+    path = canonical[site.end():] if site else canonical
+    if not json_ld or "@graph" in json_ld or path not in HUB_NAMES:
+        return json_ld
+    page = {key: value for key, value in json_ld.items() if key != "@context"}
+    return {"@context": json_ld.get("@context", "https://schema.org"),
+            "@graph": [page, _breadcrumbs(site.group(0) if site else "", canonical, [("Home", "/"), (HUB_NAMES[path], path)])]}
+
+
 def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: dict | None = None) -> str:
     site = re.match(r"https?://[^/]+", canonical).group(0) if re.match(r"https?://[^/]+", canonical) else ""
+    json_ld = _with_hub_breadcrumb(canonical, json_ld)
     ld = f'<script type="application/ld+json">{_json_for_script(json_ld)}</script>' if json_ld else ""
     return f"""<!doctype html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

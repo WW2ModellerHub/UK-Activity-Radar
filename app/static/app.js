@@ -4039,8 +4039,9 @@
     clearCoverage();
     coverageLoadedFor = a.id;
     const box = $('detail-coverage');
-    box.classList.remove('hidden');
-    box.innerHTML = '<small>LIVE STORIES & OFFICIAL LINKS</small><p class="coverage-loading">Building current story searches and official links…</p>';
+    // Just the links (and any matching stories): no heading or filler. Shown once they have loaded.
+    box.classList.add('hidden');
+    box.innerHTML = '';
     const requestId = ++coverageRequest;
     try {
       const response = await fetch(`/api/events/${encodeURIComponent(a.id)}/coverage`);
@@ -4052,11 +4053,12 @@
       for (const link of (payload.links || [])) links.push(`<a class="coverage-link" target="_blank" rel="noopener" href="${esc(safeUrl(link.url))}">${esc(link.label)} ↗</a>`);
       const articles = (payload.articles || []).map(row => `<a class="coverage-article" target="_blank" rel="noopener" href="${esc(safeUrl(row.url))}"><strong>${esc(row.title)}</strong><span>${esc(row.source || 'News')}</span></a>`).join('');
       const verification = payload.verification_note ? `<p class="coverage-verification${payload.verified_only ? ' verified-only' : ''}">${esc(payload.verification_note)}</p>` : '';
-      const emptyCopy = payload.verified_only ? 'No current launch media could be verified against this exact RNLI event. Nothing old or generic has been substituted.' : 'No closely matching current articles were found right now. Official links still work.';
-      box.innerHTML = `<small>LIVE STORIES & OFFICIAL LINKS</small>${verification}<div class="coverage-actions">${links.join('')}</div>${articles ? `<div class="coverage-news">${articles}</div>` : `<p class="coverage-loading">${esc(emptyCopy)}</p>`}`;
+      if (!links.length && !articles) return;
+      box.innerHTML = `${verification}<div class="coverage-actions">${links.join('')}</div>${articles ? `<div class="coverage-news">${articles}</div>` : ''}`;
+      box.classList.remove('hidden');
     } catch {
       if (requestId !== coverageRequest) return;
-      box.innerHTML = '<small>LIVE STORIES & OFFICIAL LINKS</small><p class="coverage-loading">Story lookup unavailable. Official event data is unaffected.</p>';
+      box.classList.add('hidden'); box.innerHTML = '';
     }
   }
 
