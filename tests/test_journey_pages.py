@@ -112,3 +112,32 @@ def test_journey_pages_are_served_listed_and_linked(monkeypatch):
     assert "/journeys/hinckley-to-coventry" in client.get("/journeys").text
     sitemap = client.get("/sitemap.xml").text
     assert "http://testserver/journeys/hinckley-to-coventry</loc>" in sitemap and "http://testserver/journeys</loc>" in sitemap
+
+
+def test_journey_pages_are_built_ahead_so_visitors_never_wait(monkeypatch):
+    # Every page missing or over four hours old is built in the background,
+    # one at a time; a fresh one is left alone; a visitor then gets it at once.
+    client = _client(monkeypatch)
+    stations = [{"name": "Hinckley", "crs": "HNK", "lat": 52.535, "lon": -1.372, "path": "/station/hinckley-hnk"},
+                {"name": "Coventry", "crs": "COV", "lat": 52.401, "lon": -1.513, "path": "/station/coventry-cov"}]
+    monkeypatch.setattr(main, "_stations", lambda: stations)
+    monkeypatch.setattr(main, "JOURNEY_PREBUILD_PAUSE_SECONDS", 0)
+    calls = []
+
+    class Planner:
+        def __init__(self, *_):
+            pass
+
+        def plan(self, origin, destination, when, modes=frozenset({"bus", "train"})):
+            calls.append(origin)
+            return {"journeys": [JOURNEY, BUS] if "train" in modes else [BUS]}
+    monkeypatch.setattr("app.transit_planner.TransitPlanner", Planner)
+    for key in [k for k in main._seo_page_cache if k.startswith("journey:")]:
+        main._seo_page_cache.pop(key)
+    first = main._prebuild_journey_pages_once()
+    assert first == {"built": 2, "fresh": 0, "failed": 0}           # Hinckley to Coventry, and back
+    assert main._prebuild_journey_pages_once() == {"built": 0, "fresh": 2, "failed": 0}
+    planned = len(calls)
+    page = client.get("/journeys/hinckley-to-coventry")
+    assert page.status_code == 200 and "Bus 158 → Train" in page.text
+    assert len(calls) == planned                                    # served from the page built ahead
