@@ -242,3 +242,14 @@ def test_map_squares_cover_the_whole_area():
     for lat in (52.39, 52.5, 52.629):
         for lon in (-2.04, -1.6, -1.231):
             assert plan_cell(lat, lon) in cells
+
+
+def test_a_region_with_no_room_to_fetch_is_left_out_not_loading_for_ever(tmp_path):
+    # The server had no disk space for the West Midlands: journeys are
+    # planned without those buses, with no "still loading" note, so journey
+    # pages are built instead of answering 503 for ever.
+    rail = RailPlanner(_Store(tmp_path, TRAINS))
+    buses = _buses(tmp_path)
+    buses.no_room = lambda region: region == "west_midlands"
+    result = TransitPlanner(rail, buses).plan((52.5652, -1.4052), (52.4785, -1.8985), WHEN)
+    assert result["journeys"] and result["note"] is None

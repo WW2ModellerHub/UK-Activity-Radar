@@ -29,6 +29,12 @@ BODS_CACHE_MAX_AGE_SECONDS = 36 * 3600
 # only VACUUM gives back) is downloaded and built again instead: a fresh build
 # is compact and needs no room to sort or copy the old file.
 REBUILD_FREE_BYTES = 300_000_000
+# A region is only fetched when the disk has room for the download and the
+# new database beside any old one (West Midlands alone is 2 GB). Without
+# this, every journey near an unloaded region started a download that filled
+# the disk to the last few MB and then failed, over and over.
+BUILD_FREE_BYTES = 2_500_000_000
+NO_ROOM_RECHECK_SECONDS = 600
 
 REGION_URLS = {
     "east_anglia": BODS_GTFS.format(region="east_anglia"),
@@ -378,6 +384,7 @@ class BusTimetableService:
         self._session.headers.update({"User-Agent": USER_AGENT})
         self._lock = threading.RLock()
         self._building: set[str] = set()
+        self._no_room: dict[str, float] = {}
         self._indexing: set[str] = set()
         self._progress: dict[str, str] = {}
         self._journey_cache: dict[tuple[str, str, str, str], tuple[float, dict]] = {}
@@ -573,12 +580,29 @@ class BusTimetableService:
         except (OSError, sqlite3.Error):
             return True
 
+    def no_room(self, region: str) -> bool:
+        """True when the region was not fetched lately for want of disk space."""
+        since = self._no_room.get(region)
+        return since is not None and time.monotonic() - since < NO_ROOM_RECHECK_SECONDS
+
     def ensure_region(self, region: str) -> None:
         if region not in REGION_URLS or (self.ready(region) and not self.needs_refresh(region)):
             return
         with self._lock:
             if region in self._building:
                 return
+            if self.no_room(region):
+                return
+            try:
+                free = shutil.disk_usage(self.data_dir).free
+            except OSError:
+                free = BUILD_FREE_BYTES
+            if free < BUILD_FREE_BYTES:
+                self._no_room[region] = time.monotonic()
+                self._progress[region] = (f"Bus times for {region.replace('_', ' ')} are not on this server: "
+                                          f"not enough disk space to fetch them ({free / 1e9:.1f} GB free).")
+                return
+            self._no_room.pop(region, None)
             self._building.add(region)
         threading.Thread(target=self._build_region, args=(region,), name=f"bods-gtfs-{region}", daemon=True).start()
 
