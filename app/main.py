@@ -4556,6 +4556,7 @@ def unmapped():
 
 # Fields the map never reads: left out of every streamed row.
 STREAM_EXCLUDED_FIELDS = {"delay_history"}
+SOURCE_CLOCK_FIELDS = {"last_message_at", "age_seconds", "messages_seen", "movements_mapped", "movements_unmapped"}
 # Since start-up: how much the live map has sent, and how many browsers
 # offered compression (sizes here are before any compression).
 _stream_stats = {"connections": 0, "compression_offered": 0, "messages": 0, "bytes": 0}
@@ -4681,7 +4682,8 @@ async def websocket_updates(websocket: WebSocket):
     last_activity_signature = None
     last_activity_payload: dict[str, dict] = {}
     last_send_at = 0.0
-    last_summary = last_sources = None
+    last_sources = None
+    last_sources_at = 0.0
     streamed_train_ids: set[str] = set()
     try:
         while True:
@@ -4844,10 +4846,14 @@ async def websocket_updates(websocket: WebSocket):
                     "removals": 0 if force_full_snapshot else len(activity_transport["activity_delta"]["remove"]),
                 },
             }
-            if summary_payload != last_summary:
-                payload["summary"] = last_summary = summary_payload
-            if sources_payload != last_sources:
-                payload["sources"] = last_sources = sources_payload
+            # Each source carries its last-message time and age, which change
+            # every second: compare what a viewer sees, and refresh the times
+            # at most every 30 seconds.
+            sources_signature = [{k: v for k, v in row.items() if k not in SOURCE_CLOCK_FIELDS} for row in sources_payload]
+            if sources_signature != last_sources or now_monotonic - last_sources_at >= 30:
+                payload["sources"] = sources_payload
+                payload["summary"] = summary_payload          # its counts tick every second; the map does not read it
+                last_sources, last_sources_at = sources_signature, now_monotonic
             text = json.dumps(payload, separators=(",", ":"))
             _stream_stats["messages"] += 1
             _stream_stats["bytes"] += len(text)
