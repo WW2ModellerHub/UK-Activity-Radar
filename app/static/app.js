@@ -5575,6 +5575,49 @@
     }catch{return false;}
   }
 
+  // The top of a roadwork, incident, flood or weather panel: how serious,
+  // whether it is happening, and how long it has left, at a glance.
+  const FLOOD_MEANING = {
+    severe: ['Severe flood warning', 'Danger to life. Follow advice from the emergency services.'],
+    major: ['Flood warning', 'Flooding is expected. Act now to protect yourself and your property.'],
+    minor: ['Flood alert', 'Flooding is possible. Be prepared.'],
+  };
+  function spanText(ms) {
+    const minutes = Math.max(1, Math.round(ms / 60000));
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60), rest = minutes % 60;
+    if (hours < 24) return rest && hours < 6 ? `${hours} h ${rest} min` : `${hours} h`;
+    const days = Math.round(hours / 24);
+    return `${days} day${days === 1 ? '' : 's'}`;
+  }
+  function eventHeroHtml(a) {
+    const level = eventLevel(a);
+    if (!level) return '';
+    const now = Date.now(), seen = Date.parse(a.first_seen || '');
+    const fresh = eventIsNew(a) ? `<em>New</em>` : '';
+    let headline, sub = '', bar = '';
+    if (a.type === 'flood') {
+      const [title, meaning] = FLOOD_MEANING[level] || FLOOD_MEANING.minor;
+      headline = title; sub = meaning;
+    } else if (a.type === 'weather') {
+      headline = `${level === 'severe' ? 'Red' : level === 'major' ? 'Amber' : 'Yellow'} weather warning`;
+    } else {
+      const im = a.impact || {};
+      const start = Date.parse(im.starts_at || ''), end = Date.parse(im.ends_at || '');
+      headline = level === 'planned' ? 'Planned' : level === 'severe' ? `${im.what || 'Disruption'} now` : 'Happening now';
+      if (level === 'planned' && Number.isFinite(start) && start > now) sub = `Starts in ${spanText(start - now)}`;
+      else if (Number.isFinite(end) && end > now) {
+        sub = `Clears in ${spanText(end - now)}`;
+        if (Number.isFinite(start) && start < now && end - start < 45 * 86400e3) {
+          const done = Math.min(100, Math.max(3, Math.round((now - start) / (end - start) * 100)));
+          bar = `<span class="event-hero-bar" role="img" aria-label="${done}% of the way through"><b style="width:${done}%"></b></span>`;
+        }
+      } else if (im.impact) sub = im.impact;
+    }
+    const reported = Number.isFinite(seen) && now - seen < 6 * 3600e3 ? `Reported ${spanText(now - seen)} ago` : '';
+    return `<div class="event-hero sev-${level}"><div class="event-hero-top"><strong>${esc(headline)}</strong>${fresh}</div>${sub ? `<p>${esc(sub)}</p>` : ''}${bar}${reported ? `<small>${esc(reported)}</small>` : ''}</div>`;
+  }
+
   function selectActivity(id, pan, focusZoom=null) {
     const selectionChanged = selectedId !== id || selectedPlaceId !== null;
     if (selectionChanged && trackedActivityId && trackedActivityId !== id) trackedActivityId = null;
@@ -5638,12 +5681,15 @@
       if(impactCell)impactCell.dataset.tone=roadImpact.active&&roadImpact.rank>=2?'bad':roadImpact.active?'warn':'';
       const note=$('detail-insight');
       if(note){
-        if(roadImpact.note){note.classList.remove('hidden');note.innerHTML=`<p class="traffic-note">${esc(roadImpact.note)}</p>`;}
-        else {note.classList.add('hidden');note.innerHTML='';}
+        note.classList.remove('hidden');
+        note.innerHTML=`${eventHeroHtml(a)}${roadImpact.note?`<p class="traffic-note">${esc(roadImpact.note)}</p>`:''}`;
       }
-      $('follow').classList.add('hidden');
+      $('follow').classList.remove('hidden');
+      $('follow').textContent = followed.has(id) ? 'Saved ✓' : 'Save';
       if(a.type==='incident')loadCoverage(a); else clearCoverage();
     } else if (a.kind === 'event') {
+      const hero=eventHeroHtml(a), note=$('detail-insight');
+      if(note&&hero){note.classList.remove('hidden');note.innerHTML=hero;}
       $('detail-fields').innerHTML = [field('Category', a.category), field('Status', a.status), field('Severity', a.severity), field('Road', a.road), field('Direction', a.direction), field('Lanes', a.lanes_closed), field('Reason', a.reason), field('Started', timeText(a.start_time)), field('Ends', timeText(a.end_time)), field('Location', a.position_label), field('Source', a.source), field('Updated', timeText(a.last_updated))].join('');
       $('follow').classList.remove('hidden');
       $('follow').textContent = followed.has(id) ? 'Saved ✓' : 'Save';

@@ -1903,3 +1903,20 @@ body.radar-debug .data-feeds-admin { display: block; }
 .event-brief .event-brief-row small { font-size: 12.5px; color: #4b5563; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-brief .event-brief-row:hover, .event-brief .event-brief-head:hover { background: #f6f7f9; }
 @media (prefers-reduced-motion: reduce) { .event-brief-head > i { animation: none !important; } }
+
+/* Top of a roadwork, incident, flood or weather panel. */
+.event-hero { --sev: #7a8794; --sev-soft: #f1f3f5; margin: 4px 0 12px; padding: 12px 14px; border-radius: 14px;
+  background: var(--sev-soft); border-left: 5px solid var(--sev); color: #111827; }
+.event-hero.sev-severe { --sev: #d93025; --sev-soft: #fdecea; }
+.event-hero.sev-major { --sev: #ef7d00; --sev-soft: #fff3e3; }
+.event-hero.sev-minor { --sev: #d79b00; --sev-soft: #fff8dc; }
+.event-hero-top { display: flex; align-items: center; gap: 8px; }
+.event-hero-top strong { font-size: 17px; font-weight: 750; color: var(--sev); filter: brightness(.82); }
+.event-hero.sev-planned .event-hero-top strong { color: #374151; filter: none; }
+.event-hero em { font-style: normal; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em;
+  color: #fff; background: #ef7d00; border-radius: 6px; padding: 1px 6px; }
+.event-hero p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.4; }
+.event-hero small { display: block; margin-top: 6px; font-size: 12.5px; color: #4b5563; }
+.event-hero-bar { display: block; height: 6px; margin-top: 9px; border-radius: 3px; background: rgba(17,24,39,.1); overflow: hidden; }
+.event-hero-bar b { display: block; height: 100%; border-radius: 3px; background: var(--sev); }
+#detail-insight:has(> .event-hero:first-child) { background: none; padding: 0; border: 0; box-shadow: none; }

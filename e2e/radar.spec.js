@@ -2080,6 +2080,7 @@ test('an aircraft gets one stable exact Planespotters photo in one request', asy
 test('roadworks are coloured by how serious they are, new ones pulse, closures run along the road', async ({ page }) => {
   await page.locator('[data-layer-toggle="road"]').evaluate(el => el.click());
   await page.evaluate(() => window.__stubMap.setZoom(11));
+  await waitForViewportRequestsToSettle(page);
   await page.evaluate(() => {
     const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
     const now = new Date().toISOString(), old = new Date(Date.now() - 5 * 3600e3).toISOString();
@@ -2101,6 +2102,7 @@ test('roadworks are coloured by how serious they are, new ones pulse, closures r
 test('the worst roadworks, incidents and floods in view lead a card that opens to the top three', async ({ page }) => {
   await page.locator('[data-layer-toggle="road"]').evaluate(el => el.click());
   await page.locator('[data-layer-toggle="incident"]').evaluate(el => el.click());
+  await waitForViewportRequestsToSettle(page);
   await page.evaluate(() => {
     const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
     const now = new Date().toISOString(), old = new Date(Date.now() - 5 * 3600e3).toISOString();
@@ -2128,6 +2130,37 @@ test('the worst roadworks, incidents and floods in view lead a card that opens t
   await brief.locator('.event-brief-row').first().click();
   await expect(page.locator('#detail-title')).toBeVisible();
   await expect(brief).toHaveClass(/hidden/);                                                   // steps aside while open
+});
+
+test('a roadworks panel leads with how serious it is and how long it has left, and can be saved', async ({ page }) => {
+  // Every layer first: switching one makes the fixture feed resend its own snapshot.
+  await page.locator('[data-layer-toggle="road"]').evaluate(el => el.click());
+  await page.locator('[data-layer-toggle="flood"]').evaluate(el => { if (el.getAttribute('aria-pressed') !== 'true') el.click(); });
+  await waitForViewportRequestsToSettle(page);
+  await page.evaluate(() => {
+    const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
+    const t = h => new Date(Date.now() + h * 3600e3).toISOString();
+    snapshot.activities.push({ id:'nh:shut', kind:'event', type:'road', name:'M1 closed', road:'M1', lat:52.05, lon:-0.75,
+      position_method:'static', source:'National Highways', last_updated:t(0), first_seen:t(-0.25),
+      impact:{ title:'Road closed · M1', what:'Road closed', where:'M1 southbound J15 to J14', when:'Until 06:00', level:'severe', active:true, rank:3,
+               starts_at:t(-1), ends_at:t(3), worth_showing:true } });
+    snapshot.activities.push({ id:'ea:flood-1', kind:'event', type:'flood', name:'River Soar at Leicester', severity:'Flood warning',
+      lat:52.62, lon:-1.14, position_method:'static', source:'Environment Agency', last_updated:t(0), first_seen:t(-10) });
+    window.__fixtureSocket.onmessage({ data: JSON.stringify(snapshot) });
+  });
+  await page.locator('.marker-road.sev-severe').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  const hero = page.locator('#detail-insight .event-hero.sev-severe');
+  await expect(hero).toContainText('Road closed now');
+  await expect(hero).toContainText('Clears in 3 h');
+  await expect(hero).toContainText('Reported 15 min ago');
+  await expect(hero.locator('em')).toHaveText('New');
+  await expect(hero.locator('.event-hero-bar b')).toHaveAttribute('style', /width:2[45]%/);   // an hour into four
+  await expect(page.locator('#follow')).toBeVisible();
+  // A flood says what its warning level means, in the Environment Agency's words.
+  await page.locator('#detail-close').click();
+  await page.locator('.marker-flood.sev-major').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#detail-insight .event-hero.sev-major')).toContainText('Flood warning');
+  await expect(page.locator('#detail-insight .event-hero')).toContainText('Flooding is expected. Act now');
 });
 
 test('a photo search that fails says so and keeps the Planespotters link', async ({ page }) => {
