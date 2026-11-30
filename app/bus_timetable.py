@@ -392,6 +392,9 @@ class BusTimetableService:
         self._session.headers.update({"User-Agent": USER_AGENT})
         self._lock = threading.RLock()
         self._building: set[str] = set()
+        # Downloads may run side by side; indexing one takes hundreds of MB,
+        # and two or three at once restarted the server. One at a time.
+        self._index_slot = threading.Lock()
         self._no_room: dict[str, float] = {}
         self._indexing: set[str] = set()
         self._progress: dict[str, str] = {}
@@ -674,7 +677,8 @@ class BusTimetableService:
                                 self._status(region, f"BODS timetable • {region.replace('_',' ')} {got/1048576:.0f}/{total/1048576:.0f} MB")
                             else:
                                 self._status(region, f"BODS timetable • {region.replace('_',' ')} {got/1048576:.0f} MB")
-            self._index_zip(region, tmp_zip, tmp_db)
+            with self._index_slot:
+                self._index_zip(region, tmp_zip, tmp_db)
         except Exception as exc:
             self._status(region, f"BODS timetable error ({region.replace('_',' ')}): {type(exc).__name__}: {exc}", mode="error", connected=False)
         finally:

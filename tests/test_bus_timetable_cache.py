@@ -254,3 +254,35 @@ def test_every_missing_region_is_fetched_one_after_another(tmp_path, monkeypatch
     fetched = service.fetch_missing_regions()
     assert built == fetched == ["north_east", "east_anglia", "east_midlands", "north_west"]   # smallest first, wales already here
     assert service.no_room("london") and not service.ready("london")                      # out of room: skipped, not tried
+
+
+def test_only_one_region_is_indexed_at_a_time(tmp_path, monkeypatch):
+    # Three regions indexing at once took the server past its memory.
+    import threading
+    service = BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
+    running, most = [0], [0]
+    gate = threading.Lock()
+
+    def index(region, zip_path, tmp_db=None):
+        with gate:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        time.sleep(0.05)
+        with gate:
+            running[0] -= 1
+        return 0
+
+    class Response:
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def raise_for_status(self): pass
+        def iter_content(self, _n): yield b"zip"
+    monkeypatch.setattr(service, "_index_zip", index)
+    monkeypatch.setattr(service._session, "get", lambda *a, **k: Response())
+    threads = [threading.Thread(target=service._build_region, args=(region,)) for region in ("wales", "london", "scotland")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most[0] == 1

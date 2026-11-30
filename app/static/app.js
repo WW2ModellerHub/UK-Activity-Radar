@@ -272,7 +272,17 @@
   const markers = new Map();
   let focusMarker = null;
   const markerGroup = typeof L.markerClusterGroup === 'function'
-    ? L.markerClusterGroup({ disableClusteringAtZoom: 10, maxClusterRadius: 48, showCoverageOnHover: false, spiderfyOnMaxZoom: true })
+    ? L.markerClusterGroup({ disableClusteringAtZoom: 10, maxClusterRadius: 48, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
+        // A group of roadworks, incidents or floods takes the colour of the
+        // worst thing in it, so a closure stands out at any zoom.
+        iconCreateFunction: cluster => {
+          const count = cluster.getChildCount();
+          const levels = cluster.getAllChildMarkers().map(m => m.options.eventLevel).filter(Boolean);
+          const size = count < 10 ? 'small' : count < 100 ? 'medium' : 'large';
+          const worst = ['severe','major','minor','planned'].find(level => levels.includes(level));
+          const events = levels.length === count && worst;
+          return L.divIcon({ html:`<div><span>${count}</span></div>`, className:`marker-cluster marker-cluster-${size}${events?` event-cluster sev-${worst}`:''}`, iconSize:L.point(40,40) });
+        } })
     : L.layerGroup();
   markerGroup.addTo(map);
   // Every aircraft is shown on its own at every zoom: never grouped behind a number.
@@ -2279,10 +2289,27 @@
     return /^[467]/.test(head);
   }
 
+  // How serious a roadwork, incident, flood or weather warning is, in one
+  // word the map colours by: severe, major, minor, or planned.
+  function eventLevel(v) {
+    if (v?.kind !== 'event') return null;
+    if (['road','incident'].includes(v.type)) return v.impact?.level || (v.impact?.active===false?'planned':'minor');
+    const text = `${v.severity||''} ${v.category||''} ${v.name||''}`.toLowerCase();
+    if (v.type === 'flood') return /severe/.test(text)?'severe':/warning/.test(text)?'major':'minor';
+    if (v.type === 'weather') return /\bred\b/.test(text)?'severe':/amber/.test(text)?'major':'minor';
+    return null;
+  }
+  const EVENT_NEW_MINUTES = 60;
+  function eventIsNew(v) {
+    const seen = Date.parse(v?.first_seen || '');
+    return Number.isFinite(seen) && Date.now() - seen < EVENT_NEW_MINUTES * 60000 && eventLevel(v) !== 'planned';
+  }
+
   function markerIcon(v) {
     const type = v.type || 'other';
     const method = v.position_method || 'static';
-    const eventClass = v.kind === 'event' ? ' marker-event' : '';
+    const level = eventLevel(v);
+    const eventClass = v.kind === 'event' ? ` marker-event${level?` sev-${level}`:''}${eventIsNew(v)?' is-new':''}` : '';
     const bearing = Number(v.bearing);
     const speed = compactSpeed(v);
     const numericSpeed = Number(v.speed);
@@ -3336,7 +3363,7 @@
     const speed = pointerType && zoomBand >= 2 ? compactSpeed(a) : '';
     const speedUnit = '';
     const movementPosition='';
-    return [a.type,isFreightTrain(a)?'freight':'',a.position_method,a.name,['bus','train'].includes(a.type)?`${a.route||''}>${a.destination||''}`:'',a.cancelled_at?'cancelled':punctualityClass(a.delay_minutes),a.aircraft_model,a.aircraft_type_code,bearing,movementPosition,speed,speedUnit,zoomBand,appearance,cool?.score,cool?.label,cool?.theme,cool?.icon,a._coincidentCount,a._coincidentSlot,a._coincidentX,a._coincidentY].join('|');
+    return [a.type,eventLevel(a)||'',eventIsNew(a)?'new':'',isFreightTrain(a)?'freight':'',a.position_method,a.name,['bus','train'].includes(a.type)?`${a.route||''}>${a.destination||''}`:'',a.cancelled_at?'cancelled':punctualityClass(a.delay_minutes),a.aircraft_model,a.aircraft_type_code,bearing,movementPosition,speed,speedUnit,zoomBand,appearance,cool?.score,cool?.label,cool?.theme,cool?.icon,a._coincidentCount,a._coincidentSlot,a._coincidentX,a._coincidentY].join('|');
   }
 
   function markerTooltipSignature(a) {
@@ -3549,7 +3576,7 @@
     const visualSignature = markerVisualSignature(displayActivity);
     const tooltipSignature = markerTooltipSignature(displayActivity);
     if (!marker) {
-      marker = L.marker([displayActivity.lat, displayActivity.lon], { icon: markerIcon(displayActivity), riseOnHover: true });
+      marker = L.marker([displayActivity.lat, displayActivity.lon], { icon: markerIcon(displayActivity), riseOnHover: true, eventLevel: eventLevel(displayActivity) });
       bindHoverCard(marker, tooltipHtml(displayActivity), { direction: 'top', offset: [0,-13], opacity: 0.97, className: 'activity-tooltip', sticky: true });
       marker.on('click', () => { marker.closeTooltip?.(); selectActivity(a.id, true); });
       marker.__activityGroup = intendedGroup;
@@ -3576,6 +3603,7 @@
       if (intendedGroup === markerGroup) clusterDirty = true;
       diagnostics.markerMoves += 1;
     }
+    marker.options.eventLevel = eventLevel(displayActivity);
     syncMarkerVisual(marker,displayActivity,visualSignature);
     if (marker.__tooltipSignature !== tooltipSignature && marker.getTooltip()) {
       marker.setTooltipContent(tooltipHtml(displayActivity));
@@ -3619,8 +3647,38 @@
     return true;
   }
 
+  // Roadworks and incidents drawn along the stretch of road they cover,
+  // coloured like their marker: a closure reads as a red line on the M1, not
+  // a pin beside it. Planned works are dashed. From zoom 9, where it helps.
+  const EVENT_LINE_COLOURS = { severe:'#d93025', major:'#ef7d00', minor:'#e0a800', planned:'#7a8794' };
+  let eventLineLayer = null, eventLineSignature = '', eventLineFrame = 0;
+  function scheduleEventLines() {
+    if (eventLineFrame) return;
+    eventLineFrame = requestAnimationFrame(() => { eventLineFrame = 0; renderEventLines(); });
+  }
+  function renderEventLines() {
+    if (!map.getPane('eventLinePane')) { map.createPane('eventLinePane'); map.getPane('eventLinePane').style.zIndex = 390; }
+    const rows = map.getZoom() >= 9
+      ? filteredActivities().filter(a => ['road','incident'].includes(a.type) && Array.isArray(a.details?.line) && a.details.line.length >= 2)
+      : [];
+    const signature = rows.map(a => `${a.id}:${eventLevel(a)}:${a.id===selectedId?1:0}`).join('|');
+    if (signature === eventLineSignature) return;
+    eventLineSignature = signature;
+    eventLineLayer?.remove();
+    eventLineLayer = rows.length ? L.layerGroup().addTo(map) : null;
+    for (const a of rows) {
+      const level = eventLevel(a) || 'minor', points = a.details.line, chosen = a.id === selectedId;
+      eventLineLayer.addLayer(L.polyline(points, { pane:'eventLinePane', color:'#ffffff', weight:chosen?12:9, opacity:.9, lineCap:'round', interactive:false }));
+      const line = L.polyline(points, { pane:'eventLinePane', color:EVENT_LINE_COLOURS[level], weight:chosen?7:5, opacity:.95, lineCap:'round',
+        dashArray: level==='planned' ? '8 8' : null, className:`event-line sev-${level}` });
+      line.on('click', () => selectActivity(a.id, true));
+      eventLineLayer.addLayer(line);
+    }
+  }
+
   function renderMap(changedIds=null) {
     syncEmptyMapHint();
+    scheduleEventLines();
     if(changedIds&&renderMapDelta(changedIds))return;
     syncAirports();
     const startedAt = performance.now();
@@ -7757,6 +7815,7 @@
   // Ordinary aircraft show their label only when zoomed in close.
   const syncZoomClose=()=>$('map')?.classList.toggle('zoom-close',(map.getZoom?.()??0)>=10);
   map.on('zoomend',syncZoomClose); syncZoomClose();
+  map.on('zoomend',()=>scheduleEventLines());
   map.on('moveend zoomend', () => {
     map.getContainer().classList.remove('map-zooming-fast');
     clearTimeout(mapSettledTimer);

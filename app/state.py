@@ -538,9 +538,16 @@ class LiveState:
         if removed is not None:
             self._unindex_unlocked(removed)
 
+    def _first_seen_unlocked(self, event: Event) -> None:
+        """Keep the moment an event first appeared across every refresh of its feed."""
+        previous = self._events.get(event.id)
+        event.first_seen = (previous.first_seen if previous is not None and previous.first_seen else None) \
+            or event.first_seen or datetime.now(timezone.utc)
+
     def upsert_event(self, event: Event) -> None:
         stored = apply_cool_classification(deepcopy(event))
         with self._lock:
+            self._first_seen_unlocked(stored)
             self._events[event.id] = stored
             self._touch_unlocked()
 
@@ -553,6 +560,7 @@ class LiveState:
             for old_id in current_ids - incoming_ids:
                 self._events.pop(old_id, None)
             for event in classified:
+                self._first_seen_unlocked(event)
                 self._events[event.id] = event
             self._touch_unlocked()
 
@@ -560,9 +568,11 @@ class LiveState:
         """Replace every event whose id starts with ``prefix`` (one map cell)."""
         classified = [apply_cool_classification(deepcopy(event)) for event in events]
         with self._lock:
-            for old_id in [key for key in self._events if key.startswith(prefix)]:
+            seen = {key: self._events[key].first_seen for key in self._events if key.startswith(prefix)}
+            for old_id in list(seen):
                 self._events.pop(old_id, None)
             for event in classified:
+                event.first_seen = seen.get(event.id) or event.first_seen or datetime.now(timezone.utc)
                 self._events[event.id] = event
             self._touch_unlocked()
 

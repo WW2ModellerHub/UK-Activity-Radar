@@ -215,3 +215,33 @@ body[data-experience="cool"] .marker-cluster div{background:rgba(215,125,47,.72)
 .aerial-map-marker.is-ordinary .aircraft-silhouette { transform-origin: center; scale: .78; filter: grayscale(.6); }
 .aerial-map-marker.is-ordinary .ac-block { display: none; }
 .zoom-close .aerial-map-marker.is-ordinary .ac-block { display: grid; }
+
+/* Roadworks, incidents, floods and weather by how serious they are:
+   severe (closed, crash, severe flood warning) red, major orange, minor
+   amber, planned grey. Roadworks and incidents take the colour; floods and
+   weather keep their own and wear it as a ring. */
+.marker-road.sev-severe,.marker-incident.sev-severe{background:#d93025}
+.marker-road.sev-major,.marker-incident.sev-major{background:#ef7d00}
+.marker-road.sev-minor,.marker-incident.sev-minor{background:#d79b00}
+.marker-road.sev-planned,.marker-incident.sev-planned{background:#7a8794;opacity:.86}
+.marker-flood.sev-severe,.marker-weather.sev-severe{box-shadow:0 0 0 3px #d93025,0 2px 8px rgba(0,0,0,.3)!important}
+.marker-flood.sev-major,.marker-weather.sev-major{box-shadow:0 0 0 3px #ef7d00,0 2px 8px rgba(0,0,0,.3)!important}
+.marker-flood.sev-minor,.marker-weather.sev-minor{box-shadow:0 0 0 3px #e0a800,0 2px 8px rgba(0,0,0,.3)!important}
+/* New in the last hour, or severe right now: a ring that pulses outwards. */
+.marker-event.is-new,.marker-event.sev-severe:not(.marker-weather){position:relative}
+.marker-event.is-new::after,.marker-event.sev-severe:not(.marker-weather)::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:3px solid currentColor;color:#d93025;opacity:0;animation:event-pulse 2.2s ease-out infinite;pointer-events:none}
+.marker-event.is-new:not(.sev-severe)::after{color:#ef7d00}
+.marker-incident.is-new::after,.marker-incident.sev-severe::after{inset:-5px}
+@keyframes event-pulse{0%{opacity:.75;transform:scale(.9)}100%{opacity:0;transform:scale(1.7)}}
+@media (prefers-reduced-motion: reduce){.marker-event::after{animation:none!important;opacity:.6!important;transform:none!important}}
+/* A group of them takes the colour of the worst thing inside. */
+.marker-cluster.event-cluster{background:rgba(122,135,148,.25)}
+.marker-cluster.event-cluster div{color:#fff;border:2px solid #fff;font-weight:800}
+.marker-cluster.event-cluster.sev-severe{background:rgba(217,48,37,.25)}
+.marker-cluster.event-cluster.sev-severe div{background:#d93025}
+.marker-cluster.event-cluster.sev-major{background:rgba(239,125,0,.25)}
+.marker-cluster.event-cluster.sev-major div{background:#ef7d00}
+.marker-cluster.event-cluster.sev-minor{background:rgba(215,155,0,.25)}
+.marker-cluster.event-cluster.sev-minor div{background:#d79b00}
+.marker-cluster.event-cluster.sev-planned div{background:#7a8794}
+.event-line{cursor:pointer}

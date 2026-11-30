@@ -241,6 +241,35 @@ def _coordinates(record: dict) -> tuple[float, float] | None:
 
 
 
+LINE_MAX_POINTS = 60
+
+
+def _line(record: dict) -> list[list[float]] | None:
+    """The affected stretch as [[lat, lon], ...] from a DATEX posList, if it has one.
+
+    Only a run of points that goes somewhere (over about 100 m end to end);
+    thinned to LINE_MAX_POINTS so a long closure does not weigh down the feed.
+    """
+    best: list[tuple[float, float]] = []
+    for node in _walk(record):
+        for key, value in node.items():
+            if _norm(key) != "poslist" or isinstance(value, (dict, list)):
+                continue
+            nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", str(value))]
+            points = [pair for i in range(0, len(nums) - 1, 2) if (pair := _uk_pair(nums[i], nums[i + 1]))]
+            if len(points) > len(best):
+                best = points
+    if len(best) < 2:
+        return None
+    (lat1, lon1), (lat2, lon2) = best[0], best[-1]
+    if abs(lat1 - lat2) * 111_000 < 100 and abs(lon1 - lon2) * 68_000 < 100 and len(best) < 4:
+        return None
+    if len(best) > LINE_MAX_POINTS:
+        step = (len(best) - 1) / (LINE_MAX_POINTS - 1)
+        best = [best[round(i * step)] for i in range(LINE_MAX_POINTS)]
+    return [[round(lat, 5), round(lon, 5)] for lat, lon in best]
+
+
 def _xml_to_obj(element: ET.Element) -> dict:
     key = element.tag.split("}")[-1]
     children = list(element)
@@ -362,6 +391,8 @@ def parse_closure_payload(payload: Any, closure_type: str) -> list[Event]:
             "direction": direction,
             "periods": [[a.isoformat(), b.isoformat() if b else None] for a, b in _periods(record)][:20],
             "planned": closure_type != "unplanned",
+            # The stretch of road affected, drawn along the road on the map.
+            "line": _line(record),
         }
         events.append(Event(
             id=f"nh:{source_id}", type=event_type, name=name[:220], subtitle=subtitle[:350], details=details,
