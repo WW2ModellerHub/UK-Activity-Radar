@@ -138,10 +138,10 @@ def coverage_for_event(event: Event) -> dict:
             "verification_note": "Only coverage matching this station, rescue context and launch date is shown. No generic or historic substitute media is used.",
         }
     links = [
-        {"label": "Live stories • Google News", "url": google_news_search_url(live_query), "type": "news_search"},
-        {"label": "BBC search", "url": bbc_search_url(live_query), "type": "news_search"},
-        {"label": "Latest posts on X", "url": x_search_url(query), "type": "social"},
-        {"label": "Open event location", "url": google_maps_url(event.lat, event.lon), "type": "map"},
+        {"label": "Google News", "url": google_news_search_url(live_query), "type": "news_search"},
+        {"label": "BBC News", "url": bbc_search_url(live_query), "type": "news_search"},
+        {"label": "Posts on X", "url": x_search_url(query), "type": "social"},
+        {"label": "Map", "url": google_maps_url(event.lat, event.lon), "type": "map"},
     ]
     official_label = "Official source"
     if event.source == "National Highways":
