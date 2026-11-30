@@ -677,7 +677,7 @@ test('Live cameras appear on the map and open their current provider media', asy
 });
 
 test('road incidents show the closest verified camera', async ({ page }) => {
-  await page.locator('[data-layer-toggle="incident"]').click();
+  await page.locator('[data-layer-toggle="road"]').click();
   await page.locator('.marker-bubble.marker-incident').evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
   await expect(page.locator('#detail-title')).toContainText('M1 collision');
   await expect(page.locator('#detail-photo')).toContainText('Nearest live camera');
@@ -1432,10 +1432,12 @@ test('TomTom flow toggle exposes active map state', async ({ page }) => {
   await expect(page.locator('#traffic-legend')).not.toHaveClass(/hidden/);
 });
 
-test('Incidents asks the server for live incidents in view, not a picture overlay', async ({ page }) => {
-  await page.locator('[data-layer-toggle="incident"]').click();
-  await expect(page.locator('[data-layer-toggle="incident"]')).toHaveAttribute('aria-pressed','true');
-  await expect.poll(() => page.evaluate(() => window.__fixtureSocketMessages.filter(row => row.action === 'viewport').at(-1)?.types)).toContain('incident');
+test('Roads asks the server for roadworks and live incidents in view, not a picture overlay', async ({ page }) => {
+  // One Roads layer: planned roadworks and unplanned incidents together.
+  await expect(page.locator('[data-layer-toggle="incident"]')).toHaveCount(0);
+  await page.locator('[data-layer-toggle="road"]').click();
+  await expect(page.locator('[data-layer-toggle="road"]')).toHaveAttribute('aria-pressed','true');
+  await expect.poll(() => page.evaluate(() => window.__fixtureSocketMessages.filter(row => row.action === 'viewport').at(-1)?.types)).toEqual(expect.arrayContaining(['road','incident']));
   await expect(page.locator('#map')).not.toHaveAttribute('data-traffic','incidents');
   await expect(page.locator('#watch-toast')).toContainText('Zoom in to see live incidents');
 });
@@ -1751,10 +1753,10 @@ test('a second row under the chips offers options for the layer switched on last
   await page.locator('#aircraft-drawer-tab').click();
   await expect(page.locator('#aircraft-drawer .drawer-more button:visible')).toHaveText(['Trains near me','Point at the sky','Camera view']);
   await page.locator('#aircraft-drawer-tab').click();
-  await page.locator('[data-layer-chip="incident"]').click();
-  await expect(row.locator('.sub-chip:visible')).toHaveText(['My journey','Live traffic','Traffic cameras']);
+  await page.locator('[data-layer-chip="road"]').click();
+  await expect(row.locator('.sub-chip:visible')).toHaveText(['Closures','New','My journey']);
   // Turning the latest layer off falls back to another one that is still on.
-  await page.locator('[data-layer-chip="incident"]').click();
+  await page.locator('[data-layer-chip="road"]').click();
   await expect(row.locator('.sub-chip:visible').first()).toHaveText('Late only');
   for (const type of ['train','bus','aircraft']) await page.locator(`[data-layer-chip="${type}"]`).click();
   await expect(row).toBeHidden();
@@ -1950,7 +1952,7 @@ test('light aircraft and business jets are not mistaken for military types', asy
 });
 
 test('an incident says what it means for a driver, not the feed wording', async ({ page }) => {
-  await page.locator('[data-layer-toggle="incident"]').click();
+  await page.locator('[data-layer-toggle="road"]').click();
   await waitForViewportRequestsToSettle(page);
   await page.evaluate(() => {
     const crash = { kind:'event', id:'nh:crash1', type:'incident', name:'M1 — accident', subtitle:'raw', lat:52.05, lon:-0.75,
@@ -2095,13 +2097,15 @@ test('roadworks are coloured by how serious they are, new ones pulse, closures r
   });
   await expect(page.locator('.marker-road.sev-severe')).toHaveCount(1);
   await expect(page.locator('.marker-road.sev-major.is-new')).toHaveCount(1);       // appeared in the last hour
+  await expect(page.locator('.marker-road.sev-planned')).toHaveCount(0);            // the default is what is happening now
+  await page.locator('#aircraft-drawer-tab').click();
+  await page.locator('#aircraft-drawer button[data-map-filter="road:all"]').click();
   await expect(page.locator('.marker-road.sev-planned:not(.is-new)')).toHaveCount(1);
   await expect(page.locator('.leaflet-path.event-line.sev-severe')).toHaveCount(1);  // drawn along the road
 });
 
 test('the worst roadworks, incidents and floods in view lead a card that opens to the top three', async ({ page }) => {
-  await page.locator('[data-layer-toggle="road"]').evaluate(el => el.click());
-  await page.locator('[data-layer-toggle="incident"]').evaluate(el => el.click());
+  await page.locator('[data-layer-toggle="road"]').evaluate(el => el.click());          // roadworks and incidents
   await waitForViewportRequestsToSettle(page);
   await page.evaluate(() => {
     const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
@@ -2120,7 +2124,7 @@ test('the worst roadworks, incidents and floods in view lead a card that opens t
   const brief = page.locator('#event-brief');
   await expect(brief).toHaveClass(/sev-severe/);
   // Worst first; among equals, the new one first.
-  await expect(brief.locator('.event-brief-head')).toContainText('1 crash, 1 road closure, 1 lane closure and 1 more in view');
+  await expect(brief.locator('.event-brief-head')).toContainText('1 crash, 1 road closure, 1 lane closure in view');   // tonight's works wait
   await expect(brief.locator('.event-brief-head')).toContainText('1 new');
   await brief.locator('[data-event-brief-toggle]').click();
   await expect(brief.locator('.event-brief-row')).toHaveCount(3);
@@ -2161,6 +2165,43 @@ test('a roadworks panel leads with how serious it is and how long it has left, a
   await page.locator('.marker-flood.sev-major').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
   await expect(page.locator('#detail-insight .event-hero.sev-major')).toContainText('Flood warning');
   await expect(page.locator('#detail-insight .event-hero')).toContainText('Flooding is expected. Act now');
+});
+
+test('Roads narrows to closures, crashes, roadworks, what is coming, what is new, motorways or buses', async ({ page }) => {
+  await page.locator('[data-layer-chip="road"]').click();
+  await waitForViewportRequestsToSettle(page);
+  await page.evaluate(() => {
+    const now = new Date().toISOString(), old = new Date(Date.now() - 5 * 3600e3).toISOString();
+    const ev = (id, type, road, source, impact, extra) => ({ id, kind:'event', type, name:id, road, lat:52.05, lon:-0.75, position_method:'static',
+      source, last_updated:now, first_seen:old, impact:{ worth_showing:true, active:true, ...impact }, ...extra });
+    window.__fixtureSocket.onmessage({ data: JSON.stringify({ ...window.__fixtureSnapshot, activities:[
+      ev('closed', 'road', 'M1', 'National Highways', { what:'Road closed', level:'severe' }),
+      ev('lanes', 'road', 'A14', 'National Highways', { what:'Lane closure', level:'major' }, { first_seen:now }),
+      ev('crash', 'incident', 'M6', 'National Highways', { what:'Crash', level:'severe' }),
+      ev('stop', 'incident', null, 'BODS', { what:'Bus stop closed', level:'minor' }, { details:{ bus_disruption:true } }),
+      ev('local', 'road', 'B4114', 'Street Manager', { what:'Temporary traffic lights', level:'minor' }),
+      ev('tonight', 'road', 'M1', 'National Highways', { what:'Lane closure', level:'planned', active:false, starts_soon:true }),
+    ] }) });
+  });
+  const count = () => page.locator('#map').getAttribute('data-activity-count');
+  await expect.poll(count).toBe('5');                                     // happening now
+  const row = page.locator('#sub-chips');
+  await row.locator('[data-road-filter="closures"]').click();
+  await expect.poll(count).toBe('1');
+  await expect(row.locator('[data-road-filter="closures"]')).toHaveAttribute('aria-pressed', 'true');
+  await row.locator('[data-road-filter="new"]').click();
+  await expect.poll(count).toBe('1');                                     // the lane closure, reported just now
+  await row.locator('[data-road-filter="new"]').click();
+  await expect.poll(count).toBe('5');
+  await page.locator('#aircraft-drawer-tab').click();
+  const pick = async (filter, expected) => { await page.locator(`#aircraft-drawer button[data-map-filter="road:${filter}"]`).click(); await expect.poll(count).toBe(expected); };
+  await pick('crashes', '1');
+  await pick('works', '4');
+  await pick('soon', '1');
+  await pick('motorways', '4');                                           // M1, A14, M6, M1 tonight
+  await pick('bus', '1');
+  await pick('all', '6');
+  await expect(page.locator('#aircraft-drawer-label')).toHaveText('All roads, coming up too');
 });
 
 test('a photo search that fails says so and keeps the Planespotters link', async ({ page }) => {
@@ -2728,9 +2769,11 @@ test('Google Tag Manager loads only after analytics are allowed, and never for a
   expect(layer).toContain('gtm.js');
 });
 
-test('with Roadworks or Incidents on, a Traffic cameras chip sits beside Live traffic', async ({ page }) => {
-  await page.locator('[data-layer-chip="incident"]').click();
-  const chip = page.locator('#sub-chips [data-sub-action="webcams"]');
+test('with Roads on, Traffic cameras and Live traffic are in the Filter drawer', async ({ page }) => {
+  await page.locator('[data-layer-chip="road"]').click();
+  await page.locator('#aircraft-drawer-tab').click();
+  await expect(page.locator('#aircraft-drawer .drawer-more [data-sub-action="traffic"]')).toBeVisible();
+  const chip = page.locator('#aircraft-drawer .drawer-more [data-sub-action="webcams"]');
   await expect(chip).toBeVisible();
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
@@ -3243,26 +3286,27 @@ test('the Filter drawer also filters trains, buses, roads and operators', async 
     ] }) });
   });
   const count = () => page.locator('#map').getAttribute('data-activity-count');
-  await expect.poll(count).toBe('8');
+  await expect.poll(count).toBe('7');               // roads show what is happening now: not the works starting later
   await page.locator('#aircraft-drawer-tab').click();
   const pick = async (label, expected) => {
     await page.locator('#aircraft-drawer button[data-map-filter]', { hasText:label }).click();
     await expect.poll(count).toBe(expected);
   };
-  await pick('Freight', '5');                       // 1 freight + 2 buses + 2 roads
+  await pick('Freight', '4');                       // 1 freight + 2 buses + 1 road
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('Freight');
-  await pick('Cancelled', '5');
-  await pick('Late (5 min or more)', '6');          // late and cancelled
+  await pick('Cancelled', '4');
+  await pick('Late (5 min or more)', '5');          // late and cancelled
   await expect(page.locator('[data-late-only]')).toHaveAttribute('aria-pressed', 'true');
-  await pick('Passenger', '7');                     // three passenger trains
-  await pick('Coaches only', '6');
-  await pick('Closures and delays now', '5');
+  await pick('Passenger', '6');                     // three passenger trains
+  await pick('Coaches only', '5');
+  await pick('Everything, including coming up', '6');
+  await pick('Closures', '5');
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('3 filters');
   await page.locator('#drawer-operator').selectOption('CrossCountry');
   await expect.poll(count).toBe('2');               // operator applies to everything
   await page.locator('#drawer-operator').selectOption('all');
-  for (const label of ['All trains', 'All buses', 'All roadworks and incidents']) await page.locator('#aircraft-drawer button[data-map-filter]', { hasText:label }).click();
-  await expect.poll(count).toBe('8');
+  for (const label of ['All trains', 'All buses', 'Happening now']) await page.locator('#aircraft-drawer button[data-map-filter]', { hasText:label }).click();
+  await expect.poll(count).toBe('7');
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('Filter');
 });
 
