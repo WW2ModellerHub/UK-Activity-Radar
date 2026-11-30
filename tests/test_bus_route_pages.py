@@ -76,3 +76,28 @@ def test_route_pages_are_served_with_live_buses(tmp_path, monkeypatch):
     assert "/bus/arriva-midlands/158" in client.get("/bus/arriva-midlands").text
     assert "/bus/arriva-midlands" in client.get("/buses").text
     assert client.get("/bus/arriva-midlands/999").status_code == 404
+
+
+def test_route_and_operator_pages_link_to_the_operators_fleet(tmp_path, monkeypatch):
+    # Fleet pages were linked only from the fleet index: each now also gets a
+    # link from its operator's route pages and operator page.
+    service = _service(tmp_path)
+
+    class Places:
+        bus_timetables = service
+
+    class History:
+        def operator_names(self):
+            return {"AMID": "Arriva Midlands", "SCEM": "Stagecoach Midlands"}
+
+        def bus_operators(self):
+            return [{"operator": "AMID", "vehicles": 40, "routes": 9}, {"operator": "SCEM", "vehicles": 30, "routes": 5}]
+    monkeypatch.setattr(main, "smart_places", Places())
+    monkeypatch.setattr(main, "state", LiveState())
+    monkeypatch.setattr(main, "history_store", History())
+    main._seo_page_cache.clear()
+    client = TestClient(main.app)
+    for path in ("/bus/arriva-midlands/158", "/bus/arriva-midlands"):
+        page = client.get(path).text
+        assert 'href="/fleet/amid"' in page and "Arriva Midlands fleet" in page
+        assert "/fleet/scem" not in page
