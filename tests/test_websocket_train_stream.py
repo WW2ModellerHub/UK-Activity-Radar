@@ -44,3 +44,29 @@ def test_websocket_payload_carries_server_clock_and_keeps_capped_trains_stable(m
         delta = update.get("activity_delta") or {}
         assert delta.get("remove", []) == []
         assert all(row["id"] in shown for row in delta.get("upsert", []))
+
+
+def test_websocket_sends_sources_only_when_they_change_and_no_unused_fields(monkeypatch):
+    # The source list was 12 KB of every message, every second; the train
+    # delay history (never read by the map) another 450 bytes a train.
+    live = LiveState()
+    monkeypatch.setattr(main, "state", live)
+    train = _train("td:XX:0001", 0)
+    train.delay_history = [{"at": "08:00", "delay": 3}]
+    live._vehicles[train.id] = train
+    sent_before = main._stream_stats["bytes"]
+    client = TestClient(main.app)
+    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as socket:
+        socket.send_json({"action": "viewport", "bbox": [-3, 51, 0, 54], "zoom": 10, "types": ["train"]})
+        first = socket.receive_json()
+        assert "sources" in first and "summary" in first          # the first message on a socket has them
+        while "activities" not in first:
+            first = socket.receive_json()
+        assert "delay_history" not in first["activities"][0]
+        moved = _train("td:XX:0001", 0)
+        moved.lat = 52.6
+        moved.last_updated = datetime.now(timezone.utc) + timedelta(seconds=5)
+        live.upsert(moved)
+        update = socket.receive_json()
+        assert "activity_delta" in update and "sources" not in update and "summary" not in update
+    assert main._stream_stats["bytes"] > sent_before
