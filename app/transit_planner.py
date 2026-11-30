@@ -104,12 +104,17 @@ class TransitPlanner:
             if self.buses is not None and self.buses.ready(region):
                 ready.append(region)
             else:
-                missing.append(region)
                 if self.buses is not None:
                     try:
                         self.buses.ensure_region(region)
                     except Exception:
                         pass
+                    # No room on the server to fetch it: plan without those
+                    # buses rather than say "still loading" for ever.
+                    no_room = getattr(self.buses, "no_room", None)
+                    if callable(no_room) and no_room(region) is True:
+                        continue
+                missing.append(region)
         return ready, missing
 
     def _bus_network(self, boxes, service_date: date, start: float, hours: float = WINDOW_HOURS):

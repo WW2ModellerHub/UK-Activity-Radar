@@ -204,3 +204,22 @@ def test_a_downloaded_timetable_stores_shapes_packed_in_sequence_order(tmp_path)
         calls = con.execute("SELECT at, arr, seq FROM plan_calls ORDER BY seq").fetchall()
     assert calls == [(600, 600, 1), (610, 610, 2)]              # 10:00 and 10:10 as minutes after midnight
     assert service.index_status()["west_midlands"] is True
+
+
+def test_a_region_is_not_fetched_without_disk_space_for_it(tmp_path, monkeypatch):
+    # Each attempt filled the server's disk to its last few MB then failed.
+    import shutil
+    import app.bus_timetable as bt
+    service = BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
+    started = []
+    monkeypatch.setattr(service, "_build_region", lambda region: started.append(region))
+    monkeypatch.setattr(bt.shutil, "disk_usage", lambda _p: SimpleNamespace(free=400_000_000))
+    service.ensure_region("south_east")
+    time.sleep(0.05)
+    assert started == [] and service.no_room("south_east")
+    assert "not enough disk space" in service._progress["south_east"]
+    monkeypatch.setattr(bt.shutil, "disk_usage", lambda _p: SimpleNamespace(free=40_000_000_000))
+    monkeypatch.setattr(bt, "NO_ROOM_RECHECK_SECONDS", 0)
+    service.ensure_region("south_east")
+    time.sleep(0.05)
+    assert started == ["south_east"] and not service.no_room("south_east")
