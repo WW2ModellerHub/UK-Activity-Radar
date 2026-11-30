@@ -4556,6 +4556,8 @@ def unmapped():
 
 # Fields the map never reads: left out of every streamed row.
 STREAM_EXCLUDED_FIELDS = {"delay_history"}
+# Running counts in a source's message ("1,056 messages") tick constantly too.
+_COUNTS = re.compile(r"\d[\d,.]*")
 SOURCE_CLOCK_FIELDS = {"last_message_at", "age_seconds", "messages_seen", "movements_mapped", "movements_unmapped"}
 # Since start-up: how much the live map has sent, and how many browsers
 # offered compression (sizes here are before any compression).
@@ -4849,7 +4851,8 @@ async def websocket_updates(websocket: WebSocket):
             # Each source carries its last-message time and age, which change
             # every second: compare what a viewer sees, and refresh the times
             # at most every 30 seconds.
-            sources_signature = [{k: v for k, v in row.items() if k not in SOURCE_CLOCK_FIELDS} for row in sources_payload]
+            sources_signature = [{k: (_COUNTS.sub("#", v) if k == "message" and isinstance(v, str) else v)
+                                  for k, v in row.items() if k not in SOURCE_CLOCK_FIELDS} for row in sources_payload]
             if sources_signature != last_sources or now_monotonic - last_sources_at >= 30:
                 payload["sources"] = sources_payload
                 payload["summary"] = summary_payload          # its counts tick every second; the map does not read it

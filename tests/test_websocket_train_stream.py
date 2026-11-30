@@ -65,10 +65,10 @@ def test_websocket_sends_sources_only_when_they_change_and_no_unused_fields(monk
         assert "delay_history" not in first["activities"][0]
         # A feed reporting again changes only its clock: not worth resending.
         from app.models import SourceStatus
-        live.set_source(SourceStatus(name="trust", enabled=True, connected=True, mode="live", message="Live",
+        live.set_source(SourceStatus(name="trust", enabled=True, connected=True, mode="live", message="Live • 1,056 messages",
                                      last_message_at=datetime.now(timezone.utc), messages_seen=1))
         update = socket.receive_json()
-        live.set_source(SourceStatus(name="trust", enabled=True, connected=True, mode="live", message="Live",
+        live.set_source(SourceStatus(name="trust", enabled=True, connected=True, mode="live", message="Live • 1,057 messages",
                                      last_message_at=datetime.now(timezone.utc), messages_seen=2))
         moved = _train("td:XX:0001", 0)
         moved.lat = 52.6
