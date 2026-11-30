@@ -1008,6 +1008,8 @@ async def lifespan(app: FastAPI):
 
     if settings.rain_radar_enabled and not settings.demo_mode:
         tasks.append(asyncio.create_task(_rain_radar_loop()))
+    if not settings.demo_mode:
+        tasks.append(asyncio.create_task(_journey_prebuild_loop()))
 
     # Example photos survive restarts, and the common ones are looked up
     # before anyone asks, so photos appear straight away.
@@ -1598,6 +1600,7 @@ def _operator_rows() -> list[dict]:
 _seo_build_locks: dict[str, threading.Lock] = {}
 _seo_build_locks_guard = threading.Lock()
 _seo_heavy_build_slots = threading.BoundedSemaphore(1)
+HEAVY_BUILD_WAIT_SECONDS = 8
 _seo_cache_lock = threading.Lock()
 
 
@@ -1640,7 +1643,12 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
 
         heavy_slot = False
         if heavy:
-            heavy_slot = _seo_heavy_build_slots.acquire(blocking=False)
+            # With nothing else to show (no older copy, no light version),
+            # wait a few seconds for the page being built ahead to finish.
+            if hit or light is not None:
+                heavy_slot = _seo_heavy_build_slots.acquire(blocking=False)
+            else:
+                heavy_slot = _seo_heavy_build_slots.acquire(timeout=HEAVY_BUILD_WAIT_SECONDS)
             if not heavy_slot:
                 if hit:
                     return Response(hit[1], media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
@@ -2170,10 +2178,7 @@ def journeys_index_route(request: Request):
 @app.get("/journeys/{pair}", include_in_schema=False)
 def journey_page_route(pair: str, request: Request):
     """"Hinckley to Coventry by bus and train": real planned journeys for a weekday morning."""
-    from .journey_pages import JOURNEY_KM, LEAVE_AT, journey_page, journey_path, km, next_weekday, resolve
-    from .route_pages import route_path
-    from .timeutils import london_tz
-    from .transit_planner import TransitPlanner
+    from .journey_pages import JOURNEY_KM, journey_path, km, resolve
     found = resolve(pair)
     if found is None:
         raise HTTPException(status_code=404, detail="Journey not found")
@@ -2187,6 +2192,22 @@ def journey_page_route(pair: str, request: Request):
     if km(sa["lat"], sa["lon"], sb["lat"], sb["lon"]) > JOURNEY_KM:
         raise HTTPException(status_code=404, detail="Journey not found")
     origin = _site_origin(request)
+    return _cached_page(_journey_key(a, b), JOURNEY_PAGE_SECONDS, _journey_builder(origin, a, b, sa, sb), heavy=True)
+
+
+JOURNEY_PAGE_SECONDS = 6 * 3600
+JOURNEY_PREBUILD_AFTER_SECONDS = 4 * 3600     # rebuilt in the background before visitors see it expire
+
+
+def _journey_key(a: tuple, b: tuple) -> str:
+    return f"journey:{a[1]}:{b[1]}"
+
+
+def _journey_builder(origin: str, a: tuple, b: tuple, sa: dict, sb: dict):
+    from .journey_pages import LEAVE_AT, journey_page, next_weekday
+    from .route_pages import route_path
+    from .timeutils import london_tz
+    from .transit_planner import TransitPlanner
 
     def build() -> str:
         on = next_weekday(datetime.now(london_tz()).date())
@@ -2208,7 +2229,57 @@ def journey_page_route(pair: str, request: Request):
         direct = any(x == b[1] for x, _ in popular_routes.from_station(a[1]))
         train_path = route_path(sa, sb) if direct else None
         return journey_page(origin, a, b, sa, sb, on, transit, buses, train_path)
-    return _cached_page(f"journey:{a[1]}:{b[1]}", 6 * 3600, build, heavy=True)
+    return build
+
+
+def _prebuild_journey_pages_once() -> dict:
+    """Build every journey page that is missing or over four hours old, one at a time.
+
+    Visitors and crawlers then get a page straight from the cache, and the
+    areas these journeys cover have their bus times in memory after a restart.
+    """
+    from .journey_pages import town_pairs
+    done = {"built": 0, "fresh": 0, "failed": 0}
+    by_crs = {row["crs"]: row for row in _stations()}
+    origin = _site_origin(None)
+    for a, b in town_pairs(by_crs):
+        key = _journey_key(a, b)
+        with _seo_cache_lock:
+            hit = _seo_page_cache.get(key)
+        if hit and time.monotonic() - hit[0] < JOURNEY_PREBUILD_AFTER_SECONDS:
+            done["fresh"] += 1
+            continue
+        # Visitors first: wait for the one heavy build slot, never take it from a request for long.
+        if not _seo_heavy_build_slots.acquire(timeout=60):
+            done["failed"] += 1
+            continue
+        try:
+            _store_page(key, (time.monotonic(), _journey_builder(origin, a, b, by_crs[a[1]], by_crs[b[1]])()))
+            done["built"] += 1
+        except Exception:
+            done["failed"] += 1
+        finally:
+            _seo_heavy_build_slots.release()
+        time.sleep(JOURNEY_PREBUILD_PAUSE_SECONDS)
+    return done
+
+
+JOURNEY_PREBUILD_PAUSE_SECONDS = 1.0
+_journey_prebuild_status: dict = {}
+
+
+async def _journey_prebuild_loop() -> None:
+    await asyncio.sleep(240)                 # the bus and train timetables load first
+    while True:
+        started = time.monotonic()
+        try:
+            result = await asyncio.to_thread(_prebuild_journey_pages_once)
+        except Exception as exc:
+            result = {"error": f"{type(exc).__name__}: {exc}"}
+        _journey_prebuild_status.update(result, at=datetime.now(timezone.utc).strftime("%H:%M:%S"),
+                                        seconds=round(time.monotonic() - started))
+        # Pages that failed (timetables still loading) are tried again soon.
+        await asyncio.sleep(600 if result.get("failed") or result.get("error") else 1800)
 
 
 @app.get("/sitemap.xml", include_in_schema=False)
@@ -2693,6 +2764,7 @@ def health():
         "planner_timings_ms": list(_planner_timings),
         "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
         "bus_planner_index": _bus_index_status(),
+        "journey_prebuild": dict(_journey_prebuild_status),
         "data_disk": _data_disk(),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
