@@ -32,6 +32,31 @@ AIRPORTS: tuple[dict, ...] = (
     {"name": "Newcastle", "iata": "NCL", "icao": "EGNT", "lat": 55.0375, "lon": -1.6917, "elevation_ft": 266, "runways": "07/25", "area": "Tyne and Wear"},
     {"name": "Liverpool John Lennon", "iata": "LPL", "icao": "EGGP", "lat": 53.3336, "lon": -2.8497, "elevation_ft": 80, "runways": "09/27", "area": "Merseyside"},
     {"name": "Leeds Bradford", "iata": "LBA", "icao": "EGNM", "lat": 53.8659, "lon": -1.6606, "elevation_ft": 681, "runways": "14/32", "area": "West Yorkshire"},
+    # Smaller airports with scheduled flights: OurAirports (public domain), checked
+    # against a second airfield database; Prestwick at its published reference point.
+    {"name": "Belfast International", "iata": "BFS", "icao": "EGAA", "lat": 54.6575, "lon": -6.2158, "elevation_ft": 268, "runways": "07/25 and 17/35", "area": "County Antrim"},
+    {"name": "Belfast City", "iata": "BHD", "icao": "EGAC", "lat": 54.6181, "lon": -5.8725, "elevation_ft": 15, "runways": "04/22", "area": "Belfast"},
+    {"name": "Aberdeen", "iata": "ABZ", "icao": "EGPD", "lat": 57.2019, "lon": -2.1978, "elevation_ft": 215, "runways": "16/34", "area": "Aberdeenshire"},
+    {"name": "Cardiff", "iata": "CWL", "icao": "EGFF", "lat": 51.3967, "lon": -3.3433, "elevation_ft": 220, "runways": "12/30", "area": "the Vale of Glamorgan"},
+    {"name": "Glasgow Prestwick", "iata": "PIK", "icao": "EGPK", "lat": 55.5094, "lon": -4.5944, "elevation_ft": 65, "runways": "12/30 and 02/20", "area": "South Ayrshire"},
+    {"name": "Isle of Man", "iata": "IOM", "icao": "EGNS", "lat": 54.0831, "lon": -4.6239, "elevation_ft": 52, "runways": "08/26 and 03/21", "area": "the Isle of Man"},
+    {"name": "Southampton", "iata": "SOU", "icao": "EGHI", "lat": 50.9503, "lon": -1.3568, "elevation_ft": 44, "runways": "02/20", "area": "Hampshire"},
+    {"name": "Bournemouth", "iata": "BOH", "icao": "EGHH", "lat": 50.7805, "lon": -1.8396, "elevation_ft": 38, "runways": "08/26", "area": "Dorset"},
+    {"name": "Cornwall Newquay", "iata": "NQY", "icao": "EGHQ", "lat": 50.4406, "lon": -4.9954, "elevation_ft": 390, "runways": "12/30", "area": "Cornwall"},
+    {"name": "Jersey", "iata": "JER", "icao": "EGJJ", "lat": 49.2079, "lon": -2.1955, "elevation_ft": 277, "runways": "08/26", "area": "Jersey"},
+    {"name": "Guernsey", "iata": "GCI", "icao": "EGJB", "lat": 49.4350, "lon": -2.6020, "elevation_ft": 336, "runways": "09/27", "area": "Guernsey"},
+    {"name": "London City", "iata": "LCY", "icao": "EGLC", "lat": 51.5053, "lon": 0.0553, "elevation_ft": 19, "runways": "09/27", "area": "east London"},
+    {"name": "London Southend", "iata": "SEN", "icao": "EGMC", "lat": 51.5706, "lon": 0.6936, "elevation_ft": 49, "runways": "05/23", "area": "Essex"},
+    {"name": "Humberside", "iata": "HUY", "icao": "EGNJ", "lat": 53.5762, "lon": -0.3495, "elevation_ft": 121, "runways": "02/20 and 08/26", "area": "North Lincolnshire"},
+    {"name": "Teesside", "iata": "MME", "icao": "EGNV", "lat": 54.5092, "lon": -1.4294, "elevation_ft": 120, "runways": "05/23", "area": "County Durham"},
+    {"name": "Inverness", "iata": "INV", "icao": "EGPE", "lat": 57.5425, "lon": -4.0475, "elevation_ft": 31, "runways": "05/23 and 11/29", "area": "the Highlands"},
+    {"name": "Norwich", "iata": "NWI", "icao": "EGSH", "lat": 52.6758, "lon": 1.2828, "elevation_ft": 118, "runways": "09/27", "area": "Norfolk"},
+    {"name": "Exeter", "iata": "EXT", "icao": "EGTE", "lat": 50.7343, "lon": -3.4140, "elevation_ft": 102, "runways": "08/26", "area": "Devon"},
+    {"name": "Kirkwall", "iata": "KOI", "icao": "EGPA", "lat": 58.9579, "lon": -2.9051, "elevation_ft": 50, "runways": "09/27 and 14/32", "area": "Orkney"},
+    {"name": "Sumburgh", "iata": "LSI", "icao": "EGPB", "lat": 59.8789, "lon": -1.2956, "elevation_ft": 20, "runways": "09/27 and 15/33", "area": "Shetland"},
+    {"name": "Dundee", "iata": "DND", "icao": "EGPN", "lat": 56.4525, "lon": -3.0258, "elevation_ft": 17, "runways": "09/27", "area": "Dundee"},
+    {"name": "City of Derry", "iata": "LDY", "icao": "EGAE", "lat": 55.0428, "lon": -7.1611, "elevation_ft": 22, "runways": "08/26", "area": "County Londonderry"},
+    {"name": "Stornoway", "iata": "SYY", "icao": "EGPO", "lat": 58.2156, "lon": -6.3311, "elevation_ft": 26, "runways": "18/36 and 06/24", "area": "the Western Isles"},
 )
 
 
