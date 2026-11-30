@@ -3676,9 +3676,77 @@
     }
   }
 
+  // "Right now in view": with roadworks, incidents, floods or weather on, the
+  // few things that matter most on screen, worst first, in one line that
+  // opens to the top three. Tap one to open it.
+  const EVENT_LEVEL_ORDER = { severe:0, major:1, minor:2, planned:3 };
+  // What to call each kind of thing, one and many.
+  const EVENT_KIND_NAMES = {
+    'Road closed':['road closure','road closures'], 'Crash':['crash','crashes'], 'Lane closure':['lane closure','lane closures'],
+    'Contraflow':['contraflow','contraflows'], 'Hard shoulder closed':['hard shoulder closure','hard shoulder closures'],
+    'Narrow lanes':['stretch of narrow lanes','stretches of narrow lanes'], 'Temporary traffic lights':['set of temporary lights','sets of temporary lights'],
+    'Stop/go boards':['stop/go board site','stop/go board sites'], 'Short closures':['short closure','short closures'],
+    'Broken-down vehicle':['broken-down vehicle','broken-down vehicles'], 'Queueing traffic':['queue','queues'],
+    'Debris on the road':['debris report','debris reports'], 'Flooding':['flooded road','flooded roads'], 'Fire':['fire','fires'],
+    'Animals on the road':['report of animals on the road','reports of animals on the road'], 'Person on the road':['person on the road','people on the road'],
+    'Bus disruption':['bus disruption','bus disruptions'], 'Bus cancelled':['cancelled bus','cancelled buses'], 'Bus stop closed':['closed bus stop','closed bus stops'],
+    'Incident':['incident','incidents'],
+  };
+  function eventKind(a) {
+    const level = eventLevel(a);
+    if (a.type === 'flood') return level==='severe'?['severe flood warning','severe flood warnings']:level==='major'?['flood warning','flood warnings']:['flood alert','flood alerts'];
+    if (a.type === 'weather') return ['weather warning','weather warnings'];
+    if (level === 'planned') return ['planned works','planned works'];
+    return EVENT_KIND_NAMES[a.impact?.what] || (a.type==='incident'?['incident','incidents']:['roadworks','roadworks']);
+  }
+  let eventBriefOpen = false, eventBriefFrame = 0;
+  function scheduleEventBrief() {
+    if (eventBriefFrame) return;
+    eventBriefFrame = requestAnimationFrame(() => { eventBriefFrame = 0; renderEventBrief(); });
+  }
+  function eventsInView() {
+    const on = ['road','incident','flood','weather'].filter(t => enabledActivityTypes.has(t));
+    if (!on.length || currentWorkspace !== 'useful') return [];
+    let bounds; try { bounds = map.getBounds(); } catch { return []; }
+    const centre = map.getCenter();
+    return filteredActivities()
+      .filter(a => a.kind === 'event' && on.includes(a.type) && Number.isFinite(a.lat) && bounds.contains([a.lat, a.lon]))
+      .map(a => ({ a, level: eventLevel(a) || 'minor', fresh: eventIsNew(a), km: distanceKm(centre.lat, centre.lng, a.lat, a.lon) }))
+      .sort((x, y) => EVENT_LEVEL_ORDER[x.level] - EVENT_LEVEL_ORDER[y.level] || Number(y.fresh) - Number(x.fresh) || x.km - y.km);
+  }
+  function renderEventBrief() {
+    const box = $('event-brief'); if (!box) return;
+    const rows = (selectedId || selectedPlaceId || document.body.classList.contains('journey-route-focus')) ? [] : eventsInView();
+    if (!rows.length) { box.classList.add('hidden'); return; }
+    if (!box.dataset.wired) {
+      box.dataset.wired = '1';
+      box.addEventListener('click', event => {
+        const open = event.target.closest('[data-event-open]');
+        if (open) { selectActivity(open.dataset.eventOpen, true, 13); return; }
+        if (event.target.closest('[data-event-brief-toggle]')) { eventBriefOpen = !eventBriefOpen; renderEventBrief(); }
+      });
+    }
+    const counts = new Map();
+    for (const row of rows) { const [one, many] = eventKind(row.a); const c = counts.get(one) || { n:0, many }; c.n += 1; counts.set(one, c); }
+    const kinds = [...counts.entries()].map(([one, c]) => [one, c.n, c.many]);   // worst first, as rows are
+    const shown = kinds.slice(0, 3).map(([one, n, many]) => `${n} ${n === 1 ? one : many}`);
+    const rest = rows.length - kinds.slice(0, 3).reduce((sum, [, n]) => sum + n, 0);
+    const headline = `${shown.join(', ')}${rest > 0 ? ` and ${rest} more` : ''} in view`;
+    const newCount = rows.filter(row => row.fresh).length;
+    const top = eventBriefOpen ? rows.slice(0, 3).map(({ a, level, fresh }) => {
+      const title = a.impact?.title || a.name || 'Road issue';
+      const where = a.impact?.where || a.subtitle || a.road || '';
+      const when = a.impact?.when || '';
+      return `<button type="button" class="event-brief-row sev-${level}" data-event-open="${esc(a.id)}"><i aria-hidden="true"></i><span><strong>${esc(title)}${fresh ? ' <em>New</em>' : ''}</strong><small>${esc([where, when].filter(Boolean).join(' · '))}</small></span><b aria-hidden="true">›</b></button>`;
+    }).join('') : '';
+    box.className = `event-brief sev-${rows[0].level}${eventBriefOpen ? ' is-open' : ''}`;
+    box.innerHTML = `<button type="button" class="event-brief-head" data-event-brief-toggle aria-expanded="${eventBriefOpen}"><i aria-hidden="true"></i><span>${esc(headline)}${newCount ? ` <em>${newCount} new</em>` : ''}</span><b aria-hidden="true">${eventBriefOpen ? '▴' : '▾'}</b></button>${top}`;
+  }
+
   function renderMap(changedIds=null) {
     syncEmptyMapHint();
     scheduleEventLines();
+    scheduleEventBrief();
     if(changedIds&&renderMapDelta(changedIds))return;
     syncAirports();
     const startedAt = performance.now();
@@ -5512,6 +5580,7 @@
     if (selectionChanged && trackedActivityId && trackedActivityId !== id) trackedActivityId = null;
     if (selectionChanged) selectedTrainPublishedRoute=null;
     selectedPlaceId = null;
+    setTimeout(scheduleEventBrief, 0);            // the card steps aside while something is open
     selectedId = id;
     const a = activityById(id);
     if (!a) return;
@@ -7816,6 +7885,7 @@
   const syncZoomClose=()=>$('map')?.classList.toggle('zoom-close',(map.getZoom?.()??0)>=10);
   map.on('zoomend',syncZoomClose); syncZoomClose();
   map.on('zoomend',()=>scheduleEventLines());
+  map.on('moveend',()=>scheduleEventBrief());
   map.on('moveend zoomend', () => {
     map.getContainer().classList.remove('map-zooming-fast');
     clearTimeout(mapSettledTimer);
@@ -7962,6 +8032,7 @@
     const closingBus=activityById(selectedId)?.type==='bus';
     selectedId=null; selectedPlaceId=null; returnPlaceId=null; detailBackButton.classList.add('hidden');
     syncDetailRouteControl(null);
+    scheduleEventBrief();
     trackedActivityId=null; selectedDetailSignature='';
     if(closingTransientStop)clearTransientLocationModes();
     if(focusMarker){map.removeLayer(focusMarker);focusMarker=null;}

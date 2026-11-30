@@ -2098,6 +2098,38 @@ test('roadworks are coloured by how serious they are, new ones pulse, closures r
   await expect(page.locator('.leaflet-path.event-line.sev-severe')).toHaveCount(1);  // drawn along the road
 });
 
+test('the worst roadworks, incidents and floods in view lead a card that opens to the top three', async ({ page }) => {
+  await page.locator('[data-layer-toggle="road"]').evaluate(el => el.click());
+  await page.locator('[data-layer-toggle="incident"]').evaluate(el => el.click());
+  await page.evaluate(() => {
+    const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
+    const now = new Date().toISOString(), old = new Date(Date.now() - 5 * 3600e3).toISOString();
+    const ev = (id, type, what, level, extra) => ({ id, kind:'event', type, name:id, road:'M1', lat:52.05, lon:-0.75, position_method:'static',
+      source:'National Highways', last_updated:now, first_seen:old,
+      impact:{ title:`${what} · M1`, what, where:'M1 northbound J14 to J15', when:'Until 06:00', level, active:level!=='planned', worth_showing:true }, ...extra });
+    snapshot.activities = snapshot.activities.filter(a => a.kind !== 'event').concat([
+      ev('nh:lanes', 'road', 'Lane closure', 'major'),
+      ev('nh:closed', 'road', 'Road closed', 'severe'),
+      ev('nh:crash', 'incident', 'Crash', 'severe', { first_seen: now }),
+      ev('nh:tonight', 'road', 'Lane closure', 'planned'),
+    ]);
+    window.__fixtureSocket.onmessage({ data: JSON.stringify(snapshot) });
+  });
+  const brief = page.locator('#event-brief');
+  await expect(brief).toHaveClass(/sev-severe/);
+  // Worst first; among equals, the new one first.
+  await expect(brief.locator('.event-brief-head')).toContainText('1 crash, 1 road closure, 1 lane closure and 1 more in view');
+  await expect(brief.locator('.event-brief-head')).toContainText('1 new');
+  await brief.locator('[data-event-brief-toggle]').click();
+  await expect(brief.locator('.event-brief-row')).toHaveCount(3);
+  await expect(brief.locator('.event-brief-row').first()).toContainText('Crash · M1');
+  await expect(brief.locator('.event-brief-row').first().locator('em')).toHaveText('New');
+  await expect(brief.locator('.event-brief-row').nth(1)).toContainText('M1 northbound J14 to J15 · Until 06:00');
+  await brief.locator('.event-brief-row').first().click();
+  await expect(page.locator('#detail-title')).toBeVisible();
+  await expect(brief).toHaveClass(/hidden/);                                                   // steps aside while open
+});
+
 test('a photo search that fails says so and keeps the Planespotters link', async ({ page }) => {
   // It used to spin for eight seconds and then leave nothing at all.
   await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:54.11,longitude:-2.45}});}}}));
