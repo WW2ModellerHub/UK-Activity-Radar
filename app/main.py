@@ -2254,7 +2254,7 @@ def _journey_builder(origin: str, a: tuple, b: tuple, sa: dict, sb: dict):
     return build
 
 
-def _prebuild_journey_pages_once() -> dict:
+def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
     """Build every journey page that is missing or over four hours old, one at a time.
 
     Visitors and crawlers then get a page straight from the cache, and the
@@ -2271,17 +2271,16 @@ def _prebuild_journey_pages_once() -> dict:
         if hit and time.monotonic() - hit[0] < JOURNEY_PREBUILD_AFTER_SECONDS:
             done["fresh"] += 1
             continue
-        # Visitors first: wait for the one heavy build slot, never take it from a request for long.
-        if not _planner_build_slots.acquire(timeout=60):
-            done["failed"] += 1
-            continue
+        # Built on its own, one at a time, never in the visitors' planner slot:
+        # sharing it turned visitors and crawlers away with "Busy" for the
+        # hour the first round takes after a restart.
         try:
             _store_page(key, (time.monotonic(), _journey_builder(origin, a, b, by_crs[a[1]], by_crs[b[1]])()))
             done["built"] += 1
         except Exception:
             done["failed"] += 1
-        finally:
-            _planner_build_slots.release()
+        if progress is not None:
+            progress.update(done, running=True)
         time.sleep(JOURNEY_PREBUILD_PAUSE_SECONDS)
     return done
 
@@ -2295,10 +2294,11 @@ async def _journey_prebuild_loop() -> None:
     while True:
         started = time.monotonic()
         try:
-            result = await asyncio.to_thread(_prebuild_journey_pages_once)
+            result = await asyncio.to_thread(_prebuild_journey_pages_once, _journey_prebuild_status)
         except Exception as exc:
             result = {"error": f"{type(exc).__name__}: {exc}"}
-        _journey_prebuild_status.update(result, at=datetime.now(timezone.utc).strftime("%H:%M:%S"),
+        _journey_prebuild_status.clear()
+        _journey_prebuild_status.update(result, running=False, at=datetime.now(timezone.utc).strftime("%H:%M:%S"),
                                         seconds=round(time.monotonic() - started))
         # Pages that failed (timetables still loading) are tried again soon.
         await asyncio.sleep(600 if result.get("failed") or result.get("error") else 1800)
