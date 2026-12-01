@@ -507,6 +507,7 @@ class BODSCollector:
         self._stop_predictions: dict[str, list[dict]] = {}
         self._prediction_lock = threading.RLock()
         self._api_refused_until = 0.0
+        self.last_api_error: str | None = None     # why the live API was passed over, kept for the status line
         self._towns_by_destination: dict = {}
         self._trip_labels: dict = {}
         self._learner: threading.Thread | None = None
@@ -563,6 +564,8 @@ class BODSCollector:
             except Exception as exc:
                 if "403" in str(api_error) and "403" in str(exc):
                     self._api_refused_until = time.monotonic() + 1800
+                self.last_api_error = (f"GTFS-RT: {public_error(api_error, self.settings.bods_api_key)}; "
+                                       f"SIRI-VM: {public_error(exc, self.settings.bods_api_key)}")[:240]
                 api_error = RuntimeError(
                     f"GTFS-RT failed ({public_error(api_error, self.settings.bods_api_key)}); "
                     f"SIRI-VM failed ({public_error(exc, self.settings.bods_api_key)})"
@@ -772,6 +775,8 @@ class BODSCollector:
             try:
                 payload, content_type, used_mode = self._fetch()
                 last_mode = used_mode
+                if used_mode in {"gtfs-rt", "siri-vm"}:
+                    self.last_api_error = None
                 vehicles = parse_bods_payload(payload, content_type)
                 # A national feed with zero vehicles is not a credible quiet
                 # period. Try BODS' raw SIRI-VM API before publishing an empty
@@ -811,6 +816,8 @@ class BODSCollector:
                             f"{'GTFS-RT API' if used_mode == 'gtfs-rt' else 'SIRI-VM API fallback' if used_mode == 'siri-vm' else 'bulk SIRI-VM fallback'}"
                             f" • {mb:.1f} MB • poll {self.settings.bods_poll_seconds if used_mode == 'gtfs-rt' else max(60, self.settings.bods_poll_seconds)}s"
                             + (f" • {stale:,} stale ignored" if stale else "")
+                            # Why the live API was not used: refused key, outage, timeout.
+                            + (f" • API: {self.last_api_error}" if used_mode == "bulk-siri" and self.last_api_error else "")
                         ),
                         last_message_at=now,
                         messages_seen=self._messages_seen,
