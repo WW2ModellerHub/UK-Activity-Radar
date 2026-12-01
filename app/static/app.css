@@ -1920,3 +1920,27 @@ body.radar-debug .data-feeds-admin { display: block; }
 .event-hero-bar { display: block; height: 6px; margin-top: 9px; border-radius: 3px; background: rgba(17,24,39,.1); overflow: hidden; }
 .event-hero-bar b { display: block; height: 100%; border-radius: 3px; background: var(--sev); }
 #detail-insight:has(> .event-hero:first-child) { background: none; padding: 0; border: 0; box-shadow: none; }
+
+/* Journey search: the route drawing itself, a vehicle on it, the real steps. */
+.journey-searching { padding: 16px 16px 14px; border-radius: 14px; background: var(--subtle, #f4f6f8); }
+.journey-searching-map svg { display: block; width: 100%; height: auto; max-height: 110px; overflow: visible; }
+.journey-search-line { fill: none; stroke: #0b63ce; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 9 9;
+  animation: journey-search-dash 1.1s linear infinite; }
+@keyframes journey-search-dash { to { stroke-dashoffset: -18; } }
+.journey-search-end { fill: #fff; stroke: #0b63ce; stroke-width: 4; }
+.journey-search-end.is-to { fill: #0b63ce; }
+.journey-search-vehicle > circle { fill: #0b63ce; stroke: #fff; stroke-width: 3; filter: drop-shadow(0 2px 4px rgba(11,99,206,.35)); }
+.journey-search-icon { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.journey-search-places { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; font-size: 13px; font-weight: 700; color: #1f2937; }
+.journey-search-places b:last-child { text-align: right; }
+.journey-search-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 7px; }
+.journey-search-steps li { display: flex; align-items: center; gap: 9px; font-size: 14px; color: #9ca3af; transition: color .2s; }
+.journey-search-steps li > i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #d1d5db; flex: none; position: relative; }
+.journey-search-steps li.is-now { color: #111827; font-weight: 650; }
+.journey-search-steps li.is-now > i { border-color: #0b63ce; border-right-color: transparent; animation: journey-step-spin .8s linear infinite; }
+.journey-search-steps li.is-done { color: #374151; }
+.journey-search-steps li.is-done > i { border-color: #1a7f37; background: #1a7f37; }
+.journey-search-steps li.is-done > i::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+@keyframes journey-step-spin { to { transform: rotate(360deg); } }
+.journey-search-long { margin: 10px 0 0; font-size: 13px; color: #4b5563; }
+@media (prefers-reduced-motion: reduce) { .journey-search-line, .journey-search-steps li.is-now > i { animation: none !important; } }
