@@ -1252,6 +1252,11 @@ async def lifespan(app: FastAPI):
         from .bus_timetable import routes_serving as _routes_serving
         _timetables = smart_places.bus_timetables
         activity_search.bus_routes_serving = lambda route, place, near: _routes_serving(_timetables, route, place, near)
+        if settings.tomtom_traffic_api_key:
+            # Routes with no published drawing follow the roads between their stops.
+            from .road_shapes import RoadShapes
+            _timetables.road_shape = RoadShapes(DATA_DIR / "road_shapes.sqlite", settings.tomtom_traffic_api_key,
+                                                settings.tomtom_traffic_base_url).shape
         if bods_collector is not None:
             # Live buses get their route number, destination and via from the timetable.
             bods_collector.trip_label = _timetables.trip_label

@@ -441,6 +441,31 @@
     return pointOnShape(shape,along);
   }
 
+  // A bus between its last two reports, shown its usual report gap behind (at most 30 s).
+  const BUS_DELAY_MAX_MS=30000;
+  function busBetweenReports(reports,serverNow){
+    const newest=reports[reports.length-1];
+    let delay=0;
+    if(reports.length>1){
+      const gaps=[];
+      for(let index=1;index<reports.length;index+=1)gaps.push(reports[index].t-reports[index-1].t);
+      gaps.sort((a,b)=>a-b);
+      delay=Math.min(BUS_DELAY_MAX_MS,Math.max(0,gaps[Math.floor(gaps.length/2)]));
+    }
+    const at=serverNow-delay;
+    for(let index=reports.length-1;index>0;index-=1){
+      const a=reports[index-1],b=reports[index];
+      if(at>=a.t&&at<=b.t&&b.t>a.t){
+        // A long silence or a jump of kilometres (a new trip) is not driven across.
+        if(b.t-a.t>120000||distanceKm(a.lat,a.lon,b.lat,b.lon)>3)return {lat:b.lat,lon:b.lon};
+        const share=(at-a.t)/(b.t-a.t);
+        return {lat:a.lat+(b.lat-a.lat)*share,lon:a.lon+(b.lon-a.lon)*share};
+      }
+    }
+    if(at<reports[0].t)return {lat:reports[0].lat,lon:reports[0].lon};
+    return {lat:newest.lat,lon:newest.lon};
+  }
+
   function busPresentation(activity,now,reducedMotion){
     if(reducedMotion)return activity;
     const updated=Date.parse(activity.last_updated||''),speed=Number(activity.speed),bearing=Number(activity.bearing);
@@ -462,6 +487,21 @@
     // A bus stopped (at a stop, in traffic) stays at its report, but still
     // through the blend: it eases back rather than snapping there.
     const moving=Number.isFinite(speed)&&Number.isFinite(bearing)&&rawAge>0&&speed>=.7&&speed<=45;
+    if(!(activity.speed!=null&&Number.isFinite(speed))){
+      // No speed reported (the live API mostly sends none): the bus sat still
+      // for 15-30 s, then slid. Shown a report-gap behind and moved between its
+      // last two real positions instead, as planes are: steady, never overshooting.
+      if(!state.reports)state.reports=[];
+      const report={t:updated,lat:Number(activity.lat),lon:Number(activity.lon)};
+      const newest=state.reports[state.reports.length-1];
+      if(!newest||report.t>newest.t){
+        state.reports.push(report);if(state.reports.length>5)state.reports.shift();
+        if(newest)startBlend(state,busBetweenReports(state.reports,now+clockOffsetMs),now,'bus');
+      }
+      const between=blended(state,busBetweenReports(state.reports,now+clockOffsetMs),now,'bus');
+      state.displayed=between;remember(key,state,now);
+      return {...activity,...between,position_method:'estimated',position_label:`Live estimate between BODS GPS reports • ${activity.position_label||''}`};
+    }
     const raw=moving?projectPosition(Number(activity.lat),Number(activity.lon),bearing,speed*Math.min(18,rawAge)/1000)
       :{lat:Number(activity.lat),lon:Number(activity.lon)};
     const signature=`${activity.last_updated||''}|${activity.lat}|${activity.lon}|${bearing}|${speed}`;
