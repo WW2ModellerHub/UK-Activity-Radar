@@ -83,6 +83,7 @@ def _gtfs_minutes(value) -> float | None:
 
 class TransitPlanner:
     def __init__(self, rail=None, buses=None) -> None:
+        self.blocked_stops = None        # when -> stop codes to avoid (BODS disruptions), set by the app
         self.rail = rail
         self.buses = buses
 
@@ -352,7 +353,10 @@ class TransitPlanner:
             return {"status": "preparing", "journeys": [], "message": "The train timetable is being prepared. Try again in a minute."}
 
         # Places: every bus stop read, and the railway stations near anything.
-        places: dict[str, tuple[str, float, float]] = {"B:" + k: v for k, v in stops.items()}
+        # Stops a disruption tells journey planners to avoid: not boarded or
+        # left at, and not walked to (buses still pass through them).
+        blocked = {"B:" + str(ref) for ref in (self.blocked_stops(when) if self.blocked_stops else ())}
+        places: dict[str, tuple[str, float, float]] = {"B:" + k: v for k, v in stops.items() if "B:" + k not in blocked}
         if use_train:
             for crs, row in self.rail.stations.items():
                 if row.get("lat") is not None:
@@ -385,7 +389,7 @@ class TransitPlanner:
                 if rail_days:
                     hops.append(self._rail_hops(rail_days, search_from))
                 scan_started = time.perf_counter()
-                steps = self._scan(heapq.merge(*hops), origins, targets, footpaths, search_from)
+                steps = self._scan(heapq.merge(*hops), origins, targets, footpaths, search_from, blocked)
                 scan_ms += (time.perf_counter() - scan_started) * 1000
                 rides = [step for step in steps or [] if step[0] == "ride"]
                 if not rides:
@@ -474,7 +478,7 @@ class TransitPlanner:
         return 0
 
     @staticmethod
-    def _scan(hops, origins: dict, targets: dict, footpaths: dict, start: float):
+    def _scan(hops, origins: dict, targets: dict, footpaths: dict, start: float, blocked=frozenset()):
         """Connection scan with walking; the steps of the earliest arrival, or None."""
         earliest = {place: start + walk for place, walk in origins.items()}
         how: dict[str, tuple] = {place: ("walk_in", place, walk) for place, walk in origins.items()}
@@ -488,12 +492,14 @@ class TransitPlanner:
                 continue
             if trip not in boarded:
                 reached = earliest.get(src)
-                if reached is None:
+                if reached is None or src in blocked:
                     continue
                 slack = TransitPlanner._change_slack(how, src)
                 if dep < reached + slack:
                     continue
                 boarded[trip] = (i, src, dep)
+            if dst in blocked:
+                continue                          # rides on through it, but nobody gets off
             if arr < earliest.get(dst, float("inf")):
                 board_i, board_place, board_dep = boarded[trip]
                 earliest[dst] = arr
@@ -604,6 +610,7 @@ class TransitPlanner:
                                 "towards": clean_headsign(info.get("headsign")),
                                 "stops": max(1, len(ride) - 1) if ride else None,
                                 "path": [[round(c[2], 5), round(c[3], 5)] for c in ride] or [point(board_place), point(alight_place)]})
+                    leg["_board_stop"] = board_place[2:]          # its stop code: cancellations are matched by it
                     if calls:
                         # Not sent to browsers: the whole trip, to find its bus on the road.
                         leg["_calls"] = [(c[2], c[3], midnight + timedelta(minutes=c[4]), c[1]) for c in calls]

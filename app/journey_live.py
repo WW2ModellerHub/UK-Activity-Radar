@@ -143,7 +143,8 @@ def add_bus_notices(journeys: list[dict], events: Iterable) -> None:
     rows = []
     for event in events:
         details = getattr(event, "details", None) or {}
-        if not details.get("bus_disruption"):
+        # A cancellation is one journey, matched exactly (bus_cancellations), not every bus on the route.
+        if not details.get("bus_disruption") or details.get("cancellation"):
             continue
         rows.append((event, details))
     if not rows:
