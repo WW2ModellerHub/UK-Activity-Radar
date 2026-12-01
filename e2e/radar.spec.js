@@ -1161,6 +1161,20 @@ test('while a journey is searched, the route draws itself and the real steps tic
   await expect(searching).toHaveCount(0);                                        // replaced by the answer
 });
 
+test('places are looked up when each box is left, so Find does not wait for them', async ({ page }) => {
+  const looked = [];
+  page.on('request', request => { if (request.url().includes('/api/search?')) looked.push(new URL(request.url()).searchParams.get('q')); });
+  await page.locator('#journey-planner').click();
+  await page.locator('#journey-origin').fill('Milton Keynes');
+  await page.locator('#journey-destination').click();                 // leaving From looks it up
+  await page.locator('#journey-destination').fill('London');
+  await page.locator('#journey-origin').click();                      // and leaving To
+  await expect.poll(() => looked.filter(q => ['Milton Keynes', 'London'].includes(q)).length).toBe(2);
+  await page.locator('#journey-submit').click();
+  await expect(page.locator('#journey-results')).toContainText('Milton Keynes → London');
+  expect(looked.filter(q => ['Milton Keynes', 'London'].includes(q))).toEqual(['Milton Keynes', 'London']);   // not again
+});
+
 test('driving planner resolves places and renders a traffic-aware car route', async ({ page }) => {
   await page.locator('#journey-planner').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();
