@@ -125,3 +125,18 @@ def test_operator_and_hub_pages_carry_breadcrumbs(tmp_path, monkeypatch):
     assert '"BreadcrumbList"' in page and '"name": "Buses"' in page.replace('"name":"', '"name": "')
     assert "1 route with timetables" in page
     assert '"BreadcrumbList"' in client.get("/buses").text
+
+
+def test_a_live_bus_says_where_it_is_and_how_many_minutes_away(tmp_path):
+    # The Underground countdown: "10 min away, now at Attleborough, 3 min
+    # late" rather than only the booked time.
+    from datetime import datetime
+    service = _service(tmp_path)
+    due = datetime(2026, 12, 1, 10, 20, tzinfo=london_tz())                 # trip T1 at Hinckley (stop 2)
+    progress = service.live_progress("west_midlands", "T1", 2, 52.5152, -1.4551, due,
+                                     now=datetime(2026, 12, 1, 10, 13, tzinfo=london_tz()))
+    assert progress == {"now_at": "Attleborough", "at_stop": False, "late_minutes": 3, "live_minutes": 10}
+    at_stop = service.live_progress("west_midlands", "T1", 2, 52.540, -1.373, due,
+                                    now=datetime(2026, 12, 1, 10, 21, tzinfo=london_tz()))
+    assert at_stop["at_stop"] is True and at_stop["live_minutes"] == 0
+    assert service.live_progress("west_midlands", "T1", 2, 55.9, -3.2, due) is None      # nowhere near its route

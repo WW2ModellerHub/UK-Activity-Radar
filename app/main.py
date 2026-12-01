@@ -1323,6 +1323,19 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.middleware("http")
+async def write_taste_cookie(request: Request, call_next):
+    """Record today's free taste of Radar+ only when the request worked."""
+    response = await call_next(request)
+    value = getattr(request.state, "taste_cookie", None)
+    if value and response.status_code < 400:
+        from .tastes import TASTE_COOKIE
+        secure = request.url.scheme == "https" or settings.public_deployment
+        response.set_cookie(TASTE_COOKIE if secure else "radar_taste", value, max_age=2 * 86400, path="/",
+                            secure=secure, httponly=True, samesite="lax")
+    return response
+
+
+@app.middleware("http")
 async def redirect_render_hostname(request: Request, call_next):
     """Make Render's service hostname forward to the public canonical site.
 
@@ -1489,15 +1502,43 @@ def _preview_context(cookie: str | None) -> AccessContext:
     )
 
 
-def _require_plus(request: Request, feature: str) -> AccessContext:
+def _taste_key() -> bytes | None:
+    from . import tastes
+    return tastes.signing_key(settings.stripe_webhook_secret, settings.stripe_secret_key, settings.radar_plus_preview_key)
+
+
+def _taste_state(request: Request) -> dict:
+    from . import tastes
+    return tastes.read(request.cookies.get(tastes.TASTE_COOKIE) or request.cookies.get("radar_taste"), _taste_key())
+
+
+def _taste_left(state: dict) -> dict:
+    from . import tastes
+    return tastes.remaining(state)
+
+
+def _require_plus(request: Request, feature: str, *, taste: bool = False) -> AccessContext:
     context = _billing_context(request)
     if not context.has(feature):
+        if taste:
+            # Give before you ask: today's free taste, if there is one left.
+            from . import tastes
+            key = _taste_key()
+            state = _taste_state(request)
+            allowed, new_state = tastes.take(state, feature)
+            if allowed and key:
+                request.state.taste_used = feature
+                request.state.taste_state = new_state
+                if new_state != state:
+                    request.state.taste_cookie = tastes.write(new_state, key)
+                return context
         raise HTTPException(
             status_code=402,
             detail={
                 "code": "radar_plus_required",
                 "feature": feature,
                 "message": "This advanced tool is included with Radar+.",
+                "taste_used": bool(taste),
             },
             headers={"Cache-Control": "private, no-store", "Vary": "Cookie"},
         )
@@ -2575,6 +2616,8 @@ def billing_status(request: Request, response: Response):
         "preview_available": len(settings.radar_plus_preview_key) >= 24,
         "free_features": ["live_map", "core_layers", "basic_cool", "field_guide", "basic_my_radar"],
         "plus_features": sorted(PLUS_FEATURES),
+        # What a free visitor can still try today, before being asked.
+        "tastes": {} if context.plus or not _taste_key() else _taste_left(_taste_state(request)),
     }
 
 
@@ -3322,7 +3365,15 @@ def journey_status():
 def plan_journey(request: Request, plan: JourneyPlanIn):
     """Plan a traffic-aware driving journey without inventing transit routes."""
     _enforce_public_budget(request, lookup_request_budget)
-    _require_plus(request, "journey_planner")
+    _require_plus(request, "journey_planner", taste=True)
+    result = _plan_journey(plan)
+    if getattr(request.state, "taste_used", None) == "journey_planner" and isinstance(result, dict):
+        # The free plan for today: the page says so, after showing it.
+        result["taste"] = {"feature": "journey_planner", **_taste_left(request.state.taste_state)["journey_planner"]}
+    return result
+
+
+def _plan_journey(plan: JourneyPlanIn):
     mode = str(plan.mode or "car").strip().casefold()
     if mode in {"train", "bus", "transit"}:
         started = time.perf_counter()
@@ -3705,7 +3756,7 @@ def map_tile(request: Request, z: int, x: int, y: int, style: str = "street-ligh
 @app.get("/api/traffic/tile/{z}/{x}/{y}.png")
 def traffic_tile(request: Request, z: int, x: int, y: int, style: str = "relative0"):
     _enforce_public_budget(request, tile_request_budget)
-    _require_plus(request, "traffic_pro")
+    _require_plus(request, "traffic_pro", taste=True)
     if traffic_flow_service is None or not traffic_flow_service.ready:
         raise HTTPException(status_code=503, detail="Live traffic flow is not configured. Run configure_traffic.bat.")
     try:
@@ -3748,7 +3799,7 @@ def traffic_incident_tile(request: Request, z: int, x: int, y: int):
 @app.get("/api/traffic/segment")
 def traffic_segment(request: Request, lat: float, lon: float, zoom: int = 10):
     _enforce_public_budget(request, lookup_request_budget)
-    _require_plus(request, "traffic_pro")
+    _require_plus(request, "traffic_pro", taste=True)
     if traffic_flow_service is None or not traffic_flow_service.ready:
         raise HTTPException(status_code=503, detail="Live traffic flow is not configured. Run configure_traffic.bat.")
     try:
@@ -3783,7 +3834,7 @@ def search(request: Request, q: str, lat: float | None = None, lon: float | None
 @app.get("/api/cameras")
 def cameras(request: Request, west: float, south: float, east: float, north: float, limit: int = 250):
     _enforce_public_budget(request, lookup_request_budget)
-    _require_plus(request, "live_cameras")
+    _require_plus(request, "live_cameras", taste=True)
     if not (-180 <= west <= 180 and -180 <= east <= 180 and -90 <= south <= 90 and -90 <= north <= 90):
         raise HTTPException(status_code=400, detail="Invalid map bounds")
     if west > east or south > north:
@@ -3797,7 +3848,7 @@ def cameras(request: Request, west: float, south: float, east: float, north: flo
 @app.get("/api/cameras/nearest")
 def nearest_camera(request: Request, lat: float, lon: float, max_km: float = 25.0):
     _enforce_public_budget(request, lookup_request_budget)
-    _require_plus(request, "live_cameras")
+    _require_plus(request, "live_cameras", taste=True)
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise HTTPException(status_code=400, detail="Invalid coordinates")
     max_km = max(1.0, min(float(max_km), 100.0))
@@ -4674,8 +4725,8 @@ async def websocket_updates(websocket: WebSocket):
     async def set_watching(new_id: str | None) -> None:
         nonlocal watched_id
         new_id = (new_id or "").strip() or None
-        if new_id and not websocket_access.has("live_tracking"):
-            return
+        # Everyone with a panel open counts towards "N people watching": a
+        # count grants nothing, and counting only Radar+ visitors undercounted.
         if new_id == watched_id:
             return
         async with viewer_lock:

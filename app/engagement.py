@@ -79,6 +79,9 @@ def _headcode_note(headcode: str | None) -> str | None:
     return note + "."
 
 
+MOST_WATCHED_MIN = 2
+
+
 def safe_share_payload(item: Activity, nearest_place: str | None = None) -> dict:
     """Public, bounded activity facts with no precise coordinates."""
     sensitive = _is_sensitive(item)
@@ -196,9 +199,17 @@ def build_today_payload(
         scored.sort(key=lambda item: (item[1], item[0].last_updated), reverse=True)
         disruptions = [row for row, _score in scored][:3]
 
+    # Social proof: what most people have open right now (two or more).
+    watched = sorted((row for row in rows if not _is_sensitive(row) and int(row.tracking_count or 0) >= MOST_WATCHED_MIN),
+                     key=lambda row: int(row.tracking_count or 0), reverse=True)
+    most_watched = None
+    if watched:
+        most_watched = {**safe_share_payload(watched[0]), "watching": int(watched[0].tracking_count or 0)}
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "best": safe_share_payload(candidates[0]) if candidates else None,
+        "most_watched": most_watched,
         "new_since": [safe_share_payload(row) for row in new_rows[:5]],
         "disruptions": [safe_share_payload(row) for row in disruptions],
         "counts": {

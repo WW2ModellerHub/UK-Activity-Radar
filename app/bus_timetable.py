@@ -893,6 +893,44 @@ class BusTimetableService:
         self._status(region, f"BODS timetable ready • {region.replace('_',' ')} • {count:,} stop calls", mode="ready", connected=True)
         return count
 
+    def live_progress(self, region: str, trip_id: str, stop_sequence: int, lat: float, lon: float,
+                      due_at: datetime, now: datetime | None = None) -> dict | None:
+        """Where a live bus is on its trip, and so when it will reach the stop at ``stop_sequence``.
+
+        The trip's stop nearest the bus, up to this one, is where it is now;
+        the timetable time there against the clock says how late it runs, and
+        that lateness carried on gives the minutes until it reaches this stop.
+        None when it cannot be told (no position, a stop far off the route).
+        """
+        if not trip_id or lat is None or lon is None or not self.ready(region):
+            return None
+        now = now or datetime.now(tz=london_tz())
+        try:
+            with sqlite3.connect(self._db(region)) as con:
+                rows = con.execute(
+                    """SELECT st.stop_sequence, st.departure_time, st.arrival_time, s.name, s.lat, s.lon
+                       FROM stop_times st JOIN stops s ON s.stop_id=st.stop_id
+                       WHERE st.trip_id=? AND st.stop_sequence<=? ORDER BY st.stop_sequence""",
+                    (trip_id, stop_sequence)).fetchall()
+        except sqlite3.Error:
+            return None
+        if not rows or rows[-1][0] != stop_sequence:
+            return None
+        here_minutes = _gtfs_minutes(rows[-1][1] or rows[-1][2])
+        best = min(rows, key=lambda r: _distance_km(float(lat), float(lon), float(r[4] or 0), float(r[5] or 0)))
+        km = _distance_km(float(lat), float(lon), float(best[4] or 0), float(best[5] or 0))
+        at_minutes = _gtfs_minutes(best[1] or best[2])
+        if km > 1.5 or here_minutes is None or at_minutes is None:
+            return None
+        scheduled_there = due_at - timedelta(minutes=here_minutes - at_minutes)
+        late = round((now - scheduled_there).total_seconds() / 60)
+        late = max(-10, min(90, late))
+        expected = due_at + timedelta(minutes=max(0, late))
+        minutes = max(0, round((expected - now).total_seconds() / 60))
+        at_this_stop = best[0] == stop_sequence and km <= 0.15
+        return {"now_at": None if at_this_stop else (best[3] or None), "at_stop": at_this_stop,
+                "late_minutes": late, "live_minutes": 0 if at_this_stop else minutes}
+
     def _find_stop_ids(self, con: sqlite3.Connection, place: dict) -> list[str]:
         refs=[str(place.get(k) or "").strip() for k in ("atco_code","naptan_code")]
         refs=[x for x in refs if x]
@@ -966,6 +1004,7 @@ class BusTimetableService:
                             "destination":clean_headsign(r['headsign']),"via":route_via(r['long_name']),
                             "operator":r['agency_name'],"trip_id":r['trip_id'],
                             "stop_id":r['stop_id'],"status":"Scheduled",
+                            "stop_sequence":r['stop_sequence'],"region":region,
                         })
         rows.sort(key=lambda x:x['scheduled'])
         # Where each bus finishes, with its position for the town: the
