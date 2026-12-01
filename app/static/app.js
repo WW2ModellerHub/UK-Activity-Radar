@@ -7838,6 +7838,7 @@
 
   // The bus on the road for this leg: how late it is and how far away.
   function busLegLive(leg){
+    if(leg?.cancelled)return '<em class="journey-live is-bad">Cancelled</em>';
     if(!leg?.live)return '';
     const late=Number(leg.delay_minutes)||0, early=Number(leg.early_minutes)||0, away=Number(leg.stops_away);
     const where=Number.isFinite(away)?(away===0?'at your stop':`${away} stop${away===1?'':'s'} away`):'';

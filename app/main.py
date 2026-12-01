@@ -2453,6 +2453,7 @@ def _journey_builder(origin: str, a: tuple, b: tuple, sa: dict, sb: dict):
         on = next_weekday(datetime.now(london_tz()).date())
         when = datetime(on.year, on.month, on.day, *LEAVE_AT, tzinfo=london_tz())
         planner = TransitPlanner(rail_planner, getattr(smart_places, "bus_timetables", None) if smart_places is not None else None)
+        planner.blocked_stops = _blocked_bus_stops
         ends = ((sa["lat"], sa["lon"]), (sb["lat"], sb["lon"]))
         transit = planner.plan(*ends, when)
         if transit.get("status") == "preparing" or transit.get("note"):
@@ -3736,7 +3737,10 @@ def _journey_now_inner(result: dict, railcard: str | None = None) -> dict:
         def buses_near(box):
             return [v for v in state.all(bbox=box, include_trains=False, include_vessels=False) if v.type == "bus"]
         add_live_buses(journeys, buses_near, datetime.now(timezone.utc))
-        add_bus_notices(journeys, state.all_events())
+        events = state.all_events()
+        add_bus_notices(journeys, events)
+        from .bus_cancellations import CancelledJourneys, mark_legs
+        mark_legs(journeys, CancelledJourneys(events))
         mark("live_buses")
         from .station_knowledge import disruption_items
         rail_on = bool(rdm.status().get("disruptions"))
@@ -3852,6 +3856,7 @@ def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
     if any(value is None for value in coordinates):
         return {"status": "no_route", "journeys": [], "message": "Both places must be found on the map. Try a town, postcode or street."}
     planner = TransitPlanner(rail_planner, getattr(smart_places, "bus_timetables", None) if smart_places is not None else None)
+    planner.blocked_stops = _blocked_bus_stops
     # A person planning waits for the page being built ahead to finish (one
     # planner at a time keeps memory down), and goes ahead regardless after
     # that wait rather than fail.
@@ -4118,6 +4123,21 @@ def traffic_segment(request: Request, lat: float, lon: float, zoom: int = 10):
         raise HTTPException(status_code=502, detail=f"Traffic segment provider unavailable: {type(exc).__name__}") from exc
 
 _place_suggest = None
+
+
+def _blocked_bus_stops(when: datetime | None = None) -> set[str]:
+    """Stop codes BODS disruptions tell journey planners to avoid at ``when``."""
+    when = when or datetime.now(timezone.utc)
+    out: set[str] = set()
+    for event in state.all_events():
+        details = getattr(event, "details", None) or {}
+        stops = details.get("blocked_stops")
+        if not stops:
+            continue
+        if event.start_time and event.start_time > when or event.end_time and event.end_time < when:
+            continue
+        out.update(str(ref) for ref in stops)
+    return out
 
 
 def _naptan_stop_position(atco: str):

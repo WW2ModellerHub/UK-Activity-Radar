@@ -82,6 +82,14 @@ def parse_siri_sx(xml_bytes: bytes, *, cancellation: bool = False, stop_position
                 break
         calls = [(_text(call, 'StopPointRef'), _text(call, 'StopPointName'))
                  for call in el.iter() if _local(call.tag) == 'Call']
+        # Each stop's booked time, to match the exact journey on boards and plans.
+        timed = []
+        for call in el.iter():
+            if _local(call.tag) == 'Call':
+                at = _dt(_text(call, 'AimedDepartureTime') or _text(call, 'AimedArrivalTime'))
+                ref = _text(call, 'StopPointRef')
+                if ref and at:
+                    timed.append([ref, at.isoformat()])
         if (lat is None or lon is None) and stop_position is not None:
             for ref, _name in calls or [(_text(el, 'StopPointRef'), stop_name)]:
                 try:
@@ -96,6 +104,10 @@ def parse_siri_sx(xml_bytes: bytes, *, cancellation: bool = False, stop_position
         if cancellation and (progress == 'closed' or (end is not None and end < now)):
             continue                                   # already over
         operator = _text(el, 'OperatorName') or _text(el, 'OperatorRef')
+        # Stops a journey planner is told to avoid (Blocking/JourneyPlanner = true).
+        blocks = any(_local(b.tag) == 'JourneyPlanner' and (b.text or '').strip().lower() == 'true' for b in el.iter())
+        blocked_stops = sorted({ref for ref in (_text(sp, 'StopPointRef') for sp in el.iter()
+                                                if _local(sp.tag) == 'AffectedStopPoint') if ref}) if blocks and not cancellation else []
         departs = _dt(_text(el, 'OriginAimedDepartureTime'))
         first_stop = calls[0][1] if calls else stop_name
         last_stop = calls[-1][1] if len(calls) > 1 else None
@@ -138,7 +150,8 @@ def parse_siri_sx(xml_bytes: bytes, *, cancellation: bool = False, stop_position
             details={'bus_disruption': True, 'line': line, 'stop': first_stop if cancellation else stop_name,
                      'cancellation': cancellation, 'operator': operator,
                      'departs': departs.isoformat() if departs else None,
-                     'stops': [ref for ref, _ in calls if ref][:80]},
+                     'stops': [ref for ref, _ in calls if ref][:80], 'calls': timed[:80],
+                     'blocked_stops': blocked_stops[:200]},
             last_updated=datetime.now(timezone.utc),
         )
     return list(out.values())

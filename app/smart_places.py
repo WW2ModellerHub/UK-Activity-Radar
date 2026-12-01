@@ -1380,6 +1380,11 @@ class SmartPlacesService:
                             progress=None
                         if progress:
                             row.update(progress)
+                try:
+                    from .bus_cancellations import CancelledJourneys, mark_board
+                    mark_board(rows, stop_refs, CancelledJourneys(self.state.all_events()))
+                except Exception:
+                    pass
                 next_live=next((x.get('live_vehicle_id') for x in rows if x.get('live_vehicle_id')),None)
                 if not next_live and targeted: next_live=targeted[0].get('live_vehicle_id')
                 return {**timetable,"source":"DfT BODS GTFS timetable + live BODS","rows":rows,"targeted_live":targeted[:3],"next_live_id":next_live,"note":"Published stop times come from the official BODS regional GTFS timetable. Live GTFS-RT buses are matched by trip ID; buses explicitly reporting this stop are shown separately."}
