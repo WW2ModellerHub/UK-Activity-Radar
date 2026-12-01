@@ -321,7 +321,7 @@ class RailPlanner:
     CITY_KM = 5.0              # a city's own stations: named after it and in it
     CITY_HOP_MINUTES = 20.0    # across town to one of them, at most
 
-    def city_stations(self, name: str, lat: float, lon: float) -> dict[str, float]:
+    def city_stations(self, name: str, lat: float, lon: float, names: dict[str, str] | None = None) -> dict[str, float]:
         """{crs: minutes} for "London", "Birmingham", "Glasgow": the stations named after the place and in it.
 
         Only the three stations nearest a city's centre were tried, so a
@@ -333,8 +333,12 @@ class RailPlanner:
         if len(word) < 3:
             return {}
         out: dict[str, float] = {}
+        names = names or {}
         for crs, row in self.stations.items():
-            if row.get("lat") is None or not str(row.get("name") or "").upper().startswith(word + " "):
+            # The timetable's own name, or the station directory's: the
+            # timetable lists St Pancras without "London".
+            called = (str(row.get("name") or "").upper(), str(names.get(crs) or "").upper())
+            if row.get("lat") is None or not any(n.startswith(word + " ") for n in called):
                 continue
             km = _km(lat, lon, row["lat"], row["lon"])
             if km <= self.CITY_KM:

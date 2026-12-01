@@ -3601,7 +3601,11 @@ def _rail_ends(name: str, lat: float | None, lon: float | None) -> dict[str, flo
     if lat is None or lon is None:
         return {}
     ends = {code: km / WALK_KM_PER_MINUTE for code, km in rail_planner.stations_near(float(lat), float(lon))}
-    for code, minutes in rail_planner.city_stations(name, float(lat), float(lon)).items():
+    try:
+        directory = {row["crs"]: row["name"] for row in _stations()}
+    except Exception:
+        directory = {}
+    for code, minutes in rail_planner.city_stations(name, float(lat), float(lon), directory).items():
         ends.setdefault(code, minutes)
     return ends
 
