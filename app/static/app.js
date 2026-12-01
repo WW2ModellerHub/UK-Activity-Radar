@@ -7786,7 +7786,7 @@
     const keep=select.value, today=new Date();
     select.innerHTML=Array.from({length:8},(_,i)=>{
       const day=new Date(today.getFullYear(),today.getMonth(),today.getDate()+i);
-      const label=i===0?'Today':i===1?'Tomorrow':day.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+      const label=i===0?'Today':i===1?'Tomorrow':day.toLocaleDateString('en-GB',{weekday:'short',day:'numeric'});
       return `<option value="${localDateKey(day)}">${label}</option>`;
     }).join('');
     if(keep&&[...select.options].some(option=>option.value===keep))select.value=keep;
@@ -7812,8 +7812,20 @@
       if(lastJourneyPayload?.journeys?.length&&($('journey-origin')?.value||'').trim())$('journey-form')?.requestSubmit?.();   // prices again with it
     });
   })();
-  $('journey-now')?.addEventListener('click',()=>{fillJourneyDays();if($('journey-day'))$('journey-day').selectedIndex=0;if($('journey-time'))$('journey-time').value='';if($('journey-when-kind'))$('journey-when-kind').value='leave';});
-  $('journey-day')?.addEventListener('change',()=>{if(!$('journey-time').value&&$('journey-day').selectedIndex>0)$('journey-time').value='09:00';});
+  // An empty time box reads "Now" (iPhone shows an empty time box as a blank
+  // field), and the Now button only shows once another time is chosen.
+  function syncJourneyWhen(){
+    const row=document.querySelector('.journey-when'), time=$('journey-time'); if(!row||!time)return;
+    const arrive=$('journey-when-kind')?.value==='arrive';
+    const empty=!time.value;
+    row.classList.toggle('is-now',empty&&!arrive&&($('journey-day')?.selectedIndex||0)===0);
+    row.classList.toggle('is-empty-time',empty);
+    const label=row.querySelector('.journey-time-empty'); if(label)label.textContent=arrive?'Time':'Now';
+  }
+  $('journey-now')?.addEventListener('click',()=>{fillJourneyDays();if($('journey-day'))$('journey-day').selectedIndex=0;if($('journey-time'))$('journey-time').value='';if($('journey-when-kind'))$('journey-when-kind').value='leave';syncJourneyWhen();});
+  $('journey-day')?.addEventListener('change',()=>{if(!$('journey-time').value&&$('journey-day').selectedIndex>0)$('journey-time').value='09:00';syncJourneyWhen();});
+  for(const id of ['journey-time','journey-when-kind'])for(const type of ['input','change'])$(id)?.addEventListener(type,syncJourneyWhen);
+  syncJourneyWhen();
 
   function railLegLive(leg){
     if(leg?.cancelled)return '<em class="journey-live is-bad">Cancelled</em>';
@@ -8144,6 +8156,7 @@
     setJourneyMode(rememberedJourney()?.mode||$('journey-mode')?.value||'car');
     for(const id of ['journey-origin','journey-destination'])prefetchJourneyPlace($(id)?.value);
     fillJourneyDays();
+    syncJourneyWhen();
     if(typeof dialog.showModal==='function')dialog.showModal(); else dialog.setAttribute('open','');
     if(journeyMiniMap&&lastJourneyPayload)showJourneyPreview(journeySelected);   // sized again now it is on screen
     if(!window.matchMedia('(max-width: 760px)').matches)setTimeout(()=>$('journey-origin')?.focus(),30);
