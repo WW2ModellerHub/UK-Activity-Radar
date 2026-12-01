@@ -204,6 +204,64 @@ def test_a_downloaded_timetable_stores_shapes_packed_in_sequence_order(tmp_path)
         calls = con.execute("SELECT at, arr, seq FROM plan_calls ORDER BY seq").fetchall()
     assert calls == [(600, 600, 1), (610, 610, 2)]              # 10:00 and 10:10 as minutes after midnight
     assert service.index_status()["west_midlands"] is True
+    # Built straight into the slim layout: stop calls kept in trip order, no
+    # separate trip index, the shape compressed, no scratch file left behind.
+    from app.bus_timetable import SHAPE_MAGIC, is_slim
+    with sqlite3.connect(service._db("west_midlands")) as con:
+        assert is_slim(con)
+        indexes = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='stop_times'")}
+        assert indexes == {"idx_stop_times_window"}
+        assert con.execute("SELECT stop_id FROM stop_times WHERE trip_id='t' ORDER BY stop_sequence").fetchall() == [("S1",), ("S2",)]
+    assert points[:4] == SHAPE_MAGIC
+    assert not list(service.scratch_dir().glob("*.load.sqlite"))
+
+
+def test_shapes_compress_and_the_older_plain_packing_still_reads():
+    import struct
+    from app.bus_timetable import _pack_shape, _unpack_shape
+    points = [(i, 52.0 + i / 1000, -1.5 - i / 2000) for i in range(500)]
+    packed = _pack_shape(points)
+    assert _unpack_shape(packed) == [[round(lat, 5), round(lon, 5)] for _, lat, lon in points]
+    plain = struct.pack("<4i", 5210000, -170000, 5220000, -180000)
+    assert len(packed) < 500 * 8 / 3 and _unpack_shape(plain) == [[52.1, -1.7], [52.2, -1.8]]
+
+
+def test_a_first_layout_region_is_made_slim_in_place_with_every_call_kept(tmp_path):
+    # The server's regions were built in the first layout (26 GB on a 30 GB
+    # disk). Converted at start-up: about a third smaller, same answers.
+    import struct
+    from app.bus_timetable import SHAPE_MAGIC, _unpack_shape, is_slim
+    service = BusTimetableService(tmp_path, _State())
+    db = service._db("wales")
+    with sqlite3.connect(db) as con:
+        con.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT,shape_id TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            CREATE TABLE shape_lines(shape_id TEXT PRIMARY KEY,points BLOB) WITHOUT ROWID;
+            CREATE INDEX idx_stop_times_window ON stop_times(stop_id, departure_time, arrival_time, trip_id, stop_sequence);
+            CREATE INDEX idx_stop_times_trip ON stop_times(trip_id);
+        """)
+        con.executemany("INSERT INTO stops VALUES(?,?,?,?,?)", [("S1", "", "One", 52.1, -3.1), ("S2", "", "Two", 52.2, -3.2)])
+        con.executemany("INSERT INTO trips VALUES(?,?,?,?,?,?)", [("t1", "r", "d", "Town", "0", "s1"), ("t2", "r", "d", "Town", "0", None)])
+        con.executemany("INSERT INTO stop_times VALUES(?,?,?,?,?)",
+                        [("S2", "t2", "11:10:00", "11:10:00", 2), ("S1", "t1", "10:00:00", "10:00:00", 1),
+                         ("S2", "t1", "10:10:00", "10:11:00", 2), ("S1", "t2", "11:00:00", "11:00:00", 1)])
+        con.execute("INSERT INTO shape_lines VALUES('s1', ?)", (struct.pack("<4i", 5210000, -310000, 5220000, -320000),))
+    service._ensure_query_indexes("wales")
+    assert service._index_errors == {}
+    with sqlite3.connect(db) as con:
+        assert is_slim(con)
+        assert con.execute("SELECT * FROM stop_times ORDER BY trip_id, stop_sequence").fetchall() == [
+            ("S1", "t1", "10:00:00", "10:00:00", 1), ("S2", "t1", "10:10:00", "10:11:00", 2),
+            ("S1", "t2", "11:00:00", "11:00:00", 1), ("S2", "t2", "11:10:00", "11:10:00", 2)]
+        indexes = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='stop_times'")}
+        assert indexes == {"idx_stop_times_window"}
+        blob = con.execute("SELECT points FROM shape_lines").fetchone()[0]
+        assert blob[:4] == SHAPE_MAGIC and _unpack_shape(blob) == [[52.1, -3.1], [52.2, -3.2]]
+        assert con.execute("SELECT 1 FROM sqlite_master WHERE name='plan_calls'").fetchone()
+    assert not list(service.scratch_dir().glob("*.slim.sqlite"))
 
 
 def test_a_region_is_not_fetched_without_disk_space_for_it(tmp_path, monkeypatch):
