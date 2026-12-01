@@ -296,7 +296,10 @@ class TransitPlanner:
         if self.rail is None:
             return []
         self.rail._load_stations()
-        dates = ([service_date - timedelta(days=1)] if start < 240 else []) + [service_date, service_date + timedelta(days=1)]
+        from .rail_planner import NEXT_DAY_FROM_MINUTES
+        # As the train planner: the next day only for evening searches.
+        dates = ([service_date - timedelta(days=1)] if start < 240 else []) + [service_date] + \
+                ([service_date + timedelta(days=1)] if start >= NEXT_DAY_FROM_MINUTES else [])
         out = []
         for on in dates:
             day = self.rail.day(on)
