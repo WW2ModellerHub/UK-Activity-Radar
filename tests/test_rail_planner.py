@@ -242,3 +242,29 @@ def test_a_time_just_past_midnight_never_takes_a_train_back_in_time(tmp_path):
     times = [t for _, a, d, _ in stops for t in (a, d) if t is not None]
     assert times == sorted(times) and times[0] == 23 * 60 + 50 and times[-1] == 1440 + 30
     assert all(a >= d for d, a in zip(day.dep, day.arr))
+
+
+def test_a_built_day_is_kept_on_disk_so_a_restart_does_not_build_it_again(tmp_path, monkeypatch):
+    # Every deploy threw the built days away: the first search afterwards
+    # waited three minutes while today and tomorrow were built again.
+    import os
+    from datetime import date
+    store = _Store(tmp_path, TRAINS)
+    store.db_path = store.path
+    thursday = date(2026, 12, 3)
+    first = RailPlanner(store, cache_dir=tmp_path / "days")
+    built = first.day(thursday)
+    assert (tmp_path / "days" / "2026-12-03.pickle").exists()
+    again = RailPlanner(store, cache_dir=tmp_path / "days")           # after a restart
+    monkeypatch.setattr(again, "_build", lambda on: (_ for _ in ()).throw(AssertionError("built again")))
+    loaded = again.day(thursday)
+    assert len(loaded.trips) == len(built.trips) and list(loaded.dep) == list(built.dep)
+    # A new timetable: the kept day is not used.
+    stat = os.stat(store.path)
+    os.utime(store.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+    fresh = RailPlanner(store, cache_dir=tmp_path / "days")
+    calls = []
+    real = fresh._build
+    monkeypatch.setattr(fresh, "_build", lambda on: calls.append(on) or real(on))
+    fresh.day(thursday)
+    assert calls == [thursday]
