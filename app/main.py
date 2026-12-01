@@ -3377,8 +3377,10 @@ def _plan_journey(plan: JourneyPlanIn):
     mode = str(plan.mode or "car").strip().casefold()
     if mode in {"train", "bus", "transit"}:
         started = time.perf_counter()
-        result = _plan_train_journey(plan) if mode == "train" else \
-            _plan_transit_journey(plan, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"}))
+        search = (lambda p: _plan_train_journey(p)) if mode == "train" else \
+            (lambda p: _plan_transit_journey(p, frozenset({"bus"}) if mode == "bus" else frozenset({"bus", "train"})))
+        arrive_at = _journey_time(plan) if plan.arrive_by else None
+        result = _plan_arriving_by(plan, arrive_at, search) if arrive_at is not None else search(plan)
         took = result.setdefault("took_ms", {})
         if isinstance(took, dict):
             took.update(mode=mode, planning=round((time.perf_counter() - started) * 1000))
@@ -3394,13 +3396,19 @@ def _plan_journey(plan: JourneyPlanIn):
             raise HTTPException(status_code=400, detail="Origin and destination coordinates are required for routing")
         try:
             depart_at = _journey_time(plan)
+            arrive_at = depart_at if plan.arrive_by and depart_at is not None else None
+            if arrive_at is not None:
+                depart_at = None          # TomTom works back from the arrival time itself
             if depart_at is not None and depart_at <= datetime.now(timezone.utc) + timedelta(minutes=2):
                 depart_at = None          # now: live traffic
             result = road_journey_planner.plan(
                 float(plan.origin_lat), float(plan.origin_lon),
                 float(plan.destination_lat), float(plan.destination_lon),
                 mode, from_name=plan.origin_name, to_name=plan.destination_name, depart_at=depart_at,
+                arrive_at=arrive_at,
             )
+            if arrive_at is not None:
+                result["arrive_by"] = arrive_at.isoformat()
             if depart_at is not None:
                 result["depart_at"] = depart_at.isoformat()
             return _add_live_route_issues(result, depart_at)
@@ -3425,6 +3433,58 @@ def _rail_ends(name: str, lat: float | None, lon: float | None) -> dict[str, flo
     if lat is None or lon is None:
         return {}
     return {code: km / WALK_KM_PER_MINUTE for code, km in rail_planner.stations_near(float(lat), float(lon))}
+
+
+ARRIVE_BY_ROUNDS = 4
+
+
+def _plan_arriving_by(plan: JourneyPlanIn, arrive_at: datetime, search) -> dict:
+    """Journeys that arrive by ``arrive_at``, leaving as late as possible.
+
+    The planners search forward from a time; this starts a little before the
+    arrival time (allowing for the distance), keeps what arrives in time,
+    moves on while every journey found still arrives early, and starts
+    earlier when nothing does.
+    """
+    from .route_pages import _miles
+    from .timeutils import london_tz
+    try:
+        miles = _miles({"lat": plan.origin_lat, "lon": plan.origin_lon}, {"lat": plan.destination_lat, "lon": plan.destination_lon}) \
+            if None not in (plan.origin_lat, plan.origin_lon, plan.destination_lat, plan.destination_lon) else 25.0
+    except Exception:
+        miles = 25.0
+    lookback = timedelta(minutes=max(75, min(360, round(miles * 2.4) + 60)))
+
+    def at(text):
+        try:
+            value = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=arrive_at.tzinfo)
+
+    kept: dict[tuple, dict] = {}
+    last: dict = {}
+    for widen in (1, 2):
+        start = arrive_at - lookback * widen
+        for _ in range(ARRIVE_BY_ROUNDS):
+            last = search(plan.model_copy(update={"depart_at": start.isoformat(), "arrive_by": False}))
+            if last.get("status") == "preparing":
+                return last
+            found = [j for j in last.get("journeys") or [] if j.get("type") != "Walk" and at(j.get("departs")) and at(j.get("arrives"))]
+            for journey in found:
+                if at(journey["arrives"]) <= arrive_at:
+                    kept[(journey["departs"], journey["arrives"], journey.get("type"))] = journey
+            if not found or any(at(j["arrives"]) > arrive_at for j in found):
+                break                                   # past the deadline: nothing later will do
+            start = max(at(j["departs"]) for j in found) + timedelta(minutes=1)
+        if kept:
+            break
+    journeys = sorted(kept.values(), key=lambda j: at(j["departs"]), reverse=True)[:4]
+    clock = arrive_at.astimezone(london_tz()).strftime("%H:%M")
+    return {**last, "journeys": journeys, "arrive_by": arrive_at.isoformat(),
+            "status": "ok" if journeys else "no_route",
+            "message": None if journeys else f"No journey found that arrives by {clock}. Try a later time.",
+            "note": last.get("note")}
 
 
 def _journey_time(plan: JourneyPlanIn) -> datetime | None:

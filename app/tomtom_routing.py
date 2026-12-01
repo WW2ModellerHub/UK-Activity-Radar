@@ -33,6 +33,7 @@ class TomTomRoutingClient:
         from_name: str = "",
         to_name: str = "",
         depart_at=None,
+        arrive_at=None,
     ) -> dict[str, Any]:
         """Routes now, or leaving at `depart_at` (a later time uses TomTom's
         expected traffic for that day and hour rather than today's live traffic)."""
@@ -56,7 +57,8 @@ class TomTomRoutingClient:
                 "sectionType": "traffic" if travel_mode == "car" else None,
                 "language": "en-GB",
                 "maxAlternatives": 2,
-                "departAt": depart_at.isoformat(timespec="seconds") if depart_at is not None else None,
+                "departAt": depart_at.isoformat(timespec="seconds") if depart_at is not None and arrive_at is None else None,
+                "arriveAt": arrive_at.isoformat(timespec="seconds") if arrive_at is not None else None,
             },
             timeout=(3.0, self.timeout_seconds),
         )

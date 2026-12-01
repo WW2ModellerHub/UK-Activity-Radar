@@ -1175,6 +1175,25 @@ test('places are looked up when each box is left, so Find does not wait for them
   expect(looked.filter(q => ['Milton Keynes', 'London'].includes(q))).toEqual(['Milton Keynes', 'London']);   // not again
 });
 
+test('a journey can be planned to arrive by a time', async ({ page }) => {
+  const sent = [];
+  await page.route('**/api/journeys/plan', route => { sent.push(route.request().postDataJSON()); return route.fallback(); });
+  await page.locator('#journey-planner').click();
+  await page.locator('#journey-origin').fill('Milton Keynes');
+  await page.locator('#journey-destination').fill('London');
+  await page.locator('#journey-when-kind').selectOption('arrive');
+  await page.locator('#journey-submit').click();
+  await expect(page.locator('#watch-toast')).toContainText('Choose the time you want to arrive by');   // needs a time
+  expect(sent).toHaveLength(0);
+  await page.locator('#journey-time').fill('09:00');
+  await page.locator('#journey-submit').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].arrive_by).toBe(true);
+  expect(sent[0].depart_at).toMatch(/T09:00$/);
+  await page.locator('#journey-now').click();
+  await expect(page.locator('#journey-when-kind')).toHaveValue('leave');                           // Now means leaving now
+});
+
 test('driving planner resolves places and renders a traffic-aware car route', async ({ page }) => {
   await page.locator('#journey-planner').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();
