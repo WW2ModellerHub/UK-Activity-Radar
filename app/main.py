@@ -887,7 +887,85 @@ def _memory_breakdown() -> dict:
         out["live_rows"] = len(state.all(include_buses=True, include_vessels=True, train_limit=None))
     except Exception:
         pass
+    try:
+        out["rail_days"] = sorted(day.isoformat() for day in rail_planner._days)
+    except Exception:
+        pass
     return out
+
+
+# A black box for restarts: Render's logs are out of reach, so every ten
+# seconds the server writes what it is doing (memory, the requests running,
+# what the big caches hold) to a small file. After a crash the new process
+# shows the last record as previous_run in /api/health.
+RUNTIME_RECORD = DATA_DIR / "runtime-last.json"
+_in_flight: dict[int, tuple[str, float]] = {}
+_in_flight_lock = threading.Lock()
+
+
+def _read_previous_run() -> dict | None:
+    try:
+        return json.loads(RUNTIME_RECORD.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+_previous_run = _read_previous_run()
+
+
+def _runtime_record() -> dict:
+    now = time.monotonic()
+    with _in_flight_lock:
+        running = sorted(((path, round(now - since, 1)) for path, since in _in_flight.values()), key=lambda row: -row[1])
+    record = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+              "uptime_seconds": round(time.time() - _runtime["started"]),
+              "memory_mb": _memory_mb(), "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
+              "requests_running": [{"path": path, "seconds": seconds} for path, seconds in running[:12]],
+              "memory_shed": _runtime.get("memory_shed", 0)}
+    try:
+        record["caches"] = _memory_breakdown()
+    except Exception:
+        pass
+    return record
+
+
+def _write_runtime_record() -> None:
+    try:
+        RUNTIME_RECORD.parent.mkdir(parents=True, exist_ok=True)
+        tmp = RUNTIME_RECORD.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_runtime_record()), encoding="utf-8")
+        tmp.replace(RUNTIME_RECORD)
+    except OSError:
+        pass
+
+
+# Above this the server lets go of what it can rebuild (train planner days
+# other than today, the saved pages) before the 2 GB limit restarts it.
+MEMORY_SHED_MB = 1650
+
+
+def _shed_memory() -> None:
+    global _seo_page_cache_bytes
+    try:
+        today = datetime.now(london_tz_for_shed()).date()
+        with rail_planner._lock:
+            for day in [d for d in rail_planner._days if d != today]:
+                rail_planner._days.pop(day, None)
+    except Exception:
+        pass
+    with _seo_cache_lock:
+        # Oldest half of the saved pages: they are rebuilt when next asked for.
+        for key in sorted(_seo_page_cache, key=lambda k: _seo_page_cache[k][0])[: len(_seo_page_cache) // 2]:
+            _seo_page_cache_bytes = max(0, _seo_page_cache_bytes - len(_seo_page_cache.pop(key)[1]))
+    import gc
+    gc.collect()
+    _memory.trim()
+    _runtime["memory_shed"] = _runtime.get("memory_shed", 0) + 1
+
+
+def london_tz_for_shed():
+    from .timeutils import london_tz
+    return london_tz()
 
 
 def runtime_report(detail: bool = False) -> dict:
@@ -901,6 +979,9 @@ def runtime_report(detail: bool = False) -> dict:
         "loop_lag_ms": _runtime["loop_lag_ms"],
         "loop_lag_max_ms_5min": _runtime["loop_lag_max_ms"],
         "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
+        "memory_shed": _runtime.get("memory_shed", 0),
+        # The last record of the process before this one (crashes show here).
+        "previous_run": _previous_run,
     }
     if detail:
         report["memory"] = _memory_breakdown()
@@ -947,6 +1028,11 @@ async def _runtime_monitor_loop() -> None:
             _runtime["memory_peak_mb"] = 0.0
         resident = _memory_mb() or 0.0
         _runtime["memory_peak_mb"] = max(_runtime.get("memory_peak_mb", 0.0), resident)
+        if resident > MEMORY_SHED_MB and time.monotonic() - _runtime.get("shed_at", 0.0) > 60:
+            _runtime["shed_at"] = time.monotonic()
+            await asyncio.to_thread(_shed_memory)
+        if int(time.monotonic()) % 10 == 0:
+            await asyncio.to_thread(_write_runtime_record)
         # Every minute, hand freed heap back to the OS so a burst does not
         # leave the process permanently bigger. Off the event loop.
         if int(time.monotonic()) % 60 == 0:
@@ -1320,6 +1406,19 @@ app = FastAPI(
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.middleware("http")
+async def track_in_flight(request: Request, call_next):
+    """Which requests are running, for the restart black box."""
+    key = id(request)
+    with _in_flight_lock:
+        _in_flight[key] = (request.url.path[:120], time.monotonic())
+    try:
+        return await call_next(request)
+    finally:
+        with _in_flight_lock:
+            _in_flight.pop(key, None)
 
 
 @app.middleware("http")

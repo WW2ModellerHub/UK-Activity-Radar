@@ -189,3 +189,24 @@ def test_arrive_by_offers_the_latest_journeys_that_still_arrive_in_time(monkeypa
     assert result["arrive_by"] == arrive.isoformat()
     late = main._plan_arriving_by(plan, datetime(2026, 12, 3, 5, 0, tzinfo=london_tz()), search)
     assert late["journeys"] == [] and "arrives by 05:00" in late["message"]
+
+
+def test_memory_guard_lets_go_of_what_can_be_rebuilt_and_restarts_leave_a_record(tmp_path, monkeypatch):
+    # The server restarted (out of memory) with no trace: the black box says
+    # what it was doing, and the guard sheds train days and saved pages first.
+    from datetime import date, datetime as real_datetime
+    from app.timeutils import london_tz
+    today = real_datetime.now(london_tz()).date()
+    monkeypatch.setattr(main.rail_planner, "_days", {today: object(), date(2030, 1, 1): object()})
+    main._store_page("journey:test", (0.0, "x" * 1000))
+    main._store_page("journey:test2", (1.0, "y" * 1000))
+    before = main._runtime.get("memory_shed", 0)
+    main._shed_memory()
+    assert list(main.rail_planner._days) == [today]
+    assert main._runtime["memory_shed"] == before + 1
+    monkeypatch.setattr(main, "RUNTIME_RECORD", tmp_path / "runtime-last.json")
+    main._write_runtime_record()
+    import json
+    record = json.loads((tmp_path / "runtime-last.json").read_text())
+    assert {"memory_mb", "requests_running", "caches", "uptime_seconds"} <= set(record)
+    assert record["caches"]["rail_days"] == [today.isoformat()]
