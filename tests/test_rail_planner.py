@@ -215,6 +215,10 @@ def test_a_city_is_reached_at_its_own_stations_not_only_the_three_nearest_its_ce
     assert found["CHX"] < 5 and found["STP"] == RailPlanner.CITY_HOP_MINUTES       # across town at most 20 min
     assert planner.city_stations("Lo", *centre) == {}
     assert planner.city_stations("London", 52.0, -1.0) == {}                      # named so, but far away
+    # The timetable's own name may leave the city out; the directory's has it.
+    planner.stations["STP"]["name"] = "ST PANCRAS INTERNATIONAL"
+    assert "STP" not in planner.city_stations("London", *centre)
+    assert "STP" in planner.city_stations("London", *centre, {"STP": "London St Pancras International"})
 
 
 def test_a_time_just_past_midnight_never_takes_a_train_back_in_time(tmp_path):
