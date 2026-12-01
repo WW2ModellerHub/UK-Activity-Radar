@@ -17,6 +17,8 @@ import heapq
 import json
 import threading
 from array import array
+import os
+import pickle
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -75,10 +77,17 @@ class Day:
 NEXT_DAY_FROM_MINUTES = 17 * 60
 
 
+DAY_CACHE_FORMAT = "1"
+
+
 class RailPlanner:
-    def __init__(self, schedules, state=None) -> None:
+    def __init__(self, schedules, state=None, cache_dir=None) -> None:
         self.schedules = schedules
         self.state = state
+        # Built days are kept on disk: a restart (every deploy) otherwise
+        # rebuilt today and tomorrow from the timetable, 40 to 90 seconds
+        # each, and the first search after it waited three minutes.
+        self.cache_dir = cache_dir
         self._lock = threading.Lock()
         self._days: dict[date, Day] = {}
         self._building: set[date] = set()
@@ -256,7 +265,10 @@ class RailPlanner:
                             far = max(self._days, key=lambda d: (abs((d - today).days), d))
                             self._days.pop(far, None)
                 if ready is None:
+                    ready = self._load_day(service_date)
+                if ready is None:
                     ready = self._build(service_date)
+                    self._save_day(ready)
                     try:
                         from .memory import trim
                         trim()                     # the build's working memory back to the system
@@ -272,6 +284,53 @@ class RailPlanner:
             self._building.discard(service_date)
             self._built.notify_all()
         return ready
+
+    # ---- built days kept on disk --------------------------------------------
+    def _timetable_stamp(self) -> str | None:
+        path = getattr(self.schedules, "db_path", None)
+        try:
+            stat = os.stat(path)
+        except (TypeError, OSError):
+            return None
+        return f"{DAY_CACHE_FORMAT}:{stat.st_mtime_ns}:{stat.st_size}"
+
+    def _day_path(self, service_date: date):
+        from pathlib import Path
+        return Path(self.cache_dir) / f"{service_date.isoformat()}.pickle" if self.cache_dir else None
+
+    def _load_day(self, service_date: date) -> Day | None:
+        path, stamp = self._day_path(service_date), self._timetable_stamp()
+        if path is None or stamp is None or not path.exists():
+            return None
+        self._load_stations()
+        try:
+            with open(path, "rb") as handle:
+                saved_stamp, stations, day = pickle.load(handle)
+        except Exception:
+            return None
+        if saved_stamp != stamp or stations != self.codes or not isinstance(day, Day):
+            return None                    # another timetable: built again
+        return day
+
+    def _save_day(self, day: Day) -> None:
+        path, stamp = self._day_path(day.service_date), self._timetable_stamp()
+        if path is None or stamp is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            with open(tmp, "wb") as handle:
+                pickle.dump((stamp, self.codes, day), handle, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, path)
+            today = datetime.now(london_tz()).date()
+            for old in path.parent.glob("*.pickle"):          # days gone by
+                try:
+                    if date.fromisoformat(old.stem) < today - timedelta(days=1):
+                        old.unlink()
+                except (ValueError, OSError):
+                    continue
+        except OSError:
+            pass
 
     def has_day(self, service_date: date) -> bool:
         with self._lock:

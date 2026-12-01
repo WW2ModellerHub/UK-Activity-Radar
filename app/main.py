@@ -177,7 +177,7 @@ traffic_flow_service: TrafficFlowService | None = None
 traffic_incident_service: TrafficIncidentService | None = None
 smart_places: SmartPlacesService | None = None
 from .rail_planner import RailPlanner, WALK_KM_PER_MINUTE  # noqa: E402
-rail_planner = RailPlanner(schedules, state)
+rail_planner = RailPlanner(schedules, state, cache_dir=DATA_DIR / "rail_days")
 from .rail_fares import RailFares  # noqa: E402
 from .popular_routes import PopularRoutes  # noqa: E402
 popular_routes = PopularRoutes(DATA_DIR / "popular_routes.json")
