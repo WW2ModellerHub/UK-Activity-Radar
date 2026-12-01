@@ -11,6 +11,7 @@ import tempfile
 import time
 import threading
 import zipfile
+import zlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterable
@@ -29,6 +30,30 @@ BODS_CACHE_MAX_AGE_SECONDS = 36 * 3600
 # only VACUUM gives back) is downloaded and built again instead: a fresh build
 # is compact and needs no room to sort or copy the old file.
 REBUILD_FREE_BYTES = 300_000_000
+# Stop times sorted by trip (so a trip's calls need no index of their own),
+# and a stop index holding only what it searches on. With the shapes
+# compressed, a region is about a third smaller than the first layout.
+SLIM_STOP_TIMES_SQL = ("CREATE TABLE {name}(stop_id TEXT,trip_id TEXT NOT NULL,arrival_time TEXT,departure_time TEXT,"
+                       "stop_sequence INTEGER NOT NULL,PRIMARY KEY(trip_id,stop_sequence)) WITHOUT ROWID")
+SLIM_WINDOW_INDEX_SQL = "CREATE INDEX IF NOT EXISTS idx_stop_times_window ON stop_times(stop_id, departure_time)"
+
+
+def is_slim(con: sqlite3.Connection) -> bool:
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='stop_times'").fetchone()
+    return bool(row and "WITHOUT ROWID" in str(row[0]).upper())
+
+
+def _copy_into_slim_stop_times(con: sqlite3.Connection, source: str) -> None:
+    """Create the slim stop_times in ``main`` from ``source`` (another table), in trip order.
+
+    Sorted first, so the rows go in at the end of the tree rather than all
+    over it. A repeated (trip, stop number) keeps the first.
+    """
+    con.execute(SLIM_STOP_TIMES_SQL.format(name="main.stop_times"))
+    con.execute(f"""INSERT OR IGNORE INTO main.stop_times
+                    SELECT stop_id, trip_id, arrival_time, departure_time, stop_sequence FROM {source}
+                    WHERE trip_id IS NOT NULL ORDER BY trip_id, stop_sequence""")
+    con.execute(SLIM_WINDOW_INDEX_SQL)
 # A region is only fetched when the disk has room for the download and the
 # new database beside any old one (West Midlands alone is 2 GB). Without
 # this, every journey near an unloaded region started a download that filled
@@ -271,17 +296,39 @@ def _read_csv(zf: zipfile.ZipFile, name: str) -> Iterable[dict[str, str]]:
 SHAPE_SCALE = 100_000
 
 
+# Shapes are stored as the change from one point to the next, compressed:
+# about a fifth of the plain packed size. The marker as a little-endian int
+# would be a latitude of 12,968 degrees, so a plain blob can never start so.
+SHAPE_MAGIC = b"\xffSLM"
+
+
+def _compress_flat(flat: list[int]) -> bytes:
+    deltas = [flat[0], flat[1]] if len(flat) >= 2 else list(flat)
+    deltas += [flat[i] - flat[i - 2] for i in range(2, len(flat))]
+    return SHAPE_MAGIC + zlib.compress(struct.pack(f"<{len(deltas)}i", *deltas), 6)
+
+
 def _pack_shape(points: list[tuple[int, float, float]]) -> bytes:
-    """(sequence, lat, lon) points, in any order, to packed bytes in sequence order."""
+    """(sequence, lat, lon) points, in any order, to compressed bytes in sequence order."""
     points = sorted(points, key=lambda point: point[0])
-    flat = [round(value * SHAPE_SCALE) for _, lat, lon in points for value in (lat, lon)]
-    return struct.pack(f"<{len(flat)}i", *flat)
+    return _compress_flat([round(value * SHAPE_SCALE) for _, lat, lon in points for value in (lat, lon)])
+
+
+def _flat_shape(blob: bytes | None) -> list[int]:
+    if not blob:
+        return []
+    if blob[:4] == SHAPE_MAGIC:
+        raw = zlib.decompress(blob[4:])
+        deltas = struct.unpack(f"<{len(raw) // 4}i", raw)
+        flat = list(deltas)
+        for i in range(2, len(flat)):
+            flat[i] += flat[i - 2]
+        return flat
+    return list(struct.unpack(f"<{len(blob) // 4}i", blob))        # the older plain packing
 
 
 def _unpack_shape(blob: bytes | None) -> list[list[float]]:
-    if not blob:
-        return []
-    flat = struct.unpack(f"<{len(blob) // 4}i", blob)
+    flat = _flat_shape(blob)
     return [[flat[i] / SHAPE_SCALE, flat[i + 1] / SHAPE_SCALE] for i in range(0, len(flat) - 1, 2)]
 
 
@@ -412,7 +459,9 @@ class BusTimetableService:
         # stale one is still what journeys are planned on until it is
         # replaced. A minute after start-up, so the live feeds settle first.
         self._index_errors: dict[str, str] = {}
-        regions = [database.stem for database in sorted(self.data_dir.glob("*.sqlite"))
+        # Smallest first: converting a region to the slim layout frees room,
+        # which the larger ones after it can use.
+        regions = [database.stem for database in sorted(self.data_dir.glob("*.sqlite"), key=lambda path: path.stat().st_size)
                    if database.stem in REGION_URLS]
         if regions or fetch_all:
             def build_all():
@@ -456,6 +505,10 @@ class BusTimetableService:
                 return
             with sqlite3.connect(self._db(region), timeout=120) as con:
                 self._use_scratch(con)
+                if not is_slim(con):
+                    self._progress[region] = f"Making the {region.replace('_', ' ')} timetable smaller…"
+                    with self._index_slot:
+                        self._slim_region(con, region)
                 indexes = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
                 # The journey planner's covering index starts with stop_id, so
                 # it serves every "calls at this stop" look-up too: the old
@@ -469,11 +522,8 @@ class BusTimetableService:
                     CREATE INDEX IF NOT EXISTS idx_routes_short_name ON routes(short_name);
                 """)
                 try:
-                    con.executescript("""
-                        CREATE INDEX IF NOT EXISTS idx_stop_times_window
-                            ON stop_times(stop_id, departure_time, arrival_time, trip_id, stop_sequence);
-                        CREATE INDEX IF NOT EXISTS idx_trips_plan ON trips(trip_id, service_id, route_id, headsign);
-                    """)
+                    con.execute(SLIM_WINDOW_INDEX_SQL)
+                    con.execute("CREATE INDEX IF NOT EXISTS idx_trips_plan ON trips(trip_id, service_id, route_id, headsign)")
                 except sqlite3.OperationalError:
                     # No room for it: never leave the region with no stop
                     # index at all; the old one fits in the space just freed.
@@ -500,6 +550,51 @@ class BusTimetableService:
         finally:
             with self._lock:
                 self._indexing.discard(region)
+
+    def _slim_region(self, con: sqlite3.Connection, region: str) -> None:
+        """Rewrite a first-layout region in the slim layout, in place.
+
+        The stop times are copied out to a scratch file on the temp disk, the
+        old table and its two indexes dropped, and the rows copied back in
+        trip order into the space that freed: the data disk never needs room
+        for a second copy, which matters with it nearly full. Shapes are
+        compressed a few hundred at a time. VACUUM then hands the freed space
+        back (it builds its copy in the temp folder). Without a journal: the
+        file is a cache of a download, and one cut off part-way is fetched again.
+        """
+        scratch = self.scratch_dir() / f"{region}.slim.sqlite"
+        scratch.unlink(missing_ok=True)
+        con.execute("PRAGMA journal_mode=OFF")
+        con.execute("ATTACH DATABASE ? AS conv", (str(scratch),))
+        try:
+            con.execute("PRAGMA conv.journal_mode=OFF")
+            con.execute("CREATE TABLE conv.stop_times AS SELECT stop_id, trip_id, arrival_time, departure_time, stop_sequence FROM main.stop_times")
+            con.commit()
+            con.executescript("""
+                DROP INDEX IF EXISTS main.idx_stop_times_window;
+                DROP INDEX IF EXISTS main.idx_stop_times_trip;
+                DROP INDEX IF EXISTS main.idx_stop_times_stop;
+                DROP INDEX IF EXISTS main.idx_stop_times_stop_dep;
+                DROP TABLE main.stop_times;
+            """)
+            _copy_into_slim_stop_times(con, "conv.stop_times")
+            con.commit()
+        finally:
+            con.execute("DETACH DATABASE conv")
+            scratch.unlink(missing_ok=True)
+        tables = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "shape_lines" in tables:
+            last = ""
+            while True:
+                rows = con.execute("SELECT shape_id, points FROM shape_lines WHERE shape_id > ? ORDER BY shape_id LIMIT 200", (last,)).fetchall()
+                if not rows:
+                    break
+                con.executemany("UPDATE shape_lines SET points=? WHERE shape_id=?",
+                                [(_compress_flat(_flat_shape(points)), shape_id) for shape_id, points in rows
+                                 if points and points[:4] != SHAPE_MAGIC and len(_flat_shape(points)) >= 2])
+                con.commit()
+                last = rows[-1][0]
+        con.execute("VACUUM")
 
     def scratch_dir(self) -> Path:
         """Where SQLite sorts (building an index) and copies (VACUUM): the folder with the most room.
@@ -633,7 +728,9 @@ class BusTimetableService:
         if region not in REGION_URLS or (self.ready(region) and not self.needs_refresh(region)):
             return
         with self._lock:
-            if region in self._building:
+            # Being converted or indexed: its table is briefly away, which
+            # must not look like a missing region and start a download.
+            if region in self._building or region in self._indexing:
                 return
             if self.no_room(region):
                 return
@@ -692,6 +789,7 @@ class BusTimetableService:
         self._status(region, f"BODS timetable • indexing {region.replace('_',' ')}…")
         tmp_db.unlink(missing_ok=True)
         con = sqlite3.connect(tmp_db)
+        load_path = self.scratch_dir() / f"{region}.load.sqlite"
         try:
             # Indexes over millions of stop times are sorted on disk (in the
             # folder with most room), not in memory.
@@ -705,7 +803,6 @@ class BusTimetableService:
                 CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT,shape_id TEXT);
                 CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
                 CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
-                CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
                 CREATE TABLE shape_lines(shape_id TEXT PRIMARY KEY,points BLOB) WITHOUT ROWID;
                 CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);
             """)
@@ -750,6 +847,12 @@ class BusTimetableService:
                         (r.get("service_id"),r.get("date"),int(r.get("exception_type") or 0))
                         for r in _read_csv(zf,"calendar_dates.txt") if r.get("service_id")
                     ))
+                # Stop calls arrive in file order; they are gathered in a
+                # scratch file (temp disk) and copied in by trip below.
+                load_path.unlink(missing_ok=True)
+                con.execute("ATTACH DATABASE ? AS load", (str(load_path),))
+                con.execute("PRAGMA load.journal_mode=OFF")
+                con.execute("CREATE TABLE load.stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER)")
                 batch=[]
                 count=0
                 for r in _read_csv(zf,"stop_times.txt"):
@@ -758,18 +861,21 @@ class BusTimetableService:
                     batch.append((r.get("stop_id"),r.get("trip_id"),r.get("arrival_time"),r.get("departure_time"),int(r.get("stop_sequence") or 0)))
                     count += 1
                     if len(batch)>=20000:
-                        con.executemany("INSERT INTO stop_times VALUES(?,?,?,?,?)",batch)
+                        con.executemany("INSERT INTO load.stop_times VALUES(?,?,?,?,?)",batch)
                         batch.clear()
                         if count % 200000 < 20000:
                             self._status(region, f"BODS timetable • indexing {region.replace('_',' ')} • {count:,} stop calls")
                 if batch:
-                    con.executemany("INSERT INTO stop_times VALUES(?,?,?,?,?)",batch)
+                    con.executemany("INSERT INTO load.stop_times VALUES(?,?,?,?,?)",batch)
+                con.commit()
+                _copy_into_slim_stop_times(con, "load.stop_times")
+                con.commit()
+                con.execute("DETACH DATABASE load")
+                load_path.unlink(missing_ok=True)
             con.executescript("""
                 CREATE INDEX idx_stops_code ON stops(stop_code);
                 CREATE INDEX idx_stops_latlon ON stops(lat,lon);
-                CREATE INDEX idx_stop_times_window ON stop_times(stop_id, departure_time, arrival_time, trip_id, stop_sequence);
                 CREATE INDEX idx_trips_plan ON trips(trip_id, service_id, route_id, headsign);
-                CREATE INDEX idx_stop_times_trip ON stop_times(trip_id);
                 CREATE INDEX idx_trips_service ON trips(service_id);
                 CREATE INDEX idx_trips_route ON trips(route_id);
                 CREATE INDEX idx_trips_shape ON trips(shape_id);
@@ -779,8 +885,10 @@ class BusTimetableService:
             build_plan_tables(con)
             con.execute("INSERT OR REPLACE INTO meta VALUES('built_at',?)",(datetime.now(tz=london_tz()).isoformat(),))
             con.commit()
+            con.execute("VACUUM")          # pack the pages left by building: its copy goes in the temp folder
         finally:
             con.close()
+            load_path.unlink(missing_ok=True)
         os.replace(tmp_db,self._db(region))
         self._status(region, f"BODS timetable ready • {region.replace('_',' ')} • {count:,} stop calls", mode="ready", connected=True)
         return count
