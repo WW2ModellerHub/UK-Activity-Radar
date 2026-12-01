@@ -792,16 +792,26 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .preview-access input { flex: 1 1 auto; min-width: 0; width: 100%; }
 .preview-access button { min-height: 44px; padding: 0 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); font-weight: 600; }
 .journey-dialog { max-width: min(680px, calc(100vw - 24px)); }
-.journey-shell { gap: 20px; }
+.journey-shell { gap: 20px; grid-template-columns: minmax(0, 1fr); }
 .journey-head small { letter-spacing: .12em; }
 .journey-head h2 { margin-top: 3px; font-size: 24px; line-height: 1.2; }
-.journey-form { display: grid; gap: 14px; }
+.journey-form { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .journey-places { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 10px; align-items: end; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .journey-places label { grid-column: 2 / -1; display: grid; gap: 3px; min-width: 0; }
 .journey-places label:first-of-type { grid-column: 2; }
 .journey-form label span { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
 .journey-places input { min-height: 42px; padding: 0; border: 0; border-radius: 0; font-size: 16px; background: transparent; }
 .journey-places input:focus { outline: 0; }
+.journey-suggest { position: absolute; z-index: 30; left: 6px; right: 6px; top: 100%; margin: 0; padding: 6px; list-style: none; max-height: min(320px, 52vh); overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 28px rgba(18,22,26,.16); }
+.journey-suggest li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 44px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.journey-suggest li.is-active, .journey-suggest li:hover { background: var(--subtle); }
+.journey-suggest-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px; background: var(--subtle); color: var(--accent); }
+.journey-suggest-icon svg { width: 16px; height: 16px; }
+.journey-suggest strong { display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journey-suggest small { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journey-option.is-loading-extras::after { content: "Checking fares and live notices…"; display: block; margin-top: 8px; color: var(--muted); font-size: 12.5px; animation: journey-extras-pulse 1.4s ease-in-out infinite; }
+@keyframes journey-extras-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .journey-option.is-loading-extras::after { animation: none; } }
 .journey-place-line { grid-column: 1; grid-row: 1 / span 3; align-self: stretch; position: relative; }
 .journey-place-line::before, .journey-place-line::after { content: ""; position: absolute; left: 6px; width: 8px; height: 8px; border: 2px solid var(--accent); border-radius: 50%; background: var(--surface); }
 .journey-place-line::before { top: 24px; }

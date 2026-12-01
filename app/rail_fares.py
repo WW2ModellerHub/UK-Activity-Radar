@@ -39,6 +39,7 @@ TICKETS = {
 }
 ADVANCE = ("Advance Single", 20)        # one booked train; the cheapest standard Advance
 SCHEMA_VERSION = "2"
+PROCESS_STARTED = __import__("time").time()
 
 # Railcards offered, and the child fare. Discounts come from the data: each
 # railcard's status (RLC), the discount for a ticket's category (DIS) and any
@@ -216,6 +217,7 @@ class RailFares:
         def run():
             import time
             time.sleep(delay_seconds)
+            self.clean_leftovers()
             try:
                 build(self.zip_path, self.db_path)
                 self.error = None
@@ -225,6 +227,25 @@ class RailFares:
                 with self._lock:
                     self._building = False
         threading.Thread(target=run, name="rail-fares", daemon=True).start()
+
+    def clean_leftovers(self, before: float | None = None) -> int:
+        """Remove half-built databases left by builds a restart cut short.
+
+        Only files last written before this process started: a build under
+        way now is never touched (a restarted container often has the same
+        process id again, so the id in the name cannot tell them apart).
+        """
+        before = PROCESS_STARTED if before is None else before
+        removed = 0
+        for path in self.db_path.parent.glob(f"{self.db_path.name}.*.building"):
+            try:
+                if path.stat().st_mtime >= before:
+                    continue
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+        return removed
 
     @staticmethod
     def _codes(con: sqlite3.Connection, crs: str, today: str) -> set[str]:

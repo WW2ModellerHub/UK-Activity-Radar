@@ -82,6 +82,7 @@ class RailPlanner:
         self._lock = threading.Lock()
         self._days: dict[date, Day] = {}
         self._building: set[date] = set()
+        self._built = threading.Condition(self._lock)      # told when a day finishes building
         # One day built at a time: each takes hundreds of MB while it is
         # built, and two at once (a search for Thursday needed Thursday and
         # Friday) took the 2 GB server past its memory and restarted it.
@@ -212,13 +213,23 @@ class RailPlanner:
 
     MAX_DAYS = 3
 
-    def day(self, service_date: date) -> Day | None:
+    # How long a search waits for a day another thread is building (today's,
+    # straight after a restart) rather than answer "being prepared".
+    BUILD_WAIT_SECONDS = 40.0
+
+    def day(self, service_date: date, wait: float = 0.0) -> Day | None:
+        deadline = time.monotonic() + max(0.0, wait)
         with self._lock:
-            ready = self._days.get(service_date)
-            if ready is not None:
-                return ready
-            if service_date in self._building:
-                return None
+            while True:
+                ready = self._days.get(service_date)
+                if ready is not None:
+                    return ready
+                if service_date not in self._building:
+                    break
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return None
+                self._built.wait(left)
             self._building.add(service_date)
         try:
             with self._build_slot:
@@ -238,12 +249,33 @@ class RailPlanner:
                         trim()                     # the build's working memory back to the system
                     except Exception:
                         pass
-        finally:
+        except BaseException:
             with self._lock:
                 self._building.discard(service_date)
+                self._built.notify_all()
+            raise
         with self._lock:
             self._days[service_date] = ready
+            self._building.discard(service_date)
+            self._built.notify_all()
         return ready
+
+    def has_day(self, service_date: date) -> bool:
+        with self._lock:
+            return service_date in self._days or service_date in self._building
+
+    def build_ahead(self, service_date: date) -> bool:
+        """Start building a day in the background (tomorrow, in the evening); False if held or under way."""
+        if self.has_day(service_date):
+            return False
+        threading.Thread(target=lambda: self._quiet_day(service_date), name="rail-planner-ahead", daemon=True).start()
+        return True
+
+    def _quiet_day(self, service_date: date) -> None:
+        try:
+            self.day(service_date)
+        except Exception:
+            pass
 
     def warm(self, delay_seconds: float = 0) -> None:
         """Build today's timetable in the background so the first journey is quick."""
@@ -346,7 +378,7 @@ class RailPlanner:
                 ([service_date + timedelta(days=1)] if start >= NEXT_DAY_FROM_MINUTES else [])
         days = []
         for offset_days, on in [((d - service_date).days, d) for d in dates]:
-            day = self.day(on)
+            day = self.day(on, wait=self.BUILD_WAIT_SECONDS)
             if day is None:
                 return {"status": "preparing", "journeys": [], "message": "The timetable is being prepared. Try again in a minute."}
             days.append((day, offset_days * 1440))

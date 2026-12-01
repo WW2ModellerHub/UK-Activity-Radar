@@ -243,6 +243,7 @@
     signal:'<path d="M5 12h14M12 5v14"/><circle cx="12" cy="12" r="9"/>',
     car:'<path d="M5 16V11l2-5h10l2 5v5M3 16h18v3H3zM7 19v2M17 19v2"/><path d="M7.5 13.5h.01M16.5 13.5h.01"/>',
     clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    locate:'<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
     walk:'<circle cx="13" cy="4" r="1.8"/><path d="M10 21l2-6-2-3 1-5 4 3 3 1M9 11l-2 4M12 15l3 6"/>',
     ticket:'<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="2 2"/>',
     other:'<circle cx="12" cy="12" r="3"/>',
@@ -7472,12 +7473,107 @@
   for(const id of ['journey-origin','journey-destination']){
     for(const type of ['change','blur'])document.getElementById(id)?.addEventListener(type,event=>prefetchJourneyPlace(event.target.value));
   }
+  // Suggestions while From and To are typed: towns, stations, postcodes and
+  // streets from a quick lookup; choosing one fixes the place, so Find has
+  // nothing left to look up. On an empty box: your location and recent places.
+  const journeySuggestCache=new Map();
+  function fetchJourneySuggestions(text,signal){
+    const key=text.trim().toLocaleLowerCase('en-GB');
+    if(journeySuggestCache.has(key))return Promise.resolve(journeySuggestCache.get(key));
+    return fetch(`/api/journeys/places?q=${encodeURIComponent(text.trim())}`,{signal})
+      .then(r=>r.ok?r.json():{places:[]}).then(d=>{const rows=Array.isArray(d?.places)?d.places:[];journeySuggestCache.set(key,rows);if(journeySuggestCache.size>200)journeySuggestCache.delete(journeySuggestCache.keys().next().value);return rows;});
+  }
+  function recentJourneyPlaces(){try{const rows=JSON.parse(localStorage.getItem('radar.recentPlaces')||'[]');return Array.isArray(rows)?rows.filter(r=>r&&r.name&&Number.isFinite(Number(r.lat))):[];}catch{return [];}}
+  function rememberJourneyPlace(place){
+    if(!place?.name||/^(my|your) location$/i.test(place.name))return;
+    const rows=[{name:place.name,detail:place.detail||'',kind:place.kind||'place',lat:Number(place.lat),lon:Number(place.lon)},...recentJourneyPlaces().filter(r=>r.name.toLocaleLowerCase('en-GB')!==place.name.toLocaleLowerCase('en-GB'))].slice(0,6);
+    try{localStorage.setItem('radar.recentPlaces',JSON.stringify(rows));}catch{}
+  }
+  function chooseJourneyPlace(input,place){
+    input.value=place.name;
+    if(place.kind!=='here'){
+      const found={name:place.name,lat:Number(place.lat),lon:Number(place.lon)};
+      journeyKnownPlaces.set(place.name.toLocaleLowerCase('en-GB'),found);
+      rememberJourneyPlace(place);
+    }
+  }
+  const SUGGEST_ICON={station:'station',town:'pin',postcode:'pin',street:'road',recent:'clock',here:'locate'};
+  function setupJourneySuggest(input){
+    if(!input)return;
+    const list=document.createElement('ul');
+    list.className='journey-suggest hidden'; list.id=`${input.id}-suggest`; list.setAttribute('role','listbox');
+    const card=input.closest('.journey-places')||input.parentElement;
+    card?.append(list);
+    input.setAttribute('role','combobox'); input.setAttribute('aria-autocomplete','list'); input.setAttribute('aria-controls',list.id); input.setAttribute('aria-expanded','false');
+    input.setAttribute('autocomplete','off');
+    let rows=[], active=-1, timer=0, controller=null, asked='';
+    const close=()=>{list.classList.add('hidden');input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1;};
+    const paint=()=>{
+      if(!rows.length){close();return;}
+      list.innerHTML=rows.map((row,i)=>`<li id="${list.id}-${i}" role="option" aria-selected="${i===active}" data-suggest="${i}"${i===active?' class="is-active"':''}><i class="journey-suggest-icon">${iconSvg(SUGGEST_ICON[row.kind]||'pin')}</i><div><strong>${esc(row.name)}</strong>${row.detail?`<small>${esc(row.detail)}</small>`:''}</div></li>`).join('');
+      // Under this box, the width of the whole card.
+      const label=input.closest('label');
+      if(label&&card)list.style.top=`${label.offsetTop+label.offsetHeight+4}px`;
+      list.classList.remove('hidden'); input.setAttribute('aria-expanded','true');
+      if(active>=0)input.setAttribute('aria-activedescendant',`${list.id}-${active}`); else input.removeAttribute('aria-activedescendant');
+    };
+    const pick=index=>{
+      const row=rows[index]; if(!row)return;
+      chooseJourneyPlace(input,row); close();
+      const next=input.id==='journey-origin'?$('journey-destination'):null;
+      if(next&&!next.value.trim())next.focus();
+    };
+    const starters=()=>{
+      const here=input.id==='journey-origin'?[{name:'My location',detail:'Where you are now',kind:'here'}]:[];
+      return [...here,...recentJourneyPlaces().map(r=>({...r,kind:'recent',detail:r.detail||'Recent'}))].slice(0,6);
+    };
+    const refresh=()=>{
+      const text=input.value.trim();
+      if(text.length<2){rows=document.activeElement===input?starters():[];active=-1;paint();return;}
+      if(text===asked)return;
+      asked=text; controller?.abort(); controller=new AbortController();
+      fetchJourneySuggestions(text,controller.signal).then(found=>{if(input.value.trim()!==text)return;rows=found;active=-1;paint();}).catch(()=>{});
+    };
+    input.addEventListener('input',()=>{
+      clearTimeout(timer);asked='';
+      // What is showing is for other letters: Enter must not choose from it.
+      active=-1;
+      if(input.value.trim().length>=2&&rows.some(row=>row.kind==='here'||row.kind==='recent')){rows=[];close();}
+      timer=setTimeout(refresh,input.value.trim().length<2?0:160);
+    });
+    input.addEventListener('focus',()=>{asked='';refresh();});
+    input.addEventListener('blur',()=>setTimeout(close,150));
+    input.addEventListener('keydown',event=>{
+      if(list.classList.contains('hidden'))return;
+      if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();active=(active+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length;paint();}
+      else if(event.key==='Enter'&&active>=0){event.preventDefault();pick(active);}
+      else if(event.key==='Escape'){event.preventDefault();close();}
+    });
+    // The box keeps focus while a suggestion is pressed (so the list stays),
+    // and the choice is made on click: picking on press closed the list under
+    // the finger and the click went through to the swap button. The click's
+    // default is cancelled too, or the label would focus its box again.
+    list.addEventListener('pointerdown',event=>event.preventDefault());
+    list.addEventListener('click',event=>{const item=event.target.closest('[data-suggest]');event.preventDefault();event.stopPropagation();if(item)pick(Number(item.dataset.suggest));});
+  }
+  setupJourneySuggest($('journey-origin'));
+  setupJourneySuggest($('journey-destination'));
+
   async function lookupJourneyPlace(query) {
     const raw=String(query || '').trim();
     if(raw.length<2)return null;
     const known=journeyKnownPlaces.get(raw.toLocaleLowerCase('en-GB'));
     if(known)return {...known,query:raw};
     if(/^my location$/i.test(raw)){const fix=await currentFix();return {query:raw,name:'Your location',lat:fix.lat,lon:fix.lon};}
+    // Typed but not chosen: the quick lookup's best answer when it plainly
+    // is what was typed (a town, station or postcode), else the full search.
+    try{
+      const quick=await fetchJourneySuggestions(raw);
+      const typed=raw.toLocaleLowerCase('en-GB').replace(/\s+/g,'');
+      const best=quick.find(row=>String(row.name||'').toLocaleLowerCase('en-GB').replace(/\s+/g,'')===typed)
+        || (quick[0]&&quick[0].kind!=='street'&&String(quick[0].name||'').toLocaleLowerCase('en-GB').startsWith(raw.toLocaleLowerCase('en-GB'))?quick[0]:null);
+      if(best&&Number.isFinite(Number(best.lat)))return {name:String(best.name),lat:Number(best.lat),lon:Number(best.lon),query:raw};
+    }catch{}
     const response=await fetch(`/api/search?q=${encodeURIComponent(raw)}`,{cache:'no-store'});
     if(!response.ok)throw new Error('Place search is unavailable.');
     const payload=await response.json();
@@ -7871,15 +7967,53 @@
     const note=[payload?.note, railJourneys.length&&payload?.message?payload.message:null].filter(Boolean)[0];
     box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`))}</strong></div><span>${esc(journeyWhenText())}</span></div>${note?`<p class="journey-note">${esc(note)}</p>`:''}${resolution}<div class="journey-map-wrap hidden"><div id="journey-map" class="journey-map" aria-label="Route map"></div><button type="button" class="journey-show-map" data-journey-option="0">${iconSvg('route')}<span>Full screen</span></button></div><div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
     box.querySelectorAll('.journey-show-map').forEach(button=>button.addEventListener('click',()=>showJourneyRoute(button.dataset.journeyOption)));
-    box.querySelectorAll('.journey-option[data-journey-option]').forEach(card=>{
-      const pick=event=>{if(event.target.closest('a,button,summary'))return;showJourneyPreview(card.dataset.journeyOption);};
-      card.addEventListener('click',pick);
-      card.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();pick(event);}});
-    });
+    box.querySelectorAll('.journey-option[data-journey-option]').forEach(bindJourneyCard);
     showJourneyPreview(0);
     // On a phone the results start below the form: bring the map and first journey into view.
     if(window.matchMedia?.('(max-width: 760px)')?.matches)box.scrollIntoView?.({behavior:'smooth',block:'start'});
     renderJourneyWatch();
+  }
+
+  function bindJourneyCard(card){
+    const pick=event=>{if(event.target.closest('a,button,summary'))return;showJourneyPreview(card.dataset.journeyOption);};
+    card.addEventListener('click',pick);
+    card.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();pick(event);}});
+  }
+
+  // Journeys are shown as soon as they are found; their fares and live
+  // notices (National Rail, a call or two per station) follow and are put
+  // into each card where it is, keeping what has been opened or chosen.
+  async function loadJourneyExtras(payload){
+    const token=payload?.extras; if(!token)return;
+    const box=$('journey-results');
+    box?.querySelectorAll('.journey-option').forEach(card=>card.classList.add('is-loading-extras'));
+    let extras=null;
+    for(let tries=0;tries<3&&!extras;tries++){
+      try{
+        const response=await fetch(`/api/journeys/extras/${encodeURIComponent(token)}`,{cache:'no-store'});
+        if(!response.ok)break;
+        const body=await response.json();
+        if(body?.status==='pending')continue;
+        extras=body;
+      }catch{break;}
+    }
+    if(lastJourneyPayload!==payload)return;                 // another search since
+    box?.querySelectorAll('.journey-option').forEach(card=>card.classList.remove('is-loading-extras'));
+    const fuller=Array.isArray(extras?.journeys)?extras.journeys:[];
+    if(!fuller.length)return;
+    payload.journeys=fuller;
+    fuller.slice(0,3).forEach((journey,index)=>{
+      const old=box?.querySelector(`.journey-option[data-journey-option="${index}"]`); if(!old)return;
+      const holder=document.createElement('div'); holder.innerHTML=renderRailJourney(journey,index);
+      const fresh=holder.firstElementChild; if(!fresh)return;
+      // Opened sections stay open: matched by their kind and order, as the
+      // fares add a section of their own.
+      const keyed=list=>{const seen={};return [...list].map(item=>{const kind=item.className||'details';seen[kind]=(seen[kind]||0)+1;return [`${kind}#${seen[kind]}`,item];});};
+      const opened=new Set(keyed(old.querySelectorAll('details')).filter(([,item])=>item.open).map(([key])=>key));
+      keyed(fresh.querySelectorAll('details')).forEach(([key,item])=>{if(opened.has(key))item.open=true;});
+      fresh.className=old.className;
+      old.replaceWith(fresh); bindJourneyCard(fresh);
+    });
   }
 
   // Journey watch: a phone alert before the usual leaving time if a crash,
@@ -7977,14 +8111,16 @@
       ]);
       // The places are found: the search itself is under way. The last step
       // follows a few seconds in, and a note if it runs long.
+      for(const found of [origin,destination])if(found&&found.name&&String(found.query||found.name).trim().toLocaleLowerCase('en-GB')!=='my location')rememberJourneyPlace({name:String(found.query||found.name),lat:found.lat,lon:found.lon});
       journeySearchStep(box,1);
       journeySearchTimers.push(setTimeout(()=>journeySearchStep(box,2),2500));
       journeySearchTimers.push(setTimeout(()=>{const note=box.querySelector('.journey-search-long');if(note)note.hidden=false;},9000));
       if(mode!=='train'&&(!origin || !destination)) throw new Error('Both places must be found on the map. Try a town, postcode or street name.');
-      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:journeyArriveBy(),wheelchair:false,depart_at:journeyDepartAt(),railcard:mode==='car'?null:($('journey-railcard')?.value||null)})});
+      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:journeyArriveBy(),wheelchair:false,depart_at:journeyDepartAt(),railcard:mode==='car'?null:($('journey-railcard')?.value||null),extras_later:mode!=='car'})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(journeyErrorText(payload,'Journey planning is unavailable right now.'));
       renderJourneyResults(payload,origin,destination);
+      loadJourneyExtras(payload);
       if(payload.taste?.feature==='journey_planner'){
         // Asked after giving: the answer first, then what Radar+ adds.
         billingState.tastes={...(billingState.tastes||{}),journey_planner:{uses:Number(payload.taste.uses)||0}};

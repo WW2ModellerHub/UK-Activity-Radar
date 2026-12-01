@@ -140,7 +140,8 @@ def test_journey_pages_are_built_ahead_so_visitors_never_wait(monkeypatch):
     progress = {}
     first = main._prebuild_journey_pages_once(progress)
     assert first == {"built": 2, "fresh": 0, "failed": 0}           # Hinckley to Coventry, and back
-    assert progress == {"built": 2, "fresh": 0, "failed": 0, "running": True}   # shown in /api/health as it goes
+    assert progress == {"built": 2, "fresh": 0, "failed": 0, "running": True,   # shown in /api/health as it goes
+                        "current": "Coventry to Hinckley"}
     assert main._prebuild_journey_pages_once() == {"built": 0, "fresh": 2, "failed": 0}
     planned = len(calls)
     page = client.get("/journeys/hinckley-to-coventry")
