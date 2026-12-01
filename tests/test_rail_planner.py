@@ -198,3 +198,43 @@ def test_tomorrow_is_built_ahead_in_the_evening_once_with_room_to_spare(monkeypa
     monkeypatch.setattr(main.rail_planner, "has_day", lambda day: False)
     monkeypatch.setattr(main, "_built_ahead", set())
     assert not main._build_tomorrow_ahead(900, evening)                                            # today first
+
+
+def test_a_city_is_reached_at_its_own_stations_not_only_the_three_nearest_its_centre(tmp_path):
+    planner = RailPlanner(_Store(tmp_path, TRAINS))
+    planner.stations = {
+        "CHX": {"crs": "CHX", "name": "LONDON CHARING CROSS", "lat": 51.508, "lon": -0.125, "tiplocs": set()},
+        "STP": {"crs": "STP", "name": "LONDON ST PANCRAS INTERNATIONAL", "lat": 51.531, "lon": -0.126, "tiplocs": set()},
+        "EUS": {"crs": "EUS", "name": "LONDON EUSTON", "lat": 51.528, "lon": -0.134, "tiplocs": set()},
+        "LTN": {"crs": "LTN", "name": "LUTON AIRPORT PARKWAY", "lat": 51.872, "lon": -0.395, "tiplocs": set()},
+        "SAC": {"crs": "SAC", "name": "ST ALBANS CITY", "lat": 51.750, "lon": -0.327, "tiplocs": set()},
+    }
+    centre = (51.5074, -0.1278)
+    found = planner.city_stations("London", *centre)
+    assert set(found) == {"CHX", "STP", "EUS"}
+    assert found["CHX"] < 5 and found["STP"] == RailPlanner.CITY_HOP_MINUTES       # across town at most 20 min
+    assert planner.city_stations("Lo", *centre) == {}
+    assert planner.city_stations("London", 52.0, -1.0) == {}                      # named so, but far away
+
+
+def test_a_time_just_past_midnight_never_takes_a_train_back_in_time(tmp_path):
+    # Public 00:01 beside working 23:59½ was read as the start of the day: a
+    # connection that arrived before it left, and journeys that went round in
+    # loops (the same two trains eight times) arriving before they set off.
+    import app.rail_planner as rp
+    from datetime import date
+    late = [{"tiploc_code": "NUNEATN", "public_departure": "2350", "scheduled_departure": "2350"},
+            {"tiploc_code": "CVNTRY", "public_arrival": "0001", "scheduled_arrival": "2359H"},
+            {"tiploc_code": "CVNTRY", "public_departure": "0003", "scheduled_departure": "0003"},
+            {"tiploc_code": "BHAMNWS", "public_arrival": "0030", "scheduled_arrival": "0030"}]
+
+    class LateStore(_Store):
+        def effective_rows(self, running_date):
+            return [{"train_uid": "L1", "signalling_id": "1Z99", "atoc_code": "XC", "train_category": "OO",
+                     "locations_json": json.dumps(late)}]
+    planner = RailPlanner(LateStore(tmp_path, []))
+    day = planner._build(date(2026, 12, 3))
+    stops = day.trips[0].stops
+    times = [t for _, a, d, _ in stops for t in (a, d) if t is not None]
+    assert times == sorted(times) and times[0] == 23 * 60 + 50 and times[-1] == 1440 + 30
+    assert all(a >= d for d, a in zip(day.dep, day.arr))

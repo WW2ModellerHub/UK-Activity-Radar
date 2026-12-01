@@ -484,6 +484,8 @@ class TransitPlanner:
         for dep, arr, src, dst, trip, i, j in hops:
             if dep > limit or dep >= best:
                 break
+            if arr < dep:
+                continue
             if trip not in boarded:
                 reached = earliest.get(src)
                 if reached is None:
@@ -507,9 +509,11 @@ class TransitPlanner:
                             best, best_place = at + targets[other], other
         if best_place is None:
             return None
-        steps, place, guard = [], best_place, 0
-        while guard < 30:
-            guard += 1
+        steps, place, visited = [], best_place, set()
+        while True:
+            if place in visited or len(steps) >= 30:
+                return None                       # a loop is never a journey
+            visited.add(place)
             step = how.get(place)
             if step is None:
                 return None

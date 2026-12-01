@@ -211,3 +211,23 @@ def test_memory_guard_lets_go_of_what_can_be_rebuilt_and_restarts_leave_a_record
     record = json.loads((tmp_path / "runtime-last.json").read_text())
     assert {"memory_mb", "requests_running", "caches", "uptime_seconds"} <= set(record)
     assert record["caches"]["rail_days"] == [today.isoformat()]
+
+
+def test_the_guard_keeps_tomorrow_in_the_evening_and_the_prebuild_waits_for_memory(monkeypatch):
+    # Dropping tomorrow at 6pm only had the next plan build it again (the
+    # memory climbed straight back), and the page prebuild piled on top.
+    from datetime import date, datetime as real_datetime
+    from app.timeutils import london_tz
+    evening = real_datetime(2026, 12, 3, 18, 30, tzinfo=london_tz())
+    days = {date(2026, 12, 2): object(), date(2026, 12, 3): object(), date(2026, 12, 4): object(), date(2026, 12, 6): object()}
+    monkeypatch.setattr(main.rail_planner, "_days", dict(days))
+    main._shed_memory(evening)
+    assert sorted(main.rail_planner._days) == [date(2026, 12, 3), date(2026, 12, 4)]
+    small_hours = real_datetime(2026, 12, 4, 1, 0, tzinfo=london_tz())
+    assert main._days_needed_now(small_hours) == {date(2026, 12, 3), date(2026, 12, 4)}
+    readings = iter([1700.0, 1600.0, 1400.0])
+    monkeypatch.setattr(main, "_memory_mb", lambda: next(readings))
+    monkeypatch.setattr(main.time, "sleep", lambda seconds: None)
+    assert main._memory_settles(1450, 60) is True
+    monkeypatch.setattr(main, "_memory_mb", lambda: 1700.0)
+    assert main._memory_settles(1450, 0) is False

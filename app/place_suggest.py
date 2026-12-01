@@ -179,7 +179,8 @@ class PlaceSuggest:
             row = (payload or {}).get("result") or {}
             if row.get("latitude") is not None:
                 towns = row.get("admin_district") or []
-                town = towns[0] if isinstance(towns, list) and towns else (towns or "")
+                # A district can span council areas (LE10: Blaby, Hinckley and Bosworth).
+                town = " / ".join(towns[:2]) if isinstance(towns, list) else str(towns or "")
                 out.append({"name": outcode, "detail": " · ".join(x for x in ("Postcode area", town) if x),
                             "kind": "postcode", "lat": float(row["latitude"]), "lon": float(row["longitude"]), "_score": 100})
         payload = self._get("https://api.postcodes.io/postcodes", q=text, limit=6)

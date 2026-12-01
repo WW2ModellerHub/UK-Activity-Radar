@@ -125,7 +125,7 @@ class RailPlanner:
             except ValueError:
                 continue
             stops: list[tuple] = []
-            day_offset, previous = 0, None
+            day_offset, previous, last_public = 0, None, None
             for item in locations if isinstance(locations, list) else []:
                 if not isinstance(item, dict):
                     continue
@@ -141,8 +141,20 @@ class RailPlanner:
                     continue
                 arrive = arrive + day_offset if arrive is not None else None
                 depart = depart + day_offset if depart is not None else None
+                # A train's public times never go back. A public time just past
+                # midnight beside a working time just before it (00:01 against
+                # 23:59½) read as the start of the day: a connection arriving
+                # before it left, which let the planner go round in loops.
+                if arrive is not None and last_public is not None and arrive < last_public - 60:
+                    arrive += 1440
+                if depart is not None and last_public is not None and depart < last_public - 60:
+                    depart += 1440
                 if arrive is not None and depart is not None and depart < arrive:
                     depart += 1440
+                if last_public is not None:
+                    arrive = max(arrive, last_public) if arrive is not None else None
+                    depart = max(depart, last_public) if depart is not None else None
+                last_public = depart if depart is not None else arrive
                 stops.append((crs, arrive, depart, str(item.get("platform") or "").strip() or None))
             if len(stops) < 2:
                 continue
@@ -156,7 +168,8 @@ class RailPlanner:
                     continue
                 for j in range(i + 1, len(stops)):     # the next call where passengers can get off
                     if stops[j][1] is not None:
-                        connections.append((depart, stops[j][1], self.index[stops[i][0]], self.index[stops[j][0]], index, i, j))
+                        if stops[j][1] >= depart:          # never one that arrives before it leaves
+                            connections.append((depart, stops[j][1], self.index[stops[i][0]], self.index[stops[j][0]], index, i, j))
                         break
         connections.sort()
         columns = list(zip(*connections)) if connections else [()] * 7
@@ -305,6 +318,29 @@ class RailPlanner:
             rows = [nearest] if nearest and nearest[1] <= 15 else []
         return rows[:limit]
 
+    CITY_KM = 5.0              # a city's own stations: named after it and in it
+    CITY_HOP_MINUTES = 20.0    # across town to one of them, at most
+
+    def city_stations(self, name: str, lat: float, lon: float) -> dict[str, float]:
+        """{crs: minutes} for "London", "Birmingham", "Glasgow": the stations named after the place and in it.
+
+        Only the three stations nearest a city's centre were tried, so a
+        journey to "London" went to Charing Cross and Waterloo in six trains
+        instead of St Pancras in one.
+        """
+        self._load_stations()
+        word = str(name or "").strip().upper()
+        if len(word) < 3:
+            return {}
+        out: dict[str, float] = {}
+        for crs, row in self.stations.items():
+            if row.get("lat") is None or not str(row.get("name") or "").upper().startswith(word + " "):
+                continue
+            km = _km(lat, lon, row["lat"], row["lon"])
+            if km <= self.CITY_KM:
+                out[crs] = min(km * 1.25 / WALK_KM_PER_MINUTE, self.CITY_HOP_MINUTES)
+        return out
+
     def station_by_name(self, text: str) -> str | None:
         self._load_stations()
         wanted = str(text or "").strip().upper()
@@ -337,6 +373,8 @@ class RailPlanner:
         for dep, arr, src, dst, trip, i, j in hops:
             if dep > stop_at or dep >= best:
                 break
+            if arr < dep:
+                continue
             if trip not in boarded:
                 reached = earliest.get(src)
                 if reached is None:
@@ -352,13 +390,15 @@ class RailPlanner:
                     best, best_station = arr + targets[dst], dst
         if best_station is None:
             return None
-        legs, station, guard = [], best_station, 0
-        while station in arrived_by and guard < 12:
+        legs, station, visited = [], best_station, set()
+        while station in arrived_by:
+            if station in visited or len(legs) >= 12:
+                return None                       # a loop is never a journey
+            visited.add(station)
             trip, board, alight = arrived_by[station]
             legs.append((trip, board, alight))
             day_no, trip_index = trip
             station = self.index[days[day_no][0].trips[trip_index].stops[board][0]]
-            guard += 1
             if station in origins and (station not in arrived_by or arrived_by[station][0] == trip):
                 break
         legs.reverse()
