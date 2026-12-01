@@ -210,3 +210,44 @@ def test_empty_gtfs_snapshot_uses_siri_vm_fallback(monkeypatch):
     collector._run()
 
     assert [row.id for row in state.rows] == ["bus:test:1"]
+
+
+def test_on_the_bulk_fallback_the_status_says_why_the_live_api_was_passed_over(monkeypatch):
+    # The map fell back to the slower bulk download with no trace of why.
+    settings = SimpleNamespace(bods_api_key="secret", bods_max_age_seconds=300, bods_poll_seconds=10,
+                               bods_api_url="https://api.invalid/gtfsrt", bods_bulk_url="https://bulk.invalid/x.zip")
+    now = datetime.now(timezone.utc)
+    bus = Vehicle(id="bus:test:2", type="bus", name="Bus 2", lat=52.5, lon=-1.4,
+                  source="DfT Bus Open Data Service", last_updated=now)
+    seen = []
+
+    class State:
+        def source(self, name):
+            return None
+
+        def set_source(self, status):
+            seen.append(status)
+            if status.mode == "live":
+                collector._stop.set()
+
+        def upsert(self, vehicle):
+            pass
+
+    class Response:
+        def __init__(self, status, content=b""):
+            self.status_code, self.content, self.headers = status, content, {"content-type": "application/zip"}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+    collector = BODSCollector(settings, State())
+    collector._session = SimpleNamespace(get=lambda url, **kw: Response(403) if "api.invalid" in url else Response(200, b"zip"))
+    collector._fetch_siri = lambda: (_ for _ in ()).throw(RuntimeError("HTTP 503"))
+    monkeypatch.setattr(bods_module, "parse_bods_payload", lambda payload, content_type: [bus])
+    monkeypatch.setattr(bods_module, "parse_siri_predictions_from_payload", lambda *_: [])
+    collector._run()
+    live = seen[-1]
+    assert live.mode == "live" and "bulk SIRI-VM fallback" in live.message
+    assert "API: GTFS-RT:" in live.message and "403" in live.message and "503" in live.message
+    assert "secret" not in live.message

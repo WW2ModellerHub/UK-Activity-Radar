@@ -3973,7 +3973,8 @@
     const busShown = visibleBuses || Number(streamMeta.buses_streamed || 0);
     const busesSelected = (currentWorkspace === 'useful' && enabledActivityTypes.has('bus')) || heatMode === 'bus';
     if (busesSelected && busSource?.mode === 'error') {
-      messages.push('Live bus feed temporarily unavailable');
+      // Buses still on the map are a few minutes old, not gone.
+      messages.push(busShown ? 'Bus positions may be a few minutes behind' : 'Live bus feed temporarily unavailable');
     } else if (busTotal && busesSelected) {
       messages.push(zoom < busMin ? `${fmt(busTotal)} live buses • zoom in to see them` : `${fmt(busShown)} buses in view`);
     }
