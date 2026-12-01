@@ -177,6 +177,7 @@ traffic_flow_service: TrafficFlowService | None = None
 traffic_incident_service: TrafficIncidentService | None = None
 smart_places: SmartPlacesService | None = None
 from .rail_planner import RailPlanner, WALK_KM_PER_MINUTE  # noqa: E402
+from . import bus_interest as _bus_interest
 rail_planner = RailPlanner(schedules, state, cache_dir=DATA_DIR / "rail_days")
 from .rail_fares import RailFares  # noqa: E402
 from .popular_routes import PopularRoutes  # noqa: E402
@@ -3851,6 +3852,7 @@ def _add_train_fares(journeys: list[dict], railcard: str | None = None) -> None:
 
 def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
     """Buses, or buses, trains and walking together (our own planner)."""
+    _bus_interest.note()
     from .transit_planner import TransitPlanner
     coordinates = (plan.origin_lat, plan.origin_lon, plan.destination_lat, plan.destination_lon)
     if any(value is None for value in coordinates):
@@ -5182,6 +5184,8 @@ async def websocket_updates(websocket: WebSocket):
             visible_types = set() if all_types else set(requested_types or set())
             include_trains = all_types or "train" in visible_types
             include_buses = (all_types or "bus" in visible_types) and zoom >= settings.bus_min_map_zoom
+            if all_types or "bus" in visible_types:
+                _bus_interest.note()          # buses on: the live feed is polled at full rate
             include_vessels = (all_types or bool({"vessel", "sar"} & visible_types)) and zoom >= settings.maritime_min_map_zoom
             # At regional zooms clusters communicate density better than
             # thousands of individual records. Raise the caps as the user

@@ -495,6 +495,9 @@ def parse_bods_payload(payload: bytes, content_type: str = "") -> list[Vehicle]:
     return parse_gtfsrt_payload(payload)
 
 
+IDLE_POLL_SECONDS = 60
+
+
 class BODSCollector:
     def __init__(self, settings, state):
         self.settings = settings
@@ -847,6 +850,10 @@ class BODSCollector:
             # Avoid downloading the national bulk SIRI archive every 15s when
             # an installation has no BODS key. GTFS-RT remains genuinely live.
             poll_seconds = self.settings.bods_poll_seconds if last_mode == "gtfs-rt" else max(60, self.settings.bods_poll_seconds)
+            from .. import bus_interest
+            if not bus_interest.watched():
+                # Nobody looking at buses: once a minute (3.6 MB a poll) is plenty.
+                poll_seconds = max(poll_seconds, IDLE_POLL_SECONDS)
             wait = max(5.0, poll_seconds - elapsed)
             if failed:
                 wait = self.retry_after(failures, str(exc_text) if (exc_text := self._last_error()) else "")

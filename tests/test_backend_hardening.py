@@ -270,3 +270,31 @@ def test_live_bus_requests_name_an_area_as_bods_now_requires():
     assert collector._fetch()[2] == "gtfs-rt"
     collector._fetch_siri()
     assert all(p == {"api_key": "k", "boundingBox": "-8.7,49.8,1.8,60.9"} for p in asked) and len(asked) == 2
+
+
+def test_live_buses_are_fetched_every_minute_when_nobody_is_watching_them(monkeypatch):
+    # 3.6 MB a poll: every 15 s is about 20 GB a day, needed only while someone looks.
+    import app.bus_interest as interest
+    from app.collectors.bods import IDLE_POLL_SECONDS
+    settings = SimpleNamespace(bods_api_key="k", bods_max_age_seconds=300, bods_poll_seconds=15)
+    now = datetime.now(timezone.utc)
+    bus = Vehicle(id="bus:test:3", type="bus", name="Bus 3", lat=52.5, lon=-1.4,
+                  source="DfT Bus Open Data Service", last_updated=now)
+    monkeypatch.setattr(bods_module, "parse_bods_payload", lambda payload, content_type: [bus])
+    monkeypatch.setattr(bods_module, "parse_siri_predictions_from_payload", lambda *_: [])
+
+    def waits(watching: bool) -> float:
+        state = SimpleNamespace(source=lambda name: None, set_source=lambda status: None, upsert=lambda v: None)
+        collector = BODSCollector(settings, state)
+        collector._fetch = lambda: (b"pb", "application/x-protobuf", "gtfs-rt")
+        collector.learn_in_background = lambda rows: None
+        asked = []
+        collector._stop = SimpleNamespace(is_set=lambda: bool(asked), wait=lambda seconds: asked.append(seconds))
+        monkeypatch.setattr(interest, "_last", interest.time.monotonic() if watching else 0.0)
+        collector._run()
+        return asked[0]
+
+    assert waits(False) >= IDLE_POLL_SECONDS - 5
+    assert waits(True) <= 15
+    monkeypatch.setattr(interest, "_last", interest.time.monotonic() - interest.WATCHING_SECONDS - 1)
+    assert not interest.watched()
