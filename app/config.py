@@ -218,6 +218,10 @@ class Settings:
         if "/api/v1/datafeed/" in raw and "/gtfsrtdatafeed/" not in raw:
             return "https://data.bus-data.dft.gov.uk/api/v1/gtfsrtdatafeed/"
         return raw
+    # BODS refuses a live request for the whole country with no filter (403,
+    # "add some parameters"), so the live feeds ask for a box around Great
+    # Britain: minLon,minLat,maxLon,maxLat.
+    bods_bounding_box: str = os.getenv("BODS_BOUNDING_BOX", "-8.7,49.8,1.8,60.9").strip()
     bods_siri_url: str = os.getenv(
         "BODS_SIRI_URL", "https://data.bus-data.dft.gov.uk/api/v1/datafeed/"
     ).strip()

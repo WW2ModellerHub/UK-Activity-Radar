@@ -251,3 +251,22 @@ def test_on_the_bulk_fallback_the_status_says_why_the_live_api_was_passed_over(m
     assert live.mode == "live" and "bulk SIRI-VM fallback" in live.message
     assert "API: GTFS-RT:" in live.message and "403" in live.message and "503" in live.message
     assert "secret" not in live.message
+
+
+def test_live_bus_requests_name_an_area_as_bods_now_requires():
+    # BODS answered 403 "add some parameters" to an unfiltered national request.
+    settings = SimpleNamespace(bods_api_key="k", bods_api_url="https://api.invalid/gtfsrt/",
+                               bods_siri_url="https://api.invalid/siri/", bods_bounding_box="-8.7,49.8,1.8,60.9")
+    asked = []
+
+    class Response:
+        status_code, content, headers = 200, b"pb", {"content-type": "application/x-protobuf"}
+
+        def raise_for_status(self):
+            pass
+
+    collector = BODSCollector(settings, SimpleNamespace())
+    collector._session = SimpleNamespace(get=lambda url, params=None, **kw: asked.append(params) or Response())
+    assert collector._fetch()[2] == "gtfs-rt"
+    collector._fetch_siri()
+    assert all(p == {"api_key": "k", "boundingBox": "-8.7,49.8,1.8,60.9"} for p in asked) and len(asked) == 2
