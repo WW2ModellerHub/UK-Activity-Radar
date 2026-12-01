@@ -229,6 +229,97 @@ def _gtfs_minutes(value: str | None) -> int | None:
         return None
 
 
+def _easter(year: int) -> date:
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    return date(year, month, (h + l - 7 * m + 114) % 31 + 1)
+
+
+def uk_bank_holidays(year: int, scotland: bool = False) -> set[date]:
+    """England and Wales bank holidays (Scotland's when asked), with weekend substitutes."""
+    def first_monday(month: int) -> date:
+        day = date(year, month, 1)
+        return day + timedelta(days=(7 - day.weekday()) % 7)
+
+    def last_monday(month: int) -> date:
+        day = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+        return day - timedelta(days=day.weekday())
+
+    days: set[date] = set()
+
+    def add_with_substitute(day: date) -> None:
+        while day.weekday() >= 5 or day in days:
+            day += timedelta(days=1)
+        days.add(day)
+    easter = _easter(year)
+    add_with_substitute(date(year, 1, 1))
+    if scotland:
+        add_with_substitute(date(year, 1, 2))
+    days.add(easter - timedelta(days=2))                       # Good Friday
+    if not scotland:
+        days.add(easter + timedelta(days=1))                   # Easter Monday
+    days.add(first_monday(5))
+    days.add(last_monday(5))
+    days.add(first_monday(8) if scotland else last_monday(8))
+    if scotland:
+        add_with_substitute(date(year, 11, 30))                # St Andrew's Day
+    christmas, boxing = date(year, 12, 25), date(year, 12, 26)
+    add_with_substitute(christmas)
+    add_with_substitute(boxing)
+    return days
+
+
+# A date on which most of a region's usual services are marked "not running",
+# though it is no bank holiday nor Christmas week, is a fault in the published
+# data, not a day off: on Tuesday 1 December 2026 every Arriva 148 and 158 was
+# marked off (an old St Andrew's substitute day) while six 158s ran live.
+SUSPECT_REMOVAL_SHARE = 0.55
+_suspect_cache: dict[tuple[str, float], set[str]] = {}
+
+
+def _suspect_removal_dates(con: sqlite3.Connection) -> set[str]:
+    try:
+        path = next((row[2] for row in con.execute("PRAGMA database_list") if row[1] == "main"), "") or ""
+        stamp = os.path.getmtime(path) if path else 0.0
+    except (sqlite3.Error, OSError):
+        return set()
+    key = (path, stamp)
+    if key in _suspect_cache:
+        return _suspect_cache[key]
+    scotland = Path(path).stem == "scotland"
+    suspect: set[str] = set()
+    weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    try:
+        dates = [row[0] for row in con.execute(
+            "SELECT date FROM calendar_dates WHERE exception_type=2 GROUP BY date HAVING COUNT(*) >= 20")]
+        for text in dates:
+            try:
+                day = datetime.strptime(str(text), "%Y%m%d").date()
+            except ValueError:
+                continue
+            if day in uk_bank_holidays(day.year, scotland) or (day.month == 12 and day.day >= 24):
+                continue
+            column = weekdays[day.weekday()]
+            usual = con.execute(f"SELECT COUNT(*) FROM calendar WHERE {column}=1 AND start_date<=? AND end_date>=?",
+                                (text, text)).fetchone()[0]
+            removed = con.execute(
+                f"""SELECT COUNT(*) FROM calendar_dates d JOIN calendar c ON c.service_id=d.service_id
+                    WHERE d.date=? AND d.exception_type=2 AND c.{column}=1 AND c.start_date<=? AND c.end_date>=?""",
+                (text, text, text)).fetchone()[0]
+            if usual and removed / usual > SUSPECT_REMOVAL_SHARE:
+                suspect.add(str(text))
+    except sqlite3.Error:
+        return set()
+    _suspect_cache[key] = suspect
+    return suspect
+
+
 def _service_ids(con: sqlite3.Connection, service_date: date) -> set[str]:
     stamp = service_date.strftime("%Y%m%d")
     weekday = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"][service_date.weekday()]
@@ -244,10 +335,11 @@ def _service_ids(con: sqlite3.Connection, service_date: date) -> set[str]:
         exceptions = con.execute("SELECT service_id,exception_type FROM calendar_dates WHERE date=?", (stamp,)).fetchall()
     except sqlite3.Error:
         exceptions = []
+    ignore_removals = stamp in _suspect_removal_dates(con)
     for sid, exc in exceptions:
         if int(exc or 0) == 1:
             ids.add(str(sid))
-        elif int(exc or 0) == 2:
+        elif int(exc or 0) == 2 and not ignore_removals:
             ids.discard(str(sid))
     return ids
 
@@ -275,10 +367,11 @@ def _service_ids_subset(con: sqlite3.Connection, service_date: date, candidates:
         ).fetchall()
     except sqlite3.Error:
         exceptions = []
+    ignore_removals = stamp in _suspect_removal_dates(con)
     for service_id, exception_type in exceptions:
         if int(exception_type or 0) == 1:
             ids.add(str(service_id))
-        elif int(exception_type or 0) == 2:
+        elif int(exception_type or 0) == 2 and not ignore_removals:
             ids.discard(str(service_id))
     return ids
 

@@ -344,3 +344,33 @@ def test_only_one_region_is_indexed_at_a_time(tmp_path, monkeypatch):
     for thread in threads:
         thread.join()
     assert most[0] == 1
+
+
+def test_bank_holidays_with_weekend_substitutes():
+    from datetime import date
+    from app.bus_timetable import uk_bank_holidays
+    england = uk_bank_holidays(2026)
+    assert {date(2026, 4, 3), date(2026, 4, 6), date(2026, 8, 31), date(2026, 12, 28)} <= england   # Boxing Day Sat → Mon
+    assert date(2026, 12, 1) not in england
+    assert date(2026, 11, 30) in uk_bank_holidays(2026, scotland=True)
+    assert {date(2027, 12, 27), date(2027, 12, 28)} <= uk_bank_holidays(2027)                       # both on a weekend
+
+
+def test_a_day_most_services_are_wrongly_marked_off_is_ignored_but_christmas_is_not(tmp_path):
+    # 1 December 2026: the feed marked every 148 and 158 off (an old St
+    # Andrew's substitute day) while they ran. Christmas Day is genuinely off.
+    from datetime import date
+    from app.bus_timetable import _service_ids
+    db = tmp_path / "east_midlands.sqlite"
+    with sqlite3.connect(db) as con:
+        con.executescript("""
+            CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
+            CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);""")
+        con.executemany("INSERT INTO calendar VALUES(?,1,1,1,1,1,0,0,'20261101','20270101')", [(f"s{i}",) for i in range(40)])
+        con.executemany("INSERT INTO calendar_dates VALUES(?,?,2)",
+                        [(f"s{i}", "20261201") for i in range(30)] + [(f"s{i}", "20261225") for i in range(30)]
+                        + [("s0", "20261203")])                                    # one real change on another day
+    with sqlite3.connect(db) as con:
+        assert len(_service_ids(con, date(2026, 12, 1))) == 40          # 75% off on an ordinary Tuesday: ignored
+        assert len(_service_ids(con, date(2026, 12, 25))) == 10         # Christmas: as published
+        assert "s0" not in _service_ids(con, date(2026, 12, 3))         # a single change is kept
