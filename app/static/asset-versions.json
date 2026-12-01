@@ -1,0 +1,14 @@
+{
+  "app.js": {
+    "version": "16540",
+    "sha256": "468fcce6826a1e287ed7ec6b9463ba8b18ed98d2307305678dd513a2a77f24d7"
+  },
+  "app.css": {
+    "version": "16540",
+    "sha256": "0614cf965bedc4ee30bd8ae641e8f01532a4b07ee08d6372f005838148266156"
+  },
+  "map-markers.css": {
+    "version": "16480",
+    "sha256": "6c7c5b60089f857156248bb796d18cae5a96b55a0bce633d441b971a2317174b"
+  }
+}
