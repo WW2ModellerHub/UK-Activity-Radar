@@ -544,7 +544,7 @@ class BODSCollector:
             try:
                 response = self._session.get(
                     self.settings.bods_api_url,
-                    params={"api_key": self.settings.bods_api_key},
+                    params=self._live_params(),
                     headers={"Accept": "application/x-protobuf, application/octet-stream, */*"},
                     timeout=(10, 60),
                 )
@@ -590,6 +590,14 @@ class BODSCollector:
                 ) from bulk_exc
             raise
 
+    def _live_params(self) -> dict:
+        """The key, and the area: BODS refuses an unfiltered national request (403)."""
+        params = {"api_key": self.settings.bods_api_key}
+        box = str(getattr(self.settings, "bods_bounding_box", "") or "").strip()
+        if box:
+            params["boundingBox"] = box
+        return params
+
     def _fetch_siri(self) -> tuple[bytes, str, str]:
         """Fetch BODS' independent national SIRI-VM representation.
 
@@ -607,7 +615,7 @@ class BODSCollector:
                 "bods_siri_url",
                 "https://data.bus-data.dft.gov.uk/api/v1/datafeed/",
             ),
-            params={"api_key": self.settings.bods_api_key},
+            params=self._live_params(),
             headers={"Accept": "application/xml, text/xml, */*"},
             timeout=(10, 90),
         )
