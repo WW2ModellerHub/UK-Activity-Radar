@@ -1175,6 +1175,57 @@ test('places are looked up when each box is left, so Find does not wait for them
   expect(looked.filter(q => ['Milton Keynes', 'London'].includes(q))).toEqual(['Milton Keynes', 'London']);   // not again
 });
 
+test('places are suggested while typing, and a chosen one needs no lookup when Find is pressed', async ({ page }) => {
+  const asked = [], searched = [], sent = [];
+  await page.route('**/api/journeys/places?*', route => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    asked.push(q);
+    const places = q.toLowerCase().startsWith('hinc')
+      ? [{ name:'Hinckley', detail:'Town · Leicestershire', kind:'town', lat:52.54, lon:-1.37 },
+         { name:'Hinckley Wood', detail:'Hamlet · Surrey', kind:'town', lat:51.1, lon:-0.5 }]
+      : q.toLowerCase().startsWith('coles')
+        ? [{ name:'Coleshill Parkway', detail:'Station · CEH', kind:'station', crs:'CEH', lat:52.516, lon:-1.708 }]
+        : [];
+    return route.fulfill({ json:{ query:q, places } });
+  });
+  page.on('request', request => { if (request.url().includes('/api/search?')) searched.push(new URL(request.url()).searchParams.get('q')); });
+  await page.route('**/api/journeys/plan', route => { sent.push(route.request().postDataJSON()); return route.fallback(); });
+  await page.locator('#journey-planner').click();
+  const origin = page.locator('#journey-origin');
+  await origin.click();
+  // An empty From offers where you are.
+  await expect(page.locator('#journey-origin-suggest li').first()).toContainText('My location');
+  await origin.pressSequentially('Hinc', { delay: 30 });
+  const list = page.locator('#journey-origin-suggest');
+  await expect(list.locator('li')).toHaveCount(2);
+  await expect(list.locator('li').first()).toContainText('Town · Leicestershire');
+  await list.locator('li').first().click();
+  await expect(origin).toHaveValue('Hinckley');
+  await expect(list).toBeHidden();
+  await expect(page.locator('#journey-destination')).toBeFocused();                // straight on to To
+  await page.locator('#journey-destination').pressSequentially('Coles', { delay: 30 });
+  const to = page.locator('#journey-destination-suggest li');
+  await expect(to).toHaveCount(1);
+  await expect(to).toContainText('Station · CEH');
+  await page.locator('#journey-destination').press('ArrowDown');
+  await page.locator('#journey-destination').press('Enter');                       // the keyboard chooses too
+  await expect(page.locator('#journey-destination')).toHaveValue('Coleshill Parkway');
+  await page.locator('#journey-submit').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ origin_name:'Hinckley', origin_lat:52.54, origin_lon:-1.37, destination_name:'Coleshill Parkway', destination_lat:52.516 });
+  expect(searched).toEqual([]);                                                       // nothing looked up again
+  expect(asked.length).toBeLessThan(8);                                               // not one request per letter
+  // Next time, an empty box offers the places used.
+  await page.locator('#journey-close').click();
+  await page.locator('#journey-planner').click();
+  await origin.fill('');
+  await origin.focus();
+  const offered = page.locator('#journey-origin-suggest');
+  await expect(offered).toContainText('My location');
+  await expect(offered).toContainText('Coleshill Parkway');
+  await expect(offered).toContainText('Hinckley');
+});
+
 test('a journey can be planned to arrive by a time', async ({ page }) => {
   const sent = [];
   await page.route('**/api/journeys/plan', route => { sent.push(route.request().postDataJSON()); return route.fallback(); });
@@ -1318,6 +1369,40 @@ test('train planner finds journeys with changes, platforms and live delays', asy
   expect(sent.mode).toBe('train');
   expect(sent.depart_at).toMatch(/^\d{4}-\d{2}-\d{2}T07:45$/);
   await expect(page.locator('.journey-result-head')).toContainText('Leaving Tomorrow 07:45');
+});
+
+test('train journeys show at once, and their fares and notices fill in after, keeping the one chosen', async ({ page }) => {
+  let sent = null, release;
+  const held = new Promise(resolve => { release = resolve; });
+  const leg = { mode:'train', headcode:'1M20', operator:'Avanti West Coast', from:'Nuneaton', to:'Glasgow Central', from_crs:'NUN', to_crs:'GLC',
+    departs:'2026-12-01T10:21:00+00:00', arrives:'2026-12-01T14:35:00+00:00', platform:'1', towards:'Glasgow Central', stops:6 };
+  const journey = { type:'Direct', changes:0, departs:leg.departs, arrives:leg.arrives, duration_minutes:254, legs:[leg] };
+  await page.route('**/api/journeys/plan', route => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json:{ status:'ok', provider:'Network Rail timetable', journeys:[journey], extras:'tok123' } });
+  });
+  await page.route('**/api/journeys/extras/tok123', async route => {
+    await held;
+    return route.fulfill({ json:{ status:'ok', journeys:[{ ...journey, alerts:1,
+      legs:[{ ...leg, alerts:[{ text:'Disruption between Preston and Lancaster', kind:'rail' }] }],
+      fares:{ from:'Nuneaton', to:'Glasgow Central', tickets:[{ name:'Off-Peak Single', pence:9050, route:'Any permitted' }] } }] } });
+  });
+  await page.locator('#journey-planner').click();
+  await page.locator('[data-journey-mode="transit"]').click();
+  await page.locator('[data-journey-use="bus"]').click();
+  await page.locator('#journey-origin').fill('Nuneaton');
+  await page.locator('#journey-destination').fill('Glasgow Central');
+  await page.locator('#journey-submit').click();
+  const card = page.locator('.rail-journey').first();
+  await expect(card).toContainText('Direct');                                 // the journey, before any fare
+  await expect(card).toHaveClass(/is-loading-extras/);
+  await expect(card.locator('.journey-fares')).toHaveCount(0);
+  expect(sent.extras_later).toBe(true);
+  release();
+  await expect(card.locator('.journey-fares summary')).toContainText('£90.50');
+  await expect(card).not.toHaveClass(/is-loading-extras/);
+  await expect(card).toContainText('Preston and Lancaster');
+  await expect(card).toHaveClass(/is-selected/);
 });
 
 test('bus + train journeys show walks, buses and trains door to door', async ({ page }) => {

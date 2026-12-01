@@ -150,3 +150,51 @@ def test_a_morning_search_builds_one_day_and_no_more_than_three_are_kept(tmp_pat
     for extra in range(2, 6):
         planner.day(thursday + timedelta(days=extra))
     assert len(planner._days) <= rp.RailPlanner.MAX_DAYS
+
+
+def test_a_search_waits_for_a_day_already_being_built_instead_of_saying_try_again(tmp_path, monkeypatch):
+    # Straight after a restart today's timetable is built in the background;
+    # a search then said "being prepared, try again in a minute".
+    import threading, time as _time
+    from datetime import date, datetime
+    from app.timeutils import london_tz
+    planner = RailPlanner(_Store(tmp_path, TRAINS))
+    started, release = threading.Event(), threading.Event()
+    real_build = planner._build
+
+    def slow_build(on):
+        started.set()
+        release.wait(5)
+        return real_build(on)
+    monkeypatch.setattr(planner, "_build", slow_build)
+    thursday = date(2026, 12, 3)
+    builder = threading.Thread(target=planner.day, args=(thursday,))
+    builder.start()
+    assert started.wait(5)
+    assert planner.day(thursday) is None                     # no wait asked: still None
+    threading.Timer(0.2, release.set).start()
+    began = _time.monotonic()
+    result = planner.plan({"NUN": 0}, {"COV": 0}, datetime(2026, 12, 3, 8, 0, tzinfo=london_tz()))
+    builder.join(5)
+    assert result["status"] == "ok" and result["journeys"]
+    assert _time.monotonic() - began < 5
+
+
+def test_tomorrow_is_built_ahead_in_the_evening_once_with_room_to_spare(monkeypatch):
+    from datetime import date, datetime, timedelta, timezone
+    import app.main as main
+    from app.timeutils import london_tz
+    asked = []
+    monkeypatch.setattr(main, "_built_ahead", set())
+    monkeypatch.setattr(main.schedules, "ready", lambda: True)
+    monkeypatch.setattr(main.rail_planner, "has_day", lambda day: day == date(2026, 12, 3))
+    monkeypatch.setattr(main.rail_planner, "build_ahead", lambda day: asked.append(day) or True)
+    evening = datetime(2026, 12, 3, 18, 0, tzinfo=london_tz())
+    assert not main._build_tomorrow_ahead(900, datetime(2026, 12, 3, 9, 0, tzinfo=london_tz()))   # morning
+    assert not main._build_tomorrow_ahead(1500, evening)                                           # short of memory
+    assert main._build_tomorrow_ahead(900, evening)
+    assert asked == [date(2026, 12, 4)]
+    assert not main._build_tomorrow_ahead(900, evening + timedelta(minutes=5))                    # once a day
+    monkeypatch.setattr(main.rail_planner, "has_day", lambda day: False)
+    monkeypatch.setattr(main, "_built_ahead", set())
+    assert not main._build_tomorrow_ahead(900, evening)                                            # today first

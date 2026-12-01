@@ -302,7 +302,7 @@ class TransitPlanner:
                 ([service_date + timedelta(days=1)] if start >= NEXT_DAY_FROM_MINUTES else [])
         out = []
         for on in dates:
-            day = self.rail.day(on)
+            day = self.rail.day(on, wait=getattr(self.rail, "BUILD_WAIT_SECONDS", 0.0))
             if day is None:
                 return None
             out.append((day, (on - service_date).days * 1440))

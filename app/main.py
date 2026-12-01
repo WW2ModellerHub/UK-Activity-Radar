@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
+from collections import OrderedDict, deque
 import hashlib
 import hmac
 import json
@@ -226,6 +226,9 @@ lookup_request_budget = FixedWindowBudget(
     global_limit=settings.public_lookup_global_per_minute,
 )
 
+# Places suggested while From and To are typed: a request every few letters.
+suggest_request_budget = FixedWindowBudget(per_client=150, global_limit=1500)
+
 # Typing a Radar+ device code: few tries, so codes cannot be guessed.
 device_code_budget = FixedWindowBudget(per_client=10, global_limit=120)
 
@@ -268,6 +271,9 @@ class JourneyPlanIn(BaseModel):
     wheelchair: bool = False
     depart_at: str | None = None      # ISO time; now when missing
     railcard: str | None = None       # a railcard code (rail_fares.RAILCARDS) or "CHILD": fares with it too
+    # The journeys straight away, and live notices and fares from
+    # /api/journeys/extras/{token} once they are found.
+    extras_later: bool = False
 
 
 class CommuteAlertIn(BaseModel):
@@ -926,6 +932,9 @@ def _runtime_record() -> dict:
         record["caches"] = _memory_breakdown()
     except Exception:
         pass
+    # Background work a request list does not show.
+    record["journey_prebuild"] = dict(_journey_prebuild_status)
+    record["bus_indexing"] = _bus_index_status()
     return record
 
 
@@ -961,6 +970,27 @@ def _shed_memory() -> None:
     gc.collect()
     _memory.trim()
     _runtime["memory_shed"] = _runtime.get("memory_shed", 0) + 1
+
+
+# In the evening, tomorrow's train timetable is built ahead (once a day), so
+# a search for tomorrow morning does not wait the best part of a minute for
+# it. Only with room to spare, never against the memory guard.
+BUILD_AHEAD_BELOW_MB = 1350
+_built_ahead: set = set()
+
+
+def _build_tomorrow_ahead(resident_mb: float, now: datetime | None = None) -> bool:
+    from .rail_planner import NEXT_DAY_FROM_MINUTES
+    now = (now or datetime.now(timezone.utc)).astimezone(london_tz_for_shed())
+    today, tomorrow = now.date(), now.date() + timedelta(days=1)
+    if now.hour * 60 + now.minute < NEXT_DAY_FROM_MINUTES or tomorrow in _built_ahead:
+        return False
+    if not resident_mb or resident_mb > BUILD_AHEAD_BELOW_MB or not schedules.ready():
+        return False
+    if not rail_planner.has_day(today):
+        return False                     # today's first: it is the one most asked for
+    _built_ahead.add(tomorrow)
+    return rail_planner.build_ahead(tomorrow)
 
 
 def london_tz_for_shed():
@@ -1033,6 +1063,8 @@ async def _runtime_monitor_loop() -> None:
             await asyncio.to_thread(_shed_memory)
         if int(time.monotonic()) % 10 == 0:
             await asyncio.to_thread(_write_runtime_record)
+        if int(time.monotonic()) % 300 == 0:
+            _build_tomorrow_ahead(resident)
         # Every minute, hand freed heap back to the OS so a burst does not
         # leave the process permanently bigger. Off the event loop.
         if int(time.monotonic()) % 60 == 0:
@@ -2451,6 +2483,8 @@ def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
         if not _planner_build_slots.acquire(timeout=60):
             done["failed"] += 1
             continue
+        if progress is not None:
+            progress["current"] = f"{a[0]} to {b[0]}"
         try:
             _store_page(key, (time.monotonic(), _journey_builder(origin, a, b, by_crs[a[1]], by_crs[b[1]])()))
             done["built"] += 1
@@ -2993,6 +3027,7 @@ def health():
         "outbound_proxy_blocked": bool(blocked_proxy_variables()),
         "rail_fares": rail_fares.status(),
         "planner_timings_ms": list(_planner_timings),
+        "place_suggest": dict(_place_suggest.stats) if _place_suggest is not None else {},
         "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
         "bus_planner_index": _bus_index_status(),
         "journey_prebuild": dict(_journey_prebuild_status),
@@ -3483,6 +3518,8 @@ def _plan_journey(plan: JourneyPlanIn):
         took = result.setdefault("took_ms", {})
         if isinstance(took, dict):
             took.update(mode=mode, planning=round((time.perf_counter() - started) * 1000))
+        if plan.extras_later and result.get("journeys"):
+            return _journey_extras_later(result, plan.railcard)
         return _journey_now(result, plan.railcard)
     if mode != "car":
         raise HTTPException(status_code=400, detail="The journey planner supports driving, train, bus and bus + train journeys")
@@ -3648,11 +3685,19 @@ def _journey_now(result: dict, railcard: str | None = None) -> dict:
 def _journey_now_inner(result: dict, railcard: str | None = None) -> dict:
     from .journey_live import add_bus_notices, add_live_buses, add_rail_notices, strip_private
     journeys = result.get("journeys") or []
+    took = result.setdefault("took_ms", {}) if isinstance(result.get("took_ms", {}), dict) else {}
+    lap = time.perf_counter()
+
+    def mark(name):
+        nonlocal lap
+        took[name] = round((time.perf_counter() - lap) * 1000)
+        lap = time.perf_counter()
     try:
         def buses_near(box):
             return [v for v in state.all(bbox=box, include_trains=False, include_vessels=False) if v.type == "bus"]
         add_live_buses(journeys, buses_near, datetime.now(timezone.utc))
         add_bus_notices(journeys, state.all_events())
+        mark("live_buses")
         from .station_knowledge import disruption_items
         rail_on = bool(rdm.status().get("disruptions"))
         incidents = None
@@ -3664,14 +3709,76 @@ def _journey_now_inner(result: dict, railcard: str | None = None) -> dict:
                 incidents = None
         add_rail_notices(journeys, lambda crs: disruption_items(rdm.station_disruptions(crs)) if rail_on else [],
                          incidents=incidents)
+        mark("rail_notices")
     except Exception:                 # what is happening now must never lose the journeys
         pass
     try:
         _add_train_fares(journeys, railcard)
+        mark("fares")
     except Exception:
         pass
     strip_private(journeys)
     return result
+
+
+# Journeys first, the rest after: live notices (National Rail, a call or two
+# per station) and fares once took 19 seconds on top of a one-second train
+# search. The planner answers with the journeys and a token, and the page
+# asks for the notices and fares with it a moment later.
+JOURNEY_EXTRAS_WAIT_SECONDS = 25.0
+JOURNEY_EXTRAS_KEEP_SECONDS = 600.0
+_journey_extras: "OrderedDict[str, dict]" = OrderedDict()
+_journey_extras_lock = threading.Lock()
+_journey_extras_pool = None
+
+
+def _journey_extras_later(result: dict, railcard: str | None) -> dict:
+    import copy
+    import secrets
+    from concurrent.futures import ThreadPoolExecutor
+    from .journey_live import strip_private
+    global _journey_extras_pool
+    full = copy.deepcopy(result)
+    token = secrets.token_urlsafe(12)
+    entry = {"done": threading.Event(), "result": None, "at": time.monotonic()}
+    with _journey_extras_lock:
+        now = time.monotonic()
+        for key in [k for k, v in _journey_extras.items() if now - v["at"] > JOURNEY_EXTRAS_KEEP_SECONDS]:
+            _journey_extras.pop(key, None)
+        _journey_extras[token] = entry
+        while len(_journey_extras) > 300:
+            _journey_extras.popitem(last=False)
+        if _journey_extras_pool is None:
+            _journey_extras_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="journey-extras")
+
+    def run():
+        try:
+            entry["result"] = _journey_now(full, railcard)
+        except Exception:
+            entry["result"] = None
+        finally:
+            entry["done"].set()
+    _journey_extras_pool.submit(run)
+    quick = copy.deepcopy(result)
+    strip_private(quick.get("journeys") or [])
+    quick["extras"] = token
+    return quick
+
+
+@app.get("/api/journeys/extras/{token}")
+def journey_extras(request: Request, token: str):
+    """The live notices and fares for journeys just planned (waits for them a little)."""
+    _enforce_public_budget(request, lookup_request_budget)
+    with _journey_extras_lock:
+        entry = _journey_extras.get(token)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Those journeys are no longer held")
+    if not entry["done"].wait(JOURNEY_EXTRAS_WAIT_SECONDS):
+        return {"status": "pending"}
+    result = entry["result"]
+    if not result:
+        return {"status": "unavailable", "journeys": []}
+    return {"status": "ok", "journeys": result.get("journeys") or [], "took_ms": result.get("took_ms")}
 
 
 def _add_train_fares(journeys: list[dict], railcard: str | None = None) -> None:
@@ -3969,6 +4076,25 @@ def traffic_segment(request: Request, lat: float, lon: float, zoom: int = 10):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Traffic segment provider unavailable: {type(exc).__name__}") from exc
+
+_place_suggest = None
+
+
+def _place_suggester():
+    global _place_suggest
+    if _place_suggest is None:
+        from .place_suggest import PlaceSuggest
+        _place_suggest = PlaceSuggest(_stations, settings.tomtom_traffic_api_key, settings.tomtom_traffic_base_url)
+    return _place_suggest
+
+
+@app.get("/api/journeys/places")
+def journey_places(request: Request, q: str = ""):
+    """Towns, stations, postcodes and streets for the planner's From and To, as they are typed."""
+    _enforce_public_budget(request, suggest_request_budget)
+    return JSONResponse({"query": q, "places": _place_suggester().suggest(q)},
+                        headers={"Cache-Control": "public, max-age=3600"})
+
 
 @app.get("/api/search")
 def search(request: Request, q: str, lat: float | None = None, lon: float | None = None):

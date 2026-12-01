@@ -1,11 +1,11 @@
 {
   "app.js": {
-    "version": "16560",
-    "sha256": "cd7facd93d3a731a1af123995dbf6edef3b184413cd812b0171ae520a860486e"
+    "version": "16570",
+    "sha256": "e6f96f8e8d375bd9da6c10d970ae860a9a746664e4d1b5590ff8b7db5bea43d5"
   },
   "app.css": {
-    "version": "16560",
-    "sha256": "927df35ac04615c5ef8743516dfebef9baac41f84a570eade8675a57311803c7"
+    "version": "16570",
+    "sha256": "cf3d62f63125dc0c29f9a516eeb948f1e3b23dfeb00ccea9a6ae1203ee40426b"
   },
   "map-markers.css": {
     "version": "16480",
