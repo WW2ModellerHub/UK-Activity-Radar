@@ -746,6 +746,7 @@ class BusTimetableService:
             self._index_errors[region] = f"Rebuild failed: {self._progress.get(region, 'download did not finish')}"
 
     ROUTE_NAMES_REFRESH_SECONDS = 3600
+    road_shape = None          # set by the app: [[lat, lon] stops] -> road line (RoadShapes.shape)
 
     def route_name(self, route_id) -> str | None:
         """The route number people know ("X6") for a GTFS route id ("46243"), from every region held.
@@ -1572,6 +1573,14 @@ class BusTimetableService:
         for index, row in enumerate(shown, start=start):
             row["state"] = "next" if index == next_index else ("passed" if index < next_index else "upcoming")
         first, last = timeline[0], timeline[-1]
+        shape_source = "BODS GTFS shapes.txt"
+        if not route_shape and self.road_shape is not None:
+            # No published drawing: along the roads between its stops, not straight across fields.
+            try:
+                route_shape = _thin_shape(self.road_shape([[row["lat"], row["lon"]] for row in timeline]) or [])
+            except Exception:
+                route_shape = []
+            shape_source = "Roads between its stops (TomTom)"
         if shown and shown[-1] is not last:
             # Long routes are trimmed: the end of the journey is always shown.
             shown.append({**last, "state": "upcoming", "after_gap": True})
@@ -1586,7 +1595,7 @@ class BusTimetableService:
             "destination": trip["headsign"], "operator": trip["agency_name"],
             "trip_id": trip["trip_id"], "next_stop_id": timeline[next_index]["stop_id"], "stops": shown,
             "shape": route_shape,
-            "shape_source": "BODS GTFS shapes.txt" if route_shape else None,
+            "shape_source": shape_source if route_shape else None,
             "match_method": match_method,
             # True when the operator's GPS feed named the next stop, so the
             # timetable time there says how late the bus is.

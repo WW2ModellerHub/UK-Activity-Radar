@@ -464,3 +464,26 @@ test('a train is held at the next signal berth on its own leg, and only there', 
   expect(r.lapsed).toBeCloseTo(r.free, 3);
   expect(r.otherLeg).toBeCloseTo(r.free, 3);
 });
+
+test('a bus with no reported speed moves steadily between its reports instead of waiting then sliding', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(() => {
+    const engine = window.UKActivityMotionEngine;
+    engine.reset();
+    const t0 = Date.now() - 60000;
+    const at = (t, lon) => ({ id:'bus-n', type:'bus', lat:52, lon, bearing:null, speed:null, last_updated:new Date(t).toISOString() });
+    engine.present(at(t0, -1.000), t0, false);
+    engine.present(at(t0 + 20000, -1.002), t0 + 20000, false);      // reports 20 s apart
+    const reported = at(t0 + 40000, -1.004);
+    engine.present(reported, t0 + 40000, false);                     // arrives
+    const lons = [45000, 50000, 55000].map(ms => engine.present(reported, t0 + ms, false).lon);
+    const jump = engine.present({ ...reported, lon:-1.2, last_updated:new Date(t0 + 60000).toISOString() }, t0 + 90000, false);
+    return { lons, jump:jump.lon };
+  });
+  // 20 s behind: between the 20 s and 40 s reports, moving on each step.
+  expect(result.lons[0]).toBeLessThan(-1.002);
+  expect(result.lons[1]).toBeLessThan(result.lons[0]);
+  expect(result.lons[2]).toBeLessThan(result.lons[1]);
+  expect(result.lons[2]).toBeGreaterThan(-1.004);
+  expect(result.jump).toBeCloseTo(-1.2, 3);                         // kilometres away: not driven across
+});

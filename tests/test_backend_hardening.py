@@ -317,3 +317,12 @@ def test_live_buses_show_their_route_number_at_once_not_the_timetable_route_id(t
     collector.route_name = service.route_name
     collector.label_from_timetable([bus], lookups=False)
     assert bus.route == "X6" and bus.name == "Bus X6"
+
+
+def test_a_train_of_an_operator_with_one_electric_fleet_is_drawn_as_that_class():
+    from app.train_formation import describe
+    train = SimpleNamespace(train_category="OO", headcode="2A10", power_type="EMU", timing_load=None, formation=[], booked_speed="75")
+    merseyrail = describe(SimpleNamespace(**{**vars(train), "operator": "Merseyrail"}), None)
+    assert merseyrail["class"] == "777" and merseyrail["inferred"] and not merseyrail["generic"]
+    southern = describe(SimpleNamespace(**{**vars(train), "operator": "Southern"}), None)
+    assert southern["generic"]                                  # several fleets: not guessed

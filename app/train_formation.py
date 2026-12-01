@@ -176,6 +176,10 @@ def _allocated_facilities(code: str | None, operator: str | None, units: list[st
     }
 
 
+# Operators running a single electric fleet: the class is known when the timetable leaves it out.
+_ONLY_FLEET = {"Merseyrail": "777", "Gatwick Express": "387"}
+
+
 def describe(train, coaches: list[dict] | None) -> dict | None:
     """The diagram for a passenger train, or None when there is nothing honest to draw."""
     category = str(getattr(train, "train_category", "") or "").upper()
@@ -215,6 +219,11 @@ def describe(train, coaches: list[dict] | None) -> dict | None:
         # workings are bi-mode and normally carry their numeric timing load.
         code, inferred = "185", True
         inference_reason = "operator, diesel unit and 100 mph timing"
+        name, usual, traction = CLASSES[code]
+    if not code and power in {"EMU", "EML"} and operator in _ONLY_FLEET:
+        # The timetable gives no class, but the operator has only one electric fleet.
+        code, inferred = _ONLY_FLEET[operator], True
+        inference_reason = "the operator's only electric fleet"
         name, usual, traction = CLASSES[code]
     if not code:
         # Class not settled by the timetable: still drawn, as a generic train of its traction.
