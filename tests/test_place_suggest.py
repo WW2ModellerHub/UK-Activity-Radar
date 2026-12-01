@@ -73,7 +73,7 @@ def test_the_same_letters_typed_again_cost_nothing():
 def test_a_full_postcode_is_looked_up_and_a_partial_one_lists_postcodes():
     routes = {
         "https://api.postcodes.io/postcodes/LE10%201AA": {"result": {"postcode": "LE10 1AA", "latitude": 52.5, "longitude": -1.4, "admin_district": "Hinckley and Bosworth"}},
-        "https://api.postcodes.io/outcodes/LE10": {"result": {"latitude": 52.53, "longitude": -1.38, "admin_district": ["Hinckley and Bosworth"]}},
+        "https://api.postcodes.io/outcodes/LE10": {"result": {"latitude": 52.53, "longitude": -1.38, "admin_district": ["Blaby", "Hinckley and Bosworth"]}},
         "https://api.postcodes.io/postcodes": {"result": [{"postcode": "LE10 0AA", "latitude": 52.52, "longitude": -1.37, "admin_district": "Hinckley and Bosworth"}]},
     }
     places, session = suggester(routes)
@@ -81,7 +81,7 @@ def test_a_full_postcode_is_looked_up_and_a_partial_one_lists_postcodes():
     assert [row["name"] for row in full] == ["LE10 1AA"]
     assert full[0]["kind"] == "postcode" and "Hinckley and Bosworth" in full[0]["detail"]
     district = places.suggest("LE10")
-    assert district[0]["name"] == "LE10" and district[0]["detail"] == "Postcode area · Hinckley and Bosworth"
+    assert district[0]["name"] == "LE10" and district[0]["detail"] == "Postcode area · Blaby / Hinckley and Bosworth"
     assert "LE10 0AA" in [row["name"] for row in district]
     assert not any(row["kind"] == "station" for row in district)
 

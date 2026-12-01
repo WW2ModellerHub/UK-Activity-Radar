@@ -953,12 +953,23 @@ def _write_runtime_record() -> None:
 MEMORY_SHED_MB = 1650
 
 
-def _shed_memory() -> None:
+def _days_needed_now(now: datetime | None = None) -> set:
+    """The train days a search from now uses: today, tomorrow in the evening, yesterday in the small hours."""
+    from .rail_planner import NEXT_DAY_FROM_MINUTES
+    now = (now or datetime.now(timezone.utc)).astimezone(london_tz_for_shed())
+    today, minutes = now.date(), now.hour * 60 + now.minute
+    return {today} | ({today + timedelta(days=1)} if minutes >= NEXT_DAY_FROM_MINUTES else set()) | \
+        ({today - timedelta(days=1)} if minutes < 240 else set())
+
+
+def _shed_memory(now: datetime | None = None) -> None:
     global _seo_page_cache_bytes
     try:
-        today = datetime.now(london_tz_for_shed()).date()
+        # Not a day a search from now needs: dropping tomorrow in the evening
+        # only had the next search build it again, and the memory climbed back.
+        keep = _days_needed_now(now)
         with rail_planner._lock:
-            for day in [d for d in rail_planner._days if d != today]:
+            for day in [d for d in rail_planner._days if d not in keep]:
                 rail_planner._days.pop(day, None)
     except Exception:
         pass
@@ -2477,6 +2488,12 @@ def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
         if hit and time.monotonic() - hit[0] < JOURNEY_PREBUILD_AFTER_SECONDS:
             done["fresh"] += 1
             continue
+        # Not on top of a server already short of memory: wait for it to
+        # settle, and leave the page for the next round if it does not.
+        if not _memory_settles(JOURNEY_PREBUILD_BELOW_MB, JOURNEY_PREBUILD_MEMORY_WAIT_SECONDS):
+            done["failed"] += 1
+            done["waited_for_memory"] = done.get("waited_for_memory", 0) + 1
+            continue
         # The one planner slot, shared with visitors: two planners at once
         # took the server past its memory. A visitor waits for at most the
         # page being built (PLANNER_WAIT_SECONDS).
@@ -2500,6 +2517,21 @@ def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
 
 
 JOURNEY_PREBUILD_PAUSE_SECONDS = 1.0
+JOURNEY_PREBUILD_BELOW_MB = 1450
+JOURNEY_PREBUILD_MEMORY_WAIT_SECONDS = 120.0
+
+
+def _memory_settles(below_mb: float, wait_seconds: float) -> bool:
+    """True once the server's memory is below ``below_mb``, waiting up to ``wait_seconds`` (trimming as it waits)."""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        resident = _memory_mb()
+        if resident is None or resident < below_mb:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        _memory.trim()
+        time.sleep(min(10.0, max(0.0, deadline - time.monotonic())))
 _journey_prebuild_status: dict = {}
 
 
@@ -3568,7 +3600,10 @@ def _rail_ends(name: str, lat: float | None, lon: float | None) -> dict[str, flo
         return {crs: 0.0}
     if lat is None or lon is None:
         return {}
-    return {code: km / WALK_KM_PER_MINUTE for code, km in rail_planner.stations_near(float(lat), float(lon))}
+    ends = {code: km / WALK_KM_PER_MINUTE for code, km in rail_planner.stations_near(float(lat), float(lon))}
+    for code, minutes in rail_planner.city_stations(name, float(lat), float(lon)).items():
+        ends.setdefault(code, minutes)
+    return ends
 
 
 ARRIVE_BY_ROUNDS = 4
