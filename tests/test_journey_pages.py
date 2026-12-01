@@ -161,3 +161,31 @@ def test_a_train_route_page_links_the_other_busy_routes_from_both_ends(monkeypat
     assert "More direct trains from Rugby" in page and 'href="/trains/rugby-to-nuneaton">Rugby to Nuneaton trains</a>' in page
     assert "More direct trains from Coventry" in page and 'href="/trains/coventry-to-birmingham-new-street"' in page
     assert 'href="/trains/rugby-to-coventry">' not in page.split("More direct trains")[1]      # not itself
+
+
+def test_arrive_by_offers_the_latest_journeys_that_still_arrive_in_time(monkeypatch):
+    # The planners search forward from a time: arrive by moves the start on
+    # while everything found still arrives early, and keeps only what makes it.
+    from datetime import datetime, timedelta
+    from app.timeutils import london_tz
+    trains = [(h, m) for h in range(6, 12) for m in (5, 35)]            # a train every 30 min, 25 min long
+    asked = []
+
+    def search(plan):
+        start = datetime.fromisoformat(plan.depart_at)
+        asked.append(start)
+        found = []
+        for h, m in trains:
+            leave = datetime(2026, 12, 3, h, m, tzinfo=london_tz())
+            if leave >= start and len(found) < 4:
+                found.append({"type": "Direct", "departs": leave.isoformat(), "arrives": (leave + timedelta(minutes=25)).isoformat(), "legs": []})
+        return {"status": "ok", "journeys": found}
+    plan = main.JourneyPlanIn(origin_name="Hinckley", destination_name="Coleshill Parkway", origin_lat=52.5357, origin_lon=-1.3721,
+                              destination_lat=52.5163, destination_lon=-1.7082, mode="train", arrive_by=True)
+    arrive = datetime(2026, 12, 3, 9, 0, tzinfo=london_tz())
+    result = main._plan_arriving_by(plan, arrive, search)
+    departs = [j["departs"][11:16] for j in result["journeys"]]
+    assert departs[:3] == ["08:35", "08:05", "07:35"]                      # latest first; 09:00 exactly is in time
+    assert result["arrive_by"] == arrive.isoformat()
+    late = main._plan_arriving_by(plan, datetime(2026, 12, 3, 5, 0, tzinfo=london_tz()), search)
+    assert late["journeys"] == [] and "arrives by 05:00" in late["message"]

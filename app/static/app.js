@@ -7700,11 +7700,12 @@
     if(!time&&(!day||day===localDateKey(new Date())))return null;      // now
     return `${day||localDateKey(new Date())}T${time||'09:00'}`;
   }
+  function journeyArriveBy(){ return $('journey-when-kind')?.value==='arrive'&&Boolean($('journey-time')?.value); }
   function journeyWhenText(){
     const at=journeyDepartAt();if(!at)return 'Leaving now';
     const when=new Date(at);
     const day=$('journey-day')?.selectedOptions?.[0]?.textContent||'';
-    return `Leaving ${day} ${when.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`;
+    return `${journeyArriveBy()?'Arriving by':'Leaving'} ${day} ${when.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`;
   }
   // The railcard you hold, remembered on this device.
   (()=>{
@@ -7715,7 +7716,7 @@
       if(lastJourneyPayload?.journeys?.length&&($('journey-origin')?.value||'').trim())$('journey-form')?.requestSubmit?.();   // prices again with it
     });
   })();
-  $('journey-now')?.addEventListener('click',()=>{fillJourneyDays();if($('journey-day'))$('journey-day').selectedIndex=0;if($('journey-time'))$('journey-time').value='';});
+  $('journey-now')?.addEventListener('click',()=>{fillJourneyDays();if($('journey-day'))$('journey-day').selectedIndex=0;if($('journey-time'))$('journey-time').value='';if($('journey-when-kind'))$('journey-when-kind').value='leave';});
   $('journey-day')?.addEventListener('change',()=>{if(!$('journey-time').value&&$('journey-day').selectedIndex>0)$('journey-time').value='09:00';});
 
   function railLegLive(leg){
@@ -7960,6 +7961,10 @@
     const mode=['train','bus','transit'].includes($('journey-mode')?.value)?$('journey-mode').value:'car';
     const box=$('journey-results'), submit=$('journey-submit');
     if(originName.length<2 || destinationName.length<2)return;
+    if($('journey-when-kind')?.value==='arrive'&&!$('journey-time')?.value){
+      // Arrive by needs a time to arrive by.
+      $('journey-time')?.focus();showToast('Choose the time you want to arrive by.');return;
+    }
     try { localStorage.setItem(JOURNEY_KEY,JSON.stringify({origin:originName,destination:destinationName,mode})); } catch {}
     submit.disabled=true;
     const submitLabel=submit.querySelector('span'); if(submitLabel)submitLabel.textContent='Finding…';
@@ -7976,7 +7981,7 @@
       journeySearchTimers.push(setTimeout(()=>journeySearchStep(box,2),2500));
       journeySearchTimers.push(setTimeout(()=>{const note=box.querySelector('.journey-search-long');if(note)note.hidden=false;},9000));
       if(mode!=='train'&&(!origin || !destination)) throw new Error('Both places must be found on the map. Try a town, postcode or street name.');
-      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false,depart_at:journeyDepartAt(),railcard:mode==='car'?null:($('journey-railcard')?.value||null)})});
+      const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:journeyArriveBy(),wheelchair:false,depart_at:journeyDepartAt(),railcard:mode==='car'?null:($('journey-railcard')?.value||null)})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(journeyErrorText(payload,'Journey planning is unavailable right now.'));
       renderJourneyResults(payload,origin,destination);

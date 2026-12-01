@@ -1964,3 +1964,11 @@ body.radar-debug .data-feeds-admin { display: block; }
 /* When to leave: the decision first. */
 details.leave-plan.has-decision > summary span { color: #0b63ce; font-weight: 750; }
 .leave-decision { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: #eef6ff; color: #0b3d91; font-size: 15px; font-weight: 700; }
+
+/* Leave at, or arrive by: a small choice where the label was. */
+.journey-when .journey-when-kind { flex: none; height: auto; border: 0; border-radius: 0; background-color: transparent; padding: 4px 18px 4px 0; color: var(--muted, #6b7280);
+  font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 7px top 52%, right 3px top 52%; background-size: 4px 4px; background-repeat: no-repeat; }
+.journey-when .journey-when-kind:focus-visible { outline: 2px solid #0b63ce; outline-offset: 2px; border-radius: 4px; }
