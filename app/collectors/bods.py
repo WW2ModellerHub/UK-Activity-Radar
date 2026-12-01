@@ -632,6 +632,7 @@ class BODSCollector:
     TOWN_LOOKUPS_PER_POLL = 300
 
     LABEL_LOOKUPS_PER_POLL = 3000
+    route_name = None          # set by the app: GTFS route id -> route number
 
     def label_from_timetable(self, vehicles: list[Vehicle], *, lookups: bool = True) -> None:
         """Route number, destination, via and towns for live buses.
@@ -692,6 +693,15 @@ class BODSCollector:
             return towns.get(key)
 
         for vehicle in vehicles:
+            # The route number straight away, from the timetables' route list.
+            if self.route_name is not None and vehicle.route and vehicle.position_label == "Live GPS from DfT BODS GTFS-RT":
+                try:
+                    short = self.route_name(vehicle.route)
+                except Exception:
+                    short = None
+                if short and short != vehicle.route:
+                    vehicle.route = short
+                    vehicle.name = f"Bus {short}"
             if vehicle.journey_ref and not (vehicle.destination and vehicle.via):
                 label = label_of(vehicle)
                 if label:
