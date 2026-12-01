@@ -745,6 +745,32 @@ class BusTimetableService:
         if not db.exists():
             self._index_errors[region] = f"Rebuild failed: {self._progress.get(region, 'download did not finish')}"
 
+    ROUTE_NAMES_REFRESH_SECONDS = 3600
+
+    def route_name(self, route_id) -> str | None:
+        """The route number people know ("X6") for a GTFS route id ("46243"), from every region held.
+
+        The live API gives only the route id; looking each bus's trip up
+        filled names in slowly after a restart, so buses showed as "46243".
+        """
+        held = getattr(self, "_route_names", None)
+        if held is None or time.monotonic() - held[0] > self.ROUTE_NAMES_REFRESH_SECONDS:
+            names: dict[str, str] = {}
+            for region in FETCH_ORDER:
+                db = self._db(region)
+                if not db.exists():
+                    continue
+                try:
+                    with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as con:
+                        for route_id, short in con.execute("SELECT route_id, short_name FROM routes"):
+                            if route_id and short:
+                                names[str(route_id)] = str(short).strip()
+                except sqlite3.Error:
+                    continue
+            held = (time.monotonic(), names)
+            self._route_names = held
+        return held[1].get(str(route_id or "").strip()) or None
+
     def ready(self, region: str) -> bool:
         db = self._db(region)
         if not db.exists():

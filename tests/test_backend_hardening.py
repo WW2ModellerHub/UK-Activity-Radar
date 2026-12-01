@@ -298,3 +298,22 @@ def test_live_buses_are_fetched_every_minute_when_nobody_is_watching_them(monkey
     assert waits(True) <= 15
     monkeypatch.setattr(interest, "_last", interest.time.monotonic() - interest.WATCHING_SECONDS - 1)
     assert not interest.watched()
+
+
+def test_live_buses_show_their_route_number_at_once_not_the_timetable_route_id(tmp_path, monkeypatch):
+    # The live API gives route id "46243"; people know it as the X6.
+    import sqlite3
+    from app.bus_timetable import BusTimetableService
+    service = BusTimetableService.__new__(BusTimetableService)
+    monkeypatch.setattr(service, "_db", lambda region: tmp_path / f"{region}.sqlite", raising=False)
+    with sqlite3.connect(tmp_path / "east_midlands.sqlite") as con:
+        con.execute("CREATE TABLE routes(route_id TEXT PRIMARY KEY, agency_id TEXT, short_name TEXT, long_name TEXT)")
+        con.execute("INSERT INTO routes VALUES('46243','OP1','X6','Leicester - Coventry')")
+    assert service.route_name("46243") == "X6" and service.route_name("1") is None
+    now = datetime.now(timezone.utc)
+    bus = Vehicle(id="bus:46243:1", type="bus", name="Bus 46243", lat=52.5, lon=-1.4, route="46243",
+                  position_label="Live GPS from DfT BODS GTFS-RT", source="DfT Bus Open Data Service", last_updated=now)
+    collector = BODSCollector(SimpleNamespace(bods_api_key="k"), SimpleNamespace())
+    collector.route_name = service.route_name
+    collector.label_from_timetable([bus], lookups=False)
+    assert bus.route == "X6" and bus.name == "Bus X6"
