@@ -1368,6 +1368,18 @@ class SmartPlacesService:
                     if live_id:
                         row['live_vehicle_id']=live_id
                         row['status']='Live • ' + str(row.get('status') or 'scheduled')
+                        # Where it is now, and minutes until it gets here: the
+                        # Underground countdown, rather than only a booked time.
+                        bus=self.state.get(live_id)
+                        try:
+                            progress=self.bus_timetables.live_progress(
+                                row.get('region'), row.get('trip_id'), int(row.get('stop_sequence')),
+                                getattr(bus,'lat',None), getattr(bus,'lon',None),
+                                datetime.fromisoformat(row['scheduled'])) if bus is not None and row.get('stop_sequence') is not None else None
+                        except (TypeError, ValueError):
+                            progress=None
+                        if progress:
+                            row.update(progress)
                 next_live=next((x.get('live_vehicle_id') for x in rows if x.get('live_vehicle_id')),None)
                 if not next_live and targeted: next_live=targeted[0].get('live_vehicle_id')
                 return {**timetable,"source":"DfT BODS GTFS timetable + live BODS","rows":rows,"targeted_live":targeted[:3],"next_live_id":next_live,"note":"Published stop times come from the official BODS regional GTFS timetable. Live GTFS-RT buses are matched by trip ID; buses explicitly reporting this stop are shown separately."}

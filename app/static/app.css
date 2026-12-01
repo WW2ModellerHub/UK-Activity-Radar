@@ -1944,3 +1944,23 @@ body.radar-debug .data-feeds-admin { display: block; }
 @keyframes journey-step-spin { to { transform: rotate(360deg); } }
 .journey-search-long { margin: 10px 0 0; font-size: 13px; color: #4b5563; }
 @media (prefers-reduced-motion: reduce) { .journey-search-line, .journey-search-steps li.is-now > i { animation: none !important; } }
+
+/* Give before you ask: the free taste of Radar+, and the gentle ask after it. */
+[data-plus].needs-plus.can-taste strong::after, strong[data-plus].needs-plus.can-taste::after,
+.layer-chip[data-plus].needs-plus.can-taste::after, .track-button[data-plus].needs-plus.can-taste::after { content: "Try free"; background: #1a7f37; }
+.taste-note { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #eef6ff; border: 1px solid #cfe2fb; display: grid; gap: 6px; font-size: 14px; }
+.taste-note strong { font-size: 14.5px; }
+.taste-note span { color: #374151; }
+.taste-note button { justify-self: start; }
+
+/* Social proof: others looking at the same thing right now. */
+.detail-social { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; font-size: 13.5px; color: #374151; }
+.detail-social.hidden { display: none; }
+.detail-social > i { width: 8px; height: 8px; border-radius: 50%; background: #1a7f37; box-shadow: 0 0 0 3px rgba(26,127,55,.18); flex: none; animation: social-live 2s ease-in-out infinite; }
+@keyframes social-live { 50% { box-shadow: 0 0 0 6px rgba(26,127,55,.06); } }
+@media (prefers-reduced-motion: reduce) { .detail-social > i { animation: none; } }
+.bus-now-at { color: #1a7f37; font-weight: 650; }
+
+/* When to leave: the decision first. */
+details.leave-plan.has-decision > summary span { color: #0b63ce; font-weight: 750; }
+.leave-decision { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: #eef6ff; color: #0b3d91; font-size: 15px; font-weight: 700; }

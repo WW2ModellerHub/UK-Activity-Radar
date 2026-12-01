@@ -635,7 +635,11 @@
     if(!plus)$('radar-plus-code-box')?.classList.add('hidden');
     $('radar-plus-have')?.classList.toggle('hidden',plus||!billingState.enabled);
     // Paid features say so up front, once Radar+ can be bought.
-    document.querySelectorAll('[data-plus]').forEach(el=>el.classList.toggle('needs-plus',Boolean(billingState.enabled)&&!hasPlusFeature(el.dataset.plus)));
+    document.querySelectorAll('[data-plus]').forEach(el=>{
+      const needs=Boolean(billingState.enabled)&&!hasPlusFeature(el.dataset.plus);
+      el.classList.toggle('needs-plus',needs);
+      el.classList.toggle('can-taste',needs&&tasteLeft(el.dataset.plus));     // "Try free" instead of "Radar+"
+    });
     const top=$('radar-plus'); if(top)top.textContent=plus?'Radar+ ✓':'Radar+';
   }
 
@@ -647,8 +651,31 @@
     trackProduct('plus_limit_reached',label);
     openPlusDialog();showToast(`${what} are part of Radar+.`);return false;
   }
+  // Give before you ask: a free taste each day (one journey plan, a quarter
+  // of an hour of live traffic or cameras) before the Radar+ prompt.
+  function tasteLeft(feature) {
+    const taste=billingState.tastes?.[feature];
+    return Boolean(taste)&&(Number(taste.uses)>0||Number(taste.minutes)>0);
+  }
+  const TASTE_NAMES={traffic_pro:'Live traffic',live_cameras:'Traffic cameras'};
+  let tasteTimers={};
+  function startTimedTaste(feature,turnOff) {
+    if(hasPlusFeature(feature)||!tasteLeft(feature)||tasteTimers[feature])return;
+    const minutes=Number(billingState.tastes[feature].minutes)||15;
+    const started=billingState.tastes[feature].started;
+    billingState.tastes[feature]={...billingState.tastes[feature],started:true};
+    if(!started)showToast(`${TASTE_NAMES[feature]} is free for ${Math.round(minutes)} minutes today. Enjoy it.`);
+    tasteTimers[feature]=setTimeout(()=>{
+      tasteTimers[feature]=null;
+      billingState.tastes[feature]={minutes:0,started:true};
+      turnOff();
+      renderBillingStatus();
+      showToast(`That was today’s free ${TASTE_NAMES[feature].toLowerCase()}. Radar+ keeps it on${billingState.trial_days?`: try it free for ${billingState.trial_days} days`:''}.`);
+    },minutes*60000);
+  }
   function requirePlus(feature,message='This advanced tool is included with Radar+.') {
     if(hasPlusFeature(feature))return true;
+    if(tasteLeft(feature))return true;
     openPlusDialog(); showToast(message); return false;
   }
 
@@ -2610,6 +2637,11 @@
     else if(Number.isFinite(delay)&&delay>=1&&expected&&expected!==booked){status=expected;statusClass='is-late';}
     else if(Number.isFinite(delay)&&delay<=0){status='On time';statusClass='is-good';}
     else if(/^arrived$/i.test(statusText)){status='Arrived';}
+    else if(kind==='bus'&&row.at_stop){status='At the stop';statusClass='is-good';}
+    else if(kind==='bus'&&Number.isFinite(Number(row.live_minutes))){
+      // The live countdown: where the bus really is, not only the booked time.
+      const n=Number(row.live_minutes);status=n<=0?'Due':`${n} min away`;statusClass=Number(row.late_minutes)>=5?'is-late':'is-good';
+    }
     else if(kind==='bus'&&row.minutes!=null){status=row.minutes<=0?'Due':`${row.minutes} min`;statusClass=/live/i.test(statusText)?'is-good':'';}
     else if(/^live$/i.test(statusText)){status='Live';statusClass='is-good';}
     const place=kind==='arrival' ? humanTransitLabel(row.origin || '') : humanTransitLabel(row.destination || row.route || row.name || '');
@@ -2622,6 +2654,7 @@
     ].filter(Boolean).join(' · ') : [
       row.platform?(moved?`<b class="platform-changed">Platform ${esc(row.platform)} (was ${esc(row.booked_platform)})</b>`:`Platform ${esc(row.platform)}`):null,
       row.usual_platform?`<span class="usual-platform" title="From the platforms this train has used recently">${row.platform?'usually':'Usually platform'} ${esc(row.usual_platform.platform)} <small>(${esc(row.usual_platform.seen)} of last ${esc(row.usual_platform.of)})</small></span>`:null,
+      kind==='bus'&&row.now_at?`<b class="bus-now-at">Now at ${esc(humanTransitLabel(row.now_at))}${Number(row.late_minutes)>=2?`, ${esc(row.late_minutes)} min late`:''}</b>`:null,
       kind==='bus'&&row.route?`Route ${esc(row.route)}`:null, operator?esc(operator):null,
       kind==='departure'?boardFare(row):null,
     ].filter(Boolean).join(' · ');
@@ -4649,6 +4682,28 @@
   // Minutes to get there, from where you are now: walking, or driving with
   // the traffic expected when you would set off. Typing a number overrides it.
   let leaveEstimate={key:'',data:null,loading:false,error:'',how:null,typed:false};
+  // The decision, not the data: "Leave in 7 min to catch the 08:14 from
+  // Hinckley", from when the train is now expected and the minutes to get there.
+  function leaveDecision(){
+    const chosen=leaveStops.findIndex(row=>row.name===leaveStopChoice);
+    const stop=leaveStops[chosen>=0?chosen:Number(document.querySelector('[data-leave-stop]')?.value||0)];
+    const minutes=Number(leaveMinutesDraft);
+    if(!stop||!Number.isFinite(minutes))return null;
+    const depart=Date.parse(stop.depart);
+    if(!Number.isFinite(depart)||depart<=Date.now())return null;
+    const leaveIn=Math.round((depart-minutes*60000-Date.now())/60000);
+    const clock=new Date(depart).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    const short=leaveIn>1?`Leave in ${leaveIn} min`:leaveIn>=0?'Leave now':'Leave now: it will be tight';
+    return {leaveIn,short,line:`${short} to catch the ${clock} from ${humanTransitLabel(stop.name)}`};
+  }
+  function paintLeaveDecision(){
+    const decision=(leaveEstimate.data||leaveEstimate.typed)?leaveDecision():null;
+    const summary=document.querySelector('details.leave-plan > summary > span');
+    if(summary)summary.textContent=decision?decision.short:'When should I leave?';
+    document.querySelector('details.leave-plan')?.classList.toggle('has-decision',Boolean(decision));
+    const head=document.querySelector('[data-leave-decision]');
+    if(head){head.textContent=decision?decision.line:'';head.hidden=!decision;}
+  }
   function leaveEstimateHtml(){
     const e=leaveEstimate;
     if(e.loading)return '<p class="leave-estimate-note">Working out how long from where you are…</p>';
@@ -4670,6 +4725,7 @@
       const minutes=how==='drive'?d.drive_minutes:d.walk_minutes;
       if(minutes!=null){leaveMinutesDraft=minutes;input.value=String(minutes);}
     }
+    paintLeaveDecision();
   }
   async function estimateLeave(){
     const select=document.querySelector('[data-leave-stop]');
@@ -4713,15 +4769,20 @@
     const plan=leavePlans().find(row=>row.train_id===selectedId);
     if(plan){
       const clock=new Date(plan.depart).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-      return `<p class="leave-plan is-set"><span><strong>You’ll be told when to leave</strong><small>For the ${esc(clock)} from ${esc(plan.station)}, allowing ${esc(plan.minutes)} min to get there.</small></span><button type="button" class="mini-button" data-leave-cancel>Cancel</button></p>`;
+      const leaveAt=new Date(Date.parse(plan.depart)-Number(plan.minutes)*60000);
+      const leaveIn=Math.round((leaveAt.getTime()-Date.now())/60000);
+      const when=leaveIn>1?`Leave at ${leaveAt.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})} (in ${leaveIn} min)`:leaveIn>=0?'Leave now':'You’ll be told when to leave';
+      return `<p class="leave-plan is-set"><span><strong>${esc(when)}</strong><small>For the ${esc(clock)} from ${esc(plan.station)}, allowing ${esc(plan.minutes)} min to get there. Your phone will remind you.</small></span><button type="button" class="mini-button" data-leave-cancel>Cancel</button></p>`;
     }
     leaveStops=callingPoints.filter(point=>point?.state!=='passed'&&!point?.cancelled).map(point=>({
       name:providerName(point?.station||point?.location||point?.name),
-      depart:leaveDepartIso(point?.scheduled||point?.expected||point?.time),
+      depart:leaveDepartIso(point?.expected||point?.scheduled||point?.time),
     })).filter(stop=>stop.name&&stop.depart&&new Date(stop.depart).getTime()>Date.now()).slice(0,-1);
     if(!leaveStops.length)return '';
     const options=leaveStops.map((stop,stopIndex)=>`<option value="${stopIndex}"${stop.name===leaveStopChoice?' selected':''}>${esc(humanTransitLabel(stop.name))} · ${esc(new Date(stop.depart).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');
-    return `<details class="leave-plan"${leaveFormOpenFor===selectedId?' open':''}><summary>${iconSvg('clock')}<span>When should I leave?</span></summary>${alertsNeedHomeScreen()?HOME_SCREEN_HINT:''}<div class="leave-plan-form"><label><span>Boarding at</span><select data-leave-stop class="tool-select">${options}</select></label><label><span>Minutes to get there</span><input type="number" data-leave-minutes min="1" max="180" inputmode="numeric" value="${esc(leaveMinutesDraft)}"></label><div class="leave-estimate" data-leave-estimate aria-live="polite">${leaveEstimateHtml()}</div><button type="button" class="primary-button" data-leave-set>Tell me when to leave</button></div></details>`;
+    // Redrawn every few seconds: keep the decision once it is known.
+    const decision=(leaveEstimate.data||leaveEstimate.typed)&&leaveEstimate.key.startsWith(`${selectedId}|`)?leaveDecision():null;
+    return `<details class="leave-plan${decision?' has-decision':''}"${leaveFormOpenFor===selectedId?' open':''}><summary>${iconSvg('clock')}<span>${esc(decision?decision.short:'When should I leave?')}</span></summary>${alertsNeedHomeScreen()?HOME_SCREEN_HINT:''}<div class="leave-plan-form"><p class="leave-decision" data-leave-decision${decision?'':' hidden'}>${decision?esc(decision.line):''}</p><label><span>Boarding at</span><select data-leave-stop class="tool-select">${options}</select></label><label><span>Minutes to get there</span><input type="number" data-leave-minutes min="1" max="180" inputmode="numeric" value="${esc(leaveMinutesDraft)}"></label><div class="leave-estimate" data-leave-estimate aria-live="polite">${leaveEstimateHtml()}</div><button type="button" class="primary-button" data-leave-set>Tell me when to leave</button></div></details>`;
   }
   document.addEventListener('toggle',event=>{
     if(!event.target.matches?.('details.leave-plan'))return;
@@ -4733,6 +4794,7 @@
     leaveMinutesDraft=Math.max(1,Math.min(180,Number(event.target.value)||15));
     leaveEstimate.typed=true;
     document.querySelectorAll('[data-leave-how]').forEach(button=>button.setAttribute('aria-pressed','false'));
+    paintLeaveDecision();
   });
   document.addEventListener('change',event=>{
     if(!event.target.matches?.('[data-leave-stop]'))return;
@@ -5640,6 +5702,18 @@
     return `<div class="event-hero sev-${level}"><div class="event-hero-top"><strong>${esc(headline)}</strong>${fresh}</div>${sub ? `<p>${esc(sub)}</p>` : ''}${bar}${reported ? `<small>${esc(reported)}</small>` : ''}</div>`;
   }
 
+  // Social proof: others looking at the same thing right now. The count
+  // includes this visitor (the panel says it is watching), so one is taken off.
+  function syncDetailSocial(a) {
+    const box=$('detail-social'); if(!box)return;
+    const others=a?Math.max(0,Number(a.tracking_count||0)-1):0;
+    if(!others){box.classList.add('hidden');box.textContent='';return;}
+    const thing={train:'train',bus:'bus',aircraft:'aircraft',sar:'aircraft',vessel:'ship'}[a.type]||'';
+    const text=`${others===1?'1 other person is':`${others} other people are`} watching this${thing?` ${thing}`:''} right now`;
+    if(box.textContent!==text){box.innerHTML=`<i aria-hidden="true"></i>${esc(text)}`;}
+    box.classList.remove('hidden');
+  }
+
   function selectActivity(id, pan, focusZoom=null) {
     const selectionChanged = selectedId !== id || selectedPlaceId !== null;
     if (selectionChanged && trackedActivityId && trackedActivityId !== id) trackedActivityId = null;
@@ -5666,6 +5740,7 @@
     $('detail-panel')?.classList.add('has-selection');
     $('detail-sidebar')?.classList.remove('is-empty');
     sendWatching(id);
+    syncDetailSocial(a);
     if (pan) { trackProduct('activity_selected', a.type); collapseWorkspaceOnPhone(); }
     const detailCool=coolInfo(a);
     const roadImpact=a.kind==='event'?a.impact:null;
@@ -6993,7 +7068,8 @@
         const response=await fetch(`/api/today${params.toString()?`?${params}`:''}`,{cache:'no-store'});
         if(!response.ok)throw new Error('summary unavailable');const payload=await response.json();
         const fresh=(payload.new_since||[])[0],disruption=(payload.disruptions||[])[0];
-        box.innerHTML=[todayRow(payload.best,''),fresh&&fresh.activity_id!==payload.best?.activity_id?todayRow(fresh,'New'):'',disruption?todayRow(disruption,'Disruption'):'' ].filter(Boolean).join('')||'<p class="left-empty">Nothing notable right now.</p>';
+        const watched=payload.most_watched;
+        box.innerHTML=[watched?todayRow(watched,`Most watched · ${watched.watching} people`):'',todayRow(payload.best?.activity_id===watched?.activity_id?null:payload.best,''),fresh&&fresh.activity_id!==payload.best?.activity_id?todayRow(fresh,'New'):'',disruption?todayRow(disruption,'Disruption'):'' ].filter(Boolean).join('')||'<p class="left-empty">Nothing notable right now.</p>';
         box.querySelectorAll('[data-today-activity]').forEach(button=>button.addEventListener('click',()=>focusActivityById(button.dataset.todayActivity,11)));
         try{localStorage.setItem(TODAY_LAST_VISIT_KEY,String(Date.now()));}catch{}
       } catch { box.innerHTML='<p class="left-empty">Reconnecting…</p>'; }
@@ -7203,6 +7279,7 @@
       || (payload.activity_delta.upsert || []).length > 0
     );
     streamMeta = payload.stream || {};
+    if (selectedId) setTimeout(() => syncDetailSocial(activityById(selectedId)), 0);
     // Sent only when they change: an update without them keeps the last.
     if (Array.isArray(payload.sources)) latestSources = payload.sources;
     heatSnapshotPending = false;
@@ -7883,6 +7960,14 @@
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(journeyErrorText(payload,'Journey planning is unavailable right now.'));
       renderJourneyResults(payload,origin,destination);
+      if(payload.taste?.feature==='journey_planner'){
+        // Asked after giving: the answer first, then what Radar+ adds.
+        billingState.tastes={...(billingState.tastes||{}),journey_planner:{uses:Number(payload.taste.uses)||0}};
+        renderBillingStatus();
+        box.insertAdjacentHTML('beforeend',`<div class="taste-note"><strong>That was today’s free journey plan.</strong><span>Radar+ plans as many as you like, with live traffic and alerts for your journeys${billingState.trial_days?`. Try it free for ${billingState.trial_days} days`:''}.</span><button type="button" class="mini-button" data-taste-plus>See Radar+</button></div>`);
+        box.querySelector('[data-taste-plus]')?.addEventListener('click',()=>openPlusDialog());
+        trackProduct('taste_used','journey_planner');
+      }
       trackProduct('journey_planned',mode);
     } catch(error) {
       box.innerHTML=`<div class="journey-unavailable"><strong>Could not plan this journey</strong><span>${esc(error?.message || 'Journey planning is unavailable right now.')}</span></div>`;
@@ -8084,8 +8169,8 @@
     updateLayerToggleUi();
     sendViewport();
   });
-  $('traffic-quick')?.addEventListener('click',()=>{ if(trafficMode==='off'&&!requirePlus('traffic_pro','Live traffic is available with Radar+.'))return; const style=$('traffic-style')?.value || 'combined'; setTrafficMode(trafficMode==='off'?style:'off'); });
-  $('live-webcams')?.addEventListener('click',()=>{ if(!webcamsEnabled&&!requirePlus('live_cameras','Official live cameras are included with Radar+.'))return; webcamsEnabled=!webcamsEnabled; updateWebcamControl(); if(webcamsEnabled)fetchCameras(true); else { cameras=[]; renderCameraMarkers(); } trackProduct('layer_selected',webcamsEnabled?'live-cameras-on':'live-cameras-off'); });
+  $('traffic-quick')?.addEventListener('click',()=>{ if(trafficMode==='off'&&!requirePlus('traffic_pro','Live traffic is available with Radar+.'))return; if(trafficMode==='off')startTimedTaste('traffic_pro',()=>{ if(trafficMode!=='off')setTrafficMode('off'); }); const style=$('traffic-style')?.value || 'combined'; setTrafficMode(trafficMode==='off'?style:'off'); });
+  $('live-webcams')?.addEventListener('click',()=>{ if(!webcamsEnabled&&!requirePlus('live_cameras','Official live cameras are included with Radar+.'))return; if(!webcamsEnabled)startTimedTaste('live_cameras',()=>{ if(webcamsEnabled)$('live-webcams')?.click(); }); webcamsEnabled=!webcamsEnabled; updateWebcamControl(); if(webcamsEnabled)fetchCameras(true); else { cameras=[]; renderCameraMarkers(); } trackProduct('layer_selected',webcamsEnabled?'live-cameras-on':'live-cameras-off'); });
   $('journey-planner')?.addEventListener('click',openJourneyPlanner);
   // The Directions button on the map: the planner, one tap away.
   // Phones: the map credits fold into a small "i" until tapped.
@@ -8146,6 +8231,7 @@
     const closingBus=activityById(selectedId)?.type==='bus';
     selectedId=null; selectedPlaceId=null; returnPlaceId=null; detailBackButton.classList.add('hidden');
     syncDetailRouteControl(null);
+    syncDetailSocial(null);
     scheduleEventBrief();
     trackedActivityId=null; selectedDetailSignature='';
     if(closingTransientStop)clearTransientLocationModes();

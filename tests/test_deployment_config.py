@@ -220,9 +220,9 @@ def test_long_lived_service_rechecks_schedule_and_reference_data():
 def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
-    assert "/static/app.css?v=16500" in index
+    assert "/static/app.css?v=16540" in index
     assert "/static/map-markers.css?v=16480" in index
-    assert "/static/app.js?v=16530" in index
+    assert "/static/app.js?v=16540" in index
     assert "/static/motion-engine.js?v=16410" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16407" in index
@@ -234,12 +234,12 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
         assert f"/static/{retired}" not in worker
         assert not (ROOT / "app" / "static" / retired).exists()
     assert "NETWORK_FIRST_ASSETS" not in worker
-    assert "/static/app.css?v=16500" in worker
+    assert "/static/app.css?v=16540" in worker
     assert "/static/map-markers.css?v=16480" in worker
-    assert "/static/app.js?v=16530" in worker
+    assert "/static/app.js?v=16540" in worker
     assert "/static/motion-engine.js?v=16410" in worker
     assert "/static/live-object-renderer.js?v=16407" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r242" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r243" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():
@@ -338,3 +338,23 @@ def test_text_boxes_are_large_enough_that_iphone_does_not_zoom_in():
     css = (ROOT / "app" / "static" / "app.css").read_text(encoding="utf-8")
     rule = css[css.index("@media (pointer: coarse) {\n  input:not("):]
     assert "font-size: 16px !important" in rule.split("}")[0]
+
+
+def test_a_changed_asset_always_gets_a_new_version():
+    # app.css changed without its ?v= moving, so phones kept the cached copy
+    # (served as immutable) and the journey search animation had no styles.
+    # asset-versions.json pairs each version with the file's fingerprint:
+    # change the file, and both must be updated together.
+    import hashlib
+    import json
+    import re
+    from pathlib import Path
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    index = (static / "index.html").read_text(encoding="utf-8")
+    recorded = json.loads((static / "asset-versions.json").read_text(encoding="utf-8"))
+    for name, entry in recorded.items():
+        live = re.search(rf"/static/{re.escape(name)}\?v=(\d+)", index).group(1)
+        digest = hashlib.sha256((static / name).read_bytes()).hexdigest()
+        assert live == entry["version"], f"{name}: index.html says v={live}, asset-versions.json says {entry['version']}"
+        assert digest == entry["sha256"], (
+            f"{name} changed: give it a new ?v= in index.html and service-worker.js, then update asset-versions.json")

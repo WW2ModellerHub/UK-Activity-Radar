@@ -1445,6 +1445,21 @@ test('a bus stop board reads time, route, where to and how soon', async ({ page 
   await expect(rows.nth(1).locator('.bus-board-soon')).toHaveText('');     // over an hour: the time says it
 });
 
+test('a live bus on the stop board counts down and says where it is now', async ({ page }) => {
+  await page.route('**/api/places/bus*490000077A/board*', route => route.fulfill({ json: { board: { mode:'published_timetable', rows:[
+    { clock:'08:12', route:'158', destination:'Hinckley', operator:'Arriva Midlands', minutes:7, trip_id:'t1', status:'Live • Scheduled',
+      live_vehicle_id:'bus-live-7', now_at:'Attleborough Lister Road', late_minutes:3, live_minutes:10, at_stop:false },
+    { clock:'08:40', route:'48', destination:'Coventry', operator:'Stagecoach', minutes:35, trip_id:'t2', status:'Live • Scheduled',
+      live_vehicle_id:'bus-live-8', at_stop:true, live_minutes:0 } ] } } }));
+  await page.locator('.useful-details summary').click();
+  await page.locator('#place-mode').selectOption('all');
+  await page.locator('.place-marker.place-bus_stop').evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  const rows = page.locator('#detail-placeboard .board-row');
+  await expect(rows.first()).toContainText('10 min away');
+  await expect(rows.first().locator('.bus-now-at')).toHaveText('Now at Attleborough Lister Road, 3 min late');
+  await expect(rows.nth(1)).toContainText('At the stop');
+});
+
 test('TomTom flow toggle exposes active map state', async ({ page }) => {
   await page.locator('#traffic-quick').click();
   await expect(page.locator('#traffic-quick')).toHaveAttribute('aria-pressed','true');
@@ -2378,7 +2393,8 @@ test('when to leave works out the minutes from where you are, walking or driving
       ? { station:'Stafford', crs:'STA', km:62, walk_minutes:1075, drive_minutes:58, drive_source:'traffic', suggest:'drive', minutes:58 }
       : { station:'Nuneaton', crs:'NUN', km:1.2, walk_minutes:21, drive_minutes:9, drive_source:'estimate', suggest:'walk', minutes:21 } });
   });
-  const soon = minutes => new Date(Date.now() + minutes * 60000).toISOString();
+  const pageNow = await page.evaluate(() => Date.now());               // the page's own (fixed) clock
+  const soon = minutes => new Date(pageNow + minutes * 60000).toISOString();
   await page.route('**/api/activity/train-live-1/rail', route => route.fulfill({ json:{ detail:{ available:true, runs:[{ headcode:'1A23',
     calling_points:[{ name:'Nuneaton', scheduled:soon(40), state:'next' },{ name:'Stafford', scheduled:soon(70) },{ name:'Crewe', scheduled:soon(95) }] }] } } }));
   await page.locator('[data-layer-toggle="train"]').click();
@@ -2389,6 +2405,9 @@ test('when to leave works out the minutes from where you are, walking or driving
   await expect(plan.locator('[data-leave-how="walk"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(plan.locator('[data-leave-minutes]')).toHaveValue('21');
   await expect(plan.locator('.leave-estimate')).toContainText('1.2 km to Nuneaton');
+  // The decision first: a 21 minute walk to a train in 40 minutes.
+  await expect(plan.locator('[data-leave-decision]')).toHaveText(/^Leave in 1[89] min to catch the \d\d:\d\d from Nuneaton$/);
+  await expect(plan.locator('summary')).toHaveText(/Leave in 1[89] min/);
   await plan.locator('[data-leave-how="drive"]').click();
   await expect(plan.locator('[data-leave-minutes]')).toHaveValue('9');
   // Another stop: worked out again; far away, so driving.
@@ -2397,15 +2416,17 @@ test('when to leave works out the minutes from where you are, walking or driving
   await expect(plan.locator('[data-leave-how="drive"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(plan.locator('.leave-estimate')).toContainText('traffic expected when you set off');
   expect(asked).toEqual(['Nuneaton', 'Stafford']);
-  // Typing a number still overrides it.
+  // Typing a number still overrides it, and the decision follows.
   await plan.locator('[data-leave-minutes]').fill('45');
   await expect(plan.locator('[data-leave-how="drive"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(plan.locator('[data-leave-decision]')).toHaveText(/^Leave in 2[45] min to catch the \d\d:\d\d from Stafford$/);
 });
 
 test('a train panel can tell you when to leave for it', async ({ page }) => {
   const posted = [];
   await page.route('**/api/alerts/subscribe', route => { posted.push(route.request().postDataJSON()); return route.fulfill({ json:{ ok:true } }); });
-  const soon = minutes => new Date(Date.now() + minutes * 60000).toISOString();
+  const pageNow = await page.evaluate(() => Date.now());               // the page's own (fixed) clock
+  const soon = minutes => new Date(pageNow + minutes * 60000).toISOString();
   await page.route('**/api/activity/train-live-1/rail', route => route.fulfill({ json:{ detail:{ available:true, runs:[{ headcode:'1A23',
     calling_points:[{ name:'Rugby', scheduled:soon(-10), state:'passed' },{ name:'Nuneaton', scheduled:soon(40), state:'next' },{ name:'Stafford', scheduled:soon(70) },{ name:'Crewe', scheduled:soon(95) }] }] } } }));
   await page.locator('[data-layer-toggle="train"]').click();
@@ -2418,6 +2439,7 @@ test('a train panel can tell you when to leave for it', async ({ page }) => {
   await plan.locator('[data-leave-minutes]').fill('20');
   await plan.locator('[data-leave-set]').click();
   await expect(page.locator('p.leave-plan.is-set')).toContainText('from Stafford, allowing 20 min');
+  await expect(page.locator('p.leave-plan.is-set strong')).toHaveText(/^Leave at \d\d:\d\d \(in (49|50) min\)$/);
   const saved = posted.at(-1).preferences.leave_plans;
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ train_id:'train-live-1', station:'Stafford', minutes:20 });
@@ -2810,6 +2832,43 @@ test('free visitors see which features are Radar+ before they tap; subscribers d
   const label = await page.locator('#traffic-quick strong').evaluate(el => getComputedStyle(el, '::after').content);
   expect(label).toBe('"Radar+"');
   await expect(page.locator('#station-boards')).not.toHaveClass(/needs-plus/);
+});
+
+test('a free visitor gets one journey plan today, then is asked, after the answer', async ({ page }) => {
+  await page.route('**/api/billing/status', route => route.fulfill({ json:{ enabled:true, plan:'free', plus:false, features:[], price_display:'£3.99/month', trial_days:7,
+    tastes:{ journey_planner:{ uses:1 }, traffic_pro:{ minutes:15, started:false }, live_cameras:{ minutes:0, started:true } } } }));
+  await page.reload();
+  await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout:5000 });
+  // "Try free" where a taste is left, "Radar+" where today's is used.
+  await expect(page.locator('#journey-planner')).toHaveClass(/can-taste/);
+  await expect(page.locator('#live-webcams')).not.toHaveClass(/can-taste/);
+  expect(await page.locator('#traffic-quick strong').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"Try free"');
+  await page.route('**/api/journeys/plan', route => route.fulfill({ json:{ status:'unavailable', available:false, itineraries:[], message:'Driving routes are temporarily unavailable.', taste:{ feature:'journey_planner', uses:0 } } }));
+  await page.locator('#journey-planner').click();
+  await expect(page.locator('#journey-dialog')).toBeVisible();                      // not the Radar+ prompt
+  await page.locator('#journey-origin').fill('Milton Keynes');
+  await page.locator('#journey-destination').fill('London');
+  await page.locator('#journey-submit').click();
+  await expect(page.locator('#journey-results .taste-note')).toContainText('That was today’s free journey plan');
+  await expect(page.locator('#journey-results .taste-note')).toContainText('Try it free for 7 days');
+  await expect(page.locator('#journey-planner')).not.toHaveClass(/can-taste/);    // used: Radar+ again
+});
+
+test('a train panel says how many other people are watching it right now', async ({ page }) => {
+  await page.locator('[data-layer-toggle="train"]').click();
+  await waitForViewportRequestsToSettle(page);
+  const send = count => page.evaluate(count => {
+    const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
+    snapshot.activities.find(row => row.id === 'train-live-1').tracking_count = count;
+    window.__fixtureSocket.onmessage({ data: JSON.stringify(snapshot) });
+  }, count);
+  await send(1);                                                     // just this visitor
+  await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#detail-social')).toBeHidden();
+  await send(4);
+  await expect(page.locator('#detail-social')).toHaveText('3 other people are watching this train right now');
+  await send(2);
+  await expect(page.locator('#detail-social')).toHaveText('1 other person is watching this train right now');
 });
 
 test('a subscriber can put Radar+ on another device with a one-time code', async ({ page }) => {
