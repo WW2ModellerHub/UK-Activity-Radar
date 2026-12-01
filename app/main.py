@@ -1271,6 +1271,7 @@ async def lifespan(app: FastAPI):
 
     if settings.bods_sx_enabled:
         bods_sx_collector = BODSSXCollector(settings, state)
+        bods_sx_collector.stop_position = _naptan_stop_position
         bods_sx_collector.start()
     else:
         state.set_source(SourceStatus(name="bods_sx", enabled=False, mode="off", message="BODS disruptions/cancellations disabled in .env"))
@@ -4117,6 +4118,16 @@ def traffic_segment(request: Request, lat: float, lon: float, zoom: int = 10):
         raise HTTPException(status_code=502, detail=f"Traffic segment provider unavailable: {type(exc).__name__}") from exc
 
 _place_suggest = None
+
+
+def _naptan_stop_position(atco: str):
+    """(lat, lon) of a bus stop by its ATCO code, from NaPTAN; None if unknown."""
+    if smart_places is None or not atco:
+        return None
+    place = smart_places.get_place(f"bus-stop:{atco}")
+    if not place or place.get("lat") is None:
+        return None
+    return float(place["lat"]), float(place["lon"])
 
 
 def _place_suggester():
