@@ -1140,6 +1140,27 @@ test('a journey page link opens the planner filled in and runs it', async ({ pag
   expect(new URL(page.url()).search).toBe('');
 });
 
+test('while a journey is searched, the route draws itself and the real steps tick off', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/journeys/plan', async route => { await held; return route.fallback(); });
+  await page.locator('#journey-planner').click();
+  await page.locator('[data-journey-mode="transit"]').click();
+  await page.locator('#journey-origin').fill('Hinckley');
+  await page.locator('#journey-destination').fill('Birmingham');
+  await page.locator('#journey-submit').click();
+  const searching = page.locator('#journey-results .journey-searching');
+  await expect(searching).toBeVisible();
+  await expect(searching.locator('.journey-search-places')).toContainText('Hinckley');
+  await expect(searching.locator('.journey-search-places')).toContainText('Birmingham');
+  await expect(searching.locator('.journey-search-vehicle')).toHaveCount(1);
+  await expect(searching.locator('li.is-done')).toHaveCount(1);                 // the places were found
+  await expect(searching.locator('li.is-now')).toContainText('Searching buses and trains');
+  await expect(searching.locator('li.is-now')).toContainText('Checking changes', { timeout: 5000 });
+  release();
+  await expect(searching).toHaveCount(0);                                        // replaced by the answer
+});
+
 test('driving planner resolves places and renders a traffic-aware car route', async ({ page }) => {
   await page.locator('#journey-planner').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();

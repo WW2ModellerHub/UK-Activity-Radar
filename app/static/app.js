@@ -7819,6 +7819,43 @@
     });
   }
 
+  // While a journey is searched: the route drawing itself between the two
+  // places with the right vehicle on it, and the real steps ticking off.
+  // Seeing the work makes the wait feel shorter and the answer more trusted.
+  const JOURNEY_SEARCH_STEPS={
+    car:['Finding the places','Checking the roads and traffic','Looking for roadworks and incidents on the way'],
+    train:['Finding the stations','Searching direct trains','Checking connections and fares'],
+    bus:['Finding the places','Searching buses near both ends','Checking changes between buses'],
+    transit:['Finding the places','Searching buses and trains','Checking changes and walks between them'],
+  };
+  let journeySearchTimers=[];
+  function stopJourneySearchAnimation(){journeySearchTimers.forEach(clearTimeout);journeySearchTimers=[];}
+  function journeySearchHtml(mode,from,to){
+    const vehicle=ICON_PATHS[mode==='train'?'train':mode==='car'?'car':'bus']||ICON_PATHS.bus;
+    const still=reduceLiveMotion?.matches;
+    const steps=(JOURNEY_SEARCH_STEPS[mode]||JOURNEY_SEARCH_STEPS.transit).map((text,index)=>`<li data-step="${index}"${index===0?' class="is-now"':''}><i aria-hidden="true"></i>${esc(text)}</li>`).join('');
+    return `<div class="journey-searching" role="status" aria-live="polite">
+      <div class="journey-searching-map" aria-hidden="true">
+        <svg viewBox="0 0 320 90" preserveAspectRatio="xMidYMid meet">
+          <path id="journey-search-path" class="journey-search-line" d="M 20 64 C 80 6, 140 92, 200 42 S 276 18, 300 30"/>
+          <circle class="journey-search-end" cx="20" cy="64" r="7"/><circle class="journey-search-end is-to" cx="300" cy="30" r="7"/>
+          <g class="journey-search-vehicle">${still?'':'<animateMotion dur="2.8s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"><mpath href="#journey-search-path"/></animateMotion>'}
+            <circle r="15"${still?' cx="160" cy="54"':''}/><g class="journey-search-icon" transform="translate(${still?'151 45':'-9 -9'}) scale(.75)">${vehicle}</g></g>
+        </svg>
+        <div class="journey-search-places"><b>${esc(from||'')}</b><b>${esc(to||'')}</b></div>
+      </div>
+      <ol class="journey-search-steps">${steps}</ol>
+      <p class="journey-search-long" hidden>Still searching: longer journeys with changes take a little longer.</p>
+    </div>`;
+  }
+  function journeySearchStep(box,index){
+    box.querySelectorAll('.journey-search-steps li').forEach(item=>{
+      const at=Number(item.dataset.step);
+      item.classList.toggle('is-done',at<index);
+      item.classList.toggle('is-now',at===index);
+    });
+  }
+
   async function submitJourney(event) {
     event.preventDefault();
     const originName=$('journey-origin')?.value.trim() || '';
@@ -7829,12 +7866,18 @@
     try { localStorage.setItem(JOURNEY_KEY,JSON.stringify({origin:originName,destination:destinationName,mode})); } catch {}
     submit.disabled=true;
     const submitLabel=submit.querySelector('span'); if(submitLabel)submitLabel.textContent='Finding…';
-    box.innerHTML=`<div class="journey-loading"><i></i><strong>${mode==='train'?'Finding trains…':'Finding routes…'}</strong></div>`;
+    stopJourneySearchAnimation();
+    box.innerHTML=journeySearchHtml(mode,originName,destinationName);
     try {
       const [origin,destination]=await Promise.all([
         resolveJourneyPlace(originName).catch(()=>null),
         resolveJourneyPlace(destinationName).catch(()=>null),
       ]);
+      // The places are found: the search itself is under way. The last step
+      // follows a few seconds in, and a note if it runs long.
+      journeySearchStep(box,1);
+      journeySearchTimers.push(setTimeout(()=>journeySearchStep(box,2),2500));
+      journeySearchTimers.push(setTimeout(()=>{const note=box.querySelector('.journey-search-long');if(note)note.hidden=false;},9000));
       if(mode!=='train'&&(!origin || !destination)) throw new Error('Both places must be found on the map. Try a town, postcode or street name.');
       const response=await fetch('/api/journeys/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin_name:originName,destination_name:destinationName,origin_lat:origin?.lat??null,origin_lon:origin?.lon??null,destination_lat:destination?.lat??null,destination_lon:destination?.lon??null,mode,arrive_by:false,wheelchair:false,depart_at:journeyDepartAt(),railcard:mode==='car'?null:($('journey-railcard')?.value||null)})});
       const payload=await response.json().catch(()=>({}));
@@ -7844,6 +7887,7 @@
     } catch(error) {
       box.innerHTML=`<div class="journey-unavailable"><strong>Could not plan this journey</strong><span>${esc(error?.message || 'Journey planning is unavailable right now.')}</span></div>`;
     } finally {
+      stopJourneySearchAnimation();
       submit.disabled=false; if(submitLabel)submitLabel.textContent=(JOURNEY_MODE_TEXT[mode]||JOURNEY_MODE_TEXT.car).submit;
     }
   }
