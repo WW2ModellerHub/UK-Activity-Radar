@@ -130,3 +130,23 @@ def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_pa
     journeys = planner.plan({"LEI": 0}, {"NUN": 0}, datetime(2026, 12, 1, 9, 0, tzinfo=london_tz()))["journeys"]
     today = [j for j in journeys if j["departs"].startswith("2026-12-01")]
     assert [(j["legs"][0]["headcode"], j["departs"][11:16]) for j in today] == [("1A01", "10:05")]
+
+
+def test_a_morning_search_builds_one_day_and_no_more_than_three_are_kept(tmp_path, monkeypatch):
+    # A search for Thursday morning built Thursday and Friday, beside the days
+    # already held, and the server ran out of memory.
+    from datetime import date, datetime, timedelta
+    import app.rail_planner as rp
+    from app.timeutils import london_tz
+    planner = RailPlanner(_Store(tmp_path, TRAINS))
+    built = []
+    real_build = planner._build
+    monkeypatch.setattr(planner, "_build", lambda on: built.append(on) or real_build(on))
+    thursday = date(2026, 12, 3)
+    planner.plan({"NUN": 0}, {"COV": 0}, datetime(2026, 12, 3, 8, 0, tzinfo=london_tz()))
+    assert built == [thursday]
+    planner.plan({"NUN": 0}, {"COV": 0}, datetime(2026, 12, 3, 19, 0, tzinfo=london_tz()))
+    assert built == [thursday, thursday + timedelta(days=1)]        # the evening may run past midnight
+    for extra in range(2, 6):
+        planner.day(thursday + timedelta(days=extra))
+    assert len(planner._days) <= rp.RailPlanner.MAX_DAYS

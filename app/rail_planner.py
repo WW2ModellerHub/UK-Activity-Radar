@@ -72,6 +72,9 @@ class Day:
     built_at: float
 
 
+NEXT_DAY_FROM_MINUTES = 17 * 60
+
+
 class RailPlanner:
     def __init__(self, schedules, state=None) -> None:
         self.schedules = schedules
@@ -79,6 +82,10 @@ class RailPlanner:
         self._lock = threading.Lock()
         self._days: dict[date, Day] = {}
         self._building: set[date] = set()
+        # One day built at a time: each takes hundreds of MB while it is
+        # built, and two at once (a search for Thursday needed Thursday and
+        # Friday) took the 2 GB server past its memory and restarted it.
+        self._build_slot = threading.Lock()
         self.stations: dict[str, dict] = {}
         self.codes: list[str] = []            # station index -> crs
         self.index: dict[str, int] = {}       # crs -> station index
@@ -203,6 +210,8 @@ class RailPlanner:
                 yield dict(zip(columns, values))
             conn.execute("DELETE FROM planner_ids")
 
+    MAX_DAYS = 3
+
     def day(self, service_date: date) -> Day | None:
         with self._lock:
             ready = self._days.get(service_date)
@@ -212,15 +221,29 @@ class RailPlanner:
                 return None
             self._building.add(service_date)
         try:
-            built = self._build(service_date)
+            with self._build_slot:
+                with self._lock:
+                    ready = self._days.get(service_date)
+                    if ready is None:
+                        # Make room first, so the new day is never built
+                        # beside a full set: the days furthest from today go.
+                        today = datetime.now(london_tz()).date()
+                        while len(self._days) >= self.MAX_DAYS:
+                            far = max(self._days, key=lambda d: (abs((d - today).days), d))
+                            self._days.pop(far, None)
+                if ready is None:
+                    ready = self._build(service_date)
+                    try:
+                        from .memory import trim
+                        trim()                     # the build's working memory back to the system
+                    except Exception:
+                        pass
         finally:
             with self._lock:
                 self._building.discard(service_date)
         with self._lock:
-            self._days[service_date] = built
-            for old in sorted(self._days)[:-3]:
-                self._days.pop(old, None)
-        return built
+            self._days[service_date] = ready
+        return ready
 
     def warm(self, delay_seconds: float = 0) -> None:
         """Build today's timetable in the background so the first journey is quick."""
@@ -316,7 +339,11 @@ class RailPlanner:
         service_date = when.date()
         self._load_stations()
         start = when.hour * 60 + when.minute
-        dates = ([service_date - timedelta(days=1)] if start < 240 else []) + [service_date, service_date + timedelta(days=1)]
+        # The day before only for small hours (trains still running from it),
+        # the day after only for evening searches that can run past midnight:
+        # a morning search for Thursday needs Thursday alone, not two days.
+        dates = ([service_date - timedelta(days=1)] if start < 240 else []) + [service_date] + \
+                ([service_date + timedelta(days=1)] if start >= NEXT_DAY_FROM_MINUTES else [])
         days = []
         for offset_days, on in [((d - service_date).days, d) for d in dates]:
             day = self.day(on)
