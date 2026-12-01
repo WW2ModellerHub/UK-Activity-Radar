@@ -1058,12 +1058,12 @@
   // asks for location once (reused for two minutes) and answers in the panel.
   let lastFix=null, pendingPlanesList=false;
   function currentFix() {
-    if(lastFix&&Date.now()-lastFix.at<120000)return Promise.resolve(lastFix);
+    if(lastFix&&Date.now()-lastFix.at<600000)return Promise.resolve(lastFix);      // ten minutes: you have not gone far
     if(!navigator.geolocation)return Promise.reject(new Error('Location isn’t available. Search for a place instead.'));
     return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(pos=>{
       lastFix={lat:pos.coords.latitude,lon:pos.coords.longitude,at:Date.now()};
       resolve(lastFix);
-    },()=>reject(new Error('Turn on location to see what is near you.')),{enableHighAccuracy:false,timeout:8000,maximumAge:120000}));
+    },()=>reject(new Error('Turn on location to see what is near you.')),{enableHighAccuracy:false,timeout:8000,maximumAge:600000}));
   }
   function withLocation(done) {
     currentFix().then(fix=>done(fix.lat,fix.lon)).catch(error=>showToast(error.message));
@@ -7452,7 +7452,27 @@
     $('journey-form')?.requestSubmit?.();
   }
 
-  async function resolveJourneyPlace(query) {
+  // Places are looked up as soon as a box is left, not when Find is pressed:
+  // each lookup takes a second or more, the train search itself a fifth of
+  // one. The answer (or the lookup under way) is kept for the visit.
+  const journeyPlaceLookups=new Map();
+  function resolveJourneyPlace(query) {
+    const key=String(query||'').trim().toLocaleLowerCase('en-GB');
+    if(key.length<2)return Promise.resolve(null);
+    if(/^my location$/i.test(key))return lookupJourneyPlace(query);        // position: currentFix keeps it
+    if(!journeyPlaceLookups.has(key)){
+      const lookup=lookupJourneyPlace(query);
+      journeyPlaceLookups.set(key,lookup);
+      lookup.then(found=>{if(!found)journeyPlaceLookups.delete(key);},()=>journeyPlaceLookups.delete(key));
+      if(journeyPlaceLookups.size>40)journeyPlaceLookups.delete(journeyPlaceLookups.keys().next().value);
+    }
+    return journeyPlaceLookups.get(key);
+  }
+  function prefetchJourneyPlace(value){ resolveJourneyPlace(value).catch(()=>{}); }
+  for(const id of ['journey-origin','journey-destination']){
+    for(const type of ['change','blur'])document.getElementById(id)?.addEventListener(type,event=>prefetchJourneyPlace(event.target.value));
+  }
+  async function lookupJourneyPlace(query) {
     const raw=String(query || '').trim();
     if(raw.length<2)return null;
     const known=journeyKnownPlaces.get(raw.toLocaleLowerCase('en-GB'));
@@ -7981,6 +8001,7 @@
     if(!requirePlus('journey_planner','Journey planning is included with Radar+.'))return;
     const dialog=$('journey-dialog'); if(!dialog)return;
     setJourneyMode(rememberedJourney()?.mode||$('journey-mode')?.value||'car');
+    for(const id of ['journey-origin','journey-destination'])prefetchJourneyPlace($(id)?.value);
     fillJourneyDays();
     if(typeof dialog.showModal==='function')dialog.showModal(); else dialog.setAttribute('open','');
     if(journeyMiniMap&&lastJourneyPayload)showJourneyPreview(journeySelected);   // sized again now it is on screen
