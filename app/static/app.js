@@ -2315,11 +2315,22 @@
   // Freight (and light engines/departmental 4, 6 and 7 headcodes) gets its
   // own wagon icon and colour, so it is told apart from passenger trains at
   // a glance.
+  function trainHeadcode(a){return String(a?.headcode||String(a?.name||'').match(/\b[0-9][A-Z][0-9]{2}\b/i)?.[0]||'').trim();}
   function isFreightTrain(a) {
     if(a?.type!=='train')return false;
     if(a.cool_subtype==='freight')return true;
-    const head=String(a.headcode||String(a.name||'').match(/\b[0-9][A-Z][0-9]{2}\b/i)?.[0]||'').trim();
-    return /^[467]/.test(head);
+    return /^[4678]/.test(trainHeadcode(a));
+  }
+  // Carrying passengers: headcodes 1 and 2, and 9 (Eurostar, Elizabeth line).
+  // Not 5 (empty coaches), 3 (leaf-clearing, test and other specials), 0
+  // (light engines) or 4, 6, 7, 8 (freight), whatever else they are called.
+  function isPassengerTrain(a) {
+    if(a?.type!=='train')return false;
+    const category=String(a.train_category||'').toUpperCase();
+    if(/^[EJP]/.test(category))return false;                 // empty stock, engineering
+    const head=trainHeadcode(a);
+    if(head)return /^[129]/.test(head);
+    return /^[OXB]/.test(category);                           // no headcode: the timetable's passenger categories
   }
 
   // How serious a roadwork, incident, flood or weather warning is, in one
@@ -3068,7 +3079,7 @@
   function matchesMapFilters(a) {
     if(!matchesAircraftFilter(a))return false;
     if(a?.type==='train'){
-      if(trainFilter==='passenger'&&isFreightTrain(a))return false;
+      if(trainFilter==='passenger'&&!isPassengerTrain(a))return false;
       if(trainFilter==='freight'&&!isFreightTrain(a))return false;
       if(trainFilter==='cancelled'&&!a.cancelled_at)return false;
     }

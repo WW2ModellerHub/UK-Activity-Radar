@@ -3477,6 +3477,11 @@ test('the Filter drawer also filters trains, buses, roads and operators', async 
       t({ id:'tr-late', name:'1B45', headcode:'1B45', operator:'CrossCountry', delay_minutes:12, lat:52.10 }),
       t({ id:'tr-cxl', name:'2C67', headcode:'2C67', operator:'CrossCountry', cancelled_at:now, lat:52.15 }),
       t({ id:'tr-frt', name:'6M87', headcode:'6M87', operator:'Freightliner', cool_subtype:'freight', lat:52.20 }),
+      // Not carrying passengers, and not freight: leaf-clearing, empty coaches, a light engine.
+      t({ id:'tr-rhtt', name:'3S12', headcode:'3S12', operator:'Network Rail', lat:52.22 }),
+      t({ id:'tr-ecs', name:'5Z11', headcode:'5Z11', operator:'Avanti West Coast', train_category:'EE', lat:52.24 }),
+      t({ id:'tr-loco', name:'0Z10', headcode:'0Z10', operator:'GB Railfreight', lat:52.26 }),
+      t({ id:'tr-eurostar', name:'9O12', headcode:'9O12', operator:'Eurostar', lat:52.28 }),
       b({ id:'bus-1', name:'Bus 7', operator:'Arriva Midlands', lat:52.03 }),
       b({ id:'coach-1', name:'National Express 420', operator:'National Express', lat:52.07 }),
       road({ id:'rd-closed', impact:{ active:true, rank:3, what:'closure' } }),
@@ -3484,7 +3489,7 @@ test('the Filter drawer also filters trains, buses, roads and operators', async 
     ] }) });
   });
   const count = () => page.locator('#map').getAttribute('data-activity-count');
-  await expect.poll(count).toBe('7');               // roads show what is happening now: not the works starting later
+  await expect.poll(count).toBe('11');              // roads show what is happening now: not the works starting later
   await page.locator('#aircraft-drawer-tab').click();
   const pick = async (label, expected) => {
     await page.locator('#aircraft-drawer button[data-map-filter]', { hasText:label }).click();
@@ -3495,16 +3500,16 @@ test('the Filter drawer also filters trains, buses, roads and operators', async 
   await pick('Cancelled', '4');
   await pick('Late (5 min or more)', '5');          // late and cancelled
   await expect(page.locator('[data-late-only]')).toHaveAttribute('aria-pressed', 'true');
-  await pick('Passenger', '6');                     // three passenger trains
-  await pick('Coaches only', '5');
-  await pick('Everything, including coming up', '6');
-  await pick('Closures', '5');
+  await pick('Passenger', '7');                     // 1, 2 and 9 headcodes: not 3, 5 or 0
+  await pick('Coaches only', '6');
+  await pick('Everything, including coming up', '7');
+  await pick('Closures', '6');
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('3 filters');
   await page.locator('#drawer-operator').selectOption('CrossCountry');
   await expect.poll(count).toBe('2');               // operator applies to everything
   await page.locator('#drawer-operator').selectOption('all');
   for (const label of ['All trains', 'All buses', 'Happening now']) await page.locator('#aircraft-drawer button[data-map-filter]', { hasText:label }).click();
-  await expect.poll(count).toBe('7');
+  await expect.poll(count).toBe('11');
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('Filter');
 });
 
