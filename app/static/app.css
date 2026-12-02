@@ -1993,3 +1993,15 @@ details.leave-plan.has-decision > summary span { color: #0b63ce; font-weight: 75
 .journey-when .journey-now { order: 9; flex: 0 0 auto; height: auto; padding: 2px 0; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 650; }
 .journey-when.is-now .journey-now { display: none; }
 .journey-when .journey-when-kind:focus-visible { outline: 2px solid #0b63ce; outline-offset: 2px; border-radius: 4px; }
+
+/* A journey running late: said plainly at the top of its card. */
+.journey-late-banner { margin: -2px 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 15px; font-weight: 750; }
+.journey-late-banner.is-late { background: #fff4e0; color: #8a4b00; }
+.journey-late-banner.is-bad { background: #fde8e8; color: #a11d1d; }
+.journey-booked { display: block; color: var(--muted); font-size: 13px; }
+.journey-booked s, .journey-booked-time { color: var(--muted); font-weight: 500; }
+.journey-expected { color: #b45309; }
+.journey-option.is-running-late { border-color: #f0b35a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .journey-late-banner.is-late { background: #3a2a10; color: #ffcf8a; } :root:not([data-theme="light"]) .journey-late-banner.is-bad { background: #3d1717; color: #ffb4b4; } }
+:root[data-theme="dark"] .journey-late-banner.is-late { background: #3a2a10; color: #ffcf8a; }
+:root[data-theme="dark"] .journey-late-banner.is-bad { background: #3d1717; color: #ffb4b4; }

@@ -7937,7 +7937,15 @@
       const leaves=new Date(option.departs), today=new Date();
       const dayOff=Math.round((new Date(leaves.getFullYear(),leaves.getMonth(),leaves.getDate())-new Date(today.getFullYear(),today.getMonth(),today.getDate()))/86400000);
       const dayLabel=dayOff===0?'':dayOff===1?'Tomorrow ':`${leaves.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})} `;
-      const head=`${dayLabel}${depart} → ${arrive}`;
+      // Running late: the times it will really run first, the booked ones struck through.
+      const late=Number(option.delay_minutes)||0;
+      const expDepart=option.expected_departs?providerClock(option.expected_departs):depart;
+      const expArrive=option.expected_arrives?providerClock(option.expected_arrives):arrive;
+      const head=`${dayLabel}${expDepart} → ${expArrive}`;
+      const booked=(option.expected_departs||option.expected_arrives)?`<span class="journey-booked">Booked <s>${esc(depart)} → ${esc(arrive)}</s></span>`:'';
+      const lateBanner=option.cancelled?'<p class="journey-late-banner is-bad">Cancelled</p>'
+        :late>=3?`<p class="journey-late-banner ${late>=15?'is-bad':'is-late'}">${late} min late · leaves about ${esc(expDepart)}</p>`:'';
+      const riskBanner=option.connection_at_risk?`<p class="journey-late-banner is-bad">The delay may miss the change${typeof option.connection_at_risk==='string'?` at ${esc(option.connection_at_risk)}`:''}</p>`:'';
       const summary=[durationText(null,option.duration_minutes),changes?`${changes} change${changes>1?'s':''}`:'Direct'].filter(Boolean).join(' · ');
       const walkIn=Number(option.walk_to_station_minutes)||0, walkOut=Number(option.walk_from_station_minutes)||0;
       const steps=[];
@@ -7948,10 +7956,14 @@
           steps.push(`<li class="journey-change"><span>Change at ${esc(leg.origin)}${Number.isFinite(wait)?` · ${wait} min`:''}</span></li>`);
         }
         const what=[leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
-        steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span>${legAlerts(leg)}</div><b>${railLegLive(leg)}</b></li>`);
+        const legLate=Number(leg.delay_minutes)||0;
+        const legLeaves=legLate>=3?`<span class="journey-expected">${esc(providerClock(new Date(Date.parse(leg.departs)+legLate*60000).toISOString()))}</span> <s class="journey-booked-time">${esc(providerClock(leg.departs))}</s>`:esc(providerClock(leg.departs));
+        steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${legLeaves} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${legLate>=3?`<span class="journey-expected">${esc(providerClock(new Date(Date.parse(leg.arrives)+legLate*60000).toISOString()))}</span> <s class="journey-booked-time">${esc(providerClock(leg.arrives))}</s>`:esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span>${legAlerts(leg)}</div><b>${railLegLive(leg)}</b></li>`);
       });
       if(walkOut>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk from ${esc(option.legs[option.legs.length-1].destination)}</strong><span>About ${walkOut} min</span></div><b></b></li>`);
-      return `<article class="journey-option rail-journey" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'NEXT':'LATER'}</small><strong>${esc(head)}</strong><span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${journeyAlertBadge(option)}</div></div>${journeyFares(option)}<ol class="journey-legs">${steps.join('')}</ol></article>`;
+      // Journeys come ranked by when they will really get you there.
+      const label=option.cancelled?'CANCELLED':index>0?'LATER':(option.first_to_leave===false?'GETS YOU THERE FIRST':'NEXT');
+      return `<article class="journey-option rail-journey${late>=3||option.cancelled?' is-running-late':''}" data-journey-option="${index}" tabindex="0">${lateBanner}${riskBanner}<div class="journey-option-head"><div><small>${label}</small><strong>${esc(head)}</strong>${booked}<span class="journey-summary">${esc(summary)}</span>${journeyAlsoAt(option)}${journeyAlertBadge(option)}</div></div>${journeyFares(option)}<ol class="journey-legs">${steps.join('')}</ol></article>`;
     }
     const depart=providerClock(option?.departs || option?.departure || option?.depart_at);
     const arrive=providerClock(option?.arrives || option?.arrival || option?.arrive_at);

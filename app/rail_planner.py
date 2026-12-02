@@ -75,6 +75,7 @@ class Day:
 
 
 NEXT_DAY_FROM_MINUTES = 17 * 60
+LATE_LOOKBACK_MINUTES = 60    # leaving now: late trains booked up to an hour ago may still be to come
 
 
 DAY_CACHE_FORMAT = "1"
@@ -470,10 +471,17 @@ class RailPlanner:
     def plan(self, origins: dict[str, float], targets: dict[str, float], when: datetime | None = None,
              options: int = 4) -> dict:
         """origins/targets: {crs: minutes walking}. Journeys from `when`, best first, into the next day if need be."""
-        when = (when or datetime.now(london_tz())).astimezone(london_tz())
+        now = datetime.now(london_tz())
+        leaving_now = when is None or abs((when - now).total_seconds()) < 300
+        when = (when or now).astimezone(london_tz())
         service_date = when.date()
         self._load_stations()
         start = when.hour * 60 + when.minute
+        # Leaving now: a train booked a while ago but running late has not
+        # left yet. Look back an hour and keep only trains still to come.
+        searched_from = start
+        if leaving_now and start >= LATE_LOOKBACK_MINUTES:
+            start -= LATE_LOOKBACK_MINUTES
         # The day before only for small hours (trains still running from it),
         # the day after only for evening searches that can run past midnight:
         # a morning search for Thursday needs Thursday alone, not two days.
@@ -488,7 +496,7 @@ class RailPlanner:
         start_points = {self.index[c]: w for c, w in origins.items() if c in self.index}
         end_points = {self.index[c]: w for c, w in targets.items() if c in self.index}
         journeys, seen = [], set()
-        for _ in range(options * 4):
+        for _ in range(options * 4 + (8 if searched_from != start else 0)):
             if len(journeys) >= options * 3:      # enough to choose from and fold repeats into
                 break
             found = self._scan(days, start_points, end_points, start)
@@ -501,12 +509,27 @@ class RailPlanner:
             key = tuple((days[d][0].trips[t].uid, days[d][0].service_date, b, a) for (d, t), b, a in legs)
             if key not in seen:
                 seen.add(key)
-                journeys.append(self._describe(days, legs, origins, targets))
+                journey = self._describe(days, legs, origins, targets)
+                if first >= searched_from or self._still_to_leave(journey, now):
+                    journeys.append(journey)
             start = first + 1
         from .journey_options import tidy
         journeys = tidy(journeys, options)
         return {"status": "ok" if journeys else "no_route", "journeys": journeys,
                 "message": None if journeys else "No train journey found in the 14 hours after that time."}
+
+    @staticmethod
+    def _still_to_leave(journey: dict, now: datetime) -> bool:
+        """A journey booked before now whose first train, running late, has not left yet."""
+        first = next((leg for leg in journey.get("legs") or [] if leg.get("mode", "train") == "train"), None)
+        late = int((first or {}).get("delay_minutes") or 0)
+        if not first or late <= 0 or first.get("cancelled"):
+            return False
+        try:
+            leaves = datetime.fromisoformat(first["departs"]) + timedelta(minutes=late)
+        except (KeyError, ValueError):
+            return False
+        return leaves >= now
 
     @staticmethod
     def _clock_text(day: Day, minutes: float) -> str:
