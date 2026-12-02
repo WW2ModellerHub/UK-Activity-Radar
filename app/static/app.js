@@ -5419,6 +5419,14 @@
       const coachData=known?coaches.map(coach=>`<li><strong>${coach.letter?`Coach ${esc(coach.letter)}`:'Coach'}</strong><div>${coach.first?'<b class="coach-first">First class</b>':'<span>Standard</span>'}${coach.toilet==='accessible'?`<span class="coach-facility">${WHEELCHAIR_ICON} Accessible toilet</span>`:coach.toilet==='standard'?'<span class="coach-facility">WC Toilet</span>':''}${coach.bicycle?'<span class="coach-facility">Cycle spaces</span>':''}${coach.wheelchair_space?'<span class="coach-facility">Wheelchair space</span>':''}</div></li>`).join(''):'';
       return `<section class="train-formation train-profile-image profile-class-${esc(formation.class)}" aria-label="${esc(`${title}, ${length}`)}"><header><strong>${esc(title)}</strong>${length?`<span>${esc(length)}</span>`:''}</header><div class="train-profile-stage"><img src="${wholeProfile}" alt="" loading="eager" fetchpriority="high" decoding="async"></div>${facilitiesHtml}${coachData?`<div class="formation-data"><strong>${count} ${published?'published':'allocated'} coaches</strong><ul>${coachData}</ul></div>`:''}${unitsHtml}</section>`;
     }
+    // No rendered picture of this train: no drawing either (the drawn SVG
+    // trains looked poor). Published coaches still listed as text.
+    if(!known&&!(facilitiesHtml||unitsHtml))return '';
+    if(true){
+      const coachData=known?coaches.map(coach=>`<li><strong>${coach.letter?`Coach ${esc(coach.letter)}`:'Coach'}</strong><div>${coach.first?'<b class="coach-first">First class</b>':'<span>Standard</span>'}${coach.toilet==='accessible'?`<span class="coach-facility">${WHEELCHAIR_ICON} Accessible toilet</span>`:coach.toilet==='standard'?'<span class="coach-facility">WC Toilet</span>':''}${coach.bicycle?'<span class="coach-facility">Cycle spaces</span>':''}${coach.wheelchair_space?'<span class="coach-facility">Wheelchair space</span>':''}</div></li>`).join(''):'';
+      const named=formation.generic?'':`<header><strong>${esc(title)}</strong>${length?`<span>${esc(length)}</span>`:''}</header>`;
+      return `<section class="train-formation is-text-only" aria-label="${esc(title)}">${named}${facilitiesHtml}${coachData?`<div class="formation-data"><strong>${count} ${published?'published':'allocated'} coaches</strong><ul>${coachData}</ul></div>`:''}${unitsHtml}</section>`;
+    }
     if(formation.hauled&&!known)coaches.push({loco:true});
     const cells=coaches.map((coach,i)=>{
       if(coach.loco)return `<div class="coach"><small></small>${locoSvg(theme,formation.traction==='electric')}<div class="coach-marks"></div></div>`;
