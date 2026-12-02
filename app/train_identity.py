@@ -183,11 +183,23 @@ def power_type_name(code: str | None) -> str | None:
 
 
 def infer_train_family(*, operator_code: str | None, power_type: str | None,
-                       origin: str | None = None, destination: str | None = None) -> dict[str, Any] | None:
+                       origin: str | None = None, destination: str | None = None,
+                       timing_load: str | None = None) -> dict[str, Any] | None:
     """Return a transparent family-level inference, never an exact allocation."""
     operator = str(operator_code or "").strip().upper()
     power = str(power_type or "").strip().upper()
     route = f"{origin or ''} {destination or ''}".upper()
+    load = str(timing_load or "").strip().upper()
+    if operator == "XC" and power in {"DMU", "DEM"} and (load.startswith("E") or load.startswith("V") or load[:3] in {"220", "221"}):
+        # The timing load settles it: "E" is CrossCountry's Class 170s (Birmingham
+        # to Leicester and Stansted, Cardiff to Nottingham), "V" its Voyagers.
+        # The route alone called a Hinckley 170 a Voyager.
+        turbostar = load.startswith("E")
+        return {
+            "label": "Class 170 Turbostar" if turbostar else "Class 220/221 Voyager family",
+            "confidence": "likely",
+            "explanation": "Inferred from the CrossCountry operator and the timetable's timing load; the exact unit is not in the timetable feed.",
+        }
     if operator == "XC" and power in {"DMU", "DEM"}:
         long_distance = any(name in route for name in (
             "EDINBURGH", "DARLINGTON", "NEWCASTLE", "YORK", "BIRMINGHAM",

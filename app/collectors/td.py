@@ -70,6 +70,10 @@ def load_berth_steps(path: Path | None = None) -> list[dict]:
         return []
 
 
+_LEG_FIELDS = ("next_lat", "next_lon", "next_location", "next_tiploc", "estimate_path", "estimate_started_at",
+               "estimate_due_at", "estimate_accel_s", "estimate_brake_s", "reported_lat", "reported_lon", "position_label")
+
+
 class TDCollector(StompFeed):
     # Train Describer steps are positional: when processing falls behind, the
     # newest steps matter and a stale backlog may be discarded.
@@ -92,6 +96,8 @@ class TDCollector(StompFeed):
         self._pending_lock = RLock()
         self._last_path_refresh = float("-inf")
         self._rollover_retry_at: dict[str, tuple[datetime, float]] = {}
+        # Onward legs held back until an early arrival step's real arrival time.
+        self._pending_arrivals: dict[str, tuple[datetime, dict]] = {}
         # Per train: the last placed report and the unplaced steps since (for learning).
         self._trail: dict[str, dict] = {}
         # Per train: (leg, share along it, time) of its last learned-berth step, for its own pace.
@@ -281,6 +287,7 @@ class TDCollector(StompFeed):
             elif elapsed < 0:
                 return True
         if existing:
+            self._pending_arrivals.pop(existing.id, None)      # a newer report takes over
             existing.restored_snapshot = False
             preserve_leg = bool(
                 not fallback
@@ -367,6 +374,25 @@ class TDCollector(StompFeed):
                 for field, value in kept_leg.items():
                     setattr(existing, field, value)
                 existing.position_method = "estimated"
+            if arrive_at and leg_applied and arrive_at > event_time and not preserve_leg:
+                # The step fires as the train passes the signal before the
+                # platform (Hinckley platform 1: 84 s early). Drawing it at the
+                # platform then, with its stop and onward leg starting, put it
+                # there a minute and a half before it arrived. It keeps
+                # approaching until then; the onward leg waits.
+                approach = kept_leg if (kept_leg and kept_leg.get("estimate_path") and _km(
+                    {"lat": kept_leg["estimate_path"][-1][0], "lon": kept_leg["estimate_path"][-1][1]}, station) <= 0.8) else None
+                close = before[0] is not None and before[1] is not None and _km({"lat": before[0], "lon": before[1]}, station) <= 10.0
+                if approach or close:
+                    onward = {field: getattr(existing, field) for field in _LEG_FIELDS}
+                    for field in _LEG_FIELDS:
+                        if field not in ("reported_lat", "reported_lon", "position_label"):
+                            setattr(existing, field, None if field not in ("estimate_accel_s", "estimate_brake_s") else 0.0)
+                    if approach:
+                        for field, value in approach.items():
+                            setattr(existing, field, value)
+                    self._pending_arrivals[existing.id] = (arrive_at, onward)
+                    leg_applied = False
             if arrive_at and not leg_applied and not preserve_leg:
                 self._arrive_by(existing, station, event_time, arrive_at, before)
             if self._reached_destination(schedule, station):
@@ -697,6 +723,20 @@ class TDCollector(StompFeed):
         """
         now = observed_at or datetime.now(timezone.utc)
         tick = time.monotonic()
+        # Trains whose early arrival step has now come true: at the platform, onward leg from here.
+        for vehicle_id, (arrive_at, onward) in list(self._pending_arrivals.items()):
+            if arrive_at > now:
+                continue
+            self._pending_arrivals.pop(vehicle_id, None)
+            vehicle = self.state.get(vehicle_id)
+            if vehicle is None:
+                continue
+            for field, value in onward.items():
+                setattr(vehicle, field, value)
+            if onward.get("reported_lat") is not None:
+                vehicle.lat, vehicle.lon = onward["reported_lat"], onward["reported_lon"]
+            vehicle.position_method = "network_report"
+            self.state.upsert(vehicle)
         # Geometry can improve after a deploy or reference sync, so current
         # legs are re-checked - but occasionally, not for every train every
         # second, which kept one CPU busy and starved the live feed.
