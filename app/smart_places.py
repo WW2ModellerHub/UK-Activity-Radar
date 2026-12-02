@@ -1220,6 +1220,7 @@ class SmartPlacesService:
                     likely = infer_train_family(
                         operator_code=row['atoc_code'], power_type=row['power_type'],
                         origin=run['origin'], destination=run['destination'],
+                        timing_load=row['timing_load'] if 'timing_load' in row.keys() else None,
                     )
                     if likely:
                         run["likely_train"] = likely

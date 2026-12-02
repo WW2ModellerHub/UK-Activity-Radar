@@ -270,3 +270,70 @@ def test_elapsed_train_leg_advances_without_another_td_message_or_click(tmp_path
     assert moved.estimate_started_at == now + timedelta(minutes=6)
     assert moved.last_updated == first.last_updated
     assert "after the last confirmed" in moved.position_label
+
+
+def test_an_early_arrival_step_keeps_the_train_approaching_until_it_really_arrives(tmp_path):
+    # Hinckley, 07:35: the map had 1K03 standing at platform 1 while it was
+    # still coming in; it arrived about 90 s later. The arrival step fires as
+    # the train passes the signal before the platform (84 s early, per SMART).
+    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    station_file = tmp_path / "stations.json"
+    station_file.write_text(json.dumps({
+        "59318": {"name": "Hinckley", "lat": 52.535, "lon": -1.371, "tiploc": "HINCKLY"},
+    }), encoding="utf-8")
+    smart_file = tmp_path / "smart.json"
+    smart_file.write_text(json.dumps([{
+        "TD": "WG", "FROMBERTH": "2982", "TOBERTH": "2976", "STANOX": "59318",
+        "EVENT": "A", "BERTHOFFSET": "84",
+    }]), encoding="utf-8")
+    store = ScheduleStore(tmp_path / "schedule.sqlite")
+    with store._connect() as conn:
+        conn.executemany(
+            "INSERT INTO tiplocs(tiploc,stanox,description,lat,lon) VALUES(?,?,?,?,?)",
+            [("NUNEATN", "59400", "Nuneaton", 52.526, -1.464), ("HINCKLY", "59318", "Hinckley", 52.535, -1.371),
+             ("NARBORO", "59301", "Narborough", 52.571, -1.203)],
+        )
+        conn.execute(
+            """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,
+                   signalling_id,origin_name,destination_name,locations_json)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            ("G66618", (now - timedelta(days=1)).date().isoformat(), (now + timedelta(days=1)).date().isoformat(),
+             "1111111", "P", "XC", "1K03", "Birmingham", "Leicester", json.dumps([
+                 {"tiploc_code": "NUNEATN", "scheduled_departure": (now - timedelta(minutes=7)).strftime("%H%M")},
+                 {"tiploc_code": "HINCKLY", "scheduled_arrival": now.strftime("%H%M"),
+                  "scheduled_departure": (now + timedelta(minutes=1)).strftime("%H%M")},
+                 {"tiploc_code": "NARBORO", "scheduled_arrival": (now + timedelta(minutes=10)).strftime("%H%M")},
+             ])),
+        )
+    state = LiveState()
+    collector = TDCollector(SimpleNamespace(td_topic="/topic/TD"), state, station_file, smart_file, store)
+    # On its way in from Nuneaton, on a leg that ends at Hinckley.
+    approach = [[52.526, -1.464], [52.530, -1.420], [52.535, -1.371]]
+    from app.models import Vehicle
+    state.upsert(Vehicle(id="td:WG:1K03", type="train", name="1K03", headcode="1K03", lat=52.530, lon=-1.420,
+                         train_uid="G66618", source="Network Rail TD", last_updated=now - timedelta(minutes=2),
+                         position_method="estimated", estimate_path=approach, next_tiploc="HINCKLY", next_location="Hinckley",
+                         estimate_started_at=now - timedelta(minutes=6), estimate_due_at=now + timedelta(seconds=30)))
+    collector.handle_message(json.dumps({"CA_MSG": {
+        "area_id": "WG", "from": "2982", "to": "2976", "descr": "1K03", "time": int(now.timestamp() * 1000)}}))
+    train = state.get("td:WG:1K03")
+    arrives = now + timedelta(seconds=84)
+    assert train.rail_event_type == "Arrival"
+    assert train.next_tiploc == "HINCKLY" and train.estimate_due_at == arrives      # still coming in
+    assert train.estimate_path == approach and "Approaching Hinckley" in train.position_label
+    collector.advance_live_estimates(now + timedelta(seconds=60))
+    assert state.get("td:WG:1K03").next_tiploc == "HINCKLY"                         # not yet
+    collector.advance_live_estimates(arrives + timedelta(seconds=1))
+    train = state.get("td:WG:1K03")
+    assert train.next_tiploc == "NARBORO"                                           # arrived: stop, then onward
+    assert (train.lat, train.lon) == (52.535, -1.371)
+
+
+def test_crosscountry_timing_load_names_the_170_rather_than_guessing_voyager_from_the_route():
+    from app.train_identity import infer_train_family
+    turbostar = infer_train_family(operator_code="XC", power_type="DMU", origin="Birmingham New Street",
+                                   destination="Leicester", timing_load="E")
+    assert turbostar["label"] == "Class 170 Turbostar"
+    voyager = infer_train_family(operator_code="XC", power_type="DMU", origin="Birmingham New Street",
+                                 destination="Edinburgh", timing_load="V")
+    assert voyager["label"] == "Class 220/221 Voyager family"
