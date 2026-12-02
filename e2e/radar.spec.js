@@ -3805,3 +3805,28 @@ test('a bus journey says where it runs and always ends at its final stop and tow
   await expect(page.locator('.bus-stops li').last()).toContainText('11:40');
   await page.locator('#detail-intelligence').screenshot({ path: test.info().outputPath('bus-route.png') });
 });
+
+test('a late train says so at the top of its card, with the times it will really run', async ({ page }) => {
+  const leg = { headcode:'1C40', operator:'East Midlands Railway', origin:'Leicester', destination:'Market Harborough', from_crs:'LEI', to_crs:'MHR',
+    departs:'2026-12-02T08:13:00+00:00', arrives:'2026-12-02T08:26:00+00:00', platform:'3', towards:'St Pancras International', stops:1, running:true, delay_minutes:37 };
+  await page.route('**/api/journeys/plan', route => route.fulfill({ json:{ status:'ok', provider:'Network Rail timetable', journeys:[
+    { type:'Direct', changes:0, departs:'2026-12-02T08:41:00+00:00', arrives:'2026-12-02T09:07:00+00:00', duration_minutes:26, first_to_leave:false,
+      legs:[{ ...leg, headcode:'1C42', departs:'2026-12-02T08:41:00+00:00', arrives:'2026-12-02T08:54:00+00:00', delay_minutes:0 }] },
+    { type:'Direct', changes:0, departs:'2026-12-02T08:12:00+00:00', arrives:'2026-12-02T08:38:00+00:00', duration_minutes:26, delay_minutes:37,
+      expected_departs:'2026-12-02T08:49:00+00:00', expected_arrives:'2026-12-02T09:15:00+00:00', legs:[leg] },
+  ] } }));
+  await page.locator('#journey-planner').click();
+  await page.locator('[data-journey-mode="transit"]').click();
+  await page.locator('[data-journey-use="bus"]').click();
+  await page.locator('#journey-origin').fill('Leicester');
+  await page.locator('#journey-destination').fill('Market Harborough');
+  await page.locator('#journey-submit').click();
+  const cards = page.locator('.rail-journey');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first().locator('small').first()).toHaveText('GETS YOU THERE FIRST');
+  const late = cards.nth(1);
+  await expect(late.locator('.journey-late-banner')).toHaveText('37 min late · leaves about 08:49');
+  await expect(late.locator('.journey-option-head strong')).toHaveText('08:49 → 09:15');
+  await expect(late.locator('.journey-booked')).toContainText('08:12 → 08:38');
+  await expect(late.locator('.journey-expected')).toHaveText(['08:50', '09:03']);
+});
