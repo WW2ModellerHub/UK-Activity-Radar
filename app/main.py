@@ -1451,6 +1451,11 @@ app = FastAPI(
     title="UK Activity Radar",
     version=APP_VERSION,
     lifespan=lifespan,
+    # The app has its own bounded request/in-flight diagnostics.  Keep
+    # FastAPI's optional native OpenTelemetry layer off: its logger adapter
+    # is not compatible with every resolver-selected opentelemetry-api
+    # version and can otherwise make every request fail at middleware entry.
+    telemetry={"auto_configure": False, "tracing": False, "metrics": False, "logs": False},
     docs_url=None if settings.public_deployment else "/docs",
     redoc_url=None if settings.public_deployment else "/redoc",
     openapi_url=None if settings.public_deployment else "/openapi.json",
