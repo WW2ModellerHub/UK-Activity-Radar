@@ -98,7 +98,8 @@ def tidy(journeys: list[dict], options: int) -> list[dict]:
         if journey.get("also_at"):
             journey["also_at"] = journey["also_at"][:3]
     out = out[:options]
-    # The one that gets you there first, as things are running now; cancelled last.
+    # The best current arrival remains first, with later departures available
+    # in the scrollable list in the app.
     out.sort(key=lambda j: (bool(j.get("cancelled")), _expected(j, "arrives"), _expected(j, "departs")))
     if out:
         # "Next" only when the best one is also the first to leave.

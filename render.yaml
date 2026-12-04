@@ -126,7 +126,7 @@ services:
       - key: GRITTER_ENABLED
         value: "false"
       - key: STREET_MANAGER_ENABLED
-        value: "false"
+        value: "true"
       - key: STREET_MANAGER_AUTO_CONFIRM
         value: "true"
       - key: NATIONAL_HIGHWAYS_VMS_ENABLED

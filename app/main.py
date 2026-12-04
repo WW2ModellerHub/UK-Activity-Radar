@@ -2401,6 +2401,14 @@ def aircraft_landing_page_route(request: Request):
         headers={"Cache-Control": "public, max-age=3600"},
     )
 
+@app.get("/live-trains/birmingham-new-street", include_in_schema=False)
+@app.get("/planes-over/birmingham", include_in_schema=False)
+@app.get("/live-buses/leicester", include_in_schema=False)
+@app.get("/uk-train-cancellations", include_in_schema=False)
+def marketing_landing_page_route(request: Request):
+    from .marketing_pages import marketing_page
+    return Response(marketing_page(_site_origin(request), request.url.path), media_type="text/html", headers={"Cache-Control": "public, max-age=3600"})
+
 
 def _popular_route_paths(stations: list[dict]) -> list[str]:
     """Each station's busiest direct train routes ("Coventry to Birmingham New Street trains")."""
@@ -2579,6 +2587,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     from .named_lines import LINES, line_path
     from .town_pages import TOWNS, town_path
     from .bus_route_pages import operator_path as bus_operator_path, route_path as bus_route_path
+    from .marketing_pages import marketing_paths
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
@@ -2588,6 +2597,7 @@ def _sitemap_paths(kind: str) -> list[str]:
                 "/towns", *(town_path(t[0]) for t in TOWNS),
                 "/discover-archive", *(f"/discover/{d}" for d, n in (history_store.sighting_days(limit=400) if history_store else []) if n >= 3),
                 *aircraft_landing_paths(),
+                *marketing_paths(),
                 *(f"/guides/{slug}" for slug in guide_slugs()),
                 *(station_letter_path(letter) for letter in letters),
                 *(operator_path(op) for op in sorted(set(PASSENGER_OPERATORS.values())))]
@@ -3663,7 +3673,7 @@ def _plan_arriving_by(plan: JourneyPlanIn, arrive_at: datetime, search) -> dict:
             start = max(at(j["departs"]) for j in found) + timedelta(minutes=1)
         if kept:
             break
-    journeys = sorted(kept.values(), key=lambda j: at(j["departs"]), reverse=True)[:4]
+    journeys = sorted(kept.values(), key=lambda j: at(j["departs"]), reverse=True)[:6]
     clock = arrive_at.astimezone(london_tz()).strftime("%H:%M")
     return {**last, "journeys": journeys, "arrive_by": arrive_at.isoformat(),
             "status": "ok" if journeys else "no_route",
@@ -3717,6 +3727,34 @@ def _bus_index_status() -> dict:
 
 
 _planner_timings: deque = deque(maxlen=12)       # the last searches: where the time went (shown in /api/health)
+
+# A phone can submit the same search twice while a slow response is arriving,
+# and the journey page asks for closely related variants. Re-running the bus
+# timetable SQL and connection scan is wasteful, especially on the single
+# Render worker. Keep only a short-lived, bounded copy of the core answer;
+# live notices and fares are still added per request below.
+_TRANSIT_PLAN_CACHE: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
+_TRANSIT_PLAN_CACHE_LOCK = threading.Lock()
+TRANSIT_PLAN_CACHE_SECONDS = 20.0
+TRANSIT_PLAN_CACHE_MAX = 96
+_TRANSIT_PLANNER = None
+_TRANSIT_PLANNER_BUS_SOURCE = None
+_TRANSIT_PLANNER_LOCK = threading.Lock()
+
+
+def _transit_plan_cache_key(plan: JourneyPlanIn, modes: frozenset[str]) -> tuple:
+    def coord(value):
+        # Places resolve to slightly different GPS points on repeat searches.
+        # Three decimals is roughly 100 m: close enough to reuse the same
+        # timetable scan without making genuinely different journeys collide.
+        return None if value is None else round(float(value), 3)
+    when = str(plan.depart_at or "")
+    if not when:
+        # Searches for "now" share a minute-sized bucket, which is short
+        # enough not to make a newly departed service look current.
+        when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    return (coord(plan.origin_lat), coord(plan.origin_lon), coord(plan.destination_lat),
+            coord(plan.destination_lon), when, bool(plan.arrive_by), tuple(sorted(modes)))
 
 
 def _journey_now(result: dict, railcard: str | None = None) -> dict:
@@ -3858,12 +3896,30 @@ def _add_train_fares(journeys: list[dict], railcard: str | None = None) -> None:
 
 def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
     """Buses, or buses, trains and walking together (our own planner)."""
+    import copy
+    cache_key = _transit_plan_cache_key(plan, modes)
+    now = time.monotonic()
+    with _TRANSIT_PLAN_CACHE_LOCK:
+        cached = _TRANSIT_PLAN_CACHE.get(cache_key)
+        if cached and now - cached[0] <= TRANSIT_PLAN_CACHE_SECONDS:
+            _TRANSIT_PLAN_CACHE.move_to_end(cache_key)
+            result = copy.deepcopy(cached[1])
+            result.setdefault("took_ms", {})["cache_hit"] = True
+            return result
+        if cached:
+            _TRANSIT_PLAN_CACHE.pop(cache_key, None)
     _bus_interest.note()
     from .transit_planner import TransitPlanner
     coordinates = (plan.origin_lat, plan.origin_lon, plan.destination_lat, plan.destination_lon)
     if any(value is None for value in coordinates):
         return {"status": "no_route", "journeys": [], "message": "Both places must be found on the map. Try a town, postcode or street."}
-    planner = TransitPlanner(rail_planner, getattr(smart_places, "bus_timetables", None) if smart_places is not None else None)
+    global _TRANSIT_PLANNER, _TRANSIT_PLANNER_BUS_SOURCE
+    bus_source = getattr(smart_places, "bus_timetables", None) if smart_places is not None else None
+    with _TRANSIT_PLANNER_LOCK:
+        if _TRANSIT_PLANNER is None or _TRANSIT_PLANNER_BUS_SOURCE is not bus_source:
+            _TRANSIT_PLANNER = TransitPlanner(rail_planner, bus_source)
+            _TRANSIT_PLANNER_BUS_SOURCE = bus_source
+        planner = _TRANSIT_PLANNER
     planner.blocked_stops = _blocked_bus_stops
     # A person planning waits for the page being built ahead to finish (one
     # planner at a time keeps memory down), and goes ahead regardless after
@@ -3871,12 +3927,18 @@ def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
     slot = _planner_build_slots.acquire(timeout=PLANNER_WAIT_SECONDS)
     try:
         result = planner.plan((float(plan.origin_lat), float(plan.origin_lon)),
-                              (float(plan.destination_lat), float(plan.destination_lon)), _journey_time(plan), modes)
+                              (float(plan.destination_lat), float(plan.destination_lon)), _journey_time(plan), modes, options=6)
     finally:
         if slot:
             _planner_build_slots.release()
         _memory.trim()
     result["provider"] = "BODS bus timetables" + (" and Network Rail timetable" if "train" in modes else "")
+    if result.get("status") in {"ok", "no_route"}:
+        with _TRANSIT_PLAN_CACHE_LOCK:
+            _TRANSIT_PLAN_CACHE[cache_key] = (time.monotonic(), copy.deepcopy(result))
+            _TRANSIT_PLAN_CACHE.move_to_end(cache_key)
+            while len(_TRANSIT_PLAN_CACHE) > TRANSIT_PLAN_CACHE_MAX:
+                _TRANSIT_PLAN_CACHE.popitem(last=False)
     return result
 
 
@@ -3890,7 +3952,7 @@ def _plan_train_journey(plan: JourneyPlanIn) -> dict:
                 "message": "No railway station near " + ("the start" if not origins else "the destination") + "."}
     if set(origins) & set(targets):
         return {"status": "no_route", "journeys": [], "message": "Both places are nearest the same station."}
-    result = rail_planner.plan(origins, targets, _journey_time(plan))
+    result = rail_planner.plan(origins, targets, _journey_time(plan), options=6)
     result["provider"] = "Network Rail timetable"
     return result
 
@@ -4784,12 +4846,19 @@ def bus_disruptions(
         event for event in state.all_events(bbox=(west, south, east, north))
         if bool((event.details or {}).get("bus_disruption"))
     ]
+    feed = next((source for source in state.sources() if source.name == "bods_sx"), None)
     return {
         "disruptions": [
             event.model_dump(mode="json", exclude_none=True)
             for event in rows[: max(1, min(int(limit), 100))]
         ],
         "count": len(rows),
+        "feed": {
+            "enabled": bool(feed and feed.enabled),
+            "connected": bool(feed and feed.connected),
+            "mode": feed.mode if feed else "off",
+            "message": feed.message if feed else "Bus disruption feed is not configured",
+        },
     }
 
 

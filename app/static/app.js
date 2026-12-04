@@ -333,7 +333,7 @@
   let journeyRouteLayer = null;
   let journeyRouteOutline = null;
   let journeyIssueMarkers = [];
-  let lastJourneyPayload = null;
+  let lastJourneyPayload = null, journeySort = 'best', journeyBasePayload = null, journeyBaseRows = null;
   const movementHistory = new UKActivityMovementHistory({maxPoints:120,maxAgeMs:30*60*1000});
   let selectedTrailLayer = null;
   let selectedTrainRoute = null;
@@ -1479,7 +1479,7 @@
   // each layer that is on.
   const FILTER_NAMES={military:'Military',helicopters:'Helicopters','big-rare':'Big and rare',low:'Below 10,000 ft',
     passenger:'Passenger trains',freight:'Freight',late:'Late trains',cancelled:'Cancelled',coaches:'Coaches',
-    all:'All roads, coming up too',closures:'Closures',crashes:'Crashes and breakdowns',works:'Roadworks',soon:'Coming up',new:'New',motorways:'Motorways and A-roads',bus:'Bus disruption'};
+    all:'All dates',closures:'Closures',crashes:'Crashes and breakdowns',works:'Roadworks',soon:'Next 12 hours',new:'Added recently',motorways:'Motorways and A-roads',bus:'Bus disruption'};
   function setAircraftDrawer(open) {
     // On a phone the panel would cover the open drawer, so lower it first.
     if(open)collapseWorkspaceOnPhone();
@@ -2914,7 +2914,8 @@
       else if(board.mode==='timetable_sync') mode='Loading timetable…';
       else mode='No due services found';
       const targetBlock=targeted?`<div class="board-secondary"><p class="board-heading">Also approaching</p>${targeted}</div>`:'';
-      html=`<p class="board-heading">${esc(mode)}</p>${rows||'<p class="board-empty">No buses due.</p>'}${targetBlock}`;
+      const note=board.note?`<p class="board-note">${esc(board.note)}</p>`:'';
+      html=`<p class="board-heading">${esc(mode)}</p>${note}${rows||'<p class="board-empty">No buses due.</p>'}${targetBlock}`;
     }
     box.classList.remove('hidden');
     const nextHtml=html||'<p class="board-empty">Nothing due right now.</p>';
@@ -4494,7 +4495,15 @@
     if(stops.length<2)return;
     const nextIndex=Math.max(0,stops.findIndex(stop=>stop.state==='next'));
     const fallback=stops.map(stop=>[Number(stop.lat),Number(stop.lon)]);
-    const shape=(Array.isArray(detail?.shape)?detail.shape:[]).map(point=>[Number(point?.[0]),Number(point?.[1])]).filter(point=>Number.isFinite(point[0])&&Number.isFinite(point[1]));
+    let shape=(Array.isArray(detail?.shape)?detail.shape:[]).map(point=>[Number(point?.[0]),Number(point?.[1])]).filter(point=>Number.isFinite(point[0])&&Number.isFinite(point[1]));
+    // Some GTFS publishers store a shape from the opposite terminus. Align
+    // it with the stop sequence before colouring the passed/ahead sections.
+    if(shape.length>=2&&stops.length>=2){
+      const d=(a,b)=>distanceKm(a[0],a[1],b[0],b[1]);
+      const first=[Number(stops[0].lat),Number(stops[0].lon)],last=[Number(stops[stops.length-1].lat),Number(stops[stops.length-1].lon)];
+      const forward=d(shape[0],first)+d(shape[shape.length-1],last),reverse=d(shape[0],last)+d(shape[shape.length-1],first);
+      if(reverse+0.05<forward)shape=shape.reverse();
+    }
     const path=shape.length>=2?shape:fallback;
     const vehicle=activityById(id);
     let splitIndex=Math.max(1,Math.round((nextIndex/Math.max(1,stops.length-1))*(path.length-1)));
@@ -4514,8 +4523,8 @@
     $('map')?.setAttribute('data-bus-route-geometry',shape.length>=2?'gtfs-shape':'stop-fallback');
   }
 
-  // Closing a bus's panel leaves its route on the map (to look at it full
-  // screen); it goes when something else is opened or the map is tapped.
+  // A route is scoped to the selected detail panel. Closing that panel clears
+  // the route as well, so the map cannot retain stale bus geometry.
   let keptBusRoute=false;
   function dropKeptBusRoute(){ if(!keptBusRoute)return; keptBusRoute=false; $('map')?.removeAttribute('data-bus-route-kept'); clearBusRoute(); }
   // Stops first, then Save/Share/Follow, then the train picture: the picture is
@@ -5864,12 +5873,18 @@
       } else if (a.type === 'bus') {
         // Same compact chips as trains; the route and lateness are in the
         // journey card below, and fleet identifiers stay under More details.
-        const age = relativeAge(Math.max(0,(Date.now()-new Date(a.last_updated||0).getTime())/1000));
+        const ageSeconds = Math.max(0,(Date.now()-new Date(a.last_updated||0).getTime())/1000);
+        const age = relativeAge(ageSeconds);
+        // BODS is an AVL feed, so a valid position can still be a few polling
+        // cycles old. Say so plainly instead of making a stale marker look
+        // like a route-matching failure.
+        const freshness = ageSeconds >= 120 ? `May lag (${age} old)` : null;
         $('detail-fields').innerHTML = [
-          field('Speed', speed), field('Updated', age), field('Vehicle', a.vehicle_ref), field('Journey ref', a.journey_ref), field('Operator', a.operator),
+          field('Speed', speed), field('Updated', age), field('Position', freshness), field('Vehicle', a.vehicle_ref), field('Journey ref', a.journey_ref), field('Operator', a.operator),
           field('Source', a.source), field('Latitude', Number.isFinite(Number(a.lat)) ? Number(a.lat).toFixed(5) : null),
           field('Longitude', Number.isFinite(Number(a.lon)) ? Number(a.lon).toFixed(5) : null),
         ].join('');
+        if (freshness) $('detail-fields').querySelector('[data-field="Position"]')?.setAttribute('data-tone','warn');
       } else
       $('detail-fields').innerHTML = [field('Route', isAircraft ? (flightRoute ? flightRouteText(flightRoute) : null) : publishedRoute), field(identityLabel, a.vehicle_ref), field('Identified as', a.identity_label), field('Identity confidence', a.identity_confidence==='type'?'Type identified':(a.identity_confidence==='exact'?'Exact live identifier':null)), field('Aircraft type', aircraftType), field('ICAO type code', a.aircraft_type_code), field('Altitude', altitude), field('Headcode', a.headcode), field('Train UID', a.train_uid), field('Journey ref', a.journey_ref), field('Status', a.status), field('Position', a.position_label), field('Next report', a.next_location), field('Speed', speed), field('Bearing', bearing), field('Delay', delay), field('Occupancy', a.occupancy), field('Operator', a.operator), field('Source', a.source), field('ICAO / source ref', a.source_id), field('Tracking', fmt(a.tracking_count)), field('Updated', timeText(a.last_updated)), field('Latitude', Number.isFinite(Number(a.lat)) ? Number(a.lat).toFixed(5) : null), field('Longitude', Number.isFinite(Number(a.lon)) ? Number(a.lon).toFixed(5) : null)].join('');
       $('follow').classList.remove('hidden');
@@ -5910,7 +5925,7 @@
   const sourceMeta = {
     network_rail:{label:'TRUST movements',icon:'train',group:'RAIL ENGINE'}, td:{label:'TD signalling',icon:'traffic',group:'RAIL ENGINE'}, vstp:{label:'VSTP schedules',icon:'route',group:'RAIL ENGINE'}, schedule:{label:'Full SCHEDULE',icon:'database',group:'RAIL ENGINE'}, rail_reference:{label:'Rail references',icon:'pin',group:'RAIL ENGINE'},
     bods:{label:'BODS bus GPS',icon:'bus',group:'MOVING VEHICLES'}, bods_timetable:{label:'BODS published bus timetable',icon:'bus',group:'SMART PLACES'}, bods_sx:{label:'Bus disruptions',icon:'busstop',group:'INCIDENTS & WARNINGS'}, adsb_sar:{label:'SAR / special aircraft',icon:'sar',group:'RESCUE & RESPONSE'}, rnli:{label:'RNLI launches',icon:'rescue',group:'RESCUE & RESPONSE'},
-    national_highways:{label:'National Highways roadworks + incidents',icon:'road',group:'ROAD INTELLIGENCE'}, national_highways_vms:{label:'Live motorway signs',icon:'signal',group:'ROAD INTELLIGENCE'}, national_highways_speed:{label:'Managed speed limits',icon:'signal',group:'ROAD INTELLIGENCE'}, national_highways_features:{label:'Roadside network features',icon:'roadfeature',group:'ROAD INTELLIGENCE'}, traffic_flow:{label:'Live traffic flow',icon:'traffic',group:'ROAD INTELLIGENCE'},
+    national_highways:{label:'National Highways roadworks + incidents',icon:'road',group:'ROAD INTELLIGENCE'}, street_manager:{label:'Street Manager roadworks',icon:'road',group:'ROAD INTELLIGENCE'}, national_highways_vms:{label:'Live motorway signs',icon:'signal',group:'ROAD INTELLIGENCE'}, national_highways_speed:{label:'Managed speed limits',icon:'signal',group:'ROAD INTELLIGENCE'}, national_highways_features:{label:'Roadside network features',icon:'roadfeature',group:'ROAD INTELLIGENCE'}, traffic_flow:{label:'Live traffic flow',icon:'traffic',group:'ROAD INTELLIGENCE'},
     ea_floods:{label:'EA flood warnings',icon:'flood',group:'INCIDENTS & WARNINGS'}, met_office:{label:'Weather warnings',icon:'weather',group:'INCIDENTS & WARNINGS'}, london_fire:{label:'London Fire incidents',icon:'incident',group:'RESCUE & RESPONSE'},
     bgs_earthquakes:{label:'BGS earthquakes',icon:'earthquake',group:'EARTH & ENVIRONMENT'}, ea_levels:{label:'Tide gauges',icon:'flood',group:'EARTH & ENVIRONMENT'}, wavenet:{label:'WaveNet buoys',icon:'flood',group:'EARTH & ENVIRONMENT'}, uk_air:{label:'DEFRA air quality',icon:'airquality',group:'EARTH & ENVIRONMENT'},
     carbon_intensity:{label:'Grid carbon intensity',icon:'grid',group:'ENERGY & SPACE'}, power_outages:{label:'Power outages',icon:'outage',group:'ENERGY & SPACE'}, space_weather:{label:'Aurora / space weather',icon:'space',group:'ENERGY & SPACE'}, iss:{label:'ISS tracker',icon:'satellite',group:'ENERGY & SPACE'},
@@ -5929,9 +5944,9 @@
   }
 
   const layerSourceNames = {
-    useful:['network_rail','bods','national_highways','met_office','ea_floods'], transport:['network_rail','bods'], train:['network_rail'], bus:['bods'], rescue:['rnli'], sar:['adsb_sar'],
+    useful:['network_rail','bods','national_highways','street_manager','met_office','ea_floods'], transport:['network_rail','bods'], train:['network_rail'], bus:['bods'], rescue:['rnli'], sar:['adsb_sar'],
     cool:['network_rail','adsb_sar','rnli'], 'cool-air':['adsb_sar'], 'cool-rail':['network_rail'], 'cool-rescue':['adsb_sar','rnli'],
-    road:['national_highways'], roadfeature:['national_highways_features'], incident:['national_highways','national_highways_vms','national_highways_speed','bods_sx','london_fire'],
+    road:['national_highways','street_manager'], roadfeature:['national_highways_features'], incident:['national_highways','street_manager','national_highways_vms','national_highways_speed','bods_sx','london_fire'],
     weather:['met_office'], flood:['ea_floods'], aircraft:['adsb_sar'], gritter:['gritters'],
     earthquake:['bgs_earthquakes'], tide:['ea_levels'], wave:['wavenet'],
     grid:['carbon_intensity'], airquality:['uk_air'], bike:['tfl_live','gbfs'],
@@ -5985,7 +6000,7 @@
     wrap.innerHTML = html.join('');
     const trafficStatus = sources.find(s => s.name === 'traffic_flow');
     trafficConfigured = Boolean(trafficStatus && trafficStatus.enabled && !['setup','off'].includes(trafficStatus.mode));
-    const coreNames = ['network_rail','bods','national_highways','traffic_flow','ea_floods','rnli','adsb_sar','london_fire','bgs_earthquakes','ea_levels','wavenet','carbon_intensity','uk_air','tfl_live','gbfs','space_weather','iss','power_outages','gritters'];
+    const coreNames = ['network_rail','bods','national_highways','street_manager','traffic_flow','ea_floods','rnli','adsb_sar','london_fire','bgs_earthquakes','ea_levels','wavenet','carbon_intensity','uk_air','tfl_live','gbfs','space_weather','iss','power_outages','gritters'];
     const provenLive = sources.filter(s => coreNames.includes(s.name) && s.health === 'live');
     const ready = sources.filter(s => coreNames.includes(s.name) && ['live','ready'].includes(s.health));
     const degraded = sources.some(s => coreNames.includes(s.name) && ['error','stale'].includes(s.health));
@@ -6654,6 +6669,13 @@
   function alertsNeedHomeScreen(){ return isAppleMobile()&&!isInstalledApp(); }
   function showInstallHints(){
     document.querySelectorAll('[data-install-hint]').forEach(el=>{el.hidden=!alertsNeedHomeScreen();});
+    const card=$('install-radar-card'), note=$('install-radar-note'), cta=$('install-radar-cta');
+    if(!card||!note||!cta)return;
+    if(isInstalledApp()){card.classList.add('is-installed');cta.textContent='Alerts are ready';note.textContent='Radar is installed on this device.';return;}
+    card.classList.remove('is-installed');
+    if(alertsNeedHomeScreen()){cta.textContent='Add to Home Screen';note.textContent='On iPhone: Share → Add to Home Screen, then open Radar from its icon.';}
+    else if(deferredInstallPrompt){cta.textContent='Install Radar';note.textContent='Install the live map for faster access and alerts.';}
+    else {cta.textContent='Turn alerts on';note.textContent='Save a train or place, then turn on phone alerts below.';}
   }
   const HOME_SCREEN_HINT='<div class="install-hint"><strong>Alerts need Radar on your Home Screen</strong><span>On iPhone and iPad, phone alerts only work when Radar is opened from your Home Screen. Tap <b>Share</b>, then <b>Add to Home Screen</b>, then open Radar from that icon.</span></div>';
   function pushUnsupportedReason() {
@@ -7418,18 +7440,20 @@
 
   // A bus route can be one character ("5"); anything else needs two.
   const ROUTE_QUERY=/^(?:bus\s+|route\s+)?[a-z]{0,3}\d{1,4}[a-z]{0,2}$/i;
-  let searchRequest=0, searchTimer=null;
+  let searchRequest=0, searchTimer=null, searchController=null;
   async function runSearch() {
     const raw = $('search').value.trim();
     clearTimeout(searchTimer);
     if (raw.length < 2 && !ROUTE_QUERY.test(raw)) { hideSearchResults(); return; }
     trackProduct('search_used', 'search');
     const requestId = ++searchRequest;
+    searchController?.abort();
+    searchController=new AbortController();
     const box = $('search-results'); box.classList.remove('hidden'); box.innerHTML = '<div class="search-empty">Searching…</div>';
     try {
       // Where the map is looking: "5" finds the nearest buses on route 5.
       const centre = map.getCenter();
-      const response = await fetch(`/api/search?q=${encodeURIComponent(raw)}&lat=${centre.lat.toFixed(4)}&lon=${centre.lng.toFixed(4)}`); if (!response.ok) throw new Error('search failed');
+      const response = await fetch(`/api/search?q=${encodeURIComponent(raw)}&lat=${centre.lat.toFixed(4)}&lon=${centre.lng.toFixed(4)}`,{signal:searchController.signal}); if (!response.ok) throw new Error('search failed');
       const payload = await response.json(); const rows = payload.matches || [];
       if (requestId !== searchRequest) return;   // a newer search has started
       const buttons = rows.map(row => {
@@ -7452,7 +7476,7 @@
       box.querySelectorAll('[data-place]').forEach(btn => btn.addEventListener('click',()=>{ const id=btn.dataset.place; const row=rows.find(x=>x.id===id); if(row){ if(!places.some(p=>p.id===id)) places.push(row); renderPlaces(); searchText=''; $('search').value=''; map.setView([row.lat,row.lon],row.place_type==='bus_stop'?15:12,{animate:true}); selectPlace(id,false); } hideSearchResults(); }));
       box.querySelectorAll('[data-directions-to]').forEach(btn => btn.addEventListener('click',event=>{ event.stopPropagation(); const {directionsTo,lat,lon}=btn.dataset; searchText=''; $('search').value=''; hideSearchResults(); directionsToPlace(directionsTo,Number(lat),Number(lon)); }));
       const locationButton=box.querySelector('[data-location]'); if(locationButton && payload.location) locationButton.addEventListener('click',()=>{ addSearchLocation(payload.location); hideSearchResults(); });
-    } catch { if (requestId === searchRequest) box.innerHTML = '<div class="search-empty">Search is busy for a moment. Try again.</div>'; }
+    } catch(error) { if (error?.name==='AbortError') return; if (requestId === searchRequest) box.innerHTML = '<div class="search-empty">Search is busy for a moment. Try again.</div>'; }
   }
 
   // "Directions" beside a place in search: the planner, going there from where you are.
@@ -7985,11 +8009,71 @@
     return fallback;
   }
 
+  function journeyComparisonHtml(rows) {
+    if(!Array.isArray(rows)||rows.length<2)return '';
+    const duration=row=>{
+      const seconds=Number(row?.duration_seconds);
+      if(Number.isFinite(seconds)&&seconds>0)return seconds/60;
+      const minutes=Number(row?.duration_minutes);
+      return Number.isFinite(minutes)&&minutes>0?minutes:Infinity;
+    };
+    const changes=row=>{
+      const value=Number(row?.changes ?? row?.transfers);
+      return Number.isFinite(value)?value:Infinity;
+    };
+    const fastest=rows.reduce((best,row,index)=>duration(row)<duration(rows[best])?index:best,0);
+    const fewest=rows.reduce((best,row,index)=>changes(row)<changes(rows[best])?index:best,0);
+    const chips=[];
+    if(Number.isFinite(duration(rows[fastest])))chips.push(`<span><strong>Fastest</strong> Option ${fastest+1}</span>`);
+    if(Number.isFinite(changes(rows[fewest])))chips.push(`<span><strong>Fewest changes</strong> Option ${fewest+1}</span>`);
+    return chips.length?`<div class="journey-comparison" aria-label="Journey comparison">${chips.join('')}</div>`:'';
+  }
+
+  function journeySortControls() {
+    const options=[['best','Best'],['earliest','Earliest'],['fastest','Fastest'],['changes','Fewest changes']];
+    return `<div class="journey-sort" role="group" aria-label="Sort journey options">${options.map(([value,label])=>`<button type="button" class="journey-sort-button${journeySort===value?' is-active':''}" data-journey-sort="${value}" aria-pressed="${journeySort===value}">${label}</button>`).join('')}</div>`;
+  }
+
+  function journeySortRows(rows) {
+    if(!Array.isArray(rows))return [];
+    if(journeySort==='best')return rows.slice();
+    const time=row=>{
+      const value=row?.departs||row?.departure||row?.depart_at;
+      const parsed=Date.parse(value||'');
+      return Number.isFinite(parsed)?parsed:Infinity;
+    };
+    const duration=row=>{
+      const seconds=Number(row?.duration_seconds);
+      if(Number.isFinite(seconds)&&seconds>0)return seconds;
+      const minutes=Number(row?.duration_minutes);
+      return Number.isFinite(minutes)&&minutes>0?minutes*60:Infinity;
+    };
+    const changes=row=>{
+      const value=Number(row?.changes ?? row?.transfers);
+      return Number.isFinite(value)?value:Infinity;
+    };
+    const metric=journeySort==='earliest'?time:journeySort==='fastest'?duration:changes;
+    return rows.map((row,index)=>({row,index,value:metric(row)})).sort((a,b)=>a.value-b.value||a.index-b.index).map(item=>item.row);
+  }
+
   function renderJourneyResults(payload,resolvedOrigin,resolvedDestination) {
     const box=$('journey-results'); if(!box)return;
     const itineraries=Array.isArray(payload?.itineraries)?payload.itineraries:[];
     const railJourneys=Array.isArray(payload?.journeys)?payload.journeys:[];
-    const results=itineraries.length ? itineraries.slice(0,3).map(renderOtpItinerary).join('') : railJourneys.slice(0,3).map(renderRailJourney).join('');
+    if(payload!==journeyBasePayload){
+      journeyBasePayload=payload;
+      journeyBaseRows={itineraries:itineraries.slice(),journeys:railJourneys.slice()};
+      journeySort='best';
+    }
+    const sortedItineraries=journeySortRows(journeyBaseRows?.itineraries||itineraries);
+    const sortedRailJourneys=journeySortRows(journeyBaseRows?.journeys||railJourneys);
+    // Keep the selected card, mini-map and extras indexed against the same
+    // order the traveller sees.
+    if(itineraries.length)payload.itineraries=sortedItineraries;
+    if(railJourneys.length)payload.journeys=sortedRailJourneys;
+    const visibleItineraries=itineraries.length?sortedItineraries:[];
+    const visibleRailJourneys=railJourneys.length?sortedRailJourneys:[];
+    const results=visibleItineraries.length ? visibleItineraries.slice(0,8).map(renderOtpItinerary).join('') : visibleRailJourneys.slice(0,8).map(renderRailJourney).join('');
     const samePlace=(row)=>row && (String(row.query||'').trim().toLocaleLowerCase('en-GB')===String(row.name||'').trim().toLocaleLowerCase('en-GB') || /^my location$/i.test(String(row.query||'').trim()));
     const resolved=[resolvedOrigin&&!samePlace(resolvedOrigin)?`${resolvedOrigin.query} → ${resolvedOrigin.name}`:null,resolvedDestination&&!samePlace(resolvedDestination)?`${resolvedDestination.query} → ${resolvedDestination.name}`:null].filter(Boolean);
     // Train journeys name their stations in each step: the map look-up is not shown.
@@ -8010,7 +8094,9 @@
     // The heading says what was found; anything to know about it is a note under it.
     const found=itineraries.length || railJourneys.length;
     const note=[payload?.note, railJourneys.length&&payload?.message?payload.message:null].filter(Boolean)[0];
-    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`))}</strong></div><span>${esc(journeyWhenText())}</span></div>${note?`<p class="journey-note">${esc(note)}</p>`:''}${resolution}<div class="journey-map-wrap hidden"><div id="journey-map" class="journey-map" aria-label="Route map"></div><button type="button" class="journey-show-map" data-journey-option="0">${iconSvg('route')}<span>Full screen</span></button></div><div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
+    const comparison=journeyComparisonHtml(visibleItineraries.length?visibleItineraries:visibleRailJourneys);
+    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`))}</strong></div><span>${esc(journeyWhenText())}</span></div>${journeySortControls()}${comparison}${note?`<p class="journey-note">${esc(note)}</p>`:''}${resolution}<div class="journey-map-wrap hidden"><div id="journey-map" class="journey-map" aria-label="Route map"></div><button type="button" class="journey-show-map" data-journey-option="0">${iconSvg('route')}<span>Full screen</span></button></div><div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
+    box.querySelectorAll('[data-journey-sort]').forEach(button=>button.addEventListener('click',()=>{journeySort=button.dataset.journeySort||'best';renderJourneyResults(payload,resolvedOrigin,resolvedDestination);}));
     box.querySelectorAll('.journey-show-map').forEach(button=>button.addEventListener('click',()=>showJourneyRoute(button.dataset.journeyOption)));
     box.querySelectorAll('.journey-option[data-journey-option]').forEach(bindJourneyCard);
     showJourneyPreview(0);
@@ -8038,7 +8124,12 @@
         const response=await fetch(`/api/journeys/extras/${encodeURIComponent(token)}`,{cache:'no-store'});
         if(!response.ok)break;
         const body=await response.json();
-        if(body?.status==='pending')continue;
+        if(body?.status==='pending'){
+          // The worker may still be collecting live notices and fares. Avoid
+          // three immediate requests competing with that work on mobile.
+          await new Promise(resolve=>setTimeout(resolve,350));
+          continue;
+        }
         extras=body;
       }catch{break;}
     }
@@ -8264,7 +8355,7 @@
   map.on('click', e => {
     const liveId=liveObjectRenderer?.featureAt(e.containerPoint);
     if(liveId){selectActivity(liveId,true);return;}
-    // A bus route kept after its panel closed goes with the next tap on the map.
+    // Defensive cleanup for any route retained by an older in-memory state.
     if(!selectedId&&!selectedPlaceId&&keptBusRoute)dropKeptBusRoute();
     if(enabledActivityTypes.has('train')&&railLines.drawn.size){
       lookupRailLine(e.latlng).then(found=>{ if(found&&isPhoneLayout?.())setWorkspaceCollapsed(true); });
@@ -8436,7 +8527,6 @@
     $('detail-panel')?.classList.remove('show-technical');
     const tt=$('detail-tech-toggle'); if(tt)tt.textContent='More details';
     const closingTransientStop=selectedPlaceId&&selectedPlaceId===transientNearestBusPlaceId;
-    const closingBus=activityById(selectedId)?.type==='bus';
     selectedId=null; selectedPlaceId=null; returnPlaceId=null; detailBackButton.classList.add('hidden');
     syncDetailRouteControl(null);
     syncDetailSocial(null);
@@ -8444,7 +8534,7 @@
     trackedActivityId=null; selectedDetailSignature='';
     if(closingTransientStop)clearTransientLocationModes();
     if(focusMarker){map.removeLayer(focusMarker);focusMarker=null;}
-    clearSelectedTrail(); clearPhoto(); clearOperatorIdentity(); clearPlaceLink(); clearActivityIntelligence(closingBus); clearDiscoveryDetail();
+    clearSelectedTrail(); clearPhoto(); clearOperatorIdentity(); clearPlaceLink(); clearActivityIntelligence(); clearDiscoveryDetail();
     if(!railView.delaysOn)clearRailHighlight();
     $('map')?.removeAttribute('data-rail-line-view');
     const insight=$('detail-insight'); if(insight){insight.classList.add('hidden');insight.innerHTML='';}
@@ -8454,18 +8544,26 @@
     $('detail-sidebar')?.classList.add('is-empty'); $('detail-panel')?.classList.remove('has-selection');
     renderRanking();
   }
-  $('detail-close')?.addEventListener('click',()=>{
-    // Closing a sheet only puts the sheet away. In particular, it must not
-    // also turn off the live aircraft area: the radius pill is the explicit
-    // control for ending Above me / airport mode, and the active chip can
-    // reopen this list without another location or aircraft lookup.
+  // Touch sheets should close on the first pointer event. Waiting for a
+  // synthetic click is unreliable on some mobile browsers, and the map can
+  // otherwise receive the tap after the sheet has moved away. The timestamp
+  // guard keeps pointerdown + click from closing twice.
+  let detailCloseAt=0;
+  function closeDetailFromInput(event){
+    event.preventDefault(); event.stopPropagation();
+    const now=Date.now(); if(now-detailCloseAt<350)return;
+    detailCloseAt=now;
     closeDetailSelection();
-  });
+  }
+  for(const id of ['detail-close','detail-route-close']){
+    const button=$(id); if(!button)continue;
+    button.addEventListener('pointerdown',closeDetailFromInput,{passive:false});
+    button.addEventListener('click',closeDetailFromInput);
+  }
   document.querySelectorAll('[data-rail-delays]').forEach(chip=>chip.addEventListener('click',()=>setDelayHotspots(!railView.delaysOn)));
   $('detail-route-view')?.addEventListener('click',()=>setDetailRouteView(true,{fit:true,focusPeek:true}));
   $('detail-route-restore')?.addEventListener('click',()=>setDetailRouteView(false,{focusDetails:true}));
   $('detail-route-fit')?.addEventListener('click',()=>focusSelectedTrainRoute({whole:true}));
-  $('detail-route-close')?.addEventListener('click',closeDetailSelection);
   detailBackButton.addEventListener('click',()=>{const id=returnPlaceId;if(id)selectPlace(id,false);});
   $('traffic-style')?.addEventListener('change', e => { if(trafficMode!=='off') setTrafficMode(e.target.value); });
   $('place-mode').addEventListener('change', e => { placeMode=e.target.value || 'off'; trackProduct('smart_places_selected', placeMode); fetchPlaces(); updateLayerToggleUi(); });
@@ -8677,9 +8775,9 @@
     // everything that does not contain the typed letters.
     const typed = e.target.value.trim();
     clearTimeout(searchTimer);
-    if (!typed) { searchRequest++; hideSearchResults(); return; }
+    if (!typed) { searchRequest++; searchController?.abort(); hideSearchResults(); return; }
     // Results as you type, once you pause.
-    searchTimer = setTimeout(runSearch, 500);
+    searchTimer = setTimeout(runSearch, 280);
   });
   $('search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
   $('search-go').addEventListener('click', runSearch);
@@ -8784,7 +8882,9 @@
   document.querySelectorAll('[data-sub-action]').forEach(chip=>chip.addEventListener('click',()=>{
     const action=chip.dataset.subAction;
     trackProduct('sub_chip',action);
-    if(chip.closest('#aircraft-drawer'))setAircraftDrawer(false);
+    // The chip row is the primary control. Keep the secondary drawer out of
+    // the way after any selection, including chips tapped outside it.
+    setAircraftDrawer(false);
     if(action==='line-status')showLineStatus();
     else if(action==='trains-near')jobTrains();
     else if(action==='station')$('station-boards')?.click();
@@ -8814,6 +8914,7 @@
     else if(action==='radar-play'){toggleRainRadarPlay();updateSubChips();}
   }));
   document.querySelectorAll('[data-layer-chip]').forEach(chip=>chip.addEventListener('click',()=>{
+    setAircraftDrawer(false);
     document.querySelector(`.layer-toggle[data-layer-toggle="${chip.dataset.layerChip}"]`)?.click();
   }));
   $('nearby-bar')?.addEventListener('click',()=>openMapPanel());
@@ -8898,9 +8999,10 @@
     }catch(error){showToast(error?.message||'Could not unlock preview access.');}
     finally{button.disabled=false;button.textContent='Unlock';}
   });
-  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstallPrompt=e; $('install-app')?.classList.remove('hidden'); trackProduct('pwa_install_prompted','pwa'); });
-  $('install-app')?.addEventListener('click', async()=>{ if(!deferredInstallPrompt)return; deferredInstallPrompt.prompt(); try { await deferredInstallPrompt.userChoice; } catch {} deferredInstallPrompt=null; $('install-app')?.classList.add('hidden'); });
-  window.addEventListener('appinstalled',()=>trackProduct('pwa_installed','pwa'));
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstallPrompt=e; $('install-app')?.classList.remove('hidden'); showInstallHints(); trackProduct('pwa_install_prompted','pwa'); });
+  async function promptInstall(){ trackProduct('install_cta_clicked','pwa'); if(!deferredInstallPrompt){showToast(alertsNeedHomeScreen()?'Tap Share, then Add to Home Screen, and open Radar from that icon.':'Save a train or place, then turn on phone alerts in Saved.');return;} deferredInstallPrompt.prompt(); try { const choice=await deferredInstallPrompt.userChoice; trackProduct(choice?.outcome==='accepted'?'pwa_install_accepted':'pwa_install_dismissed','pwa'); } catch {} deferredInstallPrompt=null; $('install-app')?.classList.add('hidden'); showInstallHints(); }
+  $('install-app')?.addEventListener('click',promptInstall); $('install-radar-cta')?.addEventListener('click',promptInstall);
+  window.addEventListener('appinstalled',()=>{trackProduct('pwa_installed','pwa');showInstallHints();});
   if ('serviceWorker' in navigator) {
     // Registered at the top of the site so it covers this page. It used to
     // be registered under /static/, which never did; that old one is removed.

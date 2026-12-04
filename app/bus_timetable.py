@@ -1581,6 +1581,18 @@ class BusTimetableService:
             except Exception:
                 route_shape = []
             shape_source = "Roads between its stops (TomTom)"
+        # A few operator feeds publish a shape in the opposite direction to
+        # the trip's stop sequence.  Keep the geometry aligned with the
+        # matched journey; otherwise the live bus can appear to travel the
+        # long way round or towards the wrong terminus.
+        if (len(route_shape) >= 2 and len(timeline) >= 2 and
+                all(timeline[i].get("lat") is not None and timeline[i].get("lon") is not None for i in (0, -1))):
+            first_point = (float(timeline[0]["lat"]), float(timeline[0]["lon"]))
+            last_point = (float(timeline[-1]["lat"]), float(timeline[-1]["lon"]))
+            forward = _distance_km(route_shape[0][0], route_shape[0][1], first_point[0], first_point[1]) + _distance_km(route_shape[-1][0], route_shape[-1][1], last_point[0], last_point[1])
+            reverse = _distance_km(route_shape[0][0], route_shape[0][1], last_point[0], last_point[1]) + _distance_km(route_shape[-1][0], route_shape[-1][1], first_point[0], first_point[1])
+            if reverse + 0.05 < forward:
+                route_shape.reverse()
         if shown and shown[-1] is not last:
             # Long routes are trimmed: the end of the journey is always shown.
             shown.append({**last, "state": "upcoming", "after_gap": True})

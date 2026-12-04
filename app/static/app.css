@@ -831,7 +831,8 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .journey-results { display: grid; gap: 12px; min-width: 0; }
 .journey-empty, .journey-loading, .journey-unavailable { min-height: 86px; padding: 18px; border-radius: 14px; background: var(--subtle); display: grid; align-content: center; gap: 4px; font-size: 15px; }
 .journey-empty span, .journey-unavailable span { color: var(--muted); font-size: 14px; }
-.journey-options { display: grid; gap: 10px; }
+.journey-options { display: grid; gap: 10px; max-height: min(58vh, 620px); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 8px 0; scrollbar-gutter: stable; }
+.journey-options::before { content: "Scroll for later departures"; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .03em; }
 .journey-option { padding: 16px; border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 12px; background: var(--surface); }
 .journey-option:first-child { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 3px 14px rgba(18,22,26,.06); }
 .journey-option-head, .journey-result-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
@@ -841,6 +842,13 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .journey-option-head > b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .journey-summary-facts { display: flex; flex-wrap: wrap; gap: 6px; }
 .journey-summary-facts span { padding: 5px 8px; border-radius: 999px; background: var(--subtle); color: var(--muted); font-size: 12px; font-weight: 600; }
+.journey-comparison { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.journey-comparison span { padding: 6px 9px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); color: var(--muted); font-size: 12px; }
+.journey-comparison strong { color: var(--text); }
+.journey-sort { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
+.journey-sort-button { min-height: 36px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.journey-sort-button:hover, .journey-sort-button:focus-visible { border-color: var(--accent); color: var(--text); }
+.journey-sort-button.is-active { border-color: var(--accent); background: var(--accent); color: var(--on-accent, #fff); }
 .journey-steps { border-top: 1px solid var(--line); }
 .journey-steps summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 700; }
 .journey-steps summary::after { content: "+"; font-size: 20px; font-weight: 400; }
@@ -1406,6 +1414,12 @@ html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
 
 /* "Alerts need Radar on your Home Screen" (iPhone and iPad in Safari). */
 .install-hint { display: grid; gap: 4px; margin: 8px 0; padding: 12px 14px; border-radius: 12px; background: #eef3ff; border: 1px solid #c9d6f5; color: #1d3470; font-size: 14px; line-height: 1.4; }
+.install-radar-card { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; margin: 12px 0; padding: 14px; border: 1px solid #c9d6f5; border-radius: 14px; background: linear-gradient(135deg,#f1f6ff,#fff); }
+.install-radar-card div { display: grid; gap: 3px; }
+.install-radar-card strong { color: #12265a; }
+.install-radar-card span, .install-radar-card small { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.install-radar-card small { grid-column: 1 / -1; }
+.install-radar-card.is-installed { opacity: .75; }
 .install-hint[hidden] { display: none; }
 .install-hint strong { font-size: 15px; color: #12265a; }
 .plus-install-note { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
@@ -1528,6 +1542,15 @@ strong[data-plus].needs-plus::after,
 .aircraft-drawer-inner strong{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#5f6b7a)}
 .aircraft-drawer-inner button{min-height:40px;padding:0 12px;text-align:left;border-radius:10px;border:1px solid var(--line,#d6dde6);background:var(--surface,#fff);color:inherit;font:inherit;font-size:14px;cursor:pointer}
 .aircraft-drawer-inner button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
+/* Road closures and newly-added incidents already have dedicated chips on
+   small screens. Keep the drawer for the less common filters instead of
+   presenting two competing copies of the same menu. */
+@media (max-width:760px){
+  .aircraft-drawer-inner{width:min(248px,calc(100vw - 28px));max-height:min(calc(100dvh - 300px),520px);padding:14px;gap:16px}
+  .aircraft-drawer-inner [data-map-filter="road:closures"],
+  .aircraft-drawer-inner [data-map-filter="road:new"]{display:none}
+  .aircraft-drawer-body{border:1px solid var(--line,#d6dde6);border-radius:14px}
+}
 
 .engineering-stops{margin:6px 0 4px}.engineering-stops b{display:block;font-size:12px}.engineering-stops p{margin:2px 0;font-size:13px;line-height:1.4}.engineering-stops .link-button{border:0;background:none;padding:0;color:var(--accent,#1463d8);font:inherit;text-decoration:underline;cursor:pointer}
 
