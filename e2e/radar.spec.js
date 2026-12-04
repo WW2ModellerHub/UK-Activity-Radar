@@ -2353,7 +2353,7 @@ test('Roads narrows to closures, crashes, roadworks, what is coming, what is new
   await pick('motorways', '4');                                           // M1, A14, M6, M1 tonight
   await pick('bus', '1');
   await pick('all', '6');
-  await expect(page.locator('#aircraft-drawer-label')).toHaveText('All roads, coming up too');
+  await expect(page.locator('#aircraft-drawer-label')).toHaveText('All dates');
 });
 
 test('a photo search that fails says so and keeps the Planespotters link', async ({ page }) => {
