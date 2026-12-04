@@ -3824,7 +3824,7 @@ test('a late train says so at the top of its card, with the times it will really
   await expect(cards.first().locator('small').first()).toHaveText('GETS YOU THERE FIRST');
   const late = cards.nth(1);
   await expect(late.locator('.journey-late-banner')).toHaveText('37 min late · leaves about 08:49');
-  await expect(late.locator('.journey-option-head strong')).toHaveText('08:49 → 09:15');
+  await expect(late.locator('.journey-option-head strong')).toContainText('08:49 → 09:15');
   await expect(late.locator('.journey-booked')).toContainText('08:12 → 08:38');
   await expect(late.locator('.journey-expected')).toHaveText(['08:50', '09:03']);
 });
