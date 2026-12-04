@@ -3496,17 +3496,17 @@ test('the Filter drawer also filters trains, buses, roads and operators', async 
   await pick('Freight', '4');                       // 1 freight + 2 buses + 1 road
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('Freight');
   await pick('Cancelled', '4');
-  await pick('Late (5 min or more)', '5');          // late and cancelled
+  await pick('Late (5+ min)', '5');                 // late and cancelled
   await expect(page.locator('[data-late-only]')).toHaveAttribute('aria-pressed', 'true');
   await pick('Passenger', '7');                     // 1, 2 and 9 headcodes: not 3, 5 or 0
   await pick('Coaches only', '6');
-  await pick('Everything, including coming up', '7');
+  await pick('All dates', '7');
   await pick('Closures', '6');
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('3 filters');
   await page.locator('#drawer-operator').selectOption('CrossCountry');
   await expect.poll(count).toBe('2');               // operator applies to everything
   await page.locator('#drawer-operator').selectOption('all');
-  for (const label of ['All trains', 'All buses', 'Happening now']) await page.locator('#aircraft-drawer button[data-map-filter]', { hasText:label }).click();
+  for (const label of ['All trains', 'All buses', 'Current incidents']) await page.locator('#aircraft-drawer button[data-map-filter]', { hasText:label }).click();
   await expect.poll(count).toBe('11');
   await expect(page.locator('#aircraft-drawer-label')).toHaveText('Filter');
 });
