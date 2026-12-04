@@ -2137,22 +2137,20 @@ test('a selected bus shows its route on the map and no stop codes', async ({ pag
   await expect(page.locator('#detail-intelligence')).not.toContainText('leidtgwt');
   await expect(page.locator('#detail-intelligence')).toContainText('10:06');
   await expect(page.locator('#map')).toHaveAttribute('data-map-context','bus');      // street map for buses
-  // Closing the panel leaves the route on the map to look at...
+  // Closing the panel closes the route with it, so stale geometry is never
+  // left behind on the map.
   await page.locator('#detail-close').click();
-  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-stops','3');
-  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-kept','1');
-  // ...until buses are switched off...
+  await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
+  await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-kept', /./);
+  // Buses can still be switched off and on without retaining old geometry.
   await page.locator('[data-layer-toggle="bus"]').click();
   await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
   await page.locator('[data-layer-toggle="bus"]').click();
   await page.locator('.marker-bubble.marker-bus').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
   await expect(page.locator('#map')).toHaveAttribute('data-bus-route-stops','3');
   await page.locator('#detail-close').click();
-  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-kept','1');
-  // ...or the map is tapped.
-  const box = await page.locator('#map').boundingBox();
-  await page.mouse.click(box.x + box.width - 90, box.y + box.height / 2);
   await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
+  await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-kept', /./);
   await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-geometry', /./);
 });
 

@@ -8535,6 +8535,11 @@
     if(closingTransientStop)clearTransientLocationModes();
     if(focusMarker){map.removeLayer(focusMarker);focusMarker=null;}
     clearSelectedTrail(); clearPhoto(); clearOperatorIdentity(); clearPlaceLink(); clearActivityIntelligence(); clearDiscoveryDetail();
+    // Clear once more after the panel state has changed. A late intelligence
+    // response can otherwise redraw a bus route between the first cleanup and
+    // the close animation completing.
+    clearBusRoute(); keptBusRoute=false; $('map')?.removeAttribute('data-bus-route-kept');
+    setTimeout(()=>{if(!selectedId&&!selectedPlaceId){clearBusRoute();keptBusRoute=false;$('map')?.removeAttribute('data-bus-route-kept');}},0);
     if(!railView.delaysOn)clearRailHighlight();
     $('map')?.removeAttribute('data-rail-line-view');
     const insight=$('detail-insight'); if(insight){insight.classList.add('hidden');insight.innerHTML='';}
@@ -8548,15 +8553,14 @@
   // synthetic click is unreliable on some mobile browsers, and the map can
   // otherwise receive the tap after the sheet has moved away. The timestamp
   // guard keeps pointerdown + click from closing twice.
-  let detailCloseAt=0;
   function closeDetailFromInput(event){
     event.preventDefault(); event.stopPropagation();
-    const now=Date.now(); if(now-detailCloseAt<350)return;
-    detailCloseAt=now;
     closeDetailSelection();
   }
   for(const id of ['detail-close','detail-route-close']){
     const button=$(id); if(!button)continue;
+    // Listen to both paths: pointerdown makes touch sheets responsive, while
+    // click keeps keyboard and assistive-technology activation reliable.
     button.addEventListener('pointerdown',closeDetailFromInput,{passive:false});
     button.addEventListener('click',closeDetailFromInput);
   }
