@@ -48,8 +48,17 @@ def test_rnli_coverage_omits_generic_news_and_social_searches(monkeypatch):
     payload = coverage_for_event(_event())
     labels = [row["label"] for row in payload["links"]]
     assert payload["verified_only"] is True
-    assert labels == ["Open verified launch location"]
-    assert not any("Google" in label or "X" in label or "BBC" in label for label in labels)
+    assert labels == []
+
+
+def test_events_carry_no_generic_search_links_only_their_official_record(monkeypatch):
+    # "Google News ↗ BBC News ↗ Posts on X ↗ Map ↗" under every event: searches, not coverage.
+    monkeypatch.setattr("app.coverage.gdelt_articles", lambda event: [])
+    event = _event().model_copy(update={"source": "National Highways", "official_url": "https://nationalhighways.co.uk/x"})
+    payload = coverage_for_event(event)
+    assert payload["links"] == []
+    assert payload["official_url"] == "https://nationalhighways.co.uk/x"
+    assert payload["official_label"] == "National Highways live incidents"
 
 
 def test_aircraft_media_uses_resolved_type_when_registration_is_missing():

@@ -4108,7 +4108,7 @@
       const articles = (payload.articles || []).map(row => `<a class="coverage-article" target="_blank" rel="noopener" href="${esc(safeUrl(row.url))}"><strong>${esc(row.title)}</strong><span>${esc(row.source || 'News')}</span></a>`).join('');
       const verification = payload.verification_note ? `<p class="coverage-verification${payload.verified_only ? ' verified-only' : ''}">${esc(payload.verification_note)}</p>` : '';
       if (!links.length && !articles) return;
-      box.innerHTML = `${verification}<div class="coverage-actions">${links.join('')}</div>${articles ? `<div class="coverage-news">${articles}</div>` : ''}`;
+      box.innerHTML = `${verification}${links.length ? `<div class="coverage-actions">${links.join('')}</div>` : ''}${articles ? `<div class="coverage-news">${articles}</div>` : ''}`;
       box.classList.remove('hidden');
     } catch {
       if (requestId !== coverageRequest) return;
