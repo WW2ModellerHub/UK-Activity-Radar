@@ -442,3 +442,33 @@ def test_vstp_update_preserves_other_service_days_and_nested_headcode(tmp_path):
     store.upsert_vstp({"CIF_train_uid": "V12345", "CIF_stp_indicator": "N", "schedule_start_date": "2026-11-06", "transaction_type": "Delete"})
     assert store.lookup_uid("V12345", running_date=date(2026, 11, 6)) is None
     assert store.lookup_uid("V12345", running_date=date(2026, 11, 5)) is not None
+
+
+def test_a_report_at_the_first_station_before_departure_waits_for_its_booked_time(tmp_path):
+    # 2P55, the 09:31 Leicester-Nottingham, was reported at Leicester at 08:32
+    # (a description set up ahead): shown at the platform "59 min early", and
+    # it would have set off for Syston an hour early.
+    store = ScheduleStore(tmp_path / "schedule.sqlite")
+    schedule_id = _schedule(store, locations=[
+        {"tiploc_code": "LESTER", "scheduled_departure": "0931"},
+        {"tiploc_code": "SYSTON", "scheduled_arrival": "0939"},
+    ])
+    with store._connect() as conn:
+        conn.executemany("INSERT INTO tiplocs(tiploc,description,lat,lon) VALUES(?,?,?,?)",
+                         [("LESTER", "Leicester", 52.631, -1.125), ("SYSTON", "Syston", 52.694, -1.082)])
+    booked = datetime(2026, 11, 5, 9, 31, tzinfo=london_tz())
+    leg = store.estimate_leg_from(schedule_id, date(2026, 11, 5), "LESTER", booked - timedelta(minutes=59))
+    assert leg["started_at"] == booked and leg["due_at"] == booked + timedelta(minutes=8)
+    assert leg["delay_minutes"] is None and leg["waiting_to_start"] == booked
+    # Reported as it leaves: an ordinary leg from the report.
+    on_time = store.estimate_leg_from(schedule_id, date(2026, 11, 5), "LESTER", booked + timedelta(minutes=1))
+    assert "waiting_to_start" not in on_time and on_time["delay_minutes"] == 1
+
+
+def test_a_train_waiting_to_start_says_so_instead_of_early():
+    from types import SimpleNamespace
+    from app.collectors.td import _not_started
+    train = SimpleNamespace(delay_minutes=-59, status="TD live", position_method="network_report", position_label="")
+    _not_started(train, datetime(2026, 11, 5, 9, 31, tzinfo=london_tz()), "Leicester")
+    assert train.delay_minutes is None and train.status == "Not started"
+    assert train.position_label == "Due to start from Leicester at 09:31"

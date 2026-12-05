@@ -70,6 +70,15 @@ def load_berth_steps(path: Path | None = None) -> list[dict]:
         return []
 
 
+def _not_started(vehicle: Vehicle, starts_at: datetime, place: str) -> None:
+    """Reported at its first station before it is booked to go: waiting there, not early."""
+    from ..timeutils import london_tz
+    vehicle.delay_minutes = None
+    vehicle.status = "Not started"
+    vehicle.position_method = "estimated"
+    vehicle.position_label = f"Due to start from {place} at {starts_at.astimezone(london_tz()):%H:%M}"
+
+
 _LEG_FIELDS = ("next_lat", "next_lon", "next_location", "next_tiploc", "estimate_path", "estimate_started_at",
                "estimate_due_at", "estimate_accel_s", "estimate_brake_s", "reported_lat", "reported_lon", "position_label")
 
@@ -370,6 +379,8 @@ class TDCollector(StompFeed):
                     # A berth step at a timetabled location is a real report:
                     # its offset from the booked time is the train's lateness.
                     existing.delay_minutes = leg["delay_minutes"]
+                if leg and leg.get("waiting_to_start"):
+                    _not_started(existing, leg["waiting_to_start"], location_name)
             if kept_leg and existing.estimate_due_at is None and _near_path(lat, lon, kept_leg["estimate_path"], 5.0):
                 for field, value in kept_leg.items():
                     setattr(existing, field, value)
@@ -450,6 +461,11 @@ class TDCollector(StompFeed):
                 terminated_at=event_time if self._reached_destination(schedule, station) else None,
                 delay_minutes=leg.get("delay_minutes") if leg and not fallback else None,
             ))
+            if leg and leg.get("waiting_to_start"):
+                created = self.state.get(f"td:{area}:{descr}")
+                if created is not None:
+                    _not_started(created, leg["waiting_to_start"], location_name)
+                    self.state.upsert(created)
         return True
 
     @staticmethod
