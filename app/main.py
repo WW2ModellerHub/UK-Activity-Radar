@@ -2819,7 +2819,14 @@ def _share_photo(item):
         url = found.get("thumbnail_url") if found.get("ok") else None
         if not url:
             return None, ""
-        response = media_lookup._session.get(url, timeout=(2, 4), stream=True)
+        # The panel's 500 px thumbnail is blurry stretched across the card;
+        # 960 px is also a standard Commons width.
+        # A photo smaller than that has no 960 px version: then the usual one.
+        response = None
+        for attempt in dict.fromkeys((re.sub(r"/500px-", "/960px-", url), url)):
+            response = media_lookup._session.get(attempt, timeout=(2, 4), stream=True)
+            if getattr(response, "status_code", 200) < 400:
+                break
         response.raise_for_status()
         data = response.raw.read(SHARE_PHOTO_MAX_BYTES + 1, decode_content=True)
         if len(data) > SHARE_PHOTO_MAX_BYTES:
@@ -2828,9 +2835,16 @@ def _share_photo(item):
         from PIL import Image
         picture = Image.open(BytesIO(data))
         picture.load()
-        who = re.sub(r"\s+", " ", str(found.get("artist") or found.get("credit") or "")).strip()[:60]
-        credit = " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)
-        if found.get("match_kind") == "type_reference":
+        who = re.sub(r"\s+", " ", str(found.get("artist") or found.get("credit") or "")).strip()
+        # "Alec Wilson from Hampton-in-Arden, United Kingdom": the name is the
+        # credit; the place pushed the licence off the card.
+        who = re.sub(r"\s+from\s+.+$", "", who)[:40].strip()
+        credit = " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Commons") if x)
+        # Only a photo that names this train's unit or this plane's
+        # registration shows the very one; anything else is an example.
+        ref = re.sub(r"[^0-9a-z]", "", str(item.vehicle_ref or "").casefold())
+        named = re.sub(r"[^0-9a-z]", "", f"{found.get('title') or ''} {found.get('original_url') or ''}".casefold())
+        if found.get("match_kind") == "type_reference" or not (len(ref) >= 4 and ref in named):
             what = "aircraft" if item.type == "aircraft" else "train"
             credit = f"Example of the type, not this {what}\n{credit}"
         return picture, credit
