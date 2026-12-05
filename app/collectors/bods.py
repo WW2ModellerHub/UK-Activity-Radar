@@ -856,6 +856,10 @@ class BODSCollector:
                     movements_mapped=previous.movements_mapped if previous else 0,
                 ))
 
+            # Let go of this poll's download and parsed buses before waiting:
+            # held through the wait they were ~24,000 Vehicles (half of them
+            # stale) and 3.7 MB of protobuf, beside the live ones in state.
+            payload = vehicles = fresh = predictions = None
             elapsed = time.monotonic() - started
             # Avoid downloading the national bulk SIRI archive every 15s when
             # an installation has no BODS key. GTFS-RT remains genuinely live.

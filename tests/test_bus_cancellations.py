@@ -97,3 +97,27 @@ def test_disruptions_that_block_journey_planners_name_their_stops_for_the_time_t
     monkeypatch.setattr(main.state, "all_events", lambda *a, **k: rows)
     assert main._blocked_bus_stops(datetime(2026, 12, 2, 12, tzinfo=timezone.utc)) == {"2400HNK9"}
     assert main._blocked_bus_stops(datetime(2026, 12, 6, 12, tzinfo=timezone.utc)) == set()
+
+
+def test_disruptions_are_fetched_every_5_minutes_and_cancellations_every_poll(monkeypatch):
+    # The 4.8 MB disruptions feed every minute was about 7 GB a day.
+    import app.collectors.bods_sx as sx
+    clock = {"now": 0.0}
+    monkeypatch.setattr(sx.time, "monotonic", lambda: clock["now"])
+    asked = []
+    settings = SimpleNamespace(bods_api_key="k", bods_disruptions_url="disruptions", bods_cancellations_url="cancellations",
+                               bods_sx_poll_seconds=60)
+    state = SimpleNamespace(set_source=lambda status: None, replace_events_for_source=lambda source, rows: None)
+    collector = sx.BODSSXCollector(settings, state)
+    collector._get = lambda url: asked.append(url) or b"<Siri/>"
+    polls = {"n": 0}
+
+    def wait(seconds):
+        polls["n"] += 1
+        clock["now"] += seconds
+        if polls["n"] >= 11:
+            collector._stop.set()
+    collector._stop = SimpleNamespace(is_set=lambda: polls["n"] >= 11, set=lambda: None, wait=wait)
+    collector._run()
+    assert asked.count("cancellations") == 11
+    assert asked.count("disruptions") == 3                  # at 0, 5 and 10 minutes
