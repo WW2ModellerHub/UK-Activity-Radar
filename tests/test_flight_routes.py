@@ -90,3 +90,19 @@ def test_adsbdb_route_far_from_the_aircraft_is_ignored_and_reasons_are_reported(
     broken = FlightRouteLookup("https://api.adsb.lol", FakeSession(None, fail=True), fallback_url="")
     assert broken.lookup("VIR3N", 51.6, -1.0) is None
     assert broken.last_reason == "lookup_failed" and "ConnectionError" in broken.last_error
+
+
+def test_a_routes_airports_keep_their_positions_so_the_route_can_be_drawn():
+    from app.flight_routes import parse_route, parse_adsbdb
+    route = parse_route({"_airports": [
+        {"name": "Birmingham Airport", "iata": "BHX", "icao": "EGBB", "lat": 52.4539, "lon": -1.748},
+        {"name": "Malaga Airport", "iata": "AGP", "icao": "LEMG", "lat": 36.6749, "lon": -4.4991},
+    ]})
+    assert (route["origin"]["lat"], route["destination"]["lon"]) == (52.4539, -4.4991)
+    fallback = parse_adsbdb({"response": {"flightroute": {
+        "origin": {"name": "Birmingham Airport", "iata_code": "BHX", "icao_code": "EGBB", "latitude": 52.4539, "longitude": -1.748},
+        "destination": {"name": "Malaga Airport", "iata_code": "AGP", "icao_code": "LEMG", "latitude": 36.6749, "longitude": -4.4991},
+    }}}, 50.0, -2.5)
+    assert fallback["destination"]["lat"] == 36.6749
+    plain = parse_route({"_airport_codes_iata": "LHR-JFK"})
+    assert "lat" not in plain["origin"]                                   # unknown: not drawn

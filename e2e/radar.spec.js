@@ -3867,3 +3867,31 @@ test('a selected bus has a Route button that keeps its route on the big map, as 
   await page.locator('#detail-close').click();                                              // closing still clears it
   await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
 });
+
+test('a plane with a known route has a Route button that shows where it left and where it is going', async ({ page }) => {
+  await page.route('**/api/activity/aircraft-live-3/flight-route*', route => route.fulfill({ json:{ found:true, route:{
+    origin:{ name:'London Stansted', iata:'STN', icao:'EGSS', lat:51.885, lon:0.235 },
+    destination:{ name:'Dublin', iata:'DUB', icao:'EIDW', lat:53.421, lon:-6.27 }, via:[] } } }));
+  await page.locator('#search').fill('Ryanair');
+  await page.locator('#search-go').click();
+  await page.getByRole('button',{name:/RYR1YY/}).click();
+  await expect(page.locator('#detail-subtitle')).toHaveText('London Stansted (STN) → Dublin (DUB)');
+  await expect(page.locator('#map')).toHaveAttribute('data-aircraft-route','STN-DUB');
+  const route = page.locator('#detail-route-view');
+  await expect(route).toBeVisible();
+  await expect(route).toHaveAttribute('aria-label','Show the whole flight route on the map');
+  await route.click();
+  await expect(page.locator('#detail-sidebar')).toHaveClass(/route-view/);
+  await expect(page.locator('#detail-route-peek-title')).toHaveText('RYR1YY');
+  await page.locator('#detail-route-fit').click();
+  await page.locator('#detail-route-close').click();
+  await expect(page.locator('#map')).not.toHaveAttribute('data-aircraft-route', /./);
+});
+
+test('a plane whose airports are not placed has no Route button', async ({ page }) => {
+  await page.locator('#search').fill('Ryanair');
+  await page.locator('#search-go').click();
+  await page.getByRole('button',{name:/RYR1YY/}).click();
+  await expect(page.locator('#detail-subtitle')).toHaveText('London Stansted (STN) → Dublin (DUB)');   // the fixture route has no positions
+  await expect(page.locator('#detail-route-view')).toBeHidden();
+});

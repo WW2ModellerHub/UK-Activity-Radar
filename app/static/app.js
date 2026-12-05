@@ -336,6 +336,7 @@
   let lastJourneyPayload = null, journeySort = 'best', journeyBasePayload = null, journeyBaseRows = null;
   const movementHistory = new UKActivityMovementHistory({maxPoints:120,maxAgeMs:30*60*1000});
   let selectedTrailLayer = null;
+  let aircraftRouteLayer = null, aircraftRoutePath = null;   // a plane's route, when known (drawAircraftRoute)
   let selectedTrainRoute = null;
   let selectedTrainPublishedRoute = null;
   let detailRouteFitPending = false;
@@ -4063,6 +4064,7 @@
       if(seq!==flightRouteRequest||selectedId!==id||!payload?.found)return;
       // The route is the subtitle; it is not repeated as a fact.
       $('detail-subtitle').textContent=flightRouteText(payload.route);
+      renderSelectedTrail(activityById(id));
     } catch {}
   }
 
@@ -4290,12 +4292,17 @@
     const activity=selectedId ? activityById(selectedId) : null;
     return activity?.type==='bus'&&busRouteLayer&&busRoutePath?.length>=2 ? activity : null;
   }
-  function selectedRouteActivity() { return selectedTrainActivity() || selectedBusWithRoute(); }
+  function selectedPlaneWithRoute() {
+    const activity=selectedId ? activityById(selectedId) : null;
+    return ['aircraft','sar'].includes(activity?.type)&&aircraftRoutePath?.length>=2 ? activity : null;
+  }
+  function selectedRouteActivity() { return selectedTrainActivity() || selectedBusWithRoute() || selectedPlaneWithRoute(); }
   function syncDetailRouteControl(activity=selectedRouteActivity()) {
-    const routed=activity?.type==='train'||(activity?.type==='bus'&&activity===selectedBusWithRoute()) ? activity : null;
+    const routed=activity?.type==='train'||(activity?.type==='bus'&&activity===selectedBusWithRoute())
+      ||(['aircraft','sar'].includes(activity?.type)&&activity===selectedPlaneWithRoute()) ? activity : null;
     const button=$('detail-route-view');
     button?.classList.toggle('hidden',!routed);
-    const kind=routed?.type==='bus'?'bus':'train';
+    const kind=routed?.type==='bus'?'bus':['aircraft','sar'].includes(routed?.type)?'flight':'train';
     button?.setAttribute('aria-label',`Show the whole ${kind} route on the map`);
     $('detail-route-restore')?.setAttribute('aria-label',`Open ${kind} details`);
     $('detail-route-fit')?.setAttribute('aria-label',`Fit the whole ${kind} route on the map`);
@@ -4309,7 +4316,17 @@
     map.fitBounds(L.latLngBounds(busRoutePath),{paddingTopLeft:mobile?[40,150]:[60,60],paddingBottomRight:mobile?[40,150]:[420,80],maxZoom:15,animate:true});
     return true;
   }
-  function focusSelectedRoute(options={}) { return selectedBusWithRoute() ? focusSelectedBusRoute() : focusSelectedTrainRoute(options); }
+  function focusSelectedPlaneRoute() {
+    if(!aircraftRoutePath||aircraftRoutePath.length<2)return false;
+    const mobile=window.matchMedia('(max-width: 760px)').matches;
+    map.fitBounds(L.latLngBounds(aircraftRoutePath),{paddingTopLeft:mobile?[40,150]:[60,60],paddingBottomRight:mobile?[40,150]:[420,80],maxZoom:10,animate:true});
+    return true;
+  }
+  function focusSelectedRoute(options={}) {
+    if(selectedBusWithRoute())return focusSelectedBusRoute();
+    if(selectedPlaneWithRoute())return focusSelectedPlaneRoute();
+    return focusSelectedTrainRoute(options);
+  }
 
   function focusSelectedTrainRoute({whole=false}={}) {
     const route=selectedTrainRoute;
@@ -4352,6 +4369,7 @@
   function clearSelectedTrail() {
     if (selectedTrailLayer) map.removeLayer(selectedTrailLayer);
     selectedTrailLayer = null;
+    clearAircraftRoute();
     clearSelectedTrainRoute();
     const box = trailPanel();
     box?.classList.add('hidden');
@@ -4495,11 +4513,13 @@
     clearSelectedTrainRoute();
     box?.classList.remove('rail-leg');
     if (!a || !['aircraft','sar'].includes(a.type)) {
+      clearAircraftRoute();
       box?.classList.add('hidden');
       if (box) box.innerHTML = '';
       $('map')?.removeAttribute('data-selected-trail-points');
       return;
     }
+    drawAircraftRoute(a);
     const points = movementHistory.points(a.id);
     $('map')?.setAttribute('data-selected-trail-points', String(points.length));
     if (points.length > 1) {
@@ -4509,6 +4529,47 @@
     }
     // The dashed trail on the map says it all; no explanatory box.
     if (box) { box.classList.add('hidden'); box.innerHTML=''; }
+  }
+
+  // A plane's route, when the route service knows both airports and where
+  // they are: grey along the great circle from where it left to where it is,
+  // blue on to where it is going. Drawn like a bus route, with the same Route
+  // button and route bar.
+  function greatCirclePoints(from,to,steps=48){
+    const rad=Math.PI/180, [lat1,lon1]=[from[0]*rad,from[1]*rad], [lat2,lon2]=[to[0]*rad,to[1]*rad];
+    const d=2*Math.asin(Math.sqrt(Math.sin((lat2-lat1)/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin((lon2-lon1)/2)**2));
+    if(!(d>1e-6))return [from,to];
+    const out=[];
+    for(let i=0;i<=steps;i+=1){
+      const f=i/steps, A=Math.sin((1-f)*d)/Math.sin(d), B=Math.sin(f*d)/Math.sin(d);
+      const x=A*Math.cos(lat1)*Math.cos(lon1)+B*Math.cos(lat2)*Math.cos(lon2);
+      const y=A*Math.cos(lat1)*Math.sin(lon1)+B*Math.cos(lat2)*Math.sin(lon2);
+      const z=A*Math.sin(lat1)+B*Math.sin(lat2);
+      out.push([Math.atan2(z,Math.sqrt(x*x+y*y))/rad,Math.atan2(y,x)/rad]);
+    }
+    return out;
+  }
+  function clearAircraftRoute(){ if(aircraftRouteLayer){map.removeLayer(aircraftRouteLayer);aircraftRouteLayer=null;} aircraftRoutePath=null; $('map')?.removeAttribute('data-aircraft-route'); }
+  function drawAircraftRoute(a){
+    const had=Boolean(aircraftRoutePath);
+    clearAircraftRoute();
+    const route=a?flightRouteById.get(a.id):null;
+    const placed=airport=>Number.isFinite(Number(airport?.lat))&&Number.isFinite(Number(airport?.lon));
+    if(!a||selectedId!==a.id||!placed(route?.origin)||!placed(route?.destination)||!Number.isFinite(Number(a.lat))||!Number.isFinite(Number(a.lon))){
+      if(had)syncDetailRouteControl(a);
+      return;
+    }
+    const origin=[Number(route.origin.lat),Number(route.origin.lon)], destination=[Number(route.destination.lat),Number(route.destination.lon)];
+    const here=[Number(a.lat),Number(a.lon)];
+    const flown=greatCirclePoints(origin,here), ahead=greatCirclePoints(here,destination);
+    const group=L.layerGroup();
+    group.addLayer(L.polyline(flown,{pane:'trainRoutePane',color:'#9aa8b5',weight:3,opacity:.9,interactive:false}));
+    group.addLayer(L.polyline(ahead,{pane:'trainRoutePane',color:'#0b63ce',weight:4,opacity:.9,dashArray:'8 6',interactive:false}));
+    for(const point of [origin,destination])group.addLayer(L.circleMarker(point,{pane:'trainRoutePane',radius:5,color:'#fff',weight:2,fillColor:'#0b63ce',fillOpacity:1,interactive:false}));
+    aircraftRouteLayer=group.addTo(map);
+    aircraftRoutePath=[...flown,...ahead];
+    $('map')?.setAttribute('data-aircraft-route',`${route.origin.iata||route.origin.name}-${route.destination.iata||route.destination.name}`);
+    if(!had)syncDetailRouteControl(a);
   }
 
   // The selected bus's route follows the operator's published GTFS shape when
