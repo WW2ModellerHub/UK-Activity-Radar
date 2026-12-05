@@ -56,24 +56,61 @@ _NOT_DATA = (type, types.ModuleType, types.FunctionType, types.BuiltinFunctionTy
              types.MethodType, types.CodeType, types.FrameType)
 
 
-def _deep_mb(value, seen: set[int], deadline: float, max_objects: int) -> tuple[float, bool]:
-    """Bytes reachable from value and not already counted (shared data goes to whoever is measured first)."""
+def _deep_bytes(value, seen: set[int], deadline: float, max_objects: int) -> tuple[int, bool]:
+    """Bytes reachable from value and not already counted (shared data goes to whoever is measured first).
+
+    Only containers and shared values are remembered: an unshared string or
+    number can only be reached once, so remembering it would just cost memory.
+    """
     total = 0
     stack = [value]
     while stack:
         if time.perf_counter() > deadline or len(seen) > max_objects:
-            return round(total / 1048576, 1), False
+            return total, False
         obj = stack.pop()
         key = id(obj)
         if key in seen or isinstance(obj, _NOT_DATA):
             continue
-        seen.add(key)
+        if gc.is_tracked(obj) or sys.getrefcount(obj) > 3:
+            seen.add(key)
         try:
             total += sys.getsizeof(obj)
         except TypeError:
             pass
         stack.extend(gc.get_referents(obj))
-    return round(total / 1048576, 1), True
+    return total, True
+
+
+def _mb(size: int) -> float:
+    return round(size / 1048576, 1)
+
+
+SAMPLE_ROWS = 400
+
+
+def _by_field(container, deadline: float) -> list[list]:
+    """For a collection of objects (Vehicle rows...): estimated MB per attribute, from a sample."""
+    rows = list(container.values()) if isinstance(container, dict) else list(container)
+    if not rows:
+        return []
+    step = max(1, len(rows) // SAMPLE_ROWS)
+    sample = rows[::step][:SAMPLE_ROWS]
+    if not isinstance(getattr(sample[0], "__dict__", None), dict):
+        return []
+    sizes: Counter = Counter()
+    seen: set[int] = set()
+    for row in sample:
+        attributes = row.__dict__
+        sizes["(the row itself)"] += sys.getsizeof(row) + sys.getsizeof(attributes)
+        extra = getattr(row, "__pydantic_fields_set__", None)
+        if extra is not None:
+            sizes["(pydantic fields_set)"] += _deep_bytes(extra, seen, deadline, 10**7)[0]
+        for name, inner in list(attributes.items()):
+            sizes[name] += _deep_bytes(inner, seen, deadline, 10**7)[0]
+        if time.perf_counter() > deadline:
+            break
+    scale = len(rows) / len(sample)
+    return [[name, _mb(size * scale)] for name, size in sizes.most_common(10) if size * scale >= 262144]
 
 
 def _length(value) -> int:
@@ -83,7 +120,7 @@ def _length(value) -> int:
         return 0
 
 
-def deep_sizes(roots: dict, seconds: float = 20.0, max_objects: int = 1_000_000, top: int = 25) -> dict:
+def deep_sizes(roots: dict, seconds: float = 20.0, max_objects: int = 2_500_000, top: int = 25) -> dict:
     """Size of everything each long-lived part of the app holds: [where, MB], biggest first.
 
     Walks each object's attributes and everything they reach, counting every
@@ -109,19 +146,31 @@ def deep_sizes(roots: dict, seconds: float = 20.0, max_objects: int = 1_000_000,
     rows = []
     complete = True
     for where, value in parts:
-        mb, finished = _deep_mb(value, seen, deadline, max_objects)
-        if mb >= 0.5:
-            rows.append([where, mb])
+        size, finished = _deep_bytes(value, seen, deadline, max_objects)
+        if size >= 524288:
+            rows.append([where, _mb(size)])
         if not finished:
             complete = False
             break
     rows.sort(key=lambda row: -row[1])
+    walked = len(seen)
+    seen.clear()
+    inside = {}
+    by_name = dict(parts)
+    for where, _ in rows[:3]:
+        try:
+            fields = _by_field(by_name[where], time.perf_counter() + 3)
+        except Exception:
+            fields = []
+        if fields:
+            inside[where] = fields
     return {
         "at": time.strftime("%H:%M:%S"),
         "parts": rows[:top],
         "total_mb": round(sum(mb for _, mb in rows), 1),
         "complete": complete,
-        "objects_walked": len(seen),
+        "objects_walked": walked,
+        "inside": inside,                    # {where: [[attribute, estimated MB], ...]}
         "seconds": round(time.perf_counter() - started, 2),
     }
 
