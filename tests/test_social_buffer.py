@@ -40,3 +40,27 @@ def test_manual_draft_rejects_long_text(tmp_path):
     with patch("app.social_buffer.submit") as submit:
         manual_draft(tmp_path / "social.sqlite", "fake", "channel", "x"*281)
         submit.assert_not_called()
+
+
+def test_manual_retry_checks_existing(tmp_path):
+    db = tmp_path / "social.sqlite"
+    with patch("app.social_buffer.submit", side_effect=TimeoutError):
+        manual_draft(db, "fake", "channel", "Draft")
+    with patch("app.social_buffer.find_existing_post", return_value="existing") as find, patch("app.social_buffer.submit") as submit:
+        manual_draft(db, "fake", "channel", "Draft")
+        find.assert_called_once()
+        submit.assert_not_called()
+
+def test_manual_retry_only_once(tmp_path):
+    db = tmp_path / "social.sqlite"
+    with patch("app.social_buffer.submit", side_effect=TimeoutError) as submit, patch("app.social_buffer.find_existing_post", return_value=None):
+        for _ in range(3):
+            manual_draft(db, "fake", "channel", "Draft")
+        assert submit.call_count == 2
+
+def test_manual_retry_stops_if_lookup_fails(tmp_path):
+    db = tmp_path / "social.sqlite"
+    with patch("app.social_buffer.submit", side_effect=TimeoutError) as submit, patch("app.social_buffer.find_existing_post", side_effect=RuntimeError("Buffer HTTP 401")):
+        manual_draft(db, "fake", "channel", "Draft")
+        manual_draft(db, "fake", "channel", "Draft")
+        assert submit.call_count == 1
