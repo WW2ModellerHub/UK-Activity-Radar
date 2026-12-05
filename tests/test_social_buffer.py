@@ -1,6 +1,6 @@
 from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
-from app.social_buffer import build_text, candidates, tick
+from app.social_buffer import build_text, candidates, tick, manual_draft
 
 NOW = datetime(2026, 12, 5, 18, 30, tzinfo=timezone.utc)
 def row(**kw):
@@ -27,3 +27,16 @@ def test_dedup(tmp_path):
         for _ in range(2):
             tick(History(), tmp_path / "social.sqlite", "fake", "channel", "draft", NOW)
         assert submit.call_count == 1
+
+
+def test_manual_draft_once(tmp_path):
+    db = tmp_path / "social.sqlite"
+    with patch("app.social_buffer.submit", return_value="test-draft") as submit:
+        manual_draft(db, "fake", "channel", "Explore ActivityRadar")
+        manual_draft(db, "fake", "channel", "Explore ActivityRadar")
+        submit.assert_called_once_with("fake", "channel", "Explore ActivityRadar", "draft")
+
+def test_manual_draft_rejects_long_text(tmp_path):
+    with patch("app.social_buffer.submit") as submit:
+        manual_draft(tmp_path / "social.sqlite", "fake", "channel", "x"*281)
+        submit.assert_not_called()
