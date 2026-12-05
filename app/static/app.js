@@ -3797,7 +3797,7 @@
   const EVENT_LEVEL_ORDER = { severe:0, major:1, minor:2, planned:3 };
   // What to call each kind of thing, one and many.
   const EVENT_KIND_NAMES = {
-    'Road closed':['road closure','road closures'], 'Crash':['crash','crashes'], 'Lane closure':['lane closure','lane closures'],
+    'Road closed':['road closure','road closures'], 'Slip road closed':['slip road closure','slip road closures'], 'Crash':['crash','crashes'], 'Lane closure':['lane closure','lane closures'],
     'Contraflow':['contraflow','contraflows'], 'Hard shoulder closed':['hard shoulder closure','hard shoulder closures'],
     'Narrow lanes':['stretch of narrow lanes','stretches of narrow lanes'], 'Temporary traffic lights':['set of temporary lights','sets of temporary lights'],
     'Stop/go boards':['stop/go board site','stop/go board sites'], 'Short closures':['short closure','short closures'],

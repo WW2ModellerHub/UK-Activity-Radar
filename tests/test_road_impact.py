@@ -147,3 +147,23 @@ def test_search_shows_roadworks_in_plain_words():
     row = state.all_events()[0]
     assert _display_name(row) == "Lane closure · M6"
     assert _display_subtitle(row).startswith("M6 southbound between J5 and J4A · 2 lanes closed · Until ")
+
+
+def test_national_highways_closures_said_only_in_the_comment_are_closures():
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import Event
+    from app.road_impact import describe
+    now = datetime(2026, 12, 5, 22, 0, tzinfo=timezone.utc)
+
+    def what(comment):
+        event = Event(id="nh:1", type="road", name="M1 — Road maintenance", lat=52, lon=-1, source="National Highways",
+                      road="M1", reason="Road maintenance", start_time=now - timedelta(hours=1),
+                      details={"comment": comment, "planned": True})
+        facts = describe(event, now)
+        return facts["what"], facts["worth_showing"]
+    assert what("M1 Southbound J15 to J14 carriageway closure for resurfacing") == ("Road closed", True)
+    assert what("Full closure of the A14 eastbound") == ("Road closed", True)
+    assert what("M6 J10 northbound exit slip road closure") == ("Slip road closed", True)
+    assert what("A47 Eastbound Church Lane static lane 2 closure") == ("Lane closure", True)
+    assert what("Drainage survey") == ("Roadworks", False)

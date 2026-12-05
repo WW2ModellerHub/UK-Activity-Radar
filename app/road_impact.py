@@ -22,9 +22,11 @@ LONDON = ZoneInfo("Europe/London")
 UPCOMING_HOURS = 12
 
 _WHAT = [
-    (r"road ?clos|carriageway ?clos|roadclosed", "Road closed"),
+    (r"(?:exit|entry)? ?slip ?(?:road)? ?clos", "Slip road closed"),
+    (r"road ?clos|carriageway ?clos|roadclosed|full(?:y)? clos|closed in both directions|carriageway ?blocked|road ?blocked",
+     "Road closed"),
     (r"contra ?flow", "Contraflow"),
-    (r"lane ?clos|lanes ?closed|lane closure", "Lane closure"),
+    (r"lane ?clos|lanes ?closed|lane closure|lanes? \d+(?: and \d+)? clos", "Lane closure"),
     (r"hard ?shoulder", "Hard shoulder closed"),
     (r"narrow ?lanes", "Narrow lanes"),
     (r"(multi|two|three|four)?[ -]?way ?signals|traffic ?(signals|lights)|portable", "Temporary traffic lights"),
@@ -130,6 +132,9 @@ def describe(event, now: datetime | None = None) -> dict:
         what = (
             ("Road closed" if details.get("road_closed") else None)
             or _match(_WHAT, management, details.get("constriction"))
+            # National Highways often says a road is shut only in its public
+            # comment ("M1 southbound J15 to J14 carriageway closure").
+            or _match(_WHAT, details.get("comment"))
             or _match(_CAUSE, details.get("cause"), event.reason, event.name)
             or ("Incident" if event.type == "incident" else "Roadworks")
         )
@@ -181,7 +186,7 @@ def describe(event, now: datetime | None = None) -> dict:
 
     rank = 0
     if active:
-        rank = {"Road closed": 3, "Crash": 3, "Contraflow": 2, "Lane closure": 2, "Queueing traffic": 2,
+        rank = {"Road closed": 3, "Crash": 3, "Contraflow": 2, "Lane closure": 2, "Slip road closed": 2, "Queueing traffic": 2,
                 "Broken-down vehicle": 2}.get(what, 1)
         if details.get("delay_minutes") and details["delay_minutes"] >= 15:
             rank = max(rank, 3)
