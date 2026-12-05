@@ -1164,6 +1164,9 @@ async def lifespan(app: FastAPI):
         history_store = HistoryStore(DATA_DIR / "history.sqlite")
         tasks.append(asyncio.create_task(_history_loop()))
         tasks.append(asyncio.create_task(_line_track_warm()))
+        if not settings.demo_mode and os.getenv("BUFFER_SOCIAL_MODE", "off").lower() in {"draft", "queue"}:
+            from .social_buffer import run as run_social_buffer
+            tasks.append(asyncio.create_task(run_social_buffer(history_store, DATA_DIR)))
     except Exception:
         history_store = None
 
