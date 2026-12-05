@@ -2527,6 +2527,8 @@ def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
         if hit and time.monotonic() - hit[0] < JOURNEY_PREBUILD_AFTER_SECONDS:
             done["fresh"] += 1
             continue
+        if not _prebuild_hour():
+            break                            # morning: the rest waits for tonight
         # Not on top of a server already short of memory: wait for it to
         # settle, and leave the page for the next round if it does not.
         if not _memory_settles(JOURNEY_PREBUILD_BELOW_MB, JOURNEY_PREBUILD_MEMORY_WAIT_SECONDS):
@@ -2574,9 +2576,23 @@ def _memory_settles(below_mb: float, wait_seconds: float) -> bool:
 _journey_prebuild_status: dict = {}
 
 
+# Building journey pages ahead takes several hundred MB at a time on a 2 GB
+# server: it ran all day and pushed memory to the limit. Night hours only
+# (UK time); visitors still get any page built on demand.
+JOURNEY_PREBUILD_HOURS = range(1, 6)
+
+
+def _prebuild_hour(now: datetime | None = None) -> bool:
+    return (now or datetime.now(timezone.utc)).astimezone(london_tz_for_shed()).hour in JOURNEY_PREBUILD_HOURS
+
+
 async def _journey_prebuild_loop() -> None:
     await asyncio.sleep(240)                 # the bus and train timetables load first
     while True:
+        if not _prebuild_hour():
+            _journey_prebuild_status.update(running=False, waiting="for the night (01:00-06:00)")
+            await asyncio.sleep(600)
+            continue
         started = time.monotonic()
         try:
             result = await asyncio.to_thread(_prebuild_journey_pages_once, _journey_prebuild_status)
