@@ -718,10 +718,20 @@ class NationalHighwaysCollector:
                 raise RuntimeError(f"National Highways returned data that was neither JSON nor parseable DATEX XML ({response.headers.get('content-type')})") from exc
         return parse_closure_payload(payload, closure_type)
 
-    def fetch_once(self) -> list[Event]:
+    # Planned closures (roadworks) are most of each download and change over
+    # hours; fetched every 15 minutes. Unplanned incidents stay every minute.
+    PLANNED_EVERY_SECONDS = 900
+
+    def fetch_once(self, now: float | None = None) -> list[Event]:
+        import time as _time
+        now = _time.monotonic() if now is None else now
         rows = self._get("unplanned")
         if self.settings.national_highways_include_planned:
-            rows.extend(self._get("planned"))
+            fetched_at, planned = getattr(self, "_planned", (None, []))
+            if fetched_at is None or now - fetched_at >= self.PLANNED_EVERY_SECONDS:
+                planned = self._get("planned")
+                self._planned = (now, planned)
+            rows.extend(planned)
         # The provider can return the same record in both queries. Preserve the
         # unplanned/incident interpretation instead of letting the later
         # planned response silently turn live incidents into roadworks.
