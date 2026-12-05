@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -58,7 +59,8 @@ def submit(key: str, channel: str, text: str, mode: str) -> str:
     response = requests.post(ENDPOINT, headers={"Authorization": f"Bearer {key}"},
         json={"query": MUTATION, "variables": {"input": {
             "channelId": channel, "text": text, "schedulingType": "automatic",
-            "mode": "addToQueue", "saveToDraft": mode == "draft"}}}, timeout=15)
+            "mode": "addToQueue", "saveToDraft": mode == "draft",
+            "assets": [], "needsApproval": False, "aiAssisted": True}}}, timeout=15)
     response.raise_for_status()
     data = response.json()
     if data.get("errors"):
@@ -102,10 +104,48 @@ def tick(history, db_path: Path, key: str, channel: str, mode: str,
             # Limit to one submission attempt each poll.
             break
 
+def manual_draft(db_path: Path, key: str, channel: str, text: str) -> None:
+    """Submit one explicitly configured promotional draft, once per channel/text."""
+    text = text.strip()
+    if not text or len(text) > 280:
+        log.warning("Buffer manual draft rejected: empty or too long")
+        return
+    fingerprint = hashlib.sha256((channel + "\n" + text).encode("utf-8")).hexdigest()
+    with sqlite3.connect(db_path, timeout=10) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS manual_drafts (
+            fingerprint TEXT PRIMARY KEY, status TEXT NOT NULL, post_id TEXT)""")
+        cur = db.execute("INSERT OR IGNORE INTO manual_drafts VALUES (?, 'reserved', NULL)",
+                         (fingerprint,))
+        db.commit()
+        if not cur.rowcount:
+            log.info("Buffer manual draft already attempted")
+            return
+        try:
+            post_id = submit(key, channel, text, "draft")
+            db.execute("UPDATE manual_drafts SET status='draft', post_id=? WHERE fingerprint=?",
+                       (post_id, fingerprint))
+            db.commit()
+            log.info("Buffer manual draft created: %s", post_id)
+        except Exception:
+            db.execute("UPDATE manual_drafts SET status='unconfirmed' WHERE fingerprint=?",
+                       (fingerprint,))
+            db.commit()
+            log.warning("Buffer manual draft unconfirmed; inspect Buffer before retrying")
+
+
 async def run(history, data_dir: Path) -> None:
     mode = os.getenv("BUFFER_SOCIAL_MODE", "off").lower()
     key = os.getenv("BUFFER_API_KEY", "").strip()
     channel = os.getenv("BUFFER_CHANNEL_ID", "").strip()
+    if (mode == "draft" and key and channel
+            and os.getenv("DEMO_MODE", "").lower() != "true"):
+        text = os.getenv("BUFFER_MANUAL_DRAFT_TEXT", "").strip()
+        if text:
+            try:
+                await asyncio.to_thread(manual_draft, data_dir / "social_posts.sqlite",
+                                        key, channel, text)
+            except Exception:
+                log.warning("Buffer manual draft setup failed")
     if (mode not in {"draft", "queue"} or not key or not channel
             or os.getenv("BUFFER_RAIL_REUSE_CONFIRMED", "").lower() != "true"):
         log.info("Buffer social publishing inactive")
