@@ -143,3 +143,30 @@ def test_a_wide_photo_is_shown_whole_so_the_nose_and_tail_stay_on_the_card():
     row = [card.getpixel((x, 300)) for x in range(600, 1160)]
     assert any(r > 150 and b < 90 for r, g, b in row[:30])      # the nose, at the left of the panel
     assert any(b > 150 and r < 90 for r, g, b in row[-30:])     # the tail, at the right
+
+
+def test_an_example_photo_prefers_one_aircraft_flying_to_a_row_of_tails(monkeypatch):
+    from app.media import WikimediaLookup
+
+    def page(n, title, description):
+        return {"pageid": n, "title": f"File:{title}.jpg", "imageinfo": [{
+            "url": f"https://upload.example/{n}.jpg", "thumburl": f"https://upload.example/500px-{n}.jpg", "width": 1200, "height": 800,
+            "extmetadata": {"LicenseShortName": {"value": "Public domain"}, "ImageDescription": {"value": description},
+                            "Artist": {"value": "A Person"}}}]}
+
+    class Reply:
+        status_code = 200
+        headers = {}
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"query": {"pages": [
+                page(1, "C-17 Globemaster III tails on the flight line", "Boeing C-17 Globemaster III aircraft parked in a row"),
+                page(2, "C-17 Globemaster III in flight", "A Boeing C-17 Globemaster III flying over the base"),
+            ]}}
+    lookup = WikimediaLookup("https://example.invalid", enabled=True)
+    monkeypatch.setattr(lookup._session, "get", lambda *a, **k: Reply())
+    found = lookup.reference("aircraft", None, "Boeing C-17 Globemaster III", "RCH244")
+    assert found["ok"] and found["title"].endswith("in flight")
