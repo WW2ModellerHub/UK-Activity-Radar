@@ -891,7 +891,8 @@ def _memory_breakdown() -> dict:
                 size = sum(len(getattr(tile, "content", b"") or b"") for tile in list(cache.values()))
                 out[f"traffic{name}"] = {"tiles": len(cache), "mb": round(size / 1048576, 1)}
     try:
-        out["live_rows"] = len(state.all(include_buses=True, include_vessels=True, train_limit=None))
+        # A plain count: state.all() copied all ~21,000 vehicles every 10 s just to count them.
+        out["live_rows"] = len(state._vehicles)
     except Exception:
         pass
     try:
