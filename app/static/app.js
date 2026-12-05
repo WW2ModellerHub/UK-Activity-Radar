@@ -8574,8 +8574,10 @@
       else if(!event.target.closest('a'))credits.classList.add('is-folded');
     });
   }
-  setTimeout(foldMapCredits,0);setTimeout(syncEmptyMapHint,0);
-  map.on('layeradd',()=>setTimeout(foldMapCredits,0));     // the credits appear with the base map
+  // Folded at once, not on a timer: unfolded credits painted first and then
+  // shrank, moving the map controls above them (a layout shift on every load).
+  foldMapCredits();setTimeout(syncEmptyMapHint,0);
+  map.on('layeradd',()=>foldMapCredits());     // the credits appear with the base map
   map.on('click',()=>document.querySelector('.leaflet-control-attribution:not(.is-folded)')&&window.matchMedia('(max-width: 760px)').matches&&document.querySelector('.leaflet-control-attribution').classList.add('is-folded'));
 
   // Back to the route options: the planner reopens with its results.
@@ -9039,6 +9041,7 @@
   // A predictable clean launch is more useful than restoring a crowded map.
   activateWorkspace('useful', false);
   collapseWorkspaceOnPhone();
+  $('workspace-shell')?.classList.add('js-ready');   // the drawer may show now (see app.css)
   updateLayerToggleUi();
 
   $('radar-plus')?.addEventListener('click',openPlusDialog);

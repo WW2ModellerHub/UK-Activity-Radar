@@ -377,3 +377,28 @@ def test_a_journey_page_being_planned_does_not_hold_up_station_pages(monkeypatch
         assert client.get("/station/rugby-rug").status_code == 200
     finally:
         main._planner_build_slots.release()
+
+
+def test_long_titles_drop_the_brand_so_search_results_show_the_whole_title():
+    from app.seo_pages import search_title
+    long = "Bus 38A Witham – Halstead timetable and live buses | Stephensons of Essex | UK Activity Radar"
+    assert search_title(long) == "Bus 38A Witham – Halstead timetable and live buses | Stephensons of Essex"
+    assert search_title("Hale live departures and delays | UK Activity Radar") == "Hale live departures and delays | UK Activity Radar"
+
+
+def test_head_requests_answer_like_get_and_trailing_slashes_redirect_for_good():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    head = client.head("/robots.txt")
+    assert head.status_code == 200 and head.content == b"" and int(head.headers["content-length"]) > 0
+    moved = client.get("/about/?ref=x", follow_redirects=False)
+    assert moved.status_code == 301 and moved.headers["location"] == "/about?ref=x"
+
+
+def test_a_fleet_known_only_by_its_code_is_kept_out_of_search():
+    from app.fleet_pages import fleet_page, named_operator
+    rows = [{"vehicle": "101", "last_day": "2026-12-05", "days": 1, "routes": ["6"]}]
+    assert 'content="noindex,follow"' in fleet_page("https://x", "SMST", "SMST", rows, set())
+    assert 'content="index,follow' in fleet_page("https://x", "FBRI", "First Bristol", rows, set())
+    assert not named_operator("SMST", {}) and named_operator("SMST", {"SMST": "Somerset Motor Services"})

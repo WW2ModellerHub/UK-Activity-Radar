@@ -1010,6 +1010,7 @@ def _build_tomorrow_ahead(resident_mb: float, now: datetime | None = None) -> bo
 
 
 MEMORY_CENSUS_SECONDS = 900
+BLACK_BOX_CLOSE_MB = 1400
 
 
 def _take_memory_census() -> None:
@@ -1110,7 +1111,9 @@ async def _runtime_monitor_loop() -> None:
         if resident > MEMORY_SHED_MB and time.monotonic() - _runtime.get("shed_at", 0.0) > 60:
             _runtime["shed_at"] = time.monotonic()
             await asyncio.to_thread(_shed_memory)
-        if int(time.monotonic()) % 10 == 0:
+        # Every 10 s, and every 2 s when memory is high: the server died at
+        # 1,463 MB with nothing showing, so the jump to 2 GB came in under 10 s.
+        if int(time.monotonic()) % (2 if resident > BLACK_BOX_CLOSE_MB else 10) == 0:
             await asyncio.to_thread(_write_runtime_record)
         if int(time.monotonic()) % 300 == 0:
             _build_tomorrow_ahead(resident)
@@ -1503,6 +1506,44 @@ app = FastAPI(
     openapi_url=None if settings.public_deployment else "/openapi.json",
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
+
+
+class _HeadAndSlashes:
+    """Answer HEAD like GET without the body, and send /page/ to /page for good.
+
+    FastAPI answered HEAD with 405 on every page (robots.txt and sitemaps too),
+    which link checkers and some crawlers read as broken; and its trailing
+    slash redirect was a temporary 307, so search engines kept both URLs.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] not in ("GET", "HEAD"):
+            return await self.app(scope, receive, send)
+        path = scope["path"]
+        if len(path) > 1 and path.endswith("/") and not path.startswith("/static/"):
+            location = path.rstrip("/") or "/"
+            if scope.get("query_string"):
+                location += "?" + scope["query_string"].decode("latin-1")
+            await send({"type": "http.response.start", "status": 301,
+                        "headers": [(b"location", location.encode("latin-1")), (b"content-length", b"0"),
+                                    (b"cache-control", b"public, max-age=86400")]})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        if scope["method"] == "GET":
+            return await self.app(scope, receive, send)
+        scope = dict(scope, method="GET")      # a copy: the server still knows it was HEAD
+
+        async def without_body(message):
+            if message["type"] == "http.response.body":
+                message = {**message, "body": b""}
+            await send(message)
+        return await self.app(scope, receive, without_body)
+
+
+app.add_middleware(_HeadAndSlashes)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -2675,7 +2716,10 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "journeys":
         return list(_journey_paths())
     if kind == "fleet":
-        return ["/fleet", *(f"/fleet/{o['operator'].lower()}" for o in (history_store.bus_operators() if history_store else []) if o["vehicles"] >= 5)]
+        from .fleet_pages import named_operator
+        names = history_store.operator_names() if history_store else {}
+        return ["/fleet", *(f"/fleet/{o['operator'].lower()}" for o in (history_store.bus_operators() if history_store else [])
+                            if o["vehicles"] >= 5 and named_operator(o["operator"], names))]
     raise HTTPException(status_code=404, detail="Sitemap not found")
 
 

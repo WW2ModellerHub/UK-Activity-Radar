@@ -153,14 +153,32 @@ def _with_hub_breadcrumb(canonical: str, json_ld: dict | None) -> dict | None:
             "@graph": [page, _breadcrumbs(site.group(0) if site else "", canonical, [("Home", "/"), (HUB_NAMES[path], path)])]}
 
 
-def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: dict | None = None) -> str:
+BRAND_SUFFIX = " | UK Activity Radar"
+TITLE_ROOM = 62
+
+
+def search_title(title: str) -> str:
+    """The title without the brand when the brand would push it past what search results show.
+
+    Long templated titles ("Bus 38A Witham Allectus Way – Halstead Ramsey School
+    timetable and live buses | Stephensons of Essex | UK Activity Radar", 120
+    characters) were cut off mid-way, and Google rewrites titles it cuts.
+    """
+    if len(title) > TITLE_ROOM and title.endswith(BRAND_SUFFIX):
+        return title[: -len(BRAND_SUFFIX)]
+    return title
+
+
+def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: dict | None = None,
+           index: bool = True) -> str:
+    title = search_title(title)
     site = re.match(r"https?://[^/]+", canonical).group(0) if re.match(r"https?://[^/]+", canonical) else ""
     json_ld = _with_hub_breadcrumb(canonical, json_ld)
     ld = f'<script type="application/ld+json">{_json_for_script(json_ld)}</script>' if json_ld else ""
     return f"""<!doctype html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)}</title><meta name="description" content="{escape(description, quote=True)}">
-<link rel="canonical" href="{escape(canonical, quote=True)}"><meta name="robots" content="index,follow,max-image-preview:large">
+<link rel="canonical" href="{escape(canonical, quote=True)}"><meta name="robots" content="{'index,follow,max-image-preview:large' if index else 'noindex,follow'}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="UK Activity Radar">
 <meta property="og:title" content="{escape(title, quote=True)}"><meta property="og:description" content="{escape(description, quote=True)}">
 <meta property="og:url" content="{escape(canonical, quote=True)}"><meta property="og:image" content="{escape(site, quote=True)}/card.png">
