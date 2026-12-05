@@ -7,6 +7,8 @@ it is the moment it is asked for.
 """
 from __future__ import annotations
 
+from .post_layout import post_layout
+
 import re
 
 # Too few trains to judge: one late train out of three is not "the worst".
@@ -118,7 +120,7 @@ def post_text(facts: dict, clock: str) -> str:
     tags = " #UKRail #trainspotting"
 
     def words(kept):
-        return ". ".join([head, *(text for _, text in kept)]) + "." + tags
+        return post_layout(head, [text for _, text in kept], tags)
     while parts and _x_length(words(parts)) > POST_ROOM:
         parts.remove(max(parts, key=lambda p: p[0]))
     return words(parts)

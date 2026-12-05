@@ -15,6 +15,7 @@ import re
 from collections import Counter
 from datetime import datetime, timezone
 
+from .post_layout import post_layout
 from .road_impact import describe
 
 POST_ROOM = 280 - 24          # X counts a link as 23 characters, plus a space
@@ -51,16 +52,13 @@ def _x_length(text: str) -> int:
     return len(text) + sum(1 for c in text if ord(c) > 0xFFFF)
 
 
-def fit_post(head: str, parts: list[tuple[int, str]], tags: str, *, colon: bool = False) -> str:
-    """'head. part. part. #tags' ('head: part. part.' with colon), the least
-    important parts (highest number) dropped first until it fits on X with the link."""
+def fit_post(head: str, parts: list[tuple[int, str]], tags: str) -> str:
+    """The headline, each fact on its own, then the tags (see post_layout); the
+    least important facts (highest number) dropped first until it fits on X with the link."""
     parts = list(parts)
 
     def words(kept):
-        texts = [text for _, text in kept]
-        if colon and texts:
-            return f"{head}: " + ". ".join(texts) + ". " + tags
-        return ". ".join([head, *texts]) + ". " + tags
+        return post_layout(head, [text for _, text in kept], tags)
     while parts and _x_length(words(parts)) > POST_ROOM:
         parts.remove(max(parts, key=lambda p: p[0]))
     return words(parts)
@@ -331,11 +329,11 @@ def overview_board(clock: str, *, live_total: int, buses: int, rail: dict, sky: 
     parts.append((5, f"{_plural(weather_count, 'weather warning')}" if weather_count else "No weather warnings"))
     if buses:
         parts.append((6, f"{buses:,} buses tracked"))
-    head = f"🇬🇧 The UK at {clock}"
+    head = f"🇬🇧 The UK at {clock}: {live_total:,} trains, planes, buses and more live on the map"
     small = " · ".join(x for x in (f"{buses:,} buses" if buses else "",
                                    _plural(weather_count, "weather warning") if weather_count and rows[-1]["label"] != "WEATHER" else "") if x)
     lede = (f"At {clock}, the live map is following {live_total:,} trains, planes, buses and more"
             + (f": {running:,} trains running" if running else "") + (f", {sky['up']:,} aircraft in the air" if sky.get("up") else "")
             + f" and {incidents} road closures and incidents.")
     return _board("uk", clock, big=live_total, big_label="live on the map now", small=small, empty="Nothing reporting",
-                  rows=rows, post=fit_post(head, parts, TOPICS["uk"]["tags"], colon=True), lede=lede)
+                  rows=rows, post=fit_post(head, parts, TOPICS["uk"]["tags"]), lede=lede)

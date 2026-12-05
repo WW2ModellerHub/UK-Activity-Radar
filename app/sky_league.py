@@ -6,6 +6,8 @@ air-ambulance flights are only ever counted.
 """
 from __future__ import annotations
 
+from .post_layout import post_layout
+
 import re
 from collections import Counter
 
@@ -125,7 +127,7 @@ def post_text(facts: dict, clock: str) -> str:
     tags = " #avgeek" + (" #MilAviation" if (star and star.get("military")) or facts.get("military", 0) >= 5 else "")
 
     def words(kept):
-        return ". ".join([head, *(text for _, text in kept)]) + "." + tags
+        return post_layout(head, [text for _, text in kept], tags)
     while parts and _x_length(words(parts)) > POST_ROOM:
         parts.remove(max(parts, key=lambda p: p[0]))
     return words(parts)

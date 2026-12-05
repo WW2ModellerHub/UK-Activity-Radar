@@ -47,7 +47,7 @@ def test_rescue_flights_are_only_counted_and_an_empty_sky_says_so():
 def test_the_post_fits_on_x_and_names_what_each_aircraft_is():
     facts = league(SKY)
     text = post_text(facts, "20:10")
-    assert text.startswith("✈️ UK sky at 20:10: 11 aircraft in the air. Star of the sky: RAZOR11, a Eurofighter Typhoon (fast jet), over Central Britain.")
+    assert text.startswith("✈️ UK sky at 20:10: 11 aircraft in the air.\n\nStar of the sky: RAZOR11, a Eurofighter Typhoon (fast jet), over Central Britain.")
     assert text.endswith("#avgeek #MilAviation") and _x_length(text) + 24 <= 280
     assert describe(facts["star"]) == "RAZOR11, a Eurofighter Typhoon (fast jet)"
 

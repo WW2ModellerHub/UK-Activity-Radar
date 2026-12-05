@@ -1886,7 +1886,7 @@ test.describe('on a touch screen', () => {
     await expect.poll(() => page.evaluate(() => Boolean(window.__sharedPayload?.files))).toBe(true);
     const shared = await page.evaluate(() => ({ text:window.__sharedPayload.text, files:window.__sharedPayload.files.map(f => ({ name:f.name, type:f.type, size:f.size })) }));
     expect(shared.files).toEqual([expect.objectContaining({ type:'image/jpeg', size:4 })]);
-    expect(shared.text).toMatch(/^🚆 Live now: .+#trainspotting https?:\/\/[^ ]+\/live\/train-live-1$/);
+    expect(shared.text).toMatch(/^🚆 Live now: .+\n\n#trainspotting https?:\/\/[^ ]+\/live\/train-live-1$/s);
     expect(shared.text).toContain('Near Milton Keynes');
   });
 });
@@ -3994,7 +3994,7 @@ test('Post on X opens a post already written for a train or a plane, and not for
   await trainPost.waitForURL(/x\.com/);
   const train = new URL(trainPost.url());
   expect(train.origin + train.pathname).toBe('https://x.com/intent/post');
-  expect(train.searchParams.get('text')).toMatch(/^🚆 Live now: .+#trainspotting$/);
+  expect(train.searchParams.get('text')).toMatch(/^🚆 Live now: .+\n\n#trainspotting$/s);
   expect(train.searchParams.get('text')).toContain('Near Milton Keynes');
   expect(train.searchParams.get('url')).toContain('/live/train-live-1');
   await trainPost.close();

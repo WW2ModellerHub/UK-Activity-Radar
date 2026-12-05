@@ -7267,7 +7267,9 @@
       const running=a.cancelled_at?'cancelled':(Number.isFinite(late)&&late>=1?`running ${late} min late`:(Number.isFinite(late)?'on time':''));
       const where=a.next_location?`next stop ${a.next_location}`:'';
       const lead=`🚆 Live now: ${`${code} ${route}`.trim()}`;
-      return `${[lead,who].filter(Boolean).join(', ')}. ${[running,place,where].filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase())}${running||place||where?'.':''} #trainspotting`.replace(/\.\s+#/,'. #').replace(/\s+\./g,'.');
+      // The same layout as every card's post: headline, each fact apart, tags.
+      return xLayout(lead,[who,running.replace(/^./,c=>c.toUpperCase()),place.replace(/^./,c=>c.toUpperCase()),
+        where.replace(/^next stop /,'Next stop: ')],'#trainspotting');
     }
     const route=flightRouteById.get(a.id);
     const between=route?.origin?.name&&route?.destination?.name?`${route.origin.name} to ${route.destination.name}`:'';
@@ -7282,9 +7284,16 @@
       ||/\bmilitary\b|\b(?:RAF|USAF|RN|AAC|NATO)\b|air force|navy|army|marines/i.test(`${a.operator||''} ${a.name||''} ${badge} ${a.cool_category||''}`);
     const tags=`#avgeek${military?' #MilAviation':''}`;
     const stats=xPlaneStats(a,between,place);
-    const words=()=>stats.length?`${lead}\n\n${stats.map(([,line])=>line).join('\n')}\n\n${tags}`:`${lead}.\n\n${tags}`;
+    const words=()=>xLayout(lead,stats.map(([,line])=>line),tags,false);
     while(stats.length&&xLength(words())>X_POST_ROOM)stats.splice(stats.indexOf(stats.reduce((x,y)=>y[0]>x[0]?y:x)),1);
     return words();
+  }
+  // Every post: the headline, then each fact with a blank line between, then
+  // the tags (as app/post_layout.py). Plane stats start with an emoji and
+  // need no full stop.
+  function xLayout(head,facts,tags,stops=true){
+    const end=t=>/[.!?]$/.test(t)?t:`${t}.`;
+    return [end(head),...facts.filter(Boolean).map(f=>stops?end(f):f),tags].join('\n\n');
   }
   // One stat a line, most telling first; the last ones go when X would be over its limit.
   const X_POST_ROOM=280-24;   // a link counts as 23, plus a space
