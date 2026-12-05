@@ -41,3 +41,15 @@ def test_the_biggest_collections_are_broken_down_by_field():
     result = deep_sizes({"state": SimpleNamespace(_vehicles=rows)})
     fields = dict(result["inside"]["state._vehicles"])
     assert max(fields, key=fields.get) == "path"
+
+
+def test_vehicles_share_one_empty_fields_set_instead_of_one_each():
+    import copy
+    from app.models import FIELDS_NOT_TRACKED, Vehicle
+    a = Vehicle(id="1", type="bus", name="X6", lat=52.5, lon=-1.3, route="X6")
+    b = copy.deepcopy(a)
+    b.delay_minutes = 4
+    c = a.model_copy(update={"name": "X7"})
+    assert a.__pydantic_fields_set__ is b.__pydantic_fields_set__ is c.__pydantic_fields_set__ is FIELDS_NOT_TRACKED
+    assert len(FIELDS_NOT_TRACKED) == 0 and b.delay_minutes == 4 and c.name == "X7"
+    assert a.model_dump(exclude_none=True)["route"] == "X6"

@@ -11,6 +11,29 @@ CoolCategory = Literal["air", "rail", "sea", "rescue"]
 IdentityConfidence = Literal["exact", "type", "unresolved"]
 
 
+class _FieldsNotTracked(set):
+    """One shared, always-empty stand-in for pydantic's per-row "fields set".
+
+    Pydantic keeps a set of the field names given to each model; nothing here
+    reads it (no exclude_unset), and across ~22,000 live vehicles it cost
+    ~30 MB. Adds are ignored and copies return the same object.
+    """
+    __slots__ = ()
+
+    def add(self, _value) -> None: pass
+    def update(self, *_values) -> None: pass
+    def __copy__(self): return self
+    def __deepcopy__(self, _memo): return self
+    def __reduce__(self): return (_fields_not_tracked, ())
+
+
+def _fields_not_tracked() -> "_FieldsNotTracked":
+    return FIELDS_NOT_TRACKED
+
+
+FIELDS_NOT_TRACKED = _FieldsNotTracked()
+
+
 class Vehicle(BaseModel):
     # Which stored write a copy was taken from (LiveState). Never serialised.
     _state_write: int | None = PrivateAttr(default=None)
@@ -136,6 +159,9 @@ class Vehicle(BaseModel):
     # with these ends, not drawn past `share` of the way until `until` (the next
     # signal berth, learned). Ignored on any other leg or after `until`.
     estimate_cap: list[float] | None = None
+
+    def model_post_init(self, _context) -> None:
+        object.__setattr__(self, "__pydantic_fields_set__", FIELDS_NOT_TRACKED)
 
 
 class Event(BaseModel):

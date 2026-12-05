@@ -74,6 +74,23 @@ class Day:
     built_at: float
 
 
+def _compact(day: Day) -> Day:
+    """Share repeated values across a day's stops: one object per platform name and minute.
+
+    Each stop held its own platform string and two minute floats, ~43 MB a
+    day on live. There are only a few thousand distinct values, so sharing
+    them cuts the trips to well under half. Station codes and the operator,
+    origin and destination names are shared too.
+    """
+    shared: dict = {}
+    for trip in day.trips:
+        trip.operator = shared.setdefault(trip.operator, trip.operator)
+        trip.origin = shared.setdefault(trip.origin, trip.origin)
+        trip.destination = shared.setdefault(trip.destination, trip.destination)
+        trip.stops = [tuple(shared.setdefault(value, value) for value in stop) for stop in trip.stops]
+    return day
+
+
 NEXT_DAY_FROM_MINUTES = 17 * 60
 LATE_LOOKBACK_MINUTES = 60    # leaving now: late trains booked up to an hour ago may still be to come
 
@@ -267,8 +284,9 @@ class RailPlanner:
                             self._days.pop(far, None)
                 if ready is None:
                     ready = self._load_day(service_date)
+                    ready = _compact(ready) if ready is not None else None
                 if ready is None:
-                    ready = self._build(service_date)
+                    ready = _compact(self._build(service_date))
                     self._save_day(ready)
                     try:
                         from .memory import trim
