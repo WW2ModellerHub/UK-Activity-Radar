@@ -66,8 +66,20 @@ def census(roots: dict) -> dict:
     total = len(objects)
     del objects
     top = [[kind, counts[kind], round(sizes[kind] / 1048576, 1)] for kind, _ in sizes.most_common(TOP_TYPES)]
+    resident = None
+    try:
+        for line in open("/proc/self/status", encoding="ascii"):
+            if line.startswith("VmRSS:"):
+                resident = round(int(line.split()[1]) / 1024, 1)
+    except (OSError, ValueError):
+        pass
     return {
         "at": time.strftime("%H:%M:%S"),
+        "resident_mb": resident,
+        # Small-object blocks Python holds (strings and numbers included, which
+        # the type counts below cannot see): set against resident_mb, says how
+        # much of the process is Python data and how much is native (SQLite, C libraries, fragmentation).
+        "python_blocks": sys.getallocatedblocks(),
         "objects": total,
         "by_type": top,                      # [type, count, shallow MB]
         "containers": _containers(roots),     # [where, entries]
