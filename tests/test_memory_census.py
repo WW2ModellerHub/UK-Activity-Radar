@@ -53,3 +53,10 @@ def test_vehicles_share_one_empty_fields_set_instead_of_one_each():
     assert a.__pydantic_fields_set__ is b.__pydantic_fields_set__ is c.__pydantic_fields_set__ is FIELDS_NOT_TRACKED
     assert len(FIELDS_NOT_TRACKED) == 0 and b.delay_minutes == 4 and c.name == "X7"
     assert a.model_dump(exclude_none=True)["route"] == "X6"
+
+
+def test_a_big_single_object_is_broken_down_by_attribute():
+    from app.memory_census import deep_sizes
+    timetables = SimpleNamespace(_labels={i: [i, i + 1] for i in range(30000)}, _small=[1])
+    result = deep_sizes({"smart_places": SimpleNamespace(bus_timetables=timetables)})
+    assert result["inside"]["smart_places.bus_timetables"][0][0] == "_labels"
