@@ -2698,7 +2698,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table", "/rail-now", "/sky-now",
+                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
@@ -4946,6 +4946,92 @@ def rail_league_page(request: Request):
     from .seo_pages import rail_now_page
     return Response(rail_now_page(_rail_league(), _site_origin(request)), media_type="text/html",
                     headers={"Cache-Control": "public, max-age=60"})
+
+
+def _now_board(topic: str) -> dict:
+    """Roads, floods, weather or the whole UK right now (see uk_now)."""
+    from zoneinfo import ZoneInfo
+
+    from . import uk_now
+    clock = datetime.now(ZoneInfo("Europe/London")).strftime("%H:%M")
+    if topic == "uk":
+        summary = state.summary()
+        return uk_now.overview_board(
+            clock, live_total=int(summary.get("visible") or 0), buses=int((summary.get("by_type") or {}).get("bus") or 0),
+            rail=_rail_league(), sky=_sky_now(), roads=_now("roads"), floods=_now("floods"), weather=_now("weather"))
+    events = state.all_events()
+    if topic == "roads":
+        return uk_now.roads_board(events, clock)
+    if topic == "floods":
+        return uk_now.floods_board(events, clock)
+    return uk_now.weather_board(events, clock)
+
+
+_NOW_TOPICS = ("roads", "floods", "weather", "uk")
+_now_cache: dict[str, tuple[float, dict]] = {}
+_now_cards: dict[str, tuple[float, bytes]] = {}
+
+
+def _now(topic: str) -> dict:
+    hit = _now_cache.get(topic)
+    if hit is None or time.monotonic() - hit[0] > 60:
+        hit = _now_cache[topic] = (time.monotonic(), _now_board(topic))
+    return hit[1]
+
+
+@app.get("/api/now/{topic}")
+def now_board(request: Request, topic: str):
+    if topic not in _NOW_TOPICS:
+        raise HTTPException(status_code=404, detail="Unknown board")
+    _enforce_public_budget(request, lookup_request_budget)
+    return _now(topic)
+
+
+def _now_card(topic: str, fit: str | None = None) -> Response:
+    """The picture for a shared board, refreshed every two minutes. ``?fit=post``: 16:9."""
+    from .share_card import for_post, render_board
+    hit = _now_cards.get(topic)
+    if hit is None or time.monotonic() - hit[0] > 120:
+        hit = _now_cards[topic] = (time.monotonic(), render_board(_now(topic)))
+    data = for_post(hit[1]) if fit == "post" else hit[1]
+    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+
+
+def _now_page(topic: str, request: Request) -> Response:
+    from .seo_pages import now_page
+    return Response(now_page(_now(topic), _site_origin(request)), media_type="text/html",
+                    headers={"Cache-Control": "public, max-age=60"})
+
+
+def _add_now_routes(topic: str) -> None:
+    def page(request: Request) -> Response:
+        return _now_page(topic, request)
+
+    def card(fit: str | None = None) -> Response:
+        return _now_card(topic, fit)
+    app.add_api_route(f"/{topic}-now", page, methods=["GET"], include_in_schema=False)
+    app.add_api_route(f"/{topic}-now/card.png", card, methods=["GET"], include_in_schema=False)
+
+
+for _topic in _NOW_TOPICS:
+    _add_now_routes(_topic)
+
+
+@app.get("/cards", include_in_schema=False)
+def share_cards_page(request: Request):
+    """Every live share card, its post written: for whoever runs the social accounts."""
+    from .seo_pages import cards_page
+    rail, sky = _rail_league(), _sky_now()
+    cards = [
+        {"title": "The UK right now", "path": "/uk-now", "post": _now("uk")["post"]},
+        {"title": "UK rail right now", "path": "/rail-now", "post": rail.get("post") or ""},
+        {"title": "UK sky right now", "path": "/sky-now", "post": sky.get("post") or ""},
+        {"title": "UK roads right now", "path": "/roads-now", "post": _now("roads")["post"]},
+        {"title": "UK floods right now", "path": "/floods-now", "post": _now("floods")["post"]},
+        {"title": "UK weather right now", "path": "/weather-now", "post": _now("weather")["post"]},
+    ]
+    return Response(cards_page(cards, _site_origin(request)), media_type="text/html",
+                    headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 
 @app.get("/api/rail/locate")

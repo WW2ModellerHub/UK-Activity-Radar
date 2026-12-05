@@ -734,6 +734,57 @@ def sky_now_page(facts: dict, origin: str) -> str:
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": "What's flying over the UK right now", "url": canonical})
 
 
+_NOW_LINKS = (("/uk-now", "The UK right now"), ("/rail-now", "Trains"), ("/sky-now", "Planes"),
+              ("/roads-now", "Roads"), ("/floods-now", "Floods"), ("/weather-now", "Weather"))
+
+
+def _now_links(here: str) -> str:
+    return " · ".join(f'<a href="{path}">{escape(name)}</a>' for path, name in _NOW_LINKS if path != here)
+
+
+def now_page(board: dict, origin: str) -> str:
+    """A "right now" board from uk_now as a page worth linking to."""
+    from .uk_now import TOPICS
+    topic = TOPICS[board["topic"]]
+    rows = "".join(
+        f'<tr><th>{escape(r["label"].title())}</th><td class="status {escape(r["tone"])}"><strong>{escape(r["headline"])}</strong>'
+        + (f"<small>{escape(r['detail'])}</small>" if r["detail"] else "") + "</td></tr>"
+        for r in board["rows"])
+    body = f"""<p class="eyebrow">Live, updated every minute</p><h1>{escape(topic["heading"])}</h1>
+<p class="lede">{escape(board["lede"])}</p>
+{f'<table class="board rail-now"><tbody>{rows}</tbody></table>' if rows else ''}
+<p><a class="button" href="/">See it on the live map</a></p>
+<h2>About this page</h2><p>{escape(topic["about"])}</p><p>More right now: {_now_links(board["path"])}.</p>"""
+    canonical = origin + board["path"]
+    return _shell(title=topic["title"], description=board["lede"][:300], canonical=canonical, body=body,
+                  image=origin + board["path"] + "/card.png",
+                  json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": topic["heading"], "url": canonical})
+
+
+def cards_page(cards: list[dict], origin: str) -> str:
+    """Every live share card on one page, each with its post written: for
+    whoever runs the social accounts. Not for search."""
+    from urllib.parse import quote
+    items = []
+    for card in cards:
+        link = origin + card["path"]
+        intent = f"https://x.com/intent/post?text={quote(card['post'])}&url={quote(link)}"
+        picture = f"{card['path']}/card.png?fit=post"
+        items.append(f"""<section class="share-card" data-card="{escape(picture, quote=True)}" data-link="{escape(link, quote=True)}">
+<h2>{escape(card["title"])}</h2>
+<a href="{escape(picture, quote=True)}"><img src="{escape(picture, quote=True)}" width="1200" height="675" loading="lazy" alt="{escape(card['title'], quote=True)} card"></a>
+<textarea readonly rows="4" aria-label="Post for {escape(card['title'], quote=True)}">{escape(card["post"])} {escape(link)}</textarea>
+<p class="card-actions"><button type="button" class="button" data-share hidden>Share picture and words</button>
+<button type="button" class="button" data-copy>Copy words</button>
+<a class="button" href="{escape(intent, quote=True)}" target="_blank" rel="noopener">Post on X</a>
+<a class="button" href="{escape(picture, quote=True)}" download>Download picture</a></p></section>""")
+    body = f"""<p class="eyebrow">For posting</p><h1>Live share cards</h1>
+<p class="lede">Every card as it is right now, with its post written. On a phone, Share hands the app the picture and the words together; on a computer, download the picture and attach it to the post. Cards refresh every two minutes.</p>
+{''.join(items)}<script src="/static/cards.js" defer></script>"""
+    return _shell(title="Live share cards | UK Activity Radar", description="Live share cards with posts written, for social media.",
+                  canonical=origin + "/cards", body=body, index=False)
+
+
 def operators_index(origin: str, rows: list[dict]) -> str:
     items = "".join(
         f'<li><a href="{escape(operator_path(r["operator"]))}">{escape(r["operator"])}</a> <span class="pill {escape(r["status"])}">{escape(r["label"])}</span></li>'

@@ -290,6 +290,13 @@ def render_sky(facts: dict) -> bytes:
         small, "No aircraft reporting", "activityradar.uk/sky-now", sky_rows(facts))
 
 
+def render_board(board: dict) -> bytes:
+    """Any "right now" board from uk_now (roads, floods, weather, the UK) as a PNG."""
+    rows = [(r["label"], r["headline"], r["detail"], r["tone"]) for r in board.get("rows") or []]
+    return _render_board(board["eyebrow"], board.get("big"), board["big_label"], board.get("small") or "",
+                         board["empty"], f"activityradar.uk{board['path']}", rows)
+
+
 def _render_board(eyebrow: str, big: str | None, big_label: str, small: str, empty: str, url: str,
                   rows: list[tuple[str, str, str, str]]) -> bytes:
     image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
@@ -304,7 +311,8 @@ def _render_board(eyebrow: str, big: str | None, big_label: str, small: str, emp
     else:
         text, font = _fit(draw, big, "black", 120, 360, smallest=72)
         draw.text((84, 300), text, font=font, fill=WHITE, anchor="lm")
-        draw.text((84, 392), big_label, font=_font("bold", 34), fill=GREY, anchor="lm")
+        label_text, label_font = _fit(draw, big_label, "bold", 34, 360, smallest=24)
+        draw.text((84, 392), label_text, font=label_font, fill=GREY, anchor="lm")
         if small:
             text, font = _fit(draw, small, "regular", 30, 360, smallest=20)
             draw.text((84, 440), text, font=font, fill=GREY, anchor="lm")

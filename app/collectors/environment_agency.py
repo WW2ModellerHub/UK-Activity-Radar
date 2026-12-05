@@ -163,6 +163,8 @@ class EnvironmentAgencyFloodCollector:
                 status=severity,
                 severity=str(level),
                 reason=(message[:900] if message else None),
+                # For the "UK floods right now" card: which river and county.
+                details={"river": str(river) if river else None, "county": str(county) if county else None},
                 start_time=self._dt(row.get("timeRaised")),
                 position_method="static",
                 position_label="Environment Agency flood-area centroid",
