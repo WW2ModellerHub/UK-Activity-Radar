@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 
@@ -157,6 +158,9 @@ def parse_siri_sx(xml_bytes: bytes, *, cancellation: bool = False, stop_position
     return list(out.values())
 
 
+DISRUPTIONS_EVERY_SECONDS = 300
+
+
 class BODSSXCollector:
     def __init__(self, settings, state):
         self.settings = settings
@@ -191,9 +195,14 @@ class BODSSXCollector:
             self.state.set_source(SourceStatus(name='bods_sx', enabled=True, connected=False, mode='setup', message='Bus disruptions/cancellations need the free BODS Data Consumer API key.'))
             return
         self.state.set_source(SourceStatus(name='bods_sx', enabled=True, connected=False, mode='connecting', message='Loading BODS disruptions and cancellations…'))
+        disruptions, disruptions_at = [], None
         while not self._stop.is_set():
             try:
-                disruptions = parse_siri_sx(self._get(self.settings.bods_disruptions_url), cancellation=False)
+                # Disruptions (4.8 MB) change over hours: every 5 minutes, about
+                # 7 GB a day less. Cancellations (small, minute by minute) every poll.
+                if disruptions_at is None or time.monotonic() - disruptions_at >= DISRUPTIONS_EVERY_SECONDS:
+                    disruptions = parse_siri_sx(self._get(self.settings.bods_disruptions_url), cancellation=False)
+                    disruptions_at = time.monotonic()
                 cancellations = parse_siri_sx(self._get(self.settings.bods_cancellations_url), cancellation=True,
                                               stop_position=self.stop_position)
                 self.state.replace_events_for_source('DfT BODS Disruptions', disruptions)
