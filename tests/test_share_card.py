@@ -132,3 +132,14 @@ def test_airport_codes_stay_codes_and_are_swapped_for_names_when_the_route_is_kn
     monkeypatch.setattr(main.flight_route_lookup, "lookup", lambda *a, **k: {"origin": {"name": "Belfast"}, "destination": {"name": "Birmingham"}})
     payload = main._share_payload_for(_plane(origin="BFS", destination="BHX"))
     assert (payload["origin"], payload["destination"]) == ("Belfast", "Birmingham")
+
+
+def test_a_wide_photo_is_shown_whole_so_the_nose_and_tail_stay_on_the_card():
+    # A side-on plane: red nose at the far left, blue tail at the far right.
+    photo = Image.new("RGB", (1200, 800), (128, 128, 128))
+    photo.paste((220, 20, 20), (0, 300, 40, 500))
+    photo.paste((20, 20, 220), (1160, 300, 1200, 500))
+    card = Image.open(BytesIO(render({"type": "aircraft", "name": "EZY72GD"}, photo, "Photo: A Person · CC BY 4.0 · Commons")))
+    row = [card.getpixel((x, 300)) for x in range(600, 1160)]
+    assert any(r > 150 and b < 90 for r, g, b in row[:30])      # the nose, at the left of the panel
+    assert any(b > 150 and r < 90 for r, g, b in row[-30:])     # the tail, at the right

@@ -103,20 +103,41 @@ def card_lines(payload: dict) -> dict:
     }
 
 
-PHOTO_BOX = (700, 40, WIDTH - 40, HEIGHT - 40)    # the right-hand panel when there is a photo
+PHOTO_BOX = (600, 40, WIDTH - 40, HEIGHT - 40)    # the right-hand panel when there is a photo
 
 
 def _paste_photo(image: Image.Image, photo: Image.Image, credit: str) -> None:
-    """The photo, cropped to fill the right-hand panel, with its credit across the foot."""
+    """The whole photo in the right-hand panel, with its credit across the foot.
+
+    Planes and trains are photographed side on, in wide pictures: filling a
+    tall panel cut off the nose and tail. A wide photo is shown whole, across
+    the panel, over a blurred, darkened copy of itself; a photo about the
+    panel's shape fills it.
+    """
+    from PIL import ImageEnhance, ImageFilter
     x0, y0, x1, y1 = PHOTO_BOX
     box_w, box_h = x1 - x0, y1 - y0
-    scale = max(box_w / photo.width, box_h / photo.height)
-    fitted = photo.convert("RGB").resize((max(box_w, round(photo.width * scale)), max(box_h, round(photo.height * scale))), Image.LANCZOS)
-    left, top = (fitted.width - box_w) // 2, (fitted.height - box_h) // 2
-    fitted = fitted.crop((left, top, left + box_w, top + box_h))
+    photo = photo.convert("RGB")
+    band = 0 if not credit else (64 if "\n" not in credit else 96)
+
+    def cover(w: int, h: int) -> Image.Image:
+        scale = max(w / photo.width, h / photo.height)
+        fitted = photo.resize((max(w, round(photo.width * scale)), max(h, round(photo.height * scale))), Image.LANCZOS)
+        left, top = (fitted.width - w) // 2, (fitted.height - h) // 2
+        return fitted.crop((left, top, left + w, top + h))
+
+    if photo.width / photo.height <= box_w / box_h * 1.15:
+        panel = cover(box_w, box_h)
+    else:
+        panel = cover(box_w // 4, box_h // 4).filter(ImageFilter.GaussianBlur(6)).resize((box_w, box_h), Image.BILINEAR)
+        panel = ImageEnhance.Brightness(panel).enhance(0.45)
+        shown_h = min(box_h - band, round(box_w * photo.height / photo.width))
+        shown = photo.resize((box_w, shown_h), Image.LANCZOS) if shown_h == round(box_w * photo.height / photo.width) \
+            else cover(box_w, shown_h)
+        panel.paste(shown, (0, max(0, (box_h - band - shown_h) // 2)))
     mask = Image.new("L", (box_w, box_h), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, box_w, box_h), radius=36, fill=255)
-    image.paste(fitted, (x0, y0), mask)
+    image.paste(panel, (x0, y0), mask)
     if credit:
         # One line ("Photo: who · licence"), or two when the photo is an
         # example of the type: what it shows, then who took it.
