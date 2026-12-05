@@ -25,7 +25,7 @@ def test_memory_is_measured_by_part_so_the_biggest_holder_is_named():
 
 def test_the_deep_measure_stops_at_its_limit_instead_of_growing():
     from app.memory_census import deep_sizes
-    result = deep_sizes({"rows": [str(i) for i in range(50000)]}, max_objects=1000)
+    result = deep_sizes({"rows": [[i] for i in range(50000)]}, max_objects=1000)
     assert result["complete"] is False and result["objects_walked"] <= 1100
 
 
@@ -33,3 +33,11 @@ def test_the_deep_measure_is_skipped_without_headroom(monkeypatch):
     from app import main
     main._take_deep_census(main.DEEP_CENSUS_BELOW_MB + 10)
     assert "skipped" in main._runtime["memory_by_part"]
+
+
+def test_the_biggest_collections_are_broken_down_by_field():
+    from app.memory_census import deep_sizes
+    rows = {i: SimpleNamespace(path=[[52.0 + i, -1.0 + j] for j in range(40)], name="x") for i in range(3000)}
+    result = deep_sizes({"state": SimpleNamespace(_vehicles=rows)})
+    fields = dict(result["inside"]["state._vehicles"])
+    assert max(fields, key=fields.get) == "path"
