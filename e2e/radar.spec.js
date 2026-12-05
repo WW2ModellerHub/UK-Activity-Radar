@@ -3962,6 +3962,7 @@ test('Post on X opens a post already written for a train or a plane, and not for
   const plane = new URL(planePost.url()).searchParams.get('text');
   expect(plane).toMatch(/^✈️ Overhead now: .*a Eurofighter Typhoon.*#avgeek/);
   expect(plane).toContain('fast jet');   // the map's capital badge, not shouted in the post
+  expect(plane).toMatch(/#avgeek #MilAviation$/);   // military aircraft get the military tag, in readable capitals
   await planePost.close();
 
   await page.locator('#detail-close').click();
