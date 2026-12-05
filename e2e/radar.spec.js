@@ -3914,3 +3914,34 @@ test('a phone load keeps its layout still while the app starts', async ({ browse
   expect(await page.evaluate(() => window.__cls)).toBeLessThan(0.1);
   await context.close();
 });
+
+test('Post on X opens a post already written for a train or a plane, and not for a bus', async ({ page, context }) => {
+  await context.route('https://x.com/**', route => route.fulfill({ body:'ok' }));
+  await page.locator('[data-layer-toggle="train"]').click();
+  await page.locator('.marker-bubble.marker-train').first().evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+  await expect(page.locator('#post-x')).toBeVisible();
+  const [trainPost] = await Promise.all([page.waitForEvent('popup'), page.locator('#post-x').click()]);
+  await trainPost.waitForURL(/x\.com/);
+  const train = new URL(trainPost.url());
+  expect(train.origin + train.pathname).toBe('https://x.com/intent/post');
+  expect(train.searchParams.get('text')).toMatch(/^Live now: .+#trainspotting$/);
+  expect(train.searchParams.get('url')).toContain('/live/train-live-1');
+  await trainPost.close();
+
+  await page.getByRole('button', { name: /Discover/ }).click();
+  await page.locator('.aerial-map-marker.aerial-aircraft').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#detail-panel')).toContainText('Eurofighter Typhoon');
+  const [planePost] = await Promise.all([page.waitForEvent('popup'), page.locator('#post-x').click()]);
+  await planePost.waitForURL(/x\.com/);
+  const plane = new URL(planePost.url()).searchParams.get('text');
+  expect(plane).toMatch(/^Overhead now: .*Eurofighter Typhoon.*#avgeek$/);
+  expect(plane).toContain('fast jet');   // the map's capital badge, not shouted in the post
+  await planePost.close();
+
+  await page.locator('#detail-close').click();
+  await page.getByRole('button', { name: /^Map/ }).first().click();
+  await page.locator('[data-layer-toggle="bus"]').click();
+  await page.locator('.marker-bubble.marker-bus').first().evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+  await expect(page.locator('#share-activity')).toBeVisible();
+  await expect(page.locator('#post-x')).toBeHidden();
+});

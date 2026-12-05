@@ -983,7 +983,7 @@
     clearPlaceBoard?.();
     for(const id of ['detail-placeboard','detail-photo','detail-intelligence','detail-related','detail-operator','detail-discovery','detail-coverage']){const el=$(id);if(el){el.classList.add('hidden');el.innerHTML='';}}
     const box=$('detail-insight'); box.classList.remove('hidden'); box.innerHTML=html;
-    $('follow')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden'); $('track-activity')?.classList.add('hidden'); $('save-place')?.classList.add('hidden');
+    $('follow')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden'); $('post-x')?.classList.add('hidden'); $('track-activity')?.classList.add('hidden'); $('save-place')?.classList.add('hidden');
     return box;
   }
 
@@ -2710,7 +2710,7 @@
     $('detail-related')?.classList.add('hidden');
     $('detail-coverage')?.classList.add('hidden');
     $('save-place')?.classList.add('hidden'); $('save-discovery')?.classList.add('hidden');
-    $('share-discovery')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden');
+    $('share-discovery')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden'); $('post-x')?.classList.add('hidden');
     $('track-activity')?.classList.add('hidden'); $('follow')?.classList.add('hidden');
     const box=$('detail-intelligence');
     if(!box)return true;
@@ -2989,7 +2989,7 @@
     $('detail-title').textContent=humanTransitLabel(p.name);
     $('detail-subtitle').textContent=p.place_type==='bus_stop' ? busStopIndicator(p.subtitle) : (p.subtitle || ({rail_station:'Rail station',rain_gauge:'Rain gauge'}[p.place_type]||'Place'));
     $('detail-fields').innerHTML=[field('Type',(p.place_type||'').replaceAll('_',' ')),field('Code',p.crs||p.atco_code||p.naptan_code),field('Operator',p.operator),field('Source',p.source),field('Latitude',Number(p.lat).toFixed(5)),field('Longitude',Number(p.lon).toFixed(5))].join('');
-    $('follow').classList.add('hidden'); $('track-activity')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden');
+    $('follow').classList.add('hidden'); $('track-activity')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden'); $('post-x')?.classList.add('hidden');
     const savePlace=$('save-place'); if(savePlace){savePlace.classList.remove('hidden');savePlace.textContent=savedPlaces.has(p.id)?'Saved ✓':'Save place';}
     clearCoverage(); clearDiscoveryDetail();
     for(const id2 of ['detail-insight','detail-photo','detail-related']){const el=$(id2);if(el){el.classList.add('hidden');el.innerHTML='';}}
@@ -5856,6 +5856,7 @@
     syncBaseMap();
     showFocusMarker(a);
     $('save-place')?.classList.add('hidden'); $('share-activity')?.classList.remove('hidden');
+    $('post-x')?.classList.toggle('hidden',!xPostable(a));
     selectedDetailSignature = activityDetailSignature(a);
     $('detail-panel')?.classList.add('has-selection');
     $('detail-sidebar')?.classList.remove('is-empty');
@@ -7165,6 +7166,32 @@
     const copied=await copyShareText([text,url].filter(Boolean).join('\n'));
     if(copied){showToast(successMessage);return true;}
     window.open(url,'_blank','noopener');showToast('Opened in a new tab.');return true;
+  }
+
+  // "Post on X": a post already written from what is on screen, for trains
+  // and aircraft. Plain words, the live link, and one hashtag the hobby uses.
+  function xPostable(a){ return Boolean(a&&['train','aircraft','sar'].includes(a.type)); }
+  function xPostText(a){
+    const late=Number(a.delay_minutes);
+    if(a.type==='train'){
+      const code=a.headcode||a.name||'Train';
+      const route=a.origin&&a.destination?`${a.origin} to ${a.destination}`:(a.destination?`to ${a.destination}`:'');
+      const who=[a.operator,a.identity_label].filter(Boolean).join(' ');
+      const running=a.cancelled_at?'cancelled':(Number.isFinite(late)&&late>=1?`running ${late} min late`:(Number.isFinite(late)?'on time':''));
+      const where=a.next_location?`next ${a.next_location}`:'';
+      return `Live now: ${[`${code} ${route}`.trim(),who,[running,where].filter(Boolean).join(', ')].filter(Boolean).join(', ')}. #trainspotting`;
+    }
+    const route=flightRouteById.get(a.id);
+    const between=route?.origin?.name&&route?.destination?.name?`${route.origin.name} to ${route.destination.name}`:'';
+    const what=[a.aircraft_model||a.aircraft_type_code,a.operator&&a.operator!==a.name?`(${a.operator})`:''].filter(Boolean).join(' ');
+    const height=a.altitude_ft!=null&&Number(a.altitude_ft)>0?`at ${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`:'';
+    const badge=String(a.cool_badge||'');   // map badges are capitals ("FAST JET"): shouting in a post
+    const special=badge?(badge===badge.toUpperCase()?badge.toLowerCase():badge):(a.type==='sar'?'search and rescue':'');
+    return `Overhead now: ${[a.name||'Aircraft',what,special,between,height].filter(Boolean).join(', ')}. #avgeek`;
+  }
+  function xPostUrl(a){
+    const link=`${location.origin}/live/${encodeURIComponent(a.id)}`;
+    return `https://x.com/intent/post?text=${encodeURIComponent(xPostText(a))}&url=${encodeURIComponent(link)}`;
   }
 
   async function shareSelectedActivity() {
@@ -8637,7 +8664,7 @@
     const insight=$('detail-insight'); if(insight){insight.classList.add('hidden');insight.innerHTML='';}
     sendWatching(null);
     syncBaseMap();
-    $('track-activity')?.classList.add('hidden'); $('save-place')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden');
+    $('track-activity')?.classList.add('hidden'); $('save-place')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden'); $('post-x')?.classList.add('hidden');
     $('detail-sidebar')?.classList.add('is-empty'); $('detail-panel')?.classList.remove('has-selection');
     renderRanking();
   }
@@ -8924,6 +8951,13 @@
   $('save-discovery')?.addEventListener('click',claimSelectedDiscovery);
   $('share-discovery')?.addEventListener('click',shareSelectedDiscovery);
   $('share-activity')?.addEventListener('click',shareSelectedActivity);
+  // Written at the moment of the tap, so the lateness and height are current.
+  $('post-x')?.addEventListener('click',event=>{
+    const a=activityById(selectedId);
+    if(!xPostable(a)){event.preventDefault();return;}
+    event.currentTarget.href=xPostUrl(a);
+    trackProduct('activity_posted_x',a.type);
+  });
   $('save-place')?.addEventListener('click',()=>{
     const place=places.find(row=>row.id===selectedPlaceId);if(!place)return;
     if(savedPlaces.has(place.id)){savedPlaces.delete(place.id);showToast(`${place.name} removed from Saved.`);}
