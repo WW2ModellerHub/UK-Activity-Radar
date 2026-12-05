@@ -14,6 +14,7 @@ from __future__ import annotations
 import gc
 import sys
 import time
+import types
 from collections import Counter, deque
 
 BIG_CONTAINER = 2000
@@ -49,6 +50,80 @@ def _containers(roots: dict) -> list[list]:
         visit(name, value, 0)
     out.sort(key=lambda row: -row[1])
     return out[:TOP_CONTAINERS]
+
+
+_NOT_DATA = (type, types.ModuleType, types.FunctionType, types.BuiltinFunctionType,
+             types.MethodType, types.CodeType, types.FrameType)
+
+
+def _deep_mb(value, seen: set[int], deadline: float, max_objects: int) -> tuple[float, bool]:
+    """Bytes reachable from value and not already counted (shared data goes to whoever is measured first)."""
+    total = 0
+    stack = [value]
+    while stack:
+        if time.perf_counter() > deadline or len(seen) > max_objects:
+            return round(total / 1048576, 1), False
+        obj = stack.pop()
+        key = id(obj)
+        if key in seen or isinstance(obj, _NOT_DATA):
+            continue
+        seen.add(key)
+        try:
+            total += sys.getsizeof(obj)
+        except TypeError:
+            pass
+        stack.extend(gc.get_referents(obj))
+    return round(total / 1048576, 1), True
+
+
+def _length(value) -> int:
+    try:
+        return len(value) if isinstance(value, (dict, list, set, frozenset, deque, tuple)) else 0
+    except TypeError:
+        return 0
+
+
+def deep_sizes(roots: dict, seconds: float = 20.0, max_objects: int = 1_000_000, top: int = 25) -> dict:
+    """Size of everything each long-lived part of the app holds: [where, MB], biggest first.
+
+    Walks each object's attributes and everything they reach, counting every
+    object once. Heavier than census(), so it runs rarely, and stops at the
+    time or object limit (marked "complete": false) rather than hold a CPU or
+    grow the process: remembering what it has counted costs ~50 bytes an object.
+    Big containers are measured first, so a stopped walk still names them.
+    """
+    started = time.perf_counter()
+    deadline = started + seconds
+    seen: set[int] = {id(roots)}
+    parts: list[tuple[str, object]] = []
+    for name, value in roots.items():
+        if name.startswith("__") or isinstance(value, _NOT_DATA):
+            continue
+        attributes = getattr(value, "__dict__", None)
+        if isinstance(attributes, dict) and not isinstance(value, (dict, list, set, tuple)):
+            seen.add(id(value)); seen.add(id(attributes))
+            parts.extend((f"{name}.{key}", inner) for key, inner in list(attributes.items()))
+        else:
+            parts.append((name, value))
+    parts.sort(key=lambda part: -_length(part[1]))
+    rows = []
+    complete = True
+    for where, value in parts:
+        mb, finished = _deep_mb(value, seen, deadline, max_objects)
+        if mb >= 0.5:
+            rows.append([where, mb])
+        if not finished:
+            complete = False
+            break
+    rows.sort(key=lambda row: -row[1])
+    return {
+        "at": time.strftime("%H:%M:%S"),
+        "parts": rows[:top],
+        "total_mb": round(sum(mb for _, mb in rows), 1),
+        "complete": complete,
+        "objects_walked": len(seen),
+        "seconds": round(time.perf_counter() - started, 2),
+    }
 
 
 def census(roots: dict) -> dict:
