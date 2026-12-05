@@ -1853,7 +1853,7 @@ test.describe('on a touch screen', () => {
       Object.defineProperty(Navigator.prototype, 'canShare', { configurable:true, value:data => Boolean(data?.files?.length) });
     });
     await page.route('**/api/share/**', route => route.fulfill({ json:{ near:'Near Milton Keynes', sensitive:false } }));
-    await page.route('**/live/**/card.png', route => route.fulfill({ contentType:'image/jpeg', body:Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }));
+    await page.route('**/live/**/card.png?fit=post', route => route.fulfill({ contentType:'image/jpeg', body:Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }));
     await page.reload();
     await page.locator('[data-layer-chip="train"]').click();
     const cardLoaded = page.waitForResponse(response => response.url().includes('/card.png'));

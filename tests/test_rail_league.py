@@ -68,3 +68,18 @@ def test_the_page_and_its_card_are_served(monkeypatch):
     assert card.status_code == 200 and card.content.startswith(b"\x89PNG")
     body = client.get("/api/rail/league").json()
     assert body["post"].startswith("🚆 UK rail at ") and body["worst_operator"]["operator"] == "CrossCountry"
+
+
+def test_the_league_picture_for_a_post_is_16_by_9(monkeypatch):
+    from io import BytesIO
+
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    import app.main as main
+    monkeypatch.setattr(main, "_operator_status_rows", lambda: OPERATORS)
+    monkeypatch.setattr(main, "_delay_hotspot_rows", lambda: HOTSPOTS)
+    monkeypatch.setattr(main, "_league_card", (-1e9, b""))
+    client = TestClient(main.app)
+    assert Image.open(BytesIO(client.get("/rail-now/card.png").content)).size == (1200, 630)   # link previews
+    assert Image.open(BytesIO(client.get("/rail-now/card.png?fit=post").content)).size == (1200, 675)

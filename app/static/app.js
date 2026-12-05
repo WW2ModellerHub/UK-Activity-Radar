@@ -1736,7 +1736,7 @@
   function wireLeagueShare(box){
     let league=null,card=null;
     fetch('/api/rail/league',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(body=>{league=body;}).catch(()=>{});
-    if(xCanShareFiles())fetch(`/rail-now/card.png?t=${Date.now()}`).then(r=>r.ok?r.blob():null).then(blob=>{
+    if(xCanShareFiles())fetch(`/rail-now/card.png?fit=post&t=${Date.now()}`).then(r=>r.ok?r.blob():null).then(blob=>{
       if(blob&&/^image\//.test(blob.type))card=new File([blob],'uk-rail-right-now.png',{type:blob.type});
     }).catch(()=>{});
     const link=`${location.origin}/rail-now`;
@@ -7236,7 +7236,8 @@
     const known=xCardById.get(id);
     if(known&&(known.pending||Date.now()-known.at<90000))return;
     xCardById.set(id,{pending:true,at:Date.now()});
-    fetch(`/live/${encodeURIComponent(id)}/card.png`).then(r=>r.ok?r.blob():null).then(blob=>{
+    // 16:9: X crops a wider attached picture from the sides.
+    fetch(`/live/${encodeURIComponent(id)}/card.png?fit=post`).then(r=>r.ok?r.blob():null).then(blob=>{
       if(!blob||!/^image\//.test(blob.type)){xCardById.delete(id);return;}
       const kind=blob.type==='image/jpeg'?'jpg':'png';
       xCardById.set(id,{at:Date.now(),file:new File([blob],`activity-radar-${String(id).replace(/[^\w-]+/g,'-')}.${kind}`,{type:blob.type})});
