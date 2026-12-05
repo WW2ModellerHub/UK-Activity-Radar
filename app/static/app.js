@@ -5857,6 +5857,7 @@
     showFocusMarker(a);
     $('save-place')?.classList.add('hidden'); $('share-activity')?.classList.remove('hidden');
     $('post-x')?.classList.toggle('hidden',!xPostable(a));
+    if(xPostable(a))loadXPlace(a.id);
     selectedDetailSignature = activityDetailSignature(a);
     $('detail-panel')?.classList.add('has-selection');
     $('detail-sidebar')?.classList.remove('is-empty');
@@ -7171,6 +7172,17 @@
   // "Post on X": a post already written from what is on screen, for trains
   // and aircraft. Plain words, the live link, and one hashtag the hobby uses.
   function xPostable(a){ return Boolean(a&&['train','aircraft','sar'].includes(a.type)); }
+  // "Near Hinckley": the same safe place the shared page and its picture use,
+  // fetched when the panel opens so the post can be written inside the tap.
+  const xPlaceById=new Map();
+  function loadXPlace(id){
+    if(xPlaceById.has(id))return;
+    xPlaceById.set(id,'');
+    fetch(`/api/share/${encodeURIComponent(id)}`,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(p=>{
+      if(p?.near&&!p.sensitive)xPlaceById.set(id,String(p.near).replace(/^Near /,'near '));
+      if(xPlaceById.size>200)xPlaceById.delete(xPlaceById.keys().next().value);
+    }).catch(()=>{});
+  }
   function xPostText(a){
     const late=Number(a.delay_minutes);
     if(a.type==='train'){
@@ -7179,7 +7191,8 @@
       const who=[a.operator,a.identity_label].filter(Boolean).join(' ');
       const running=a.cancelled_at?'cancelled':(Number.isFinite(late)&&late>=1?`running ${late} min late`:(Number.isFinite(late)?'on time':''));
       const where=a.next_location?`next ${a.next_location}`:'';
-      return `Live now: ${[`${code} ${route}`.trim(),who,[running,where].filter(Boolean).join(', ')].filter(Boolean).join(', ')}. #trainspotting`;
+      const near=xPlaceById.get(a.id)||'';
+      return `Live now: ${[`${code} ${route}`.trim(),who,[running,near,where].filter(Boolean).join(', ')].filter(Boolean).join(', ')}. #trainspotting`;
     }
     const route=flightRouteById.get(a.id);
     const between=route?.origin?.name&&route?.destination?.name?`${route.origin.name} to ${route.destination.name}`:'';
@@ -7187,7 +7200,8 @@
     const height=a.altitude_ft!=null&&Number(a.altitude_ft)>0?`at ${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`:'';
     const badge=String(a.cool_badge||'');   // map badges are capitals ("FAST JET"): shouting in a post
     const special=badge?(badge===badge.toUpperCase()?badge.toLowerCase():badge):(a.type==='sar'?'search and rescue':'');
-    return `Overhead now: ${[a.name||'Aircraft',what,special,between,height].filter(Boolean).join(', ')}. #avgeek`;
+    const near=xPlaceById.get(a.id)||'';
+    return `Overhead now: ${[a.name||'Aircraft',what,special,between,height,near].filter(Boolean).join(', ')}. #avgeek`;
   }
   function xPostUrl(a){
     const link=`${location.origin}/live/${encodeURIComponent(a.id)}`;

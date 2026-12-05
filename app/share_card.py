@@ -72,6 +72,8 @@ def card_lines(payload: dict) -> dict:
     journey = f"{origin} → {destination}" if origin and destination else (f"To {destination}" if destination else "")
     where = payload.get("near") or payload.get("location") or ""
     details = []
+    if payload.get("train_class"):
+        details.append(payload["train_class"])
     if payload.get("aircraft_model"):
         details.append(payload["aircraft_model"])
     if payload.get("altitude_ft") is not None:
@@ -88,8 +90,35 @@ def card_lines(payload: dict) -> dict:
     }
 
 
-def render(payload: dict | None) -> bytes:
-    """PNG bytes. With no payload, the site's own card."""
+PHOTO_BOX = (700, 40, WIDTH - 40, HEIGHT - 40)    # the right-hand panel when there is a photo
+
+
+def _paste_photo(image: Image.Image, photo: Image.Image, credit: str) -> None:
+    """The photo, cropped to fill the right-hand panel, with its credit across the foot."""
+    x0, y0, x1, y1 = PHOTO_BOX
+    box_w, box_h = x1 - x0, y1 - y0
+    scale = max(box_w / photo.width, box_h / photo.height)
+    fitted = photo.convert("RGB").resize((max(box_w, round(photo.width * scale)), max(box_h, round(photo.height * scale))), Image.LANCZOS)
+    left, top = (fitted.width - box_w) // 2, (fitted.height - box_h) // 2
+    fitted = fitted.crop((left, top, left + box_w, top + box_h))
+    mask = Image.new("L", (box_w, box_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, box_w, box_h), radius=36, fill=255)
+    image.paste(fitted, (x0, y0), mask)
+    if credit:
+        shade = Image.new("RGBA", (box_w, 64), (0, 0, 0, 150))
+        image.paste(shade, (x0, y1 - 64), Image.composite(shade, Image.new("RGBA", shade.size, (0, 0, 0, 0)),
+                                                         mask.crop((0, box_h - 64, box_w, box_h))))
+        draw = ImageDraw.Draw(image)
+        text, font = _fit(draw, credit, "regular", 20, box_w - 40, smallest=14)
+        draw.text((x0 + 20, y1 - 32), text, font=font, fill=WHITE, anchor="lm")
+
+
+def render(payload: dict | None, photo: Image.Image | None = None, credit: str = "") -> bytes:
+    """PNG bytes (JPEG with a photo). With no payload, the site's own card.
+
+    A photo (trains: an openly licensed Commons picture of the class) fills
+    the right-hand side, with its author and licence on it.
+    """
     image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
     draw = ImageDraw.Draw(image)
     # A soft glow top left, like the app.
@@ -109,8 +138,12 @@ def render(payload: dict | None) -> bytes:
         draw.text((left, 500), "See what is moving near you", font=_font("bold", 34), fill=MINT)
         return _png(image)
     lines = card_lines(payload)
+    if photo is not None:
+        _paste_photo(image, photo, credit)
+        draw = ImageDraw.Draw(image)
+        width = PHOTO_BOX[0] - 40 - left
     draw.text((left, 196), lines["eyebrow"], font=_font("bold", 30), fill=MINT)
-    title, font = _fit(draw, lines["title"], "black", 112, width, smallest=56)
+    title, font = _fit(draw, lines["title"], "black", 112 if photo is None else 84, width, smallest=48)
     draw.text((left, 236), title, font=font, fill=WHITE)
     y = 380
     if lines["line"]:
@@ -127,8 +160,16 @@ def render(payload: dict | None) -> bytes:
         chip_width = int(draw.textlength(words, font=chip)) + 48
         draw.rounded_rectangle((left, 498, left + chip_width, 556), radius=29, fill=TONES[tone])
         draw.text((left + chip_width / 2, 527), words, font=chip, fill=BACKGROUND, anchor="mm")
-    draw.text((WIDTH - 84, 527), "Live now · tap to follow", font=_font("bold", 30), fill=MINT, anchor="rm")
-    return _png(image)
+    if photo is None:
+        draw.text((WIDTH - 84, 527), "Live now · tap to follow", font=_font("bold", 30), fill=MINT, anchor="rm")
+        return _png(image)
+    return _jpeg(image)
+
+
+def _jpeg(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, "JPEG", quality=86, optimize=True)
+    return buffer.getvalue()
 
 
 def _png(image: Image.Image) -> bytes:

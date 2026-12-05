@@ -3917,14 +3917,19 @@ test('a phone load keeps its layout still while the app starts', async ({ browse
 
 test('Post on X opens a post already written for a train or a plane, and not for a bus', async ({ page, context }) => {
   await context.route('https://x.com/**', route => route.fulfill({ body:'ok' }));
+  await page.route('**/api/share/**', route => route.fulfill({ json:{ near:'Near Milton Keynes', sensitive:false } }));
   await page.locator('[data-layer-toggle="train"]').click();
+  const placeLoaded = page.waitForResponse(response => response.url().includes('/api/share/'));
   await page.locator('.marker-bubble.marker-train').first().evaluate(el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
   await expect(page.locator('#post-x')).toBeVisible();
+  await placeLoaded;
+  await page.waitForTimeout(50);
   const [trainPost] = await Promise.all([page.waitForEvent('popup'), page.locator('#post-x').click()]);
   await trainPost.waitForURL(/x\.com/);
   const train = new URL(trainPost.url());
   expect(train.origin + train.pathname).toBe('https://x.com/intent/post');
   expect(train.searchParams.get('text')).toMatch(/^Live now: .+#trainspotting$/);
+  expect(train.searchParams.get('text')).toContain('near Milton Keynes');
   expect(train.searchParams.get('url')).toContain('/live/train-live-1');
   await trainPost.close();
 
