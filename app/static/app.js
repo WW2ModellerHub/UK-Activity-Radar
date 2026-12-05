@@ -7172,40 +7172,73 @@
   // "Post on X": a post already written from what is on screen, for trains
   // and aircraft. Plain words, the live link, and one hashtag the hobby uses.
   function xPostable(a){ return Boolean(a&&['train','aircraft','sar'].includes(a.type)); }
-  // "Near Hinckley": the same safe place the shared page and its picture use,
-  // fetched when the panel opens so the post can be written inside the tap.
+  // "Near Hinckley" (or, for sensitive or offshore activity, the broad
+  // area): the same safe place the shared page and its picture use, fetched
+  // when the panel opens so the post can be written inside the tap.
   const xPlaceById=new Map();
   function loadXPlace(id){
     if(xPlaceById.has(id))return;
     xPlaceById.set(id,'');
     fetch(`/api/share/${encodeURIComponent(id)}`,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(p=>{
-      if(p?.near&&!p.sensitive)xPlaceById.set(id,String(p.near).replace(/^Near /,'near '));
+      const place=p?.near&&!p.sensitive?String(p.near).replace(/^Near /,'near '):(p?.location?`over ${p.location}`:'');
+      if(place)xPlaceById.set(id,place);
       if(xPlaceById.size>200)xPlaceById.delete(xPlaceById.keys().next().value);
     }).catch(()=>{});
+    loadXCard(id);
   }
+  // Phones can hand X the picture itself through the share sheet (an X post
+  // link only carries words and a link). The picture is fetched while the
+  // panel is open, because iPhones only open the share sheet straight from
+  // the tap, not after a download.
+  const xCardById=new Map();
+  function xCanShareFiles(){
+    try{return Boolean(navigator.share&&navigator.canShare&&matchMedia('(pointer: coarse)').matches
+      &&navigator.canShare({files:[new File([''],'card.jpg',{type:'image/jpeg'})]}));}catch{return false;}
+  }
+  function loadXCard(id){
+    if(!xCanShareFiles())return;
+    const known=xCardById.get(id);
+    if(known&&(known.pending||Date.now()-known.at<90000))return;
+    xCardById.set(id,{pending:true,at:Date.now()});
+    fetch(`/live/${encodeURIComponent(id)}/card.png`).then(r=>r.ok?r.blob():null).then(blob=>{
+      if(!blob||!/^image\//.test(blob.type)){xCardById.delete(id);return;}
+      const kind=blob.type==='image/jpeg'?'jpg':'png';
+      xCardById.set(id,{at:Date.now(),file:new File([blob],`activity-radar-${String(id).replace(/[^\w-]+/g,'-')}.${kind}`,{type:blob.type})});
+      if(xCardById.size>20)xCardById.delete(xCardById.keys().next().value);
+    }).catch(()=>xCardById.delete(id));
+  }
+  function xArticle(word){ return (/^[aeiou]/i.test(word)&&!/^(?:eu|uni|one)/i.test(word))||/^[FHLMNRSX](?:[-\d]|$)/.test(word)?'an':'a'; }
+  // "(Military / special-interest aircraft)" is a category, not an operator.
+  function xRealOperator(op,name){ return op&&op!==name&&!/special[- ]interest|^military\b|unknown|private owner/i.test(op)?op:''; }
   function xPostText(a){
     const late=Number(a.delay_minutes);
+    const place=xPlaceById.get(a.id)||'';
     if(a.type==='train'){
       const code=a.headcode||a.name||'Train';
       const route=a.origin&&a.destination?`${a.origin} to ${a.destination}`:(a.destination?`to ${a.destination}`:'');
       const who=[a.operator,a.identity_label].filter(Boolean).join(' ');
       const running=a.cancelled_at?'cancelled':(Number.isFinite(late)&&late>=1?`running ${late} min late`:(Number.isFinite(late)?'on time':''));
-      const where=a.next_location?`next ${a.next_location}`:'';
-      const near=xPlaceById.get(a.id)||'';
-      return `Live now: ${[`${code} ${route}`.trim(),who,[running,near,where].filter(Boolean).join(', ')].filter(Boolean).join(', ')}. #trainspotting`;
+      const where=a.next_location?`next stop ${a.next_location}`:'';
+      const lead=`🚆 Live now: ${`${code} ${route}`.trim()}`;
+      return `${[lead,who].filter(Boolean).join(', ')}. ${[running,place,where].filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase())}${running||place||where?'.':''} #trainspotting`.replace(/\.\s+#/,'. #').replace(/\s+\./g,'.');
     }
     const route=flightRouteById.get(a.id);
     const between=route?.origin?.name&&route?.destination?.name?`${route.origin.name} to ${route.destination.name}`:'';
-    const what=[a.aircraft_model||a.aircraft_type_code,a.operator&&a.operator!==a.name?`(${a.operator})`:''].filter(Boolean).join(' ');
-    const height=a.altitude_ft!=null&&Number(a.altitude_ft)>0?`at ${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`:'';
+    const model=a.aircraft_model||a.aircraft_type_code||'';
+    const operator=xRealOperator(a.operator,a.name);
     const badge=String(a.cool_badge||'');   // map badges are capitals ("FAST JET"): shouting in a post
     const special=badge?(badge===badge.toUpperCase()?badge.toLowerCase():badge):(a.type==='sar'?'search and rescue':'');
-    const near=xPlaceById.get(a.id)||'';
-    return `Overhead now: ${[a.name||'Aircraft',what,special,between,height,near].filter(Boolean).join(', ')}. #avgeek`;
+    const thing=model?`${xArticle(model)} ${model}${operator?` of ${operator}`:''}${special?` (${special})`:''}`:[operator,special].filter(Boolean).join(', ');
+    const height=a.altitude_ft!=null&&Number(a.altitude_ft)>0?`at ${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`:'';
+    const lead=`✈️ Overhead now: ${a.name||'Aircraft'}${thing?`, ${thing}`:''}`;
+    const rest=[between,place,height].filter(Boolean).join(', ');
+    const military=/military|raf|usaf|air force|navy|army/i.test(`${a.operator||''} ${badge} ${a.cool_category||''}`);
+    return `${lead}${rest?`, ${rest}`:''}. #avgeek${military?' #milaviation':''}`;
   }
+  // The live link, with the colon left readable ("/live/aircraft:ae01d5").
+  function xLiveLink(a){ return `${location.origin}/live/${encodeURIComponent(a.id).replace(/%3A/gi,':')}`; }
   function xPostUrl(a){
-    const link=`${location.origin}/live/${encodeURIComponent(a.id)}`;
-    return `https://x.com/intent/post?text=${encodeURIComponent(xPostText(a))}&url=${encodeURIComponent(link)}`;
+    return `https://x.com/intent/post?text=${encodeURIComponent(xPostText(a))}&url=${encodeURIComponent(xLiveLink(a))}`;
   }
 
   async function shareSelectedActivity() {
@@ -8970,6 +9003,16 @@
     const a=activityById(selectedId);
     if(!xPostable(a)){event.preventDefault();return;}
     event.currentTarget.href=xPostUrl(a);
+    const card=xCardById.get(a.id)?.file;
+    if(card&&xCanShareFiles()&&navigator.canShare({files:[card]})){
+      // The picture, the words and the link, through the phone's share sheet.
+      event.preventDefault();
+      const link=event.currentTarget.href;
+      navigator.share({files:[card],text:`${xPostText(a)} ${xLiveLink(a)}`}).then(()=>trackProduct('activity_posted_x',`${a.type}-picture`)).catch(error=>{
+        if(error?.name!=='AbortError')window.open(link,'_blank','noopener');
+      });
+      return;
+    }
     trackProduct('activity_posted_x',a.type);
   });
   $('save-place')?.addEventListener('click',()=>{

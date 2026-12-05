@@ -1847,6 +1847,27 @@ test.describe('on a touch screen', () => {
     await expect(page.locator('#detail-title')).toContainText('London Express');
     await expect(page.locator('.activity-tooltip')).toHaveCount(0);
   });
+
+  test('Post on X hands the phone share sheet the picture, the words and the link', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'canShare', { configurable:true, value:data => Boolean(data?.files?.length) });
+    });
+    await page.route('**/api/share/**', route => route.fulfill({ json:{ near:'Near Milton Keynes', sensitive:false } }));
+    await page.route('**/live/**/card.png', route => route.fulfill({ contentType:'image/jpeg', body:Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }));
+    await page.reload();
+    await page.locator('[data-layer-chip="train"]').click();
+    const cardLoaded = page.waitForResponse(response => response.url().includes('/card.png'));
+    await page.locator('.marker-bubble.marker-train').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+    await cardLoaded;
+    await page.waitForTimeout(50);
+    await page.locator('#post-x').click();
+    // The page's share sheet is the fixture's stand-in, which keeps what it was given.
+    await expect.poll(() => page.evaluate(() => Boolean(window.__sharedPayload?.files))).toBe(true);
+    const shared = await page.evaluate(() => ({ text:window.__sharedPayload.text, files:window.__sharedPayload.files.map(f => ({ name:f.name, type:f.type, size:f.size })) }));
+    expect(shared.files).toEqual([expect.objectContaining({ type:'image/jpeg', size:4 })]);
+    expect(shared.text).toMatch(/^🚆 Live now: .+#trainspotting https?:\/\/[^ ]+\/live\/train-live-1$/);
+    expect(shared.text).toContain('Near Milton Keynes');
+  });
 });
 
 test('tapping a railway line lists the trains on that stretch in order', async ({ page }) => {
@@ -3928,8 +3949,8 @@ test('Post on X opens a post already written for a train or a plane, and not for
   await trainPost.waitForURL(/x\.com/);
   const train = new URL(trainPost.url());
   expect(train.origin + train.pathname).toBe('https://x.com/intent/post');
-  expect(train.searchParams.get('text')).toMatch(/^Live now: .+#trainspotting$/);
-  expect(train.searchParams.get('text')).toContain('near Milton Keynes');
+  expect(train.searchParams.get('text')).toMatch(/^🚆 Live now: .+#trainspotting$/);
+  expect(train.searchParams.get('text')).toContain('Near Milton Keynes');
   expect(train.searchParams.get('url')).toContain('/live/train-live-1');
   await trainPost.close();
 
@@ -3939,7 +3960,7 @@ test('Post on X opens a post already written for a train or a plane, and not for
   const [planePost] = await Promise.all([page.waitForEvent('popup'), page.locator('#post-x').click()]);
   await planePost.waitForURL(/x\.com/);
   const plane = new URL(planePost.url()).searchParams.get('text');
-  expect(plane).toMatch(/^Overhead now: .*Eurofighter Typhoon.*#avgeek$/);
+  expect(plane).toMatch(/^✈️ Overhead now: .*a Eurofighter Typhoon.*#avgeek/);
   expect(plane).toContain('fast jet');   // the map's capital badge, not shouted in the post
   await planePost.close();
 
