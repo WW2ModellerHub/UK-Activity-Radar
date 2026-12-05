@@ -103,13 +103,14 @@ def _short(plane: dict) -> str:
 def post_text(facts: dict, clock: str) -> str:
     """Words for a post, short enough for X with the link; the least
     important facts go first when it is too long."""
-    head = f"✈️ UK sky at {clock}: {facts['up']:,} aircraft up"
+    head = f"✈️ UK sky at {clock}: {facts['up']:,} aircraft in the air"
     parts = []
     star = facts.get("star")
     if star:
-        parts.append((1, f"Star: {describe(star)}, over {star['region']}"))
-    if facts.get("military"):
-        parts.append((2, f"Military: {facts['military']} up"))
+        parts.append((1, f"Star of the sky: {describe(star)}, over {star['region']}"))
+    # The star alone is not "military: 1" all over again.
+    if facts.get("military", 0) > (1 if star and star.get("military") else 0):
+        parts.append((2, f"Military aircraft: {facts['military']}"))
     highest = facts.get("highest")
     if highest:
         parts.append((3, f"Highest: {_short(highest)} at {highest['altitude_ft']:,} ft"))
@@ -118,9 +119,9 @@ def post_text(facts: dict, clock: str) -> str:
         parts.append((4, f"Fastest: {_short(fastest)} at {fastest['speed_kt']} kt"))
     busiest = facts.get("busiest_airline")
     if busiest:
-        parts.append((5, f"Busiest airline: {busiest['operator']}, {busiest['count']}"))
+        parts.append((5, f"Busiest airline: {busiest['operator']}, {busiest['count']} in the air"))
     if facts.get("rescue"):
-        parts.append((6, f"Rescue and air ambulance: {facts['rescue']} up"))
+        parts.append((6, f"Rescue and air ambulance: {facts['rescue']} in the air"))
     tags = " #avgeek" + (" #MilAviation" if (star and star.get("military")) or facts.get("military", 0) >= 5 else "")
 
     def words(kept):

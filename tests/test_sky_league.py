@@ -47,7 +47,7 @@ def test_rescue_flights_are_only_counted_and_an_empty_sky_says_so():
 def test_the_post_fits_on_x_and_names_what_each_aircraft_is():
     facts = league(SKY)
     text = post_text(facts, "20:10")
-    assert text.startswith("✈️ UK sky at 20:10: 11 aircraft up. Star: RAZOR11, a Eurofighter Typhoon (fast jet), over Central Britain.")
+    assert text.startswith("✈️ UK sky at 20:10: 11 aircraft in the air. Star of the sky: RAZOR11, a Eurofighter Typhoon (fast jet), over Central Britain.")
     assert text.endswith("#avgeek #MilAviation") and _x_length(text) + 24 <= 280
     assert describe(facts["star"]) == "RAZOR11, a Eurofighter Typhoon (fast jet)"
 
@@ -78,3 +78,19 @@ def test_a_bare_type_code_is_named_when_it_is_known():
     assert "GL5T" not in post_text(facts, "21:06")
     unknown = league([_air("aircraft:x", "ZZZ1", code="ZZZZ")])
     assert unknown["highest"]["model"] == "ZZZZ" and unknown["highest"]["model_name"] is None
+
+
+def test_the_star_is_not_counted_again_as_the_only_military_aircraft():
+    from app.share_card import sky_rows
+    facts = league([SKY[0], *SKY[6:10]])     # the C-17, an unsure military trainer, Ryanair
+    facts["military"] = 1
+    assert "Military" not in post_text(facts, "21:00")
+    assert all(row[0] != "MILITARY" for row in sky_rows(facts))
+    facts["military"] = 3
+    assert "Military aircraft: 3" in post_text(facts, "21:00")
+
+
+def test_the_card_never_leads_with_a_bare_type_code():
+    from app.share_card import sky_rows
+    facts = league([_air("aircraft:x", "VJT229", code="ZZZZ", alt=41000)])
+    assert ("HIGHEST", "VJT229", "41,000 ft", "good") in sky_rows(facts)
