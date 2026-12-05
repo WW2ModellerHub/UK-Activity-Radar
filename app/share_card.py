@@ -8,6 +8,7 @@ it is late, roughly where it is. Never coordinates.
 from __future__ import annotations
 
 import io
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -66,6 +67,9 @@ def running_text(payload: dict) -> tuple[str, str] | None:
     return "On time", "good"
 
 
+_NOT_AN_OPERATOR = re.compile(r"special[- ]interest|^military\b|unknown|private owner", re.I)
+
+
 def card_lines(payload: dict) -> dict:
     """The words on the card, from the shared-page facts."""
     origin, destination = _place(payload.get("origin")), _place(payload.get("destination"))
@@ -75,7 +79,11 @@ def card_lines(payload: dict) -> dict:
     if payload.get("train_class"):
         details.append(payload["train_class"])
     if payload.get("aircraft_model"):
-        details.append(payload["aircraft_model"])
+        # "Emirates Airbus A380-800": the airline when it is a real one, not a
+        # category such as "Military / special-interest aircraft".
+        airline = str(payload.get("operator") or "")
+        real = airline and airline != payload.get("name") and not _NOT_AN_OPERATOR.search(airline)
+        details.append(f"{airline} {payload['aircraft_model']}" if real else payload["aircraft_model"])
     if payload.get("altitude_ft") is not None:
         details.append(f"{round(float(payload['altitude_ft'])):,} ft")
     if payload.get("operator") and payload.get("type") != "aircraft":
@@ -105,12 +113,18 @@ def _paste_photo(image: Image.Image, photo: Image.Image, credit: str) -> None:
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, box_w, box_h), radius=36, fill=255)
     image.paste(fitted, (x0, y0), mask)
     if credit:
-        shade = Image.new("RGBA", (box_w, 64), (0, 0, 0, 150))
-        image.paste(shade, (x0, y1 - 64), Image.composite(shade, Image.new("RGBA", shade.size, (0, 0, 0, 0)),
-                                                         mask.crop((0, box_h - 64, box_w, box_h))))
+        # One line ("Photo: who · licence"), or two when the photo is an
+        # example of the type: what it shows, then who took it.
+        lines = [line for line in credit.split("\n") if line.strip()][:2]
+        band = 64 if len(lines) == 1 else 96
+        shade = Image.new("RGBA", (box_w, band), (0, 0, 0, 160))
+        image.paste(shade, (x0, y1 - band), Image.composite(shade, Image.new("RGBA", shade.size, (0, 0, 0, 0)),
+                                                           mask.crop((0, box_h - band, box_w, box_h))))
         draw = ImageDraw.Draw(image)
-        text, font = _fit(draw, credit, "regular", 20, box_w - 40, smallest=14)
-        draw.text((x0 + 20, y1 - 32), text, font=font, fill=WHITE, anchor="lm")
+        for number, line in enumerate(lines):
+            weight = "bold" if len(lines) == 2 and number == 0 else "regular"
+            text, font = _fit(draw, line, weight, 20, box_w - 40, smallest=14)
+            draw.text((x0 + 20, y1 - band + 32 + number * 34), text, font=font, fill=WHITE, anchor="lm")
 
 
 def render(payload: dict | None, photo: Image.Image | None = None, credit: str = "") -> bytes:

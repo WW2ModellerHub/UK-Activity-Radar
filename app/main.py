@@ -2803,14 +2803,16 @@ SHARE_PHOTO_MAX_BYTES = 4 * 1024 * 1024
 
 
 def _share_photo(item):
-    """(picture, credit) for a train's preview card, or (None, "").
+    """(picture, credit) for a train's or plane's preview card, or (None, "").
 
-    The same openly licensed Commons photo the train panel shows (licences
+    The same openly licensed Commons photos the photo lookup finds (licences
     that forbid commercial use or changes are already refused), credited on
-    the card. Never aircraft: Planespotters photos may only be shown as
-    their own linked, credited thumbnail, not copied into our picture.
+    the card. A photo of the type rather than this exact train or aircraft
+    says so on the card. Planespotters photos are never used here: they may
+    only be shown as their own linked, credited thumbnail, not copied into
+    our picture. Search and rescue stays without a photo.
     """
-    if item.type != "train":
+    if item.type not in {"train", "aircraft"}:
         return None, ""
     try:
         found = media_lookup.lookup(item)
@@ -2828,6 +2830,9 @@ def _share_photo(item):
         picture.load()
         who = re.sub(r"\s+", " ", str(found.get("artist") or found.get("credit") or "")).strip()[:60]
         credit = " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)
+        if found.get("match_kind") == "type_reference":
+            what = "aircraft" if item.type == "aircraft" else "train"
+            credit = f"Example of the type, not this {what}\n{credit}"
         return picture, credit
     except Exception:
         return None, ""
