@@ -61,14 +61,17 @@ def test_a_plane_card_gets_a_commons_photo_of_its_type_and_says_it_is_an_example
     monkeypatch.setattr(main.planespotters_photos, "lookup", lambda *a, **k: (_ for _ in ()).throw(AssertionError("never Planespotters")))
     photo, credit = main._share_photo(_plane())
     assert photo is not None and photo.size == (600, 400)
-    assert credit == "Example of the type, not this aircraft\nPhoto: A Person · CC BY-SA 2.0 · Wikimedia Commons"
+    assert credit == "Example of the type, not this aircraft\nPhoto: A Person · CC BY-SA 2.0 · Commons"
 
 
 def test_a_photo_of_the_exact_plane_carries_only_its_credit(monkeypatch):
     from app import main
-    monkeypatch.setattr(main.media_lookup, "lookup", lambda item: {"ok": True, "thumbnail_url": "https://upload.example/a6-eua.jpg", "artist": "A Person", "license": "CC BY 4.0"})
+    monkeypatch.setattr(main.media_lookup, "lookup", lambda item: {"ok": True, "thumbnail_url": "https://upload.example/a6-eua.jpg", "artist": "A Person from Dubai, UAE",
+                                                                   "license": "CC BY 4.0", "title": "Emirates A6-EUA at Heathrow"})
     monkeypatch.setattr(main.media_lookup._session, "get", lambda *a, **k: _Photo())
-    assert main._share_photo(_plane(vehicle_ref="A6-EUA"))[1] == "Photo: A Person · CC BY 4.0 · Wikimedia Commons"
+    assert main._share_photo(_plane(vehicle_ref="A6-EUA"))[1] == "Photo: A Person · CC BY 4.0 · Commons"
+    # Found by type alone (no registration in the photo): labelled an example.
+    assert main._share_photo(_plane())[1].startswith("Example of the type, not this aircraft\n")
 
 
 def test_search_and_rescue_cards_stay_without_a_photo(monkeypatch):
@@ -93,3 +96,19 @@ def test_an_example_photo_gets_a_two_line_label_on_the_card():
     card = Image.open(BytesIO(data))
     # The label band is taller than a one-line credit: dark at 96 px from the foot.
     assert sum(card.getpixel((900, 630 - 40 - 90))) < sum(card.getpixel((900, 630 - 40 - 130)))
+
+
+def test_a_card_asks_for_a_sharper_photo_and_falls_back_when_there_is_none(monkeypatch):
+    from app import main
+    asked = []
+
+    def get(url, **_):
+        asked.append(url)
+        if "/960px-" in url:
+            return type("Missing", (), {"status_code": 400})()
+        return _Photo()
+    monkeypatch.setattr(main.media_lookup, "lookup", lambda item: {"ok": True, "license": "CC BY 4.0", "match_kind": "type_reference",
+                                                                   "thumbnail_url": "https://upload.wikimedia.org/thumb/a/ab/A380.jpg/500px-A380.jpg"})
+    monkeypatch.setattr(main.media_lookup._session, "get", get)
+    assert main._share_photo(_plane())[0] is not None
+    assert [u.rsplit("/", 1)[1] for u in asked] == ["960px-A380.jpg", "500px-A380.jpg"]
