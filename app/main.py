@@ -2791,7 +2791,9 @@ def _share_payload_for(item) -> dict:
         except Exception:
             nearest = None
     payload = safe_share_payload(item, nearest)
-    if item.type == "aircraft" and not payload.get("sensitive") and not (payload.get("origin") and payload.get("destination")):
+    # Some feeds give the airports as codes ("BFS", "BHX"): look up the names.
+    codes = all(re.fullmatch(r"[A-Z]{3,4}", str(payload.get(end) or "")) for end in ("origin", "destination"))
+    if item.type == "aircraft" and not payload.get("sensitive") and (codes or not (payload.get("origin") and payload.get("destination"))):
         try:     # the airports, from the route lookup the aircraft panel has normally just made (cached)
             route = flight_route_lookup.lookup(item.name, item.lat, item.lon) or {}
             names = [(route.get(end) or {}).get("name") for end in ("origin", "destination")]

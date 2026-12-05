@@ -72,7 +72,12 @@ _NOT_AN_OPERATOR = re.compile(r"special[- ]interest|^military\b|unknown|private 
 
 def card_lines(payload: dict) -> dict:
     """The words on the card, from the shared-page facts."""
-    origin, destination = _place(payload.get("origin")), _place(payload.get("destination"))
+    if payload.get("type") in {"aircraft", "sar"}:
+        # An airport code stays a code: "BFS", not "Bfs".
+        origin, destination = (str(payload.get(end) or "") if re.fullmatch(r"[A-Z]{3,4}", str(payload.get(end) or ""))
+                               else _place(payload.get(end)) for end in ("origin", "destination"))
+    else:
+        origin, destination = _place(payload.get("origin")), _place(payload.get("destination"))
     journey = f"{origin} → {destination}" if origin and destination else (f"To {destination}" if destination else "")
     where = payload.get("near") or payload.get("location") or ""
     details = []
