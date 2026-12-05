@@ -40,7 +40,16 @@ def _airport(raw: dict | None, code: str | None = None) -> dict | None:
     code = str(code or "").strip().upper() or None
     if not (name or iata or icao or code):
         return None
-    return {"name": name or code or iata or icao, "iata": iata, "icao": icao or (code if code and len(code) == 4 else None)}
+    out = {"name": name or code or iata or icao, "iata": iata, "icao": icao or (code if code and len(code) == 4 else None)}
+    # Where it is, when the route service says: the route can then be drawn.
+    try:
+        lat = float(raw.get("lat", raw.get("latitude")))
+        lon = float(raw.get("lon", raw.get("longitude")))
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            out["lat"], out["lon"] = round(lat, 5), round(lon, 5)
+    except (TypeError, ValueError):
+        pass
+    return out
 
 
 def parse_route(item: dict | None) -> dict | None:
@@ -85,7 +94,7 @@ def parse_adsbdb(payload, lat: float, lon: float) -> dict | None:
         if not isinstance(raw, dict):
             return None
         return _airport({"name": raw.get("name"), "iata": raw.get("iata_code"), "icao": raw.get("icao_code"),
-                         "location": raw.get("municipality")})
+                         "location": raw.get("municipality"), "lat": raw.get("latitude"), "lon": raw.get("longitude")})
     origin, destination = airport(route.get("origin")), airport(route.get("destination"))
     if not origin or not destination:
         return None
