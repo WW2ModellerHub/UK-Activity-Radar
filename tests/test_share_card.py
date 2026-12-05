@@ -123,3 +123,12 @@ def test_a_card_for_a_post_is_16_by_9_so_x_does_not_crop_its_sides():
     assert Image.open(BytesIO(for_post(jpeg))).format == "JPEG"
     # The card itself is untouched in the middle: the photo's red is where it was, 22 px lower.
     assert Image.open(BytesIO(for_post(jpeg))).getpixel((900, 322))[0] > 150
+
+
+def test_airport_codes_stay_codes_and_are_swapped_for_names_when_the_route_is_known(monkeypatch):
+    assert card_lines({"type": "aircraft", "name": "EZY72GD", "origin": "BFS", "destination": "BHX"})["line"] == "BFS → BHX"
+    from app import main
+    monkeypatch.setattr(main, "bus_towns_service", None)
+    monkeypatch.setattr(main.flight_route_lookup, "lookup", lambda *a, **k: {"origin": {"name": "Belfast"}, "destination": {"name": "Birmingham"}})
+    payload = main._share_payload_for(_plane(origin="BFS", destination="BHX"))
+    assert (payload["origin"], payload["destination"]) == ("Belfast", "Birmingham")
