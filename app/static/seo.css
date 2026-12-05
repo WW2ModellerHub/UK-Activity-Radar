@@ -60,3 +60,5 @@ footer p{margin:.6rem 0 0;font-size:.8rem}
 .station-notices li.notice-severe{border-left-color:#c0392b}
 .station-notices b{display:block;font-size:12px;color:#5b6670}
 .rail-now .status{white-space:normal}.rail-now td small{display:block;color:var(--muted);font-weight:600;font-size:.85rem}.rail-now th{width:7.5em;text-align:left;vertical-align:top;color:var(--muted);font-size:.85rem}
+.share-card{margin:28px 0;padding-bottom:20px;border-bottom:1px solid #e3e8ee}.share-card img{display:block;width:100%;height:auto;border-radius:12px}.share-card textarea{display:block;box-sizing:border-box;width:100%;margin:12px 0;padding:10px;font:inherit;font-size:15px;border:1px solid #cfd8e0;border-radius:8px;resize:vertical}.card-actions{display:flex;flex-wrap:wrap;gap:8px}.card-actions .button{margin:0}
+button.button{border:0;cursor:pointer;font:inherit;font-weight:700}

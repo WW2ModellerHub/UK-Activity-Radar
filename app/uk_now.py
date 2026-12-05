@@ -1,0 +1,334 @@
+"""UK roads, floods and weather right now, and everything at once: worth sharing.
+
+Each board is built only from what the live map already holds, and has one
+shape, so one card, one page and one post maker serve them all:
+
+    {"topic", "clock", "eyebrow", "big", "big_label", "small", "empty",
+     "rows": [{"label", "headline", "detail", "tone"}], "post", "lede"}
+
+Like the shared pages, nothing here names a person or a private place: roads,
+rivers, counties and broad warnings only.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from datetime import datetime, timezone
+
+from .road_impact import describe
+
+POST_ROOM = 280 - 24          # X counts a link as 23 characters, plus a space
+# A road needs a few problems before it is "the worst road".
+MIN_FOR_BUSIEST_ROAD = 3
+MIN_FOR_BUSIEST_AREA = 2
+# Queues and delays past these are feed errors far more often than traffic.
+MAX_BELIEVABLE_DELAY = 600
+MAX_BELIEVABLE_QUEUE_M = 60_000
+# Not road problems: matrix-sign messages, speed-limit signs, fire calls.
+_NOT_ROAD_PROBLEMS = ("nh-vms:", "nh-sma:", "nh-rlf:", "lfb:")
+_FLOOD_LEVELS = {"1": "Severe flood warning", "2": "Flood warning", "3": "Flood alert"}
+_COLOURS = ("Red", "Amber", "Yellow")
+
+# Words for each board's page and post.
+TOPICS = {
+    "roads": {"path": "/roads-now", "title": "UK roads right now: live incidents, closures and queues",
+              "heading": "UK road incidents right now", "tags": "#UKtraffic #roadworks",
+              "about": "Worked out from National Highways incidents and roadworks on England's motorways and major A roads, and roadworks reported by councils and utilities through Street Manager. Updated every minute."},
+    "floods": {"path": "/floods-now", "title": "UK flood warnings right now: live from the Environment Agency",
+               "heading": "Flood warnings in force right now", "tags": "#flooding #FloodAlert",
+               "about": "Worked out from the Environment Agency's live flood warnings for England. Always check the Environment Agency or your local authority before you travel."},
+    "weather": {"path": "/weather-now", "title": "UK weather warnings right now: live Met Office warnings",
+                "heading": "UK weather warnings in force right now", "tags": "#UKweather #weatherwarning",
+                "about": "Worked out from the Met Office's published severe weather warnings. Always check the Met Office for the full warning before you travel."},
+    "uk": {"path": "/uk-now", "title": "The UK right now: live trains, planes, roads, floods and weather",
+           "heading": "The UK right now", "tags": "#UKActivityRadar",
+           "about": "Every live train, plane, bus, road incident, flood warning and weather warning the map is showing, in one place. Updated every minute."},
+}
+
+
+def _x_length(text: str) -> int:
+    """Length as X counts it: an emoji counts twice."""
+    return len(text) + sum(1 for c in text if ord(c) > 0xFFFF)
+
+
+def fit_post(head: str, parts: list[tuple[int, str]], tags: str, *, colon: bool = False) -> str:
+    """'head. part. part. #tags' ('head: part. part.' with colon), the least
+    important parts (highest number) dropped first until it fits on X with the link."""
+    parts = list(parts)
+
+    def words(kept):
+        texts = [text for _, text in kept]
+        if colon and texts:
+            return f"{head}: " + ". ".join(texts) + ". " + tags
+        return ". ".join([head, *texts]) + ". " + tags
+    while parts and _x_length(words(parts)) > POST_ROOM:
+        parts.remove(max(parts, key=lambda p: p[0]))
+    return words(parts)
+
+
+def _plural(n: int, word: str, many: str | None = None) -> str:
+    return f"{n:,} {word if n == 1 else (many or word + 's')}"
+
+
+def _row(label: str, headline: str, detail: str = "", tone: str = "good") -> dict:
+    return {"label": label, "headline": headline, "detail": detail, "tone": tone}
+
+
+def _board(topic: str, clock: str, *, big: int | None, big_label: str, small: str, empty: str,
+           rows: list[dict], post: str, lede: str) -> dict:
+    return {"topic": topic, "clock": clock, "eyebrow": f"{_EYEBROW[topic]} AT {clock}",
+            "big": f"{big:,}" if big else None, "big_label": big_label, "small": small, "empty": empty,
+            "rows": rows[:4], "post": post, "lede": lede, "path": TOPICS[topic]["path"]}
+
+
+_EYEBROW = {"roads": "UK ROADS", "floods": "UK FLOODS", "weather": "UK WEATHER", "uk": "THE UK"}
+
+
+# --- Roads -----------------------------------------------------------------
+
+def _km(metres: float) -> str:
+    km = metres / 1000
+    return f"{km:.1f} km" if km < 10 else f"{round(km)} km"
+
+
+def road_facts(events, now: datetime | None = None) -> dict:
+    """The headline facts about the roads, each None when there is nothing to say."""
+    now = now or datetime.now(timezone.utc)
+    live = []
+    for event in events:
+        if event.type not in {"road", "incident"} or str(event.id).startswith(_NOT_ROAD_PROBLEMS):
+            continue
+        details = event.details or {}
+        if details.get("bus_disruption"):
+            continue
+        facts = describe(event, now)
+        if facts["active"]:
+            live.append((event, facts, details))
+    incidents = [row for row in live if row[0].type == "incident"]
+    works = [row for row in live if row[0].type == "road" and row[1]["worth_showing"]]
+
+    def delay(row):
+        minutes = row[2].get("delay_minutes")
+        return minutes if isinstance(minutes, (int, float)) and 0 < minutes <= MAX_BELIEVABLE_DELAY else 0
+
+    def queue(row):
+        metres = row[2].get("queue_metres")
+        return metres if isinstance(metres, (int, float)) and 0 < metres <= MAX_BELIEVABLE_QUEUE_M else 0
+
+    def place(row):
+        event, facts, _ = row
+        return {"title": facts["title"], "what": facts["what"], "road": event.road, "where": facts["where"],
+                "impact": facts["impact"]}
+
+    worst = max(incidents, key=lambda r: (r[1]["rank"], delay(r), queue(r)), default=None)
+    longest_delay = max((r for r in live if delay(r) >= 10), key=delay, default=None)
+    longest_queue = max((r for r in live if queue(r) >= 1000), key=queue, default=None)
+    roads = Counter(r[0].road for r in incidents + works if r[0].road)
+    busiest = roads.most_common(1)[0] if roads else None
+    return {
+        "incidents": len(incidents),
+        "closures": sum(1 for r in live if r[1]["what"] == "Road closed"),
+        "crashes": sum(1 for r in incidents if r[1]["what"] == "Crash"),
+        "roadworks": len(works),
+        "worst": place(worst) if worst else None,
+        "longest_delay": dict(place(longest_delay), minutes=round(delay(longest_delay))) if longest_delay else None,
+        "longest_queue": dict(place(longest_queue), metres=round(queue(longest_queue))) if longest_queue else None,
+        "busiest_road": {"road": busiest[0], "count": busiest[1]} if busiest and busiest[1] >= MIN_FOR_BUSIEST_ROAD else None,
+    }
+
+
+def roads_board(events, clock: str, now: datetime | None = None) -> dict:
+    f = road_facts(events, now)
+    rows, parts = [], []
+    worst = f["worst"]
+    if worst:
+        rows.append(_row("WORST INCIDENT", worst["title"], worst["impact"] or worst["where"] or "", "bad"))
+        parts.append((1, f"Worst: {worst['what'].lower() if worst['what'] != 'Road closed' else 'road closed'}"
+                         f"{' on the ' + worst['where'] if worst['where'] else ''}"
+                         f"{', ' + worst['impact'].lower().replace(' · ', ', ') if worst['impact'] else ''}"))
+    delay = f["longest_delay"]
+    if delay and worst and delay["where"] == worst["where"] and delay["title"] == worst["title"]:
+        delay = None          # the worst incident already says so
+    if delay:
+        rows.append(_row(f"LONGEST DELAY · {delay['road'] or 'ROAD'}".upper(), f"{delay['minutes']} min", delay["where"] or "", "late"))
+        parts.append((2, f"Longest delay: {delay['minutes']} min{' on the ' + delay['road'] if delay['road'] else ''}"))
+    queue = f["longest_queue"]
+    if queue:
+        rows.append(_row(f"LONGEST QUEUE · {queue['road'] or 'ROAD'}".upper(), _km(queue["metres"]),
+                         queue["where"] if queue["where"] and queue["where"] != queue["road"] else "", "late"))
+        parts.append((3, f"Longest queue: {_km(queue['metres'])}{' on the ' + queue['road'] if queue['road'] else ''}"))
+    busiest = f["busiest_road"]
+    if busiest:
+        rows.append(_row("BUSIEST ROAD", busiest["road"], f"{busiest['count']} incidents and works", "late"))
+        parts.append((4, f"Busiest road: {busiest['road']}, {busiest['count']} incidents and works"))
+    if f["roadworks"]:
+        parts.append((5, f"{_plural(f['roadworks'], 'set')} of roadworks"))
+    head = f"🚗 UK roads at {clock}: {_plural(f['incidents'], 'incident')}"
+    if f["closures"]:
+        head += f", {_plural(f['closures'], 'road')} closed"
+    small = " · ".join(x for x in (_plural(f["closures"], "closure") if f["closures"] else "",
+                                   _plural(f["crashes"], "crash", "crashes") if f["crashes"] else "",
+                                   _plural(f["roadworks"], "roadworks", "roadworks") if f["roadworks"] else "") if x)
+    lede = (f"At {clock}, {_plural(f['incidents'], 'incident')} on the main roads"
+            + (f", {_plural(f['closures'], 'road')} closed" if f["closures"] else "")
+            + (f" and {_plural(f['roadworks'], 'set')} of roadworks in force" if f["roadworks"] else "") + ".")
+    return _board("roads", clock, big=f["incidents"], big_label="incidents on the roads", small=small,
+                  empty="No road incidents", rows=rows, post=fit_post(head, parts, TOPICS["roads"]["tags"]), lede=lede)
+
+
+# --- Floods ----------------------------------------------------------------
+
+def _flood_place(event) -> dict:
+    details = event.details or {}
+    return {"name": event.name, "river": details.get("river"), "county": details.get("county"),
+            "level": _FLOOD_LEVELS.get(str(event.severity), "Flood warning")}
+
+
+def flood_facts(events) -> dict:
+    floods = [e for e in events if e.type == "flood" and str(e.severity) in _FLOOD_LEVELS]
+    by_level = Counter(str(e.severity) for e in floods)
+    worst = min(floods, key=lambda e: (int(e.severity), -(e.start_time.timestamp() if e.start_time else 0)), default=None)
+    newest = max((e for e in floods if e.start_time), key=lambda e: e.start_time, default=None)
+    counties = Counter((e.details or {}).get("county") for e in floods if (e.details or {}).get("county"))
+    rivers = Counter((e.details or {}).get("river") for e in floods if (e.details or {}).get("river"))
+    county = counties.most_common(1)[0] if counties else None
+    river = rivers.most_common(1)[0] if rivers else None
+    return {
+        "total": len(floods), "severe": by_level["1"], "warnings": by_level["2"], "alerts": by_level["3"],
+        "worst": _flood_place(worst) if worst else None,
+        "newest": dict(_flood_place(newest), raised=newest.start_time.isoformat()) if newest and newest is not worst else None,
+        "busiest_county": {"county": county[0], "count": county[1]} if county and county[1] >= MIN_FOR_BUSIEST_AREA else None,
+        "busiest_river": {"river": river[0], "count": river[1]} if river and river[1] >= MIN_FOR_BUSIEST_AREA else None,
+    }
+
+
+def floods_board(events, clock: str) -> dict:
+    f = flood_facts(events)
+    rows, parts = [], []
+    worst = f["worst"]
+    if worst:
+        rows.append(_row("MOST SERIOUS", worst["name"], worst["level"].lower(), "bad" if worst["level"] != "Flood alert" else "late"))
+        parts.append((1, f"Most serious: {worst['level'].lower()}, {worst['name']}"))
+    county = f["busiest_county"]
+    if county:
+        rows.append(_row("COUNTY WITH MOST", county["county"], _plural(county["count"], "warning"), "late"))
+        parts.append((2, f"Most in {county['county']}: {county['count']}"))
+    river = f["busiest_river"]
+    if river:
+        rows.append(_row("RIVER WITH MOST", river["river"], _plural(river["count"], "warning"), "late"))
+        parts.append((3, f"River with most: {river['river']}, {river['count']}"))
+    newest = f["newest"]
+    if newest:
+        rows.append(_row("LATEST", newest["name"], newest["level"].lower(), "late"))
+        parts.append((4, f"Latest: {newest['name']}"))
+    in_force = f["severe"] + f["warnings"]
+    if f["total"]:
+        head = f"🌊 UK floods at {clock}: " + ", ".join(x for x in (
+            _plural(f["severe"], "severe flood warning") if f["severe"] else "",
+            _plural(f["warnings"], "flood warning") if f["warnings"] else "",
+            _plural(f["alerts"], "flood alert") if f["alerts"] else "") if x) + " in force"
+    else:
+        head = f"🌊 UK floods at {clock}: no flood warnings in force"
+    small = " · ".join(x for x in (_plural(f["severe"], "severe") if f["severe"] else "",
+                                   _plural(f["warnings"], "warning") if f["warnings"] else "",
+                                   _plural(f["alerts"], "alert") if f["alerts"] else "") if x)
+    lede = (f"At {clock}, {head.split(': ', 1)[1]}." if f["total"] else f"At {clock}, there are no flood warnings or alerts in force.")
+    return _board("floods", clock, big=f["total"], big_label="flood warnings" if in_force else "flood alerts",
+                  small=small, empty="No flood warnings", rows=rows,
+                  post=fit_post(head, parts, TOPICS["floods"]["tags"]), lede=lede)
+
+
+# --- Weather ---------------------------------------------------------------
+
+def _weather_kind(event) -> str:
+    """'Amber • Wind' -> 'wind'."""
+    name = str(event.name or "")
+    kind = name.split("•", 1)[1].strip() if "•" in name else re.sub(r"(?i)\b(red|amber|yellow)\b|warning", "", name).strip()
+    return (kind or "severe weather").lower()
+
+
+def weather_facts(events) -> dict:
+    warnings = [e for e in events if e.type == "weather" and str(e.severity).title() in _COLOURS]
+    colours = Counter(str(e.severity).title() for e in warnings)
+    rank = {c: n for n, c in enumerate(_COLOURS)}
+    worst = min(warnings, key=lambda e: (rank[str(e.severity).title()], -(e.end_time.timestamp() if e.end_time else 0)), default=None)
+    kinds = Counter(_weather_kind(e) for e in warnings)
+    return {
+        "total": len(warnings), "red": colours["Red"], "amber": colours["Amber"], "yellow": colours["Yellow"],
+        "worst": {"colour": str(worst.severity).title(), "kind": _weather_kind(worst), "headline": worst.subtitle or "",
+                  "until": worst.end_time.isoformat() if worst.end_time else None} if worst else None,
+        "kinds": [{"kind": k, "count": n} for k, n in kinds.most_common()],
+    }
+
+
+def _until(iso: str | None) -> str:
+    if not iso:
+        return ""
+    from zoneinfo import ZoneInfo
+    moment = datetime.fromisoformat(iso).astimezone(ZoneInfo("Europe/London"))
+    return f"until {moment.strftime('%a %H:%M')}"
+
+
+def weather_board(events, clock: str) -> dict:
+    f = weather_facts(events)
+    rows, parts = [], []
+    worst = f["worst"]
+    if worst:
+        tone = "bad" if worst["colour"] in {"Red", "Amber"} else "late"
+        rows.append(_row("MOST SERIOUS", f"{worst['colour']} warning: {worst['kind']}", _until(worst["until"]), tone))
+        parts.append((1, f"Most serious: {worst['colour'].lower()} warning for {worst['kind']}"
+                         f"{' ' + _until(worst['until']) if worst['until'] else ''}"))
+    for n, kind in enumerate(k for k in f["kinds"] if not worst or k["kind"] != worst["kind"] or k["count"] > 1):
+        rows.append(_row(kind["kind"].upper(), _plural(kind["count"], "warning"), "", "late"))
+        parts.append((2 + n, f"{kind['kind'].capitalize()}: {_plural(kind['count'], 'warning')}"))
+    if f["total"]:
+        head = f"⚠️ UK weather at {clock}: " + ", ".join(x for x in (
+            f"{f['red']} red" if f["red"] else "", f"{f['amber']} amber" if f["amber"] else "",
+            f"{f['yellow']} yellow" if f["yellow"] else "") if x) + f" warning{'s' if f['total'] != 1 else ''} in force"
+    else:
+        head = f"🌤️ UK weather at {clock}: no Met Office weather warnings in force"
+    small = " · ".join(x for x in (f"{f['red']} red" if f["red"] else "", f"{f['amber']} amber" if f["amber"] else "",
+                                   f"{f['yellow']} yellow" if f["yellow"] else "") if x)
+    lede = f"At {clock}, {head.split(': ', 1)[1]}."
+    return _board("weather", clock, big=f["total"], big_label="weather warnings in force", small=small,
+                  empty="No weather warnings", rows=rows, post=fit_post(head, parts, TOPICS["weather"]["tags"]), lede=lede)
+
+
+# --- Everything ------------------------------------------------------------
+
+def overview_board(clock: str, *, live_total: int, buses: int, rail: dict, sky: dict, roads: dict,
+                   floods: dict, weather: dict) -> dict:
+    """Trains, planes, roads, floods and weather in one card. Takes the other
+    boards' facts, so the numbers always agree with theirs."""
+    rows, parts = [], []
+    running = rail.get("running") or 0
+    if running:
+        on_time = rail.get("percent_on_time")
+        rows.append(_row("TRAINS", _plural(running, "train") + " running", f"{on_time}% on time" if on_time is not None else "",
+                         "good" if (on_time or 0) >= 80 else "late"))
+        parts.append((1, f"{running:,} trains running" + (f", {on_time}% on time" if on_time is not None else "")))
+    if sky.get("up"):
+        rows.append(_row("PLANES", f"{sky['up']:,} in the air", f"{sky['military']} military" if sky.get("military") else "", "good"))
+        parts.append((2, f"{sky['up']:,} aircraft in the air"))
+    incidents = roads.get("big")
+    rows.append(_row("ROADS", f"{incidents or 0} incidents", roads.get("small", "").split(" · ")[0] if roads.get("small") else "",
+                     "late" if incidents else "good"))
+    parts.append((3, f"{incidents or 0} road incidents"))
+    flood_count, weather_count = int(str(floods.get("big") or 0).replace(",", "")), int(str(weather.get("big") or 0).replace(",", ""))
+    if weather_count and (weather_count >= flood_count or not flood_count):
+        rows.append(_row("WEATHER", _plural(weather_count, "warning"), weather.get("small", ""), "bad"))
+    else:
+        rows.append(_row("FLOODS", _plural(flood_count, "warning") if flood_count else "No flood warnings", floods.get("small", ""),
+                         "bad" if flood_count else "good"))
+    parts.append((4, f"{_plural(flood_count, 'flood warning')}" if flood_count else "No flood warnings"))
+    parts.append((5, f"{_plural(weather_count, 'weather warning')}" if weather_count else "No weather warnings"))
+    if buses:
+        parts.append((6, f"{buses:,} buses tracked"))
+    head = f"🇬🇧 The UK at {clock}"
+    small = " · ".join(x for x in (f"{buses:,} buses" if buses else "",
+                                   _plural(weather_count, "weather warning") if weather_count and rows[-1]["label"] != "WEATHER" else "") if x)
+    lede = (f"At {clock}, the live map is following {live_total:,} trains, planes, buses and more"
+            + (f": {running:,} trains running" if running else "") + (f", {sky['up']:,} aircraft in the air" if sky.get("up") else "")
+            + f" and {incidents or 0} road incidents.")
+    return _board("uk", clock, big=live_total, big_label="live on the map now", small=small, empty="Nothing reporting",
+                  rows=rows, post=fit_post(head, parts, TOPICS["uk"]["tags"], colon=True), lede=lede)
