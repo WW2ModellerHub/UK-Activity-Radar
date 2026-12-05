@@ -26,7 +26,9 @@ MIN_FOR_BUSIEST_AREA = 2
 MAX_BELIEVABLE_DELAY = 600
 MAX_BELIEVABLE_QUEUE_M = 60_000
 # Not road problems: matrix-sign messages, speed-limit signs, fire calls.
-_NOT_ROAD_PROBLEMS = ("nh-vms:", "nh-sma:", "nh-rlf:", "lfb:")
+# TomTom incidents are fetched only for the parts of the map people are
+# looking at, so they would make the national count jump about.
+_NOT_ROAD_PROBLEMS = ("nh-vms:", "nh-sma:", "nh-rlf:", "lfb:", "tomtom:")
 _FLOOD_LEVELS = {"1": "Severe flood warning", "2": "Flood warning", "3": "Flood alert"}
 _COLOURS = ("Red", "Amber", "Yellow")
 
@@ -126,6 +128,10 @@ def road_facts(events, now: datetime | None = None) -> dict:
     longest_delay = max((r for r in live if delay(r) >= 10), key=delay, default=None)
     longest_queue = max((r for r in live if queue(r) >= 1000), key=queue, default=None)
     roads = Counter(r[0].road for r in incidents + works if r[0].road)
+    # Full closures, motorways first, then A roads.
+    shut = sorted((r for r in live if r[1]["what"] == "Road closed"),
+                  key=lambda r: (not str(r[0].road or "").upper().startswith("M"), not str(r[0].road or "").upper().startswith("A"),
+                                 str(r[0].road or "")))
     busiest = roads.most_common(1)[0] if roads else None
     return {
         "incidents": len(incidents),
@@ -135,6 +141,7 @@ def road_facts(events, now: datetime | None = None) -> dict:
         "worst": dict(place(worst), incident=worst[0].type == "incident") if worst else None,
         "longest_delay": dict(place(longest_delay), minutes=round(delay(longest_delay))) if longest_delay else None,
         "longest_queue": dict(place(longest_queue), metres=round(queue(longest_queue))) if longest_queue else None,
+        "full_closures": [place(r) for r in shut[:3]],
         "busiest_road": {"road": busiest[0], "count": busiest[1]} if busiest and busiest[1] >= MIN_FOR_BUSIEST_ROAD else None,
     }
 
@@ -149,21 +156,27 @@ def roads_board(events, clock: str, now: datetime | None = None) -> dict:
         parts.append((1, f"{'Worst' if worst['incident'] else 'Biggest closure'}: {worst['what'].lower() if worst['what'] != 'Road closed' else 'road closed'}"
                          f"{' on the ' + worst['where'] if worst['where'] else ''}"
                          f"{', ' + worst['impact'].lower().replace(' · ', ', ') if worst['impact'] else ''}"))
+    shut = [c for c in f["full_closures"] if not (worst and c["where"] == worst["where"] and c["title"] == worst["title"])]
+    if shut:
+        first = shut[0]
+        rows.append(_row(f"FULLY CLOSED · {first['road'] or 'ROAD'}".upper(), first["where"] or first["title"],
+                         f"{_plural(f['closures'], 'road')} fully closed", "bad"))
+        parts.append((2, "Fully closed: " + "; ".join(c["where"] or c["title"] for c in shut[:2])))
     delay = f["longest_delay"]
     if delay and worst and delay["where"] == worst["where"] and delay["title"] == worst["title"]:
         delay = None          # the worst incident already says so
     if delay:
         rows.append(_row(f"LONGEST DELAY · {delay['road'] or 'ROAD'}".upper(), f"{delay['minutes']} min", delay["where"] or "", "late"))
-        parts.append((2, f"Longest delay: {delay['minutes']} min{' on the ' + delay['road'] if delay['road'] else ''}"))
+        parts.append((3, f"Longest delay: {delay['minutes']} min{' on the ' + delay['road'] if delay['road'] else ''}"))
     queue = f["longest_queue"]
     if queue:
         rows.append(_row(f"LONGEST QUEUE · {queue['road'] or 'ROAD'}".upper(), _km(queue["metres"]),
                          queue["where"] if queue["where"] and queue["where"] != queue["road"] else "", "late"))
-        parts.append((3, f"Longest queue: {_km(queue['metres'])}{' on the ' + queue['road'] if queue['road'] else ''}"))
+        parts.append((4, f"Longest queue: {_km(queue['metres'])}{' on the ' + queue['road'] if queue['road'] else ''}"))
     busiest = f["busiest_road"]
     if busiest:
         rows.append(_row("BUSIEST ROAD", busiest["road"], f"{busiest['count']} closures and incidents", "late"))
-        parts.append((4, f"Busiest road: {busiest['road']}, {busiest['count']} closures and incidents"))
+        parts.append((5, f"Busiest road: {busiest['road']}, {busiest['count']} closures and incidents"))
     total = f["incidents"] + f["roadworks"]
     head = f"🚗 UK roads at {clock}: {_plural(total, 'closure or incident', 'closures and incidents')} on the main roads"
     if f["closures"]:

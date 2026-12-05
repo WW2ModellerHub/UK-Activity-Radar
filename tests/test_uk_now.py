@@ -43,7 +43,9 @@ def test_the_roads_post_fits_on_x_and_the_card_has_four_rows():
                                     "Worst: crash on the M1 southbound")
     assert board["post"].endswith("#UKtraffic #roadworks") and _x_length(board["post"]) <= POST_ROOM
     # The worst incident is also the longest delay: said once.
-    assert [r["label"] for r in board["rows"]] == ["WORST INCIDENT", "LONGEST QUEUE · M25", "BUSIEST ROAD"]
+    assert [r["label"] for r in board["rows"]] == ["WORST INCIDENT", "FULLY CLOSED · M25", "LONGEST QUEUE · M25", "BUSIEST ROAD"]
+    assert board["rows"][1]["headline"] == "M25 clockwise J10 to J11" and board["rows"][1]["detail"] == "1 road fully closed"
+    assert "Fully closed: M25 clockwise J10 to J11" in board["post"]
     assert "lanes closed, delays of about 35 min" in board["post"]
     assert board["big"] == "5" and board["path"] == "/roads-now"
     assert board["small"] == "4 incidents · 1 roadworks · 1 full closure · 1 crash"
@@ -130,3 +132,12 @@ def test_every_post_has_the_same_layout():
     for post in posts:
         blocks = post.split("\n\n")
         assert len(blocks) >= 2 and blocks[-1].startswith("#") and all(b.endswith(".") for b in blocks[:-1]), post
+
+
+def test_a_closure_said_only_in_the_comment_counts_and_tomtom_is_left_out():
+    shut = _event("nh:c1", "road", road="M1", details={"planned": True, "location": "M1 southbound J15 to J14",
+                                                       "comment": "M1 Southbound J15 to J14 carriageway closure for resurfacing"})
+    local = _event("tomtom:1", "incident", road="B4100", details={"road_closed": True})
+    facts = road_facts([shut, local], NOW)
+    assert facts["closures"] == 1 and facts["incidents"] == 0 and facts["roadworks"] == 1
+    assert facts["full_closures"][0]["where"] == "M1 southbound J15 to J14"
