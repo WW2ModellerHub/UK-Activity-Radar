@@ -243,3 +243,24 @@ def render_league(facts: dict) -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, "PNG", optimize=True)
     return buffer.getvalue()
+
+
+POST_HEIGHT = 675   # 1200 x 675 is 16:9
+
+
+def for_post(data: bytes) -> bytes:
+    """The card as a picture attached to a post: 16:9, so X shows all of it.
+
+    X shows a single attached picture at up to 16:9 in the timeline and crops
+    anything wider from the sides; the 1200 x 630 link-preview shape (1.91:1)
+    lost the edges of its words. The same card, with a band above and below.
+    """
+    card = Image.open(io.BytesIO(data)).convert("RGB")
+    canvas = Image.new("RGB", (WIDTH, POST_HEIGHT), BACKGROUND)
+    canvas.paste(card, (0, (POST_HEIGHT - card.height) // 2))
+    buffer = io.BytesIO()
+    if data[:2] == b"\xff\xd8":
+        canvas.save(buffer, "JPEG", quality=86, optimize=True)
+    else:
+        canvas.save(buffer, "PNG", optimize=True)
+    return buffer.getvalue()

@@ -2898,8 +2898,11 @@ def site_card():
 
 
 @app.get("/live/{activity_id:path}/card.png", include_in_schema=False)
-def shared_live_card(activity_id: str):
-    """The preview picture for a shared link: 1200 x 630, no coordinates."""
+def shared_live_card(activity_id: str, fit: str | None = None):
+    """The preview picture for a shared link: 1200 x 630, no coordinates.
+
+    ``?fit=post``: 1200 x 675 (16:9), for a picture attached to a post.
+    """
     from .share_card import render
     item = state.get(activity_id)
     if item is None:
@@ -2914,7 +2917,11 @@ def shared_live_card(activity_id: str):
             for key in sorted(_card_cache, key=lambda k: _card_cache[k][0])[:SHARE_CARD_CACHE // 4]:
                 _card_cache.pop(key, None)
     kind = "image/jpeg" if hit[1][:2] == b"\xff\xd8" else "image/png"
-    return Response(hit[1], media_type=kind, headers={"Cache-Control": "public, max-age=120"})
+    data = hit[1]
+    if fit == "post":
+        from .share_card import for_post
+        data = for_post(data)
+    return Response(data, media_type=kind, headers={"Cache-Control": "public, max-age=120"})
 
 
 @app.get("/live/{activity_id:path}", include_in_schema=False)
@@ -4866,13 +4873,17 @@ _league_card: tuple[float, bytes] = (-1e9, b"")
 
 
 @app.get("/rail-now/card.png", include_in_schema=False)
-def rail_league_card():
-    """The picture for a shared "UK rail right now": refreshed every two minutes."""
+def rail_league_card(fit: str | None = None):
+    """The picture for a shared "UK rail right now": refreshed every two minutes.
+
+    ``?fit=post``: 16:9, for a picture attached to a post.
+    """
     global _league_card
-    from .share_card import render_league
+    from .share_card import for_post, render_league
     if time.monotonic() - _league_card[0] > 120:
         _league_card = (time.monotonic(), render_league(_rail_league()))
-    return Response(_league_card[1], media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+    data = for_post(_league_card[1]) if fit == "post" else _league_card[1]
+    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
 
 
 @app.get("/rail-now", include_in_schema=False)

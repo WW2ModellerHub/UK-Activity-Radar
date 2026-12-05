@@ -112,3 +112,14 @@ def test_a_card_asks_for_a_sharper_photo_and_falls_back_when_there_is_none(monke
     monkeypatch.setattr(main.media_lookup._session, "get", get)
     assert main._share_photo(_plane())[0] is not None
     assert [u.rsplit("/", 1)[1] for u in asked] == ["960px-A380.jpg", "500px-A380.jpg"]
+
+
+def test_a_card_for_a_post_is_16_by_9_so_x_does_not_crop_its_sides():
+    from app.share_card import for_post
+    png = render(TRAIN)
+    post = Image.open(BytesIO(for_post(png)))
+    assert post.size == (1200, 675) and post.format == "PNG"
+    jpeg = render(TRAIN, Image.new("RGB", (800, 500), (200, 30, 30)), "Photo: A Person · CC BY 4.0 · Commons")
+    assert Image.open(BytesIO(for_post(jpeg))).format == "JPEG"
+    # The card itself is untouched in the middle: the photo's red is where it was, 22 px lower.
+    assert Image.open(BytesIO(for_post(jpeg))).getpixel((900, 322))[0] > 150
