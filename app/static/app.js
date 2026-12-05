@@ -7210,6 +7210,7 @@
   function xArticle(word){ return (/^[aeiou]/i.test(word)&&!/^(?:eu|uni|one)/i.test(word))||/^[FHLMNRSX](?:[-\d]|$)/.test(word)?'an':'a'; }
   // "(Military / special-interest aircraft)" is a category, not an operator.
   function xRealOperator(op,name){ return op&&op!==name&&!/special[- ]interest|^military\b|unknown|private owner/i.test(op)?op:''; }
+  const X_MILITARY_SUBTYPES=new Set(['combat-aircraft','military-transport','military-tanker','military-helicopter','bomber','airborne-surveillance','intelligence-aircraft','maritime-patrol','display-aircraft','jet-trainer']);
   function xPostText(a){
     const late=Number(a.delay_minutes);
     const place=xPlaceById.get(a.id)||'';
@@ -7232,8 +7233,10 @@
     const height=a.altitude_ft!=null&&Number(a.altitude_ft)>0?`at ${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`:'';
     const lead=`✈️ Overhead now: ${a.name||'Aircraft'}${thing?`, ${thing}`:''}`;
     const rest=[between,place,height].filter(Boolean).join(', ');
-    const military=/military|raf|usaf|air force|navy|army/i.test(`${a.operator||''} ${badge} ${a.cool_category||''}`);
-    return `${lead}${rest?`, ${rest}`:''}. #avgeek${military?' #milaviation':''}`;
+    // The classifier's military kinds (as in spotter alerts), or a military name or operator.
+    const military=X_MILITARY_SUBTYPES.has(String(a.cool_subtype||''))
+      ||/\bmilitary\b|\b(?:RAF|USAF|RN|AAC|NATO)\b|air force|navy|army|marines/i.test(`${a.operator||''} ${a.name||''} ${badge} ${a.cool_category||''}`);
+    return `${lead}${rest?`, ${rest}`:''}. #avgeek${military?' #MilAviation':''}`;
   }
   // The live link, with the colon left readable ("/live/aircraft:ae01d5").
   function xLiveLink(a){ return `${location.origin}/live/${encodeURIComponent(a.id).replace(/%3A/gi,':')}`; }
