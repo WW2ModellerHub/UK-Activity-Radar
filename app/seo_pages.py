@@ -764,12 +764,15 @@ def now_page(board: dict, origin: str) -> str:
 def cards_page(cards: list[dict], origin: str) -> str:
     """Every live share card on one page, each with its post written: for
     whoever runs the social accounts. Not for search."""
+    import time
     from urllib.parse import quote
+    stamp = int(time.time())
     items = []
     for card in cards:
         link = origin + card["path"]
         intent = f"https://x.com/intent/post?text={quote(card['post'])}&url={quote(link)}"
-        picture = f"{card['path']}/card.png?fit=post"
+        # A fresh address each time, so no cache anywhere shows an older moment.
+        picture = f"{card['path']}/card.png?fit=post&at={stamp}"
         items.append(f"""<section class="share-card" data-card="{escape(picture, quote=True)}" data-link="{escape(link, quote=True)}">
 <h2>{escape(card["title"])}</h2>
 <a href="{escape(picture, quote=True)}"><img src="{escape(picture, quote=True)}" width="1200" height="675" loading="lazy" alt="{escape(card['title'], quote=True)} card"></a>

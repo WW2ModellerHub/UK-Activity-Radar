@@ -4868,10 +4868,24 @@ def _rail_league() -> dict:
 @app.get("/api/rail/league")
 def rail_league_now(request: Request):
     _enforce_public_budget(request, lookup_request_budget)
-    return _rail_league()
+    return _rail_now()
 
 
-_league_card: tuple[float, bytes] = (-1e9, b"")
+_rail_cache: tuple[float, dict] = (-1e9, {})
+
+
+def _rail_now() -> dict:
+    """The rail facts, made at most once a minute: the words and the picture
+    shared together come from the same moment."""
+    global _rail_cache
+    if time.monotonic() - _rail_cache[0] > 60:
+        _rail_cache = (time.monotonic(), _rail_league())
+    return _rail_cache[1]
+
+
+# (the facts drawn, the picture): drawn again whenever the facts change, so a
+# card never shows an older moment than the post it goes with.
+_league_card: tuple[object, bytes] = (None, b"")
 
 
 @app.get("/rail-now/card.png", include_in_schema=False)
@@ -4882,10 +4896,11 @@ def rail_league_card(fit: str | None = None):
     """
     global _league_card
     from .share_card import for_post, render_league
-    if time.monotonic() - _league_card[0] > 120:
-        _league_card = (time.monotonic(), render_league(_rail_league()))
+    facts = _rail_now()
+    if _league_card[0] is not facts:
+        _league_card = (facts, render_league(facts))
     data = for_post(_league_card[1]) if fit == "post" else _league_card[1]
-    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=60"})
 
 
 def _sky_league() -> dict:
@@ -4918,7 +4933,7 @@ def sky_league_now(request: Request):
     return _sky_now()
 
 
-_sky_card: tuple[float, bytes] = (-1e9, b"")
+_sky_card: tuple[object, bytes] = (None, b"")
 
 
 @app.get("/sky-now/card.png", include_in_schema=False)
@@ -4926,10 +4941,11 @@ def sky_league_card(fit: str | None = None):
     """The picture for a shared "UK sky right now". ``?fit=post``: 16:9."""
     global _sky_card
     from .share_card import for_post, render_sky
-    if time.monotonic() - _sky_card[0] > 120:
-        _sky_card = (time.monotonic(), render_sky(_sky_now()))
+    facts = _sky_now()
+    if _sky_card[0] is not facts:
+        _sky_card = (facts, render_sky(facts))
     data = for_post(_sky_card[1]) if fit == "post" else _sky_card[1]
-    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=60"})
 
 
 @app.get("/sky-now", include_in_schema=False)
@@ -4944,7 +4960,7 @@ def sky_league_page(request: Request):
 def rail_league_page(request: Request):
     """UK train delays right now, as a page worth linking to."""
     from .seo_pages import rail_now_page
-    return Response(rail_now_page(_rail_league(), _site_origin(request)), media_type="text/html",
+    return Response(rail_now_page(_rail_now(), _site_origin(request)), media_type="text/html",
                     headers={"Cache-Control": "public, max-age=60"})
 
 
@@ -4958,7 +4974,7 @@ def _now_board(topic: str) -> dict:
         summary = state.summary()
         return uk_now.overview_board(
             clock, live_total=int(summary.get("visible") or 0), buses=int((summary.get("by_type") or {}).get("bus") or 0),
-            rail=_rail_league(), sky=_sky_now(), roads=_now("roads"), floods=_now("floods"), weather=_now("weather"))
+            rail=_rail_now(), sky=_sky_now(), roads=_now("roads"), floods=_now("floods"), weather=_now("weather"))
     events = state.all_events()
     if topic == "roads":
         return uk_now.roads_board(events, clock)
@@ -4969,7 +4985,7 @@ def _now_board(topic: str) -> dict:
 
 _NOW_TOPICS = ("roads", "floods", "weather", "uk")
 _now_cache: dict[str, tuple[float, dict]] = {}
-_now_cards: dict[str, tuple[float, bytes]] = {}
+_now_cards: dict[str, tuple[object, bytes]] = {}
 
 
 def _now(topic: str) -> dict:
@@ -4990,11 +5006,12 @@ def now_board(request: Request, topic: str):
 def _now_card(topic: str, fit: str | None = None) -> Response:
     """The picture for a shared board, refreshed every two minutes. ``?fit=post``: 16:9."""
     from .share_card import for_post, render_board
+    board = _now(topic)
     hit = _now_cards.get(topic)
-    if hit is None or time.monotonic() - hit[0] > 120:
-        hit = _now_cards[topic] = (time.monotonic(), render_board(_now(topic)))
+    if hit is None or hit[0] is not board:
+        hit = _now_cards[topic] = (board, render_board(board))
     data = for_post(hit[1]) if fit == "post" else hit[1]
-    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=60"})
 
 
 def _now_page(topic: str, request: Request) -> Response:
@@ -5021,7 +5038,7 @@ for _topic in _NOW_TOPICS:
 def share_cards_page(request: Request):
     """Every live share card, its post written: for whoever runs the social accounts."""
     from .seo_pages import cards_page
-    rail, sky = _rail_league(), _sky_now()
+    rail, sky = _rail_now(), _sky_now()
     cards = [
         {"title": "The UK right now", "path": "/uk-now", "post": _now("uk")["post"]},
         {"title": "UK rail right now", "path": "/rail-now", "post": rail.get("post") or ""},

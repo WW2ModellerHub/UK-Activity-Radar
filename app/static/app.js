@@ -1743,11 +1743,18 @@
   }
   function wireBoardShare(box,{api,card:cardPath,page,file,title,fallback,event}){
     let league=null,card=null;
-    fetch(api,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(body=>{league=body;}).catch(()=>{});
-    // 16:9: X crops a wider attached picture from the sides.
-    if(xCanShareFiles())fetch(`${cardPath}?fit=post&t=${Date.now()}`).then(r=>r.ok?r.blob():null).then(blob=>{
-      if(blob&&/^image\//.test(blob.type))card=new File([blob],file,{type:blob.type});
-    }).catch(()=>{});
+    // The words and the picture are fetched together, and again every
+    // minute while the panel is open, so a post never pairs this minute's
+    // words with an older picture.
+    const refresh=()=>{
+      fetch(api,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(body=>{if(body)league=body;}).catch(()=>{});
+      // 16:9: X crops a wider attached picture from the sides.
+      if(xCanShareFiles())fetch(`${cardPath}?fit=post&t=${Date.now()}`,{cache:'no-store'}).then(r=>r.ok?r.blob():null).then(blob=>{
+        if(blob&&/^image\//.test(blob.type))card=new File([blob],file,{type:blob.type});
+      }).catch(()=>{});
+    };
+    refresh();
+    const timer=setInterval(()=>{if(!box.isConnected){clearInterval(timer);return;}refresh();},60000);
     const link=`${location.origin}${page}`;
     const words=()=>league?.post||fallback;
     box.querySelector('[data-league-x]')?.addEventListener('click',clickEvent=>{
@@ -7246,7 +7253,7 @@
     if(known&&(known.pending||Date.now()-known.at<90000))return;
     xCardById.set(id,{pending:true,at:Date.now()});
     // 16:9: X crops a wider attached picture from the sides.
-    fetch(`/live/${encodeURIComponent(id)}/card.png?fit=post`).then(r=>r.ok?r.blob():null).then(blob=>{
+    fetch(`/live/${encodeURIComponent(id)}/card.png?fit=post&t=${Date.now()}`,{cache:'no-store'}).then(r=>r.ok?r.blob():null).then(blob=>{
       if(!blob||!/^image\//.test(blob.type)){xCardById.delete(id);return;}
       const kind=blob.type==='image/jpeg'?'jpg':'png';
       xCardById.set(id,{at:Date.now(),file:new File([blob],`activity-radar-${String(id).replace(/[^\w-]+/g,'-')}.${kind}`,{type:blob.type})});

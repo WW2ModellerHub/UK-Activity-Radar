@@ -16,7 +16,7 @@
     if(!canShareFiles())return;
     const share=card.querySelector('[data-share]');
     let file=null;
-    fetch(card.dataset.card).then(r=>r.ok?r.blob():null).then(blob=>{
+    fetch(card.dataset.card,{cache:'no-store'}).then(r=>r.ok?r.blob():null).then(blob=>{
       if(!blob)return;
       file=new File([blob],`activity-radar${card.dataset.card.replace(/\/card\.png.*$/,'').replace(/[^\w-]+/g,'-')}.png`,{type:blob.type||'image/png'});
       share.hidden=false;

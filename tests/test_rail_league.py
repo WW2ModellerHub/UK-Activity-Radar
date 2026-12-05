@@ -58,7 +58,8 @@ def test_the_page_and_its_card_are_served(monkeypatch):
     import app.main as main
     monkeypatch.setattr(main, "_operator_status_rows", lambda: OPERATORS)
     monkeypatch.setattr(main, "_delay_hotspot_rows", lambda: HOTSPOTS)
-    monkeypatch.setattr(main, "_league_card", (-1e9, b""))
+    monkeypatch.setattr(main, "_league_card", (None, b""))
+    monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))
     client = TestClient(main.app)
     page = client.get("/rail-now")
     assert page.status_code == 200 and "UK train delays right now" in page.text
@@ -79,7 +80,8 @@ def test_the_league_picture_for_a_post_is_16_by_9(monkeypatch):
     import app.main as main
     monkeypatch.setattr(main, "_operator_status_rows", lambda: OPERATORS)
     monkeypatch.setattr(main, "_delay_hotspot_rows", lambda: HOTSPOTS)
-    monkeypatch.setattr(main, "_league_card", (-1e9, b""))
+    monkeypatch.setattr(main, "_league_card", (None, b""))
+    monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))
     client = TestClient(main.app)
     assert Image.open(BytesIO(client.get("/rail-now/card.png").content)).size == (1200, 630)   # link previews
     assert Image.open(BytesIO(client.get("/rail-now/card.png?fit=post").content)).size == (1200, 675)
