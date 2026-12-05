@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 from collections import OrderedDict, deque
 import hashlib
 import hmac
@@ -930,7 +931,8 @@ def _runtime_record() -> dict:
               "memory_mb": _memory_mb(), "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
               "requests_running": [{"path": path, "seconds": seconds} for path, seconds in running[:12]],
               "memory_shed": _runtime.get("memory_shed", 0),
-              "memory_census": _runtime.get("memory_census")}
+              "memory_census": _runtime.get("memory_census"),
+              "memory_by_part": _runtime.get("memory_by_part")}
     try:
         record["caches"] = _memory_breakdown()
     except Exception:
@@ -1019,6 +1021,25 @@ def _take_memory_census() -> None:
         _runtime["memory_census"] = {"error": f"{type(exc).__name__}: {exc}"}
 
 
+DEEP_CENSUS_FIRST_SECONDS = 20 * 60
+DEEP_CENSUS_EVERY_SECONDS = 2 * 3600
+DEEP_CENSUS_BELOW_MB = 1550       # the walk needs ~50 MB of its own; never near the shed line
+
+
+def _take_deep_census(resident: float) -> None:
+    """Which part of the app holds the memory, in MB: rare, time-boxed, only with headroom."""
+    from .memory_census import deep_sizes
+    if resident >= DEEP_CENSUS_BELOW_MB:
+        _runtime["memory_by_part"] = {"skipped": f"resident {resident:.0f} MB, needs under {DEEP_CENSUS_BELOW_MB}"}
+        return
+    try:
+        _runtime["memory_by_part"] = deep_sizes(dict(globals()))
+    except Exception as exc:
+        _runtime["memory_by_part"] = {"error": f"{type(exc).__name__}: {exc}"}
+    finally:
+        gc.collect()
+
+
 def london_tz_for_shed():
     from .timeutils import london_tz
     return london_tz()
@@ -1037,6 +1058,7 @@ def runtime_report(detail: bool = False) -> dict:
         "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
         "memory_shed": _runtime.get("memory_shed", 0),
         "memory_census": _runtime.get("memory_census"),
+        "memory_by_part": _runtime.get("memory_by_part"),
         # The last record of the process before this one (crashes show here).
         "previous_run": _previous_run,
     }
@@ -1094,6 +1116,9 @@ async def _runtime_monitor_loop() -> None:
             _build_tomorrow_ahead(resident)
         if int(time.monotonic()) % MEMORY_CENSUS_SECONDS == 0:
             await asyncio.to_thread(_take_memory_census)
+        if time.time() - _runtime["started"] >= DEEP_CENSUS_FIRST_SECONDS and time.monotonic() - _runtime.get("deep_census_at", -1e9) >= DEEP_CENSUS_EVERY_SECONDS:
+            _runtime["deep_census_at"] = time.monotonic()
+            await asyncio.to_thread(_take_deep_census, resident)
         # Every minute, hand freed heap back to the OS so a burst does not
         # leave the process permanently bigger. Off the event loop.
         if int(time.monotonic()) % 60 == 0:
