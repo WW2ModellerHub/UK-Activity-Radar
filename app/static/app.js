@@ -3080,6 +3080,9 @@
   function matchesMapFilters(a) {
     if(!matchesAircraftFilter(a))return false;
     if(a?.type==='train'){
+      // Not due to start for a while: the report is a description set up
+      // ahead or a unit stabled nearby, not the train at the platform.
+      if(trainNotStarted(a)&&Date.parse(a.estimate_started_at)-Date.now()>15*60000)return false;
       if(trainFilter==='passenger'&&!isPassengerTrain(a))return false;
       if(trainFilter==='freight'&&!isFreightTrain(a))return false;
       if(trainFilter==='cancelled'&&!a.cancelled_at)return false;
@@ -4029,10 +4032,14 @@
   // live update does not blank the Status cell until the journey reloads.
   const railDelayById = new Map();
 
+  // Reported at its first station before it is booked to go: it has not started.
+  function trainNotStarted(a){return a?.type==='train'&&a?.status==='Not started'&&Number.isFinite(Date.parse(a?.estimate_started_at||''))&&Date.parse(a.estimate_started_at)>Date.now();}
+  function trainStartsLabel(a){return `Starts ${new Date(Date.parse(a.estimate_started_at)).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`;}
   function trainStatusLabel(a) {
     if (a?.restored_snapshot === true) return 'Last known';
     if (a?.cancelled_at) return 'Cancelled';
     if (a?.terminated_at) return 'Arrived';
+    if (trainNotStarted(a)) return trainStartsLabel(a);
     const raw = Number.isFinite(Number(a?.delay_minutes)) && a?.delay_minutes !== null ? Number(a.delay_minutes) : railDelayById.get(a?.id);
     if (raw == null || !Number.isFinite(Number(raw))) return 'Live';
     const delay = Math.round(Number(raw));
@@ -4158,7 +4165,7 @@
       const delayRaw=railDelayById.has(a.id)?railDelayById.get(a.id):a.delay_minutes;
       const delay=delayRaw==null?null:Number(delayRaw);
       const cancelled=Boolean(a.cancelled_at)||/cancel/i.test(String(a.status||''));
-      const status=cancelled?'Cancelled':delay==null?'Live':delay>=1?`${Math.round(delay)} min late`:delay<=-1?`${Math.abs(Math.round(delay))} min early`:'On time';
+      const status=cancelled?'Cancelled':trainNotStarted(a)?trainStartsLabel(a):delay==null?'Live':delay>=1?`${Math.round(delay)} min late`:delay<=-1?`${Math.abs(Math.round(delay))} min early`:'On time';
       const route=[humanTransitLabel(a.origin||''),humanTransitLabel(a.destination||'')].filter(Boolean);
       const operator=humanTransitLabel(a.operator||'');
       const next=humanTransitLabel(a.next_location||'');

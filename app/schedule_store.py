@@ -1038,6 +1038,21 @@ class ScheduleStore:
                 path.insert(0, first)
             if path and path[-1] != last:
                 path.append(last)
+            # A report at the train's first station before it is booked to go
+            # (a description set up by the signaller, a unit in the sidings) is
+            # not the train leaving early: it starts at its booked time, and is
+            # never "59 min early".
+            if start_index == 0 and recorded_at < start_time - timedelta(minutes=2):
+                return {
+                    "lat": start_point["lat"], "lon": start_point["lon"],
+                    "next_lat": next_point["lat"], "next_lon": next_point["lon"],
+                    "next_name": next_point["name"], "next_tiploc": next_code, "path": path,
+                    "started_at": start_time, "due_at": start_time + runtime,
+                    "tiploc": start_code, "report_tiploc": start_code,
+                    "event_kind": event_kind or None, "berth_offset_seconds": offset,
+                    "delay_minutes": None, "waiting_to_start": start_time,
+                    **_leg_shape(row, start_location, next_location, runtime),
+                }
             return {
                 "lat": start_point["lat"], "lon": start_point["lon"],
                 "next_lat": next_point["lat"], "next_lon": next_point["lon"],

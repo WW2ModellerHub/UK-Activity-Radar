@@ -3828,3 +3828,22 @@ test('a late train says so at the top of its card, with the times it will really
   await expect(late.locator('.journey-booked')).toContainText('08:12 → 08:38');
   await expect(late.locator('.journey-expected')).toHaveText(['08:50', '09:03']);
 });
+
+test('a train not due to start for a while is not shown at its platform', async ({ page }) => {
+  const chip = page.locator('[data-layer-chip="train"]');
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click();
+  await waitForViewportRequestsToSettle(page);
+  const starts = await page.evaluate(() => {
+    const train = window.__fixtureSnapshot.activities.find(row => row.id === 'train-live-1');
+    const now = Date.now(), at = ms => new Date(now + ms).toISOString();
+    const t = extra => ({ ...train, cool_subtype:null, cancelled_at:null, last_updated:at(-3000), ...extra });
+    window.__fixtureSocket.onmessage({ data: JSON.stringify({ ...window.__fixtureSnapshot, activities:[
+      t({ id:'tr-soon', name:'2P53', headcode:'2P53', status:'Not started', delay_minutes:-8, estimate_started_at:at(8 * 60000), lat:52.05 }),
+      t({ id:'tr-later', name:'2P55', headcode:'2P55', status:'Not started', delay_minutes:-59, estimate_started_at:at(59 * 60000), lat:52.10 }),
+      t({ id:'tr-running', name:'1A23', headcode:'1A23', delay_minutes:2, lat:52.15 }),
+    ] }) });
+    return new Date(now + 8 * 60000).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+  });
+  await expect.poll(() => page.locator('#map').getAttribute('data-activity-count')).toBe('2');   // not the one an hour off
+  expect(starts).toMatch(/^\d\d:\d\d$/);
+});

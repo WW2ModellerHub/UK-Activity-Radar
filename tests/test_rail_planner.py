@@ -248,13 +248,14 @@ def test_a_built_day_is_kept_on_disk_so_a_restart_does_not_build_it_again(tmp_pa
     # Every deploy threw the built days away: the first search afterwards
     # waited three minutes while today and tomorrow were built again.
     import os
-    from datetime import date
+    from datetime import date, timedelta
     store = _Store(tmp_path, TRAINS)
     store.db_path = store.path
-    thursday = date(2026, 12, 3)
+    # Tomorrow: days gone by are cleared from disk as new ones are saved.
+    thursday = datetime.now(london_tz()).date() + timedelta(days=1)
     first = RailPlanner(store, cache_dir=tmp_path / "days")
     built = first.day(thursday)
-    assert (tmp_path / "days" / "2026-12-03.pickle").exists()
+    assert (tmp_path / "days" / f"{thursday.isoformat()}.pickle").exists()
     again = RailPlanner(store, cache_dir=tmp_path / "days")           # after a restart
     monkeypatch.setattr(again, "_build", lambda on: (_ for _ in ()).throw(AssertionError("built again")))
     loaded = again.day(thursday)
