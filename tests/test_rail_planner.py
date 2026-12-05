@@ -269,3 +269,17 @@ def test_a_built_day_is_kept_on_disk_so_a_restart_does_not_build_it_again(tmp_pa
     monkeypatch.setattr(fresh, "_build", lambda on: calls.append(on) or real(on))
     fresh.day(thursday)
     assert calls == [thursday]
+
+
+def test_a_day_shares_repeated_stop_values_to_save_memory():
+    from array import array
+    from datetime import date
+    from app.rail_planner import Day, Trip, _compact
+    trips = [Trip(uid=f"U{i}", headcode="1A00", operator="".join(["East ", "Midlands Railway"]), origin="Leicester",
+                  destination="London", stops=[("LEI", None, float(600), "".join(["1", ""])), ("STP", float(670), None, "3")])
+             for i in range(3)]
+    day = _compact(Day(date(2026, 12, 5), trips, *(array("f") for _ in range(7)), 0.0))
+    assert day.trips[0].stops[0][2] is day.trips[2].stops[0][2]
+    assert day.trips[0].stops[0][3] is day.trips[1].stops[0][3]
+    assert day.trips[0].operator is day.trips[2].operator
+    assert day.trips[1].stops[1] == ("STP", 670.0, None, "3")
