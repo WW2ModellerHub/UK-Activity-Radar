@@ -354,7 +354,9 @@ def test_a_changed_asset_always_gets_a_new_version():
     recorded = json.loads((static / "asset-versions.json").read_text(encoding="utf-8"))
     for name, entry in recorded.items():
         live = re.search(rf"/static/{re.escape(name)}\?v=(\d+)", index).group(1)
-        digest = hashlib.sha256((static / name).read_bytes()).hexdigest()
+        # GitHub checks out LF while Windows may present the same tracked text
+        # files as CRLF; hash the repository bytes consistently on both hosts.
+        digest = hashlib.sha256((static / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
         assert live == entry["version"], f"{name}: index.html says v={live}, asset-versions.json says {entry['version']}"
         assert digest == entry["sha256"], (
             f"{name} changed: give it a new ?v= in index.html and service-worker.js, then update asset-versions.json")
