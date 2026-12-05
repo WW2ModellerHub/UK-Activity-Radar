@@ -7275,14 +7275,42 @@
     const operator=xRealOperator(a.operator,a.name);
     const badge=String(a.cool_badge||'');   // map badges are capitals ("FAST JET"): shouting in a post
     const special=badge?(badge===badge.toUpperCase()?badge.toLowerCase():badge):(a.type==='sar'?'search and rescue':'');
-    const thing=model?`${xArticle(model)} ${model}${operator?` of ${operator}`:''}${special?` (${special})`:''}`:[operator,special].filter(Boolean).join(', ');
-    const height=a.altitude_ft!=null&&Number(a.altitude_ft)>0?`at ${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`:'';
+    const thing=model?`${xArticle(model)} ${model}${operator?` of ${/^(?:united|royal)\b/i.test(operator)?'the ':''}${operator}`:''}${special?` (${special})`:''}`:[operator,special].filter(Boolean).join(', ');
     const lead=`✈️ Overhead now: ${a.name||'Aircraft'}${thing?`, ${thing}`:''}`;
-    const rest=[between,place,height].filter(Boolean).join(', ');
     // The classifier's military kinds (as in spotter alerts), or a military name or operator.
     const military=X_MILITARY_SUBTYPES.has(String(a.cool_subtype||''))
       ||/\bmilitary\b|\b(?:RAF|USAF|RN|AAC|NATO)\b|air force|navy|army|marines/i.test(`${a.operator||''} ${a.name||''} ${badge} ${a.cool_category||''}`);
-    return `${lead}${rest?`, ${rest}`:''}. #avgeek${military?' #MilAviation':''}`;
+    const tags=`#avgeek${military?' #MilAviation':''}`;
+    const stats=xPlaneStats(a,between,place);
+    const words=()=>stats.length?`${lead}\n\n${stats.map(([,line])=>line).join('\n')}\n\n${tags}`:`${lead}.\n\n${tags}`;
+    while(stats.length&&xLength(words())>X_POST_ROOM)stats.splice(stats.indexOf(stats.reduce((x,y)=>y[0]>x[0]?y:x)),1);
+    return words();
+  }
+  // One stat a line, most telling first; the last ones go when X would be over its limit.
+  const X_POST_ROOM=280-24;   // a link counts as 23, plus a space
+  function xLength(text){ return [...text].reduce((n,c)=>n+(c.codePointAt(0)>0xFFFF?2:1),0); }
+  function xDirection(degrees){
+    const d=Number(degrees);if(degrees==null||!Number.isFinite(d))return '';
+    return ['north','north-east','east','south-east','south','south-west','west','north-west'][Math.round(((d+360)%360)/45)%8];
+  }
+  // [importance, words] in reading order: 1 is kept longest.
+  function xPlaneStats(a,between,place){
+    const n=v=>v==null||v===''||!Number.isFinite(Number(v))?null:Number(v);
+    const lines=[];
+    if(place)lines.push([1,`📍 ${place.replace(/^./,c=>c.toUpperCase())}`]);
+    if(between)lines.push([5,`🗺️ ${between}`]);
+    const alt=n(a.altitude_ft),rate=n(a.vertical_rate_fpm);
+    if(alt&&alt>0)lines.push([2,`⬆️ ${Math.round(alt).toLocaleString('en-GB')} ft${rate!=null&&Math.abs(rate)>=300?`, ${rate>0?'climbing':'descending'}`:''}`]);
+    const speed=n(a.speed),mach=n(a.mach);
+    if(speed&&speed>0&&(a.speed_unit||'kt')==='kt')
+      lines.push([3,`💨 ${Math.round(speed)} kt (${Math.round(speed*1.15078)} mph)${mach&&mach>=0.5?`, Mach ${mach.toFixed(2)}`:''}`]);
+    const temp=n(a.outside_air_temp_c);
+    if(temp!=null)lines.push([4,`🌡️ ${Math.round(temp)}°C outside`]);
+    const wind=n(a.wind_speed_kt),from=xDirection(a.wind_direction);
+    if(wind!=null&&wind>0&&from)lines.push([7,`🌬️ Wind ${Math.round(wind)} kt from the ${from}`]);
+    const heading=xDirection(a.heading??a.bearing);
+    if(heading)lines.push([6,`🧭 Heading ${heading}`]);
+    return lines;
   }
   // The live link, with the colon left readable ("/live/aircraft:ae01d5").
   function xLiveLink(a){ return `${location.origin}/live/${encodeURIComponent(a.id).replace(/%3A/gi,':')}`; }
