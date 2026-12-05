@@ -39,12 +39,23 @@ def test_the_roads_board_picks_the_worst_incident_and_believable_leaders():
 
 def test_the_roads_post_fits_on_x_and_the_card_has_four_rows():
     board = roads_board(ROADS, "21:00", NOW)
-    assert board["post"].startswith("🚗 UK roads at 21:00: 4 incidents, 1 road closed. Worst: crash on the M1 southbound")
+    assert board["post"].startswith("🚗 UK roads at 21:00: 5 closures and incidents on the main roads, 1 road fully closed. "
+                                    "Worst: crash on the M1 southbound")
     assert board["post"].endswith("#UKtraffic #roadworks") and _x_length(board["post"]) <= POST_ROOM
     # The worst incident is also the longest delay: said once.
     assert [r["label"] for r in board["rows"]] == ["WORST INCIDENT", "LONGEST QUEUE · M25", "BUSIEST ROAD"]
     assert "lanes closed, delays of about 35 min" in board["post"]
-    assert board["big"] == "4" and board["path"] == "/roads-now"
+    assert board["big"] == "5" and board["path"] == "/roads-now"
+    assert board["small"] == "4 incidents · 1 roadworks · 1 full closure · 1 crash"
+
+
+def test_a_quiet_night_with_only_roadworks_still_has_a_headline():
+    works = [_event("nh:w1", "road", road="A47", details={"lanes_closed": 1, "planned": True}),
+             _event("nh:w2", "road", road="M6", details={"road_closed": True, "planned": True, "location": "M6 northbound J3 to J4"})]
+    board = roads_board(works, "22:00", NOW)
+    assert board["big"] == "2" and board["rows"][0]["label"] == "BIGGEST CLOSURE"
+    assert board["rows"][0]["headline"] == "Road closed · M6"
+    assert "Biggest closure: road closed on the M6 northbound J3 to J4" in board["post"]
 
 
 FLOODS = [
@@ -67,9 +78,9 @@ def test_the_floods_board_leads_with_the_most_serious_warning():
 
 def test_no_floods_and_no_weather_warnings_still_make_a_card_worth_posting():
     floods = floods_board([], "21:00")
-    assert floods["big"] is None and floods["post"].startswith("🌊 UK floods at 21:00: no flood warnings in force.")
+    assert floods["big"] == "0" and floods["post"].startswith("🌊 UK floods at 21:00: no flood warnings in force.")
     weather = weather_board([], "21:00")
-    assert weather["big"] is None and "no Met Office weather warnings in force" in weather["post"]
+    assert weather["big"] == "0" and weather["small"] == "All clear from the Met Office" and "no Met Office weather warnings in force" in weather["post"]
 
 
 def test_the_weather_board_puts_the_worst_colour_first():

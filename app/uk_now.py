@@ -77,7 +77,7 @@ def _row(label: str, headline: str, detail: str = "", tone: str = "good") -> dic
 def _board(topic: str, clock: str, *, big: int | None, big_label: str, small: str, empty: str,
            rows: list[dict], post: str, lede: str) -> dict:
     return {"topic": topic, "clock": clock, "eyebrow": f"{_EYEBROW[topic]} AT {clock}",
-            "big": f"{big:,}" if big else None, "big_label": big_label, "small": small, "empty": empty,
+            "big": f"{big:,}" if big is not None else None, "big_label": big_label, "small": small, "empty": empty,
             "rows": rows[:4], "post": post, "lede": lede, "path": TOPICS[topic]["path"]}
 
 
@@ -120,7 +120,11 @@ def road_facts(events, now: datetime | None = None) -> dict:
         return {"title": facts["title"], "what": facts["what"], "road": event.road, "where": facts["where"],
                 "impact": facts["impact"]}
 
-    worst = max(incidents, key=lambda r: (r[1]["rank"], delay(r), queue(r)), default=None)
+    def lanes(row):
+        value = row[2].get("lanes_closed")
+        return value if isinstance(value, int) else 0
+    # The worst incident; on a quiet night, the worst closure for works.
+    worst = max(incidents or works, key=lambda r: (r[1]["rank"], delay(r), queue(r), lanes(r)), default=None)
     longest_delay = max((r for r in live if delay(r) >= 10), key=delay, default=None)
     longest_queue = max((r for r in live if queue(r) >= 1000), key=queue, default=None)
     roads = Counter(r[0].road for r in incidents + works if r[0].road)
@@ -130,7 +134,7 @@ def road_facts(events, now: datetime | None = None) -> dict:
         "closures": sum(1 for r in live if r[1]["what"] == "Road closed"),
         "crashes": sum(1 for r in incidents if r[1]["what"] == "Crash"),
         "roadworks": len(works),
-        "worst": place(worst) if worst else None,
+        "worst": dict(place(worst), incident=worst[0].type == "incident") if worst else None,
         "longest_delay": dict(place(longest_delay), minutes=round(delay(longest_delay))) if longest_delay else None,
         "longest_queue": dict(place(longest_queue), metres=round(queue(longest_queue))) if longest_queue else None,
         "busiest_road": {"road": busiest[0], "count": busiest[1]} if busiest and busiest[1] >= MIN_FOR_BUSIEST_ROAD else None,
@@ -142,8 +146,9 @@ def roads_board(events, clock: str, now: datetime | None = None) -> dict:
     rows, parts = [], []
     worst = f["worst"]
     if worst:
-        rows.append(_row("WORST INCIDENT", worst["title"], worst["impact"] or worst["where"] or "", "bad"))
-        parts.append((1, f"Worst: {worst['what'].lower() if worst['what'] != 'Road closed' else 'road closed'}"
+        rows.append(_row("WORST INCIDENT" if worst["incident"] else "BIGGEST CLOSURE", worst["title"],
+                         worst["impact"] or worst["where"] or "", "bad" if worst["incident"] or worst["what"] == "Road closed" else "late"))
+        parts.append((1, f"{'Worst' if worst['incident'] else 'Biggest closure'}: {worst['what'].lower() if worst['what'] != 'Road closed' else 'road closed'}"
                          f"{' on the ' + worst['where'] if worst['where'] else ''}"
                          f"{', ' + worst['impact'].lower().replace(' · ', ', ') if worst['impact'] else ''}"))
     delay = f["longest_delay"]
@@ -159,20 +164,19 @@ def roads_board(events, clock: str, now: datetime | None = None) -> dict:
         parts.append((3, f"Longest queue: {_km(queue['metres'])}{' on the ' + queue['road'] if queue['road'] else ''}"))
     busiest = f["busiest_road"]
     if busiest:
-        rows.append(_row("BUSIEST ROAD", busiest["road"], f"{busiest['count']} incidents and works", "late"))
-        parts.append((4, f"Busiest road: {busiest['road']}, {busiest['count']} incidents and works"))
-    if f["roadworks"]:
-        parts.append((5, f"{_plural(f['roadworks'], 'set')} of roadworks"))
-    head = f"🚗 UK roads at {clock}: {_plural(f['incidents'], 'incident')}"
+        rows.append(_row("BUSIEST ROAD", busiest["road"], f"{busiest['count']} closures and incidents", "late"))
+        parts.append((4, f"Busiest road: {busiest['road']}, {busiest['count']} closures and incidents"))
+    total = f["incidents"] + f["roadworks"]
+    head = f"🚗 UK roads at {clock}: {_plural(total, 'closure or incident', 'closures and incidents')} on the main roads"
     if f["closures"]:
-        head += f", {_plural(f['closures'], 'road')} closed"
-    small = " · ".join(x for x in (_plural(f["closures"], "closure") if f["closures"] else "",
-                                   _plural(f["crashes"], "crash", "crashes") if f["crashes"] else "",
-                                   _plural(f["roadworks"], "roadworks", "roadworks") if f["roadworks"] else "") if x)
-    lede = (f"At {clock}, {_plural(f['incidents'], 'incident')} on the main roads"
-            + (f", {_plural(f['closures'], 'road')} closed" if f["closures"] else "")
-            + (f" and {_plural(f['roadworks'], 'set')} of roadworks in force" if f["roadworks"] else "") + ".")
-    return _board("roads", clock, big=f["incidents"], big_label="incidents on the roads", small=small,
+        head += f", {_plural(f['closures'], 'road')} fully closed"
+    small = " · ".join(x for x in (_plural(f["incidents"], "incident") if f["incidents"] else "",
+                                   _plural(f["roadworks"], "roadworks", "roadworks") if f["roadworks"] else "",
+                                   _plural(f["closures"], "full closure") if f["closures"] else "",
+                                   _plural(f["crashes"], "crash", "crashes") if f["crashes"] else "") if x)
+    lede = (f"At {clock}, {_plural(f['incidents'], 'incident')} and {_plural(f['roadworks'], 'set')} of roadworks are "
+            f"restricting traffic on the main roads" + (f", {_plural(f['closures'], 'road')} fully closed" if f["closures"] else "") + ".")
+    return _board("roads", clock, big=total, big_label="closures and incidents now", small=small,
                   empty="No road incidents", rows=rows, post=fit_post(head, parts, TOPICS["roads"]["tags"]), lede=lede)
 
 
@@ -211,11 +215,11 @@ def floods_board(events, clock: str) -> dict:
         parts.append((1, f"Most serious: {worst['level'].lower()}, {worst['name']}"))
     county = f["busiest_county"]
     if county:
-        rows.append(_row("COUNTY WITH MOST", county["county"], _plural(county["count"], "warning"), "late"))
+        rows.append(_row("COUNTY WITH MOST", county["county"], f"{county['count']} in force", "late"))
         parts.append((2, f"Most in {county['county']}: {county['count']}"))
     river = f["busiest_river"]
     if river:
-        rows.append(_row("RIVER WITH MOST", river["river"], _plural(river["count"], "warning"), "late"))
+        rows.append(_row("RIVER WITH MOST", river["river"], f"{river['count']} in force", "late"))
         parts.append((3, f"River with most: {river['river']}, {river['count']}"))
     newest = f["newest"]
     if newest:
@@ -229,9 +233,9 @@ def floods_board(events, clock: str) -> dict:
             _plural(f["alerts"], "flood alert") if f["alerts"] else "") if x) + " in force"
     else:
         head = f"🌊 UK floods at {clock}: no flood warnings in force"
-    small = " · ".join(x for x in (_plural(f["severe"], "severe") if f["severe"] else "",
-                                   _plural(f["warnings"], "warning") if f["warnings"] else "",
-                                   _plural(f["alerts"], "alert") if f["alerts"] else "") if x)
+    kinds = [x for x in (_plural(f["severe"], "severe") if f["severe"] else "", _plural(f["warnings"], "warning") if f["warnings"] else "",
+                         _plural(f["alerts"], "alert") if f["alerts"] else "") if x]
+    small = " · ".join(kinds) if len(kinds) > 1 else ("Nothing in force from the Environment Agency" if not kinds else "")
     lede = (f"At {clock}, {head.split(': ', 1)[1]}." if f["total"] else f"At {clock}, there are no flood warnings or alerts in force.")
     return _board("floods", clock, big=f["total"], big_label="flood warnings" if in_force else "flood alerts",
                   small=small, empty="No flood warnings", rows=rows,
@@ -288,7 +292,7 @@ def weather_board(events, clock: str) -> dict:
     else:
         head = f"🌤️ UK weather at {clock}: no Met Office weather warnings in force"
     small = " · ".join(x for x in (f"{f['red']} red" if f["red"] else "", f"{f['amber']} amber" if f["amber"] else "",
-                                   f"{f['yellow']} yellow" if f["yellow"] else "") if x)
+                                   f"{f['yellow']} yellow" if f["yellow"] else "") if x) or "All clear from the Met Office"
     lede = f"At {clock}, {head.split(': ', 1)[1]}."
     return _board("weather", clock, big=f["total"], big_label="weather warnings in force", small=small,
                   empty="No weather warnings", rows=rows, post=fit_post(head, parts, TOPICS["weather"]["tags"]), lede=lede)
@@ -310,17 +314,20 @@ def overview_board(clock: str, *, live_total: int, buses: int, rail: dict, sky: 
     if sky.get("up"):
         rows.append(_row("PLANES", f"{sky['up']:,} in the air", f"{sky['military']} military" if sky.get("military") else "", "good"))
         parts.append((2, f"{sky['up']:,} aircraft in the air"))
-    incidents = roads.get("big")
-    rows.append(_row("ROADS", f"{incidents or 0} incidents", roads.get("small", "").split(" · ")[0] if roads.get("small") else "",
-                     "late" if incidents else "good"))
-    parts.append((3, f"{incidents or 0} road incidents"))
+    incidents = roads.get("big") or "0"
+    rows.append(_row("ROADS", f"{incidents} closures and incidents", roads.get("small", "").split(" · ")[0] if roads.get("small") else "",
+                     "late" if incidents != "0" else "good"))
+    parts.append((3, f"{incidents} road closures and incidents"))
     flood_count, weather_count = int(str(floods.get("big") or 0).replace(",", "")), int(str(weather.get("big") or 0).replace(",", ""))
     if weather_count and (weather_count >= flood_count or not flood_count):
         rows.append(_row("WEATHER", _plural(weather_count, "warning"), weather.get("small", ""), "bad"))
     else:
-        rows.append(_row("FLOODS", _plural(flood_count, "warning") if flood_count else "No flood warnings", floods.get("small", ""),
-                         "bad" if flood_count else "good"))
-    parts.append((4, f"{_plural(flood_count, 'flood warning')}" if flood_count else "No flood warnings"))
+        flood_words = f"{flood_count:,} {floods.get('big_label', 'flood warnings')}" if flood_count else "No flood warnings"
+        rows.append(_row("FLOODS", flood_words.replace("1 flood warnings", "1 flood warning").replace("1 flood alerts", "1 flood alert"),
+                         floods.get("small", "") if flood_count else "", "bad" if floods.get("big_label") == "flood warnings" and flood_count else
+                         ("late" if flood_count else "good")))
+    flood_post = f"{flood_count:,} {floods.get('big_label', 'flood warnings')}" if flood_count else "No flood warnings"
+    parts.append((4, re.sub(r"^1 (flood \w+?)s$", r"1 \1", flood_post)))
     parts.append((5, f"{_plural(weather_count, 'weather warning')}" if weather_count else "No weather warnings"))
     if buses:
         parts.append((6, f"{buses:,} buses tracked"))
@@ -329,6 +336,6 @@ def overview_board(clock: str, *, live_total: int, buses: int, rail: dict, sky: 
                                    _plural(weather_count, "weather warning") if weather_count and rows[-1]["label"] != "WEATHER" else "") if x)
     lede = (f"At {clock}, the live map is following {live_total:,} trains, planes, buses and more"
             + (f": {running:,} trains running" if running else "") + (f", {sky['up']:,} aircraft in the air" if sky.get("up") else "")
-            + f" and {incidents or 0} road incidents.")
+            + f" and {incidents} road closures and incidents.")
     return _board("uk", clock, big=live_total, big_label="live on the map now", small=small, empty="Nothing reporting",
                   rows=rows, post=fit_post(head, parts, TOPICS["uk"]["tags"], colon=True), lede=lede)
