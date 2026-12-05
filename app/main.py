@@ -928,7 +928,8 @@ def _runtime_record() -> dict:
               "uptime_seconds": round(time.time() - _runtime["started"]),
               "memory_mb": _memory_mb(), "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
               "requests_running": [{"path": path, "seconds": seconds} for path, seconds in running[:12]],
-              "memory_shed": _runtime.get("memory_shed", 0)}
+              "memory_shed": _runtime.get("memory_shed", 0),
+              "memory_census": _runtime.get("memory_census")}
     try:
         record["caches"] = _memory_breakdown()
     except Exception:
@@ -1005,6 +1006,18 @@ def _build_tomorrow_ahead(resident_mb: float, now: datetime | None = None) -> bo
     return rail_planner.build_ahead(tomorrow)
 
 
+MEMORY_CENSUS_SECONDS = 900
+
+
+def _take_memory_census() -> None:
+    """What memory is made of, every 15 minutes: shown in /api/health and the restart black box."""
+    from .memory_census import census
+    try:
+        _runtime["memory_census"] = census(dict(globals()))
+    except Exception as exc:
+        _runtime["memory_census"] = {"error": f"{type(exc).__name__}: {exc}"}
+
+
 def london_tz_for_shed():
     from .timeutils import london_tz
     return london_tz()
@@ -1022,6 +1035,7 @@ def runtime_report(detail: bool = False) -> dict:
         "loop_lag_max_ms_5min": _runtime["loop_lag_max_ms"],
         "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
         "memory_shed": _runtime.get("memory_shed", 0),
+        "memory_census": _runtime.get("memory_census"),
         # The last record of the process before this one (crashes show here).
         "previous_run": _previous_run,
     }
@@ -1077,6 +1091,8 @@ async def _runtime_monitor_loop() -> None:
             await asyncio.to_thread(_write_runtime_record)
         if int(time.monotonic()) % 300 == 0:
             _build_tomorrow_ahead(resident)
+        if int(time.monotonic()) % MEMORY_CENSUS_SECONDS == 0:
+            await asyncio.to_thread(_take_memory_census)
         # Every minute, hand freed heap back to the OS so a burst does not
         # leave the process permanently bigger. Off the event loop.
         if int(time.monotonic()) % 60 == 0:
@@ -3084,6 +3100,7 @@ def health():
         "rail_fares": rail_fares.status(),
         "planner_timings_ms": list(_planner_timings),
         "place_suggest": dict(_place_suggest.stats) if _place_suggest is not None else {},
+        "bus_interest": dict(_bus_interest.stats),
         "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
         "bus_planner_index": _bus_index_status(),
         "journey_prebuild": dict(_journey_prebuild_status),
@@ -3913,7 +3930,7 @@ def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
             return result
         if cached:
             _TRANSIT_PLAN_CACHE.pop(cache_key, None)
-    _bus_interest.note()
+    _bus_interest.note("plan")
     from .transit_planner import TransitPlanner
     coordinates = (plan.origin_lat, plan.origin_lon, plan.destination_lat, plan.destination_lon)
     if any(value is None for value in coordinates):
@@ -5264,8 +5281,9 @@ async def websocket_updates(websocket: WebSocket):
             visible_types = set() if all_types else set(requested_types or set())
             include_trains = all_types or "train" in visible_types
             include_buses = (all_types or "bus" in visible_types) and zoom >= settings.bus_min_map_zoom
-            if all_types or "bus" in visible_types:
-                _bus_interest.note()          # buses on: the live feed is polled at full rate
+            if include_buses:
+                # Buses drawn (on, and zoomed in enough): the feed at full rate.
+                _bus_interest.note("map")
             include_vessels = (all_types or bool({"vessel", "sar"} & visible_types)) and zoom >= settings.maritime_min_map_zoom
             # At regional zooms clusters communicate density better than
             # thousands of individual records. Raise the caps as the user

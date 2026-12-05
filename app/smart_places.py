@@ -1338,7 +1338,7 @@ class SmartPlacesService:
 
     def bus_board(self, place: dict, limit: int=10) -> dict:
         from . import bus_interest
-        bus_interest.note()
+        bus_interest.note("board")
         collector=self._bods_collector_getter(); predictions=[]
         stop_refs=[str(x).strip() for x in (place.get('atco_code'),place.get('naptan_code')) if x]
         if collector is not None and hasattr(collector,'predictions_for_stop'):

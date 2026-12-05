@@ -864,6 +864,9 @@ class BODSCollector:
             if not bus_interest.watched():
                 # Nobody looking at buses: once a minute (3.6 MB a poll) is plenty.
                 poll_seconds = max(poll_seconds, IDLE_POLL_SECONDS)
+                bus_interest.stats["polls_idle"] += 1
+            else:
+                bus_interest.stats["polls_full"] += 1
             wait = max(5.0, poll_seconds - elapsed)
             if failed:
                 wait = self.retry_after(failures, str(exc_text) if (exc_text := self._last_error()) else "")
