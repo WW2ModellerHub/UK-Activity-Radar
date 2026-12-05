@@ -19,7 +19,7 @@ def test_render_blueprint_uses_single_worker_port_health_and_persistent_data():
     # mistaken for a dead server.
     assert "healthCheckPath: /api/health/runtime" in blueprint
     assert "mountPath: /opt/render/project/src/data" in blueprint
-    assert "sizeGB: 10" in blueprint
+    assert "sizeGB: 30" in blueprint            # as in the dashboard: a smaller figure fails every sync
     assert 'key: RADAR_DATA_DIR\n        value: "/opt/render/project/src/data"' in blueprint
     assert "python -m compileall -q app" in blueprint
     # Longer than Render's proxy keeps idle connections, or it reuses one the
@@ -358,3 +358,12 @@ def test_a_changed_asset_always_gets_a_new_version():
         assert live == entry["version"], f"{name}: index.html says v={live}, asset-versions.json says {entry['version']}"
         assert digest == entry["sha256"], (
             f"{name} changed: give it a new ?v= in index.html and service-worker.js, then update asset-versions.json")
+
+
+def test_the_blueprint_disk_is_never_smaller_than_the_live_one():
+    # render.yaml said 10 GB after the disk was raised to 30 GB in the
+    # dashboard: Render cannot shrink a disk, so every Blueprint sync failed.
+    import re
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "render.yaml").read_text(encoding="utf-8")
+    assert int(re.search(r"sizeGB:\s*(\d+)", text).group(1)) >= 30

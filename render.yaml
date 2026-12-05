@@ -14,7 +14,10 @@ services:
     disk:
       name: radar-data
       mountPath: /opt/render/project/src/data
-      sizeGB: 10
+      # Must match the disk in the Render dashboard (raised to 30 GB for the
+      # bus timetables). Render cannot shrink a disk, so a smaller figure here
+      # makes every Blueprint sync fail.
+      sizeGB: 30
     envVars:
       - key: DEMO_MODE
         value: "false"
