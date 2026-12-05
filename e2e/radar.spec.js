@@ -3847,3 +3847,23 @@ test('a train not due to start for a while is not shown at its platform', async 
   await expect.poll(() => page.locator('#map').getAttribute('data-activity-count')).toBe('2');   // not the one an hour off
   expect(starts).toMatch(/^\d\d:\d\d$/);
 });
+
+test('a selected bus has a Route button that keeps its route on the big map, as trains do', async ({ page }) => {
+  await page.locator('[data-layer-toggle="bus"]').click();
+  await page.locator('.marker-bubble.marker-bus').first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-stops','3');
+  const route = page.locator('#detail-route-view');
+  await expect(route).toBeVisible();
+  await expect(route).toHaveAttribute('aria-label', 'Show the whole bus route on the map');
+  await route.click();
+  await expect(page.locator('#detail-sidebar')).toHaveClass(/route-view/);
+  await expect(page.locator('#detail-route-peek')).toBeVisible();
+  await expect(page.locator('#detail-route-peek-title')).not.toHaveText('Selected bus');
+  await expect(page.locator('#map')).toHaveAttribute('data-bus-route-stops','3');         // still on the map
+  await page.locator('#detail-route-fit').click();
+  await page.locator('#detail-route-restore').click();                                     // back to the details
+  await expect(page.locator('#detail-sidebar')).not.toHaveClass(/route-view/);
+  await expect(page.locator('#detail-intelligence .bus-stops')).toBeVisible();
+  await page.locator('#detail-close').click();                                              // closing still clears it
+  await expect(page.locator('#map')).not.toHaveAttribute('data-bus-route-stops', /./);
+});

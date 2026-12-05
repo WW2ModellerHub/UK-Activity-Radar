@@ -550,7 +550,9 @@ details[open] > summary::after { transform: rotate(180deg); }
 .layout:has(.detail-sidebar:not(.is-empty):not(.route-view)) .map-panel { right: var(--col); }
 body:has(.detail-sidebar:not(.is-empty):not(.route-view)) #radar-plus,
 body:has(.detail-sidebar:not(.is-empty):not(.route-view)) #recenter { right: calc(var(--col) + 12px); }
-.detail-sidebar.route-view { top: 12px; right: 12px; width: calc(var(--col) - 24px); border: 1px solid var(--line); border-radius: 12px; }
+/* Below the Radar+ button and left of the round map buttons: at 12px it sat
+   under Radar+, which covered its Fit and close buttons. */
+.detail-sidebar.route-view { top: 60px; right: 64px; width: min(calc(var(--col) - 24px), 380px); border: 1px solid var(--line); border-radius: 12px; }
 .detail-panel { padding: 16px 20px 28px; display: grid; gap: 14px; }
 .detail-head { display: flex; align-items: flex-start; gap: 10px; }
 .detail-head > div:first-child { flex: 1; min-width: 0; }
@@ -1906,9 +1908,9 @@ body.radar-debug .data-feeds-admin { display: block; }
 .detail-panel:is(.is-train,.is-bus,.is-aircraft) > .detail-fields > .detail-field[data-field="Updated"] { background: none; padding-left: 2px; padding-right: 2px; }
 .detail-panel:is(.is-train,.is-bus,.is-aircraft) > .detail-fields > .detail-field[data-field="Updated"] strong { font-weight: 400; color: var(--muted); font-size: 12px; }
 /* "Show the route" is a round icon button beside close, so the heading has the width. */
-.detail-route-view { width: 36px; padding: 0; justify-content: center; border-radius: 50%; }
-.detail-route-view > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.detail-route-view svg { width: 18px; height: 18px; }
+/* The Route button says "Route": an unlabelled icon was not found. */
+.detail-route-view { width: auto; padding: 0 12px; justify-content: center; border-radius: 18px; }
+.detail-route-view svg { width: 16px; height: 16px; }
 
 /* Right now in view: the worst roadworks, incidents and floods on screen. */
 .event-brief {

@@ -4282,14 +4282,34 @@
     return activity?.type==='train' ? activity : null;
   }
 
-  function syncDetailRouteControl(activity=selectedTrainActivity()) {
-    const train=activity?.type==='train' ? activity : null;
-    const button=$('detail-route-view');
-    button?.classList.toggle('hidden',!train);
-    const title=$('detail-route-peek-title');
-    if(title)title.textContent=train?.name || 'Selected train';
-    if(!train)setDetailRouteView(false);
+  // A selected bus whose route is drawn on the map: it gets the same Route
+  // button and compact route bar as a train, so its route stays on the big
+  // map instead of only in the panel's small one.
+  let busRoutePath=null;
+  function selectedBusWithRoute() {
+    const activity=selectedId ? activityById(selectedId) : null;
+    return activity?.type==='bus'&&busRouteLayer&&busRoutePath?.length>=2 ? activity : null;
   }
+  function selectedRouteActivity() { return selectedTrainActivity() || selectedBusWithRoute(); }
+  function syncDetailRouteControl(activity=selectedRouteActivity()) {
+    const routed=activity?.type==='train'||(activity?.type==='bus'&&activity===selectedBusWithRoute()) ? activity : null;
+    const button=$('detail-route-view');
+    button?.classList.toggle('hidden',!routed);
+    const kind=routed?.type==='bus'?'bus':'train';
+    button?.setAttribute('aria-label',`Show the whole ${kind} route on the map`);
+    $('detail-route-restore')?.setAttribute('aria-label',`Open ${kind} details`);
+    $('detail-route-fit')?.setAttribute('aria-label',`Fit the whole ${kind} route on the map`);
+    const title=$('detail-route-peek-title');
+    if(title)title.textContent=routed?.name || `Selected ${kind}`;
+    if(!routed)setDetailRouteView(false);
+  }
+  function focusSelectedBusRoute() {
+    if(!busRoutePath||busRoutePath.length<2)return false;
+    const mobile=window.matchMedia('(max-width: 760px)').matches;
+    map.fitBounds(L.latLngBounds(busRoutePath),{paddingTopLeft:mobile?[40,150]:[60,60],paddingBottomRight:mobile?[40,150]:[420,80],maxZoom:15,animate:true});
+    return true;
+  }
+  function focusSelectedRoute(options={}) { return selectedBusWithRoute() ? focusSelectedBusRoute() : focusSelectedTrainRoute(options); }
 
   function focusSelectedTrainRoute({whole=false}={}) {
     const route=selectedTrainRoute;
@@ -4316,14 +4336,14 @@
     const sidebar=$('detail-sidebar');
     const panel=$('detail-panel');
     const peek=$('detail-route-peek');
-    const collapsed=Boolean(active&&selectedTrainActivity());
+    const collapsed=Boolean(active&&selectedRouteActivity());
     sidebar?.classList.toggle('route-view',collapsed);
     if(sidebar)sidebar.dataset.detailView=collapsed?'route':'full';
     peek?.classList.toggle('hidden',!collapsed);
     panel?.setAttribute('aria-hidden',String(collapsed));
     if('inert' in (panel||{}))panel.inert=collapsed;
     if(!collapsed){detailRouteFitPending=false;detailRouteAwaitPublishedFit=false;}
-    if(collapsed&&fit)focusSelectedTrainRoute();
+    if(collapsed&&fit)focusSelectedRoute();
     renderMap();
     if(collapsed&&focusPeek)$('detail-route-restore')?.focus({preventScroll:true});
     if(!collapsed&&focusDetails)$('detail-route-view')?.focus({preventScroll:true});
@@ -4494,7 +4514,7 @@
   // The selected bus's route follows the operator's published GTFS shape when
   // available. Stop-to-stop lines are only a fallback for feeds without one.
   let busRouteLayer=null;
-  function clearBusRoute(){ if(busRouteLayer){map.removeLayer(busRouteLayer);busRouteLayer=null;} $('map')?.removeAttribute('data-bus-route-stops'); $('map')?.removeAttribute('data-bus-route-geometry'); }
+  function clearBusRoute(){ if(busRouteLayer){map.removeLayer(busRouteLayer);busRouteLayer=null;} busRoutePath=null; $('map')?.removeAttribute('data-bus-route-stops'); $('map')?.removeAttribute('data-bus-route-geometry'); }
   function drawBusRoute(id,detail){
     clearBusRoute();
     if(selectedId!==id)return;
@@ -4526,6 +4546,8 @@
     if(ahead.length>1)group.addLayer(L.polyline(ahead,{pane:'trainRoutePane',color:'#0b63ce',weight:5,opacity:.9,interactive:false}));
     for(const stop of stops)group.addLayer(L.circleMarker([Number(stop.lat),Number(stop.lon)],{pane:'trainRoutePane',radius:3.5,color:'#fff',weight:1.5,fillColor:stop.state==='passed'?'#9aa8b5':'#0b63ce',fillOpacity:1,interactive:false}));
     busRouteLayer=group.addTo(map);
+    busRoutePath=path;
+    syncDetailRouteControl(activityById(id));
     $('map')?.setAttribute('data-bus-route-stops',String(stops.length));
     $('map')?.setAttribute('data-bus-route-geometry',shape.length>=2?'gtfs-shape':'stop-fallback');
   }
@@ -8368,7 +8390,7 @@
       lookupRailLine(e.latlng).then(found=>{ if(found&&isPhoneLayout?.())setWorkspaceCollapsed(true); });
     }
     if(window.matchMedia('(max-width: 760px)').matches){
-      if(selectedTrainActivity())setDetailRouteView(true);
+      if(selectedRouteActivity())setDetailRouteView(true);
       else closeDetailSelection();
       setWorkspaceCollapsed(true);
       hideSearchResults();
@@ -8574,7 +8596,7 @@
   document.querySelectorAll('[data-rail-delays]').forEach(chip=>chip.addEventListener('click',()=>setDelayHotspots(!railView.delaysOn)));
   $('detail-route-view')?.addEventListener('click',()=>setDetailRouteView(true,{fit:true,focusPeek:true}));
   $('detail-route-restore')?.addEventListener('click',()=>setDetailRouteView(false,{focusDetails:true}));
-  $('detail-route-fit')?.addEventListener('click',()=>focusSelectedTrainRoute({whole:true}));
+  $('detail-route-fit')?.addEventListener('click',()=>focusSelectedRoute({whole:true}));
   detailBackButton.addEventListener('click',()=>{const id=returnPlaceId;if(id)selectPlace(id,false);});
   $('traffic-style')?.addEventListener('change', e => { if(trafficMode!=='off') setTrafficMode(e.target.value); });
   $('place-mode').addEventListener('change', e => { placeMode=e.target.value || 'off'; trackProduct('smart_places_selected', placeMode); fetchPlaces(); updateLayerToggleUi(); });
@@ -8869,7 +8891,7 @@
     // On a phone a tab is a new screen: put the detail sheet away. A train
     // keeps its route on the map as the compact route bar.
     if(isPhoneLayout()&&!$('detail-sidebar')?.classList.contains('is-empty')){
-      if(selectedTrainActivity())setDetailRouteView(true);
+      if(selectedRouteActivity())setDetailRouteView(true);
       else closeDetailSelection();
     }
     // Map on a phone: coming from another tab shows the map; tapping Map
