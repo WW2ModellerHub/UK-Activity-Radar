@@ -39,7 +39,7 @@ def test_the_roads_board_picks_the_worst_incident_and_believable_leaders():
 
 def test_the_roads_post_fits_on_x_and_the_card_has_four_rows():
     board = roads_board(ROADS, "21:00", NOW)
-    assert board["post"].startswith("🚗 UK roads at 21:00: 5 closures and incidents on the main roads, 1 road fully closed. "
+    assert board["post"].startswith("🚗 UK roads at 21:00: 5 closures and incidents on the main roads, 1 road fully closed.\n\n"
                                     "Worst: crash on the M1 southbound")
     assert board["post"].endswith("#UKtraffic #roadworks") and _x_length(board["post"]) <= POST_ROOM
     # The worst incident is also the longest delay: said once.
@@ -73,7 +73,7 @@ def test_the_floods_board_leads_with_the_most_serious_warning():
     assert board["rows"][0] == {"label": "MOST SERIOUS", "headline": "River Severn at Bewdley",
                                 "detail": "severe flood warning", "tone": "bad"}
     assert ("COUNTY WITH MOST", "Worcestershire") in [(r["label"], r["headline"]) for r in board["rows"]]
-    assert board["post"].startswith("🌊 UK floods at 21:00: 1 severe flood warning, 1 flood warning, 1 flood alert in force.")
+    assert board["post"].startswith("🌊 UK floods at 21:00: 1 severe flood warning, 1 flood warning, 1 flood alert in force.\n\n")
 
 
 def test_no_floods_and_no_weather_warnings_still_make_a_card_worth_posting():
@@ -92,7 +92,7 @@ def test_the_weather_board_puts_the_worst_colour_first():
     board = weather_board(warnings, "21:00")
     assert board["rows"][0]["headline"] == "Amber warning: wind" and board["rows"][0]["tone"] == "bad"
     assert board["rows"][1] == {"label": "RAIN", "headline": "2 warnings", "detail": "", "tone": "late"}
-    assert board["post"].startswith("⚠️ UK weather at 21:00: 1 amber, 2 yellow warnings in force. Most serious: amber warning for wind")
+    assert board["post"].startswith("⚠️ UK weather at 21:00: 1 amber, 2 yellow warnings in force.\n\nMost serious: amber warning for wind")
 
 
 def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch):
@@ -113,8 +113,20 @@ def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch
         assert Image.open(BytesIO(client.get(f"{path}/card.png?fit=post").content)).size == (1200, 675)
     uk = client.get("/api/now/uk").json()
     assert [r["label"] for r in uk["rows"]] == ["TRAINS", "PLANES", "ROADS", "FLOODS"]
-    assert uk["post"].startswith("🇬🇧 The UK at ") and ": 1,500 trains" in uk["post"] and "1,500 trains running, 86% on time" in uk["post"]
+    assert uk["post"].startswith("🇬🇧 The UK at ") and "\n\n1,500 trains" in uk["post"] and "1,500 trains running, 86% on time" in uk["post"]
     assert client.get("/api/now/nonsense").status_code == 404
     cards = client.get("/cards")
     assert cards.status_code == 200 and "noindex" in cards.text and cards.text.count('class="share-card"') == 6
     assert "/static/cards.js" in cards.text and "x.com/intent/post" in cards.text
+
+
+def test_every_post_has_the_same_layout():
+    from app.rail_league import post_text as rail_post
+    from app.sky_league import post_text as sky_post
+    posts = [roads_board(ROADS, "21:00", NOW)["post"], floods_board(FLOODS, "21:00")["post"], weather_board([], "21:00")["post"],
+             sky_post({"up": 158, "star": None, "military": 0, "highest": None, "fastest": None,
+                       "busiest_airline": {"operator": "Ryanair", "count": 38}}, "21:40"),
+             rail_post({"percent_on_time": 80, "worst_operator": {"operator": "Northern", "late": 9, "running": 30}}, "21:40")]
+    for post in posts:
+        blocks = post.split("\n\n")
+        assert len(blocks) >= 2 and blocks[-1].startswith("#") and all(b.endswith(".") for b in blocks[:-1]), post

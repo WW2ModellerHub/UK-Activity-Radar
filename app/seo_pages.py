@@ -773,7 +773,7 @@ def cards_page(cards: list[dict], origin: str) -> str:
         items.append(f"""<section class="share-card" data-card="{escape(picture, quote=True)}" data-link="{escape(link, quote=True)}">
 <h2>{escape(card["title"])}</h2>
 <a href="{escape(picture, quote=True)}"><img src="{escape(picture, quote=True)}" width="1200" height="675" loading="lazy" alt="{escape(card['title'], quote=True)} card"></a>
-<textarea readonly rows="4" aria-label="Post for {escape(card['title'], quote=True)}">{escape(card["post"])} {escape(link)}</textarea>
+<textarea readonly rows="10" aria-label="Post for {escape(card['title'], quote=True)}">{escape(card["post"])} {escape(link)}</textarea>
 <p class="card-actions"><button type="button" class="button" data-share hidden>Share picture and words</button>
 <button type="button" class="button" data-copy>Copy words</button>
 <a class="button" href="{escape(intent, quote=True)}" target="_blank" rel="noopener">Post on X</a>
