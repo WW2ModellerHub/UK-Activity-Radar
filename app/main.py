@@ -2782,7 +2782,55 @@ def _share_payload_for(item) -> dict:
             if distance <= 15 and (best is None or distance < best[0]):
                 best = (distance, station["name"])
         nearest = best[1] if best else None
-    return safe_share_payload(item, nearest)
+    elif item.type in {"aircraft", "sar"} and bus_towns_service is not None:
+        try:
+            nearest = bus_towns_service.town(item.lat, item.lon)    # the town it is over
+        except Exception:
+            nearest = None
+    payload = safe_share_payload(item, nearest)
+    if item.type == "aircraft" and not payload.get("sensitive") and not (payload.get("origin") and payload.get("destination")):
+        try:     # the airports, from the route lookup the aircraft panel has normally just made (cached)
+            route = flight_route_lookup.lookup(item.name, item.lat, item.lon) or {}
+            names = [(route.get(end) or {}).get("name") for end in ("origin", "destination")]
+            if all(names):
+                payload["origin"], payload["destination"] = names
+        except Exception:
+            pass
+    return payload
+
+
+SHARE_PHOTO_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _share_photo(item):
+    """(picture, credit) for a train's preview card, or (None, "").
+
+    The same openly licensed Commons photo the train panel shows (licences
+    that forbid commercial use or changes are already refused), credited on
+    the card. Never aircraft: Planespotters photos may only be shown as
+    their own linked, credited thumbnail, not copied into our picture.
+    """
+    if item.type != "train":
+        return None, ""
+    try:
+        found = media_lookup.lookup(item)
+        url = found.get("thumbnail_url") if found.get("ok") else None
+        if not url:
+            return None, ""
+        response = media_lookup._session.get(url, timeout=(2, 4), stream=True)
+        response.raise_for_status()
+        data = response.raw.read(SHARE_PHOTO_MAX_BYTES + 1, decode_content=True)
+        if len(data) > SHARE_PHOTO_MAX_BYTES:
+            return None, ""
+        from io import BytesIO
+        from PIL import Image
+        picture = Image.open(BytesIO(data))
+        picture.load()
+        who = re.sub(r"\s+", " ", str(found.get("artist") or found.get("credit") or "")).strip()[:60]
+        credit = " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)
+        return picture, credit
+    except Exception:
+        return None, ""
 
 
 def _share_preview_text(payload: dict) -> tuple[str, str]:
@@ -2799,6 +2847,7 @@ def _share_preview_text(payload: dict) -> tuple[str, str]:
 
 
 _card_cache: dict[str, tuple[float, bytes]] = {}
+SHARE_CARD_CACHE = 60
 
 
 # Browsers and Google look for the site icon at the root, not under /static.
@@ -2836,12 +2885,14 @@ def shared_live_card(activity_id: str):
     now = time.monotonic()
     hit = _card_cache.get(activity_id)
     if not hit or now - hit[0] > 120:
-        hit = (now, render(_share_payload_for(item)))
+        photo, credit = _share_photo(item)
+        hit = (now, render(_share_payload_for(item), photo, credit))
         _card_cache[activity_id] = hit
-        if len(_card_cache) > 500:  # keep the cache small
-            for key in sorted(_card_cache, key=lambda k: _card_cache[k][0])[:100]:
+        if len(_card_cache) > SHARE_CARD_CACHE:  # small: a photo card is ~150 KB
+            for key in sorted(_card_cache, key=lambda k: _card_cache[k][0])[:SHARE_CARD_CACHE // 4]:
                 _card_cache.pop(key, None)
-    return Response(hit[1], media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+    kind = "image/jpeg" if hit[1][:2] == b"\xff\xd8" else "image/png"
+    return Response(hit[1], media_type=kind, headers={"Cache-Control": "public, max-age=120"})
 
 
 @app.get("/live/{activity_id:path}", include_in_schema=False)

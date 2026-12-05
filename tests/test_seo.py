@@ -102,6 +102,7 @@ def test_a_shared_link_previews_with_its_own_title_and_picture(monkeypatch):
     monkeypatch.setattr(main, "smart_places", None)
     monkeypatch.setattr(main, "_station_directory", (-1e9, []))
     monkeypatch.setattr(main, "_passenger_stations", lambda: [])
+    monkeypatch.setattr(main, "_share_photo", lambda item: (None, ""))   # no Commons call from tests
     client = TestClient(main.app)
     page = client.get("/live/nr%3A1D90").text
     assert '<meta property="og:title" content="1D90 · London Euston → Chester">' in page
@@ -110,13 +111,33 @@ def test_a_shared_link_previews_with_its_own_title_and_picture(monkeypatch):
     assert 'name="robots" content="noindex' in page          # still kept out of search results
     assert "52.38" not in page and "-1.26" not in page        # no coordinates, even in the tags
     card = client.get("/live/nr%3A1D90/card.png")
-    assert card.status_code == 200 and card.content.startswith(b"\x89PNG")
+    assert card.status_code == 200 and card.content.startswith(b"\x89PNG") and card.headers["content-type"] == "image/png"
     from PIL import Image
     import io
     assert Image.open(io.BytesIO(card.content)).size == (1200, 630)
     gone = client.get("/live/nr%3Agone")
     assert 'content="UK Activity Radar"' in gone.text and "/card.png" in gone.text
     assert client.get("/card.png").content.startswith(b"\x89PNG")
+
+
+def test_a_shared_train_card_with_a_photo_is_served_as_jpeg(monkeypatch):
+    from datetime import datetime, timezone
+
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from app.models import Vehicle
+    from app.state import LiveState
+
+    state = LiveState()
+    state.upsert(Vehicle(id="nr:1D90", type="train", name="1D90", headcode="1D90", lat=52.38, lon=-1.26,
+                         source="Network Rail TRUST", last_updated=datetime.now(timezone.utc)))
+    monkeypatch.setattr(main, "state", state)
+    monkeypatch.setattr(main, "_card_cache", {})
+    monkeypatch.setattr(main, "_passenger_stations", lambda: [])
+    monkeypatch.setattr(main, "_share_photo", lambda item: (Image.new("RGB", (600, 400), (90, 90, 90)), "Photo: A Person · CC BY 4.0"))
+    card = TestClient(main.app).get("/live/nr%3A1D90/card.png")
+    assert card.status_code == 200 and card.headers["content-type"] == "image/jpeg" and card.content[:2] == b"\xff\xd8"
 
 
 def test_tag_manager_is_given_to_the_page_and_allowed_only_when_analytics_are_on(monkeypatch):

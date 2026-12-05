@@ -119,6 +119,7 @@ def safe_share_payload(item: Activity, nearest_place: str | None = None) -> dict
         "delay_minutes": getattr(item, "delay_minutes", None) if item.type == "train" else None,
         "cancelled": bool(getattr(item, "cancelled_at", None)) or None,
         "next_stop": _place_name(getattr(item, "next_location", None)) or None,
+        "train_class": getattr(item, "identity_label", None) if item.type == "train" else None,
         "aircraft_model": getattr(item, "aircraft_model", None),
         "altitude_ft": getattr(item, "altitude_ft", None),
         "speed": f"{round(float(item.speed))} {getattr(item, 'speed_unit', '') or ''}".strip() if getattr(item, "speed", None) else None,
