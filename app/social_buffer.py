@@ -54,22 +54,77 @@ def candidates(rows: list[dict], now: datetime, score: int = 80) -> list[dict]:
         out.append(row)
     return sorted(out, key=lambda r: int(r["score"]), reverse=True)
 
-def submit(key: str, channel: str, text: str, mode: str) -> str:
-    # A timeout may mean Buffer accepted the post: do not retry automatically.
+def buffer_request(key: str, query: str, variables: dict) -> dict:
     response = requests.post(ENDPOINT, headers={"Authorization": f"Bearer {key}"},
-        json={"query": MUTATION, "variables": {"input": {
-            "channelId": channel, "text": text, "schedulingType": "automatic",
-            "mode": "addToQueue", "saveToDraft": mode == "draft",
-            "assets": [], "needsApproval": False, "aiAssisted": True}}}, timeout=15)
-    response.raise_for_status()
+        json={"query": query, "variables": variables}, timeout=15)
+    if not response.ok:
+        raise RuntimeError(f"Buffer HTTP {response.status_code}")
     data = response.json()
     if data.get("errors"):
-        raise RuntimeError("Buffer GraphQL error")
-    result = data.get("data", {}).get("createPost") or {}
+        error = data["errors"][0]
+        message = str(error.get("message", "unknown GraphQL error"))
+        # Only report a bounded classification, not arbitrary response bodies.
+        low = message.lower()
+        label = next((s for s in ("unauthorized", "not authorized", "forbidden",
+            "authentication", "permission", "channel not found", "invalid",
+            "required", "unknown argument", "cannot query", "rate limit")
+            if s in low), "other")
+        raise RuntimeError("Buffer GraphQL rejection: " + label)
+    return data.get("data") or {}
+
+def submit(key: str, channel: str, text: str, mode: str) -> str:
+    result = buffer_request(key, MUTATION, {"input": {
+        "channelId": channel, "text": text, "schedulingType": "automatic",
+        "mode": "addToQueue", "saveToDraft": mode == "draft",
+        "assets": [], "needsApproval": False, "aiAssisted": True
+    }}).get("createPost") or {}
     post_id = (result.get("post") or {}).get("id")
     if not post_id:
-        raise RuntimeError("Buffer did not confirm post creation")
+        msg = str(result.get("message", "")).lower()
+        label = next((s for s in ("channel not found", "permission", "limit",
+            "too long", "invalid", "approval", "disconnected", "locked")
+            if s in msg), "other")
+        raise RuntimeError("Buffer mutation rejected: " + label)
     return str(post_id)
+
+def find_existing_post(key: str, channel: str, text: str) -> str | None:
+    """Verify target and search all post statuses before retrying an ambiguous write."""
+    account = buffer_request(key, """query CheckRadarChannel($id: ChannelId!) {
+        channel(input: {id: $id}) { id organizationId service isDisconnected isLocked }
+    }""", {"id": channel}).get("channel") or {}
+    if account.get("id") != channel or account.get("service") != "twitter":
+        raise RuntimeError("Buffer channel is not the configured X account")
+    if account.get("isDisconnected") or account.get("isLocked"):
+        raise RuntimeError("Buffer channel disconnected or locked")
+    cursor = None
+    for _ in range(20):
+        result = buffer_request(key, """query FindRadarDraft($input: PostsInput!, $after: String) {
+            posts(first: 100, after: $after, input: $input) {
+                edges { node { id text } }
+                pageInfo { hasNextPage endCursor }
+            }
+        }""", {"input": {"organizationId": account["organizationId"], "filter": {
+            "channelIds": [channel], "status": ["draft", "needs_approval", "scheduled",
+                "sending", "sent", "error"]}}, "after": cursor}).get("posts")
+        if not isinstance(result, dict):
+            raise RuntimeError("Buffer post lookup unavailable")
+        for edge in result.get("edges", []):
+            node = edge.get("node") or {}
+            if node.get("text", "").strip() == text and node.get("id"):
+                return str(node["id"])
+        page = result.get("pageInfo") or {}
+        if not page.get("hasNextPage"):
+            return None
+        cursor = page.get("endCursor")
+        if not cursor:
+            break
+    raise RuntimeError("Buffer duplicate check incomplete")
+
+def safe_failure(exc: Exception) -> str:
+    if isinstance(exc, RuntimeError) and str(exc).startswith("Buffer "):
+        return str(exc)
+    return type(exc).__name__
+
 
 def tick(history, db_path: Path, key: str, channel: str, mode: str,
          now: datetime, limit: int = 5) -> None:
@@ -117,20 +172,42 @@ def manual_draft(db_path: Path, key: str, channel: str, text: str) -> None:
         cur = db.execute("INSERT OR IGNORE INTO manual_drafts VALUES (?, 'reserved', NULL)",
                          (fingerprint,))
         db.commit()
+        retry = False
         if not cur.rowcount:
-            log.info("Buffer manual draft already attempted")
-            return
+            prior = db.execute("SELECT status FROM manual_drafts WHERE fingerprint=?",
+                               (fingerprint,)).fetchone()
+            if not prior or prior[0] != "unconfirmed":
+                log.info("Buffer manual draft already attempted")
+                return
+            # Never retry a possibly accepted write without checking Buffer first.
+            try:
+                existing = find_existing_post(key, channel, text)
+            except Exception as exc:
+                log.warning("Buffer draft verification failed: %s", safe_failure(exc))
+                return
+            if existing:
+                db.execute("UPDATE manual_drafts SET status='draft', post_id=? WHERE fingerprint=?",
+                           (existing, fingerprint))
+                db.commit()
+                log.info("Buffer existing post verified: %s", existing)
+                return
+            cur = db.execute("UPDATE manual_drafts SET status='retry_reserved' WHERE fingerprint=? AND status='unconfirmed'",
+                             (fingerprint,))
+            db.commit()
+            if not cur.rowcount:
+                return
+            retry = True
         try:
             post_id = submit(key, channel, text, "draft")
             db.execute("UPDATE manual_drafts SET status='draft', post_id=? WHERE fingerprint=?",
                        (post_id, fingerprint))
             db.commit()
             log.info("Buffer manual draft created: %s", post_id)
-        except Exception:
-            db.execute("UPDATE manual_drafts SET status='unconfirmed' WHERE fingerprint=?",
-                       (fingerprint,))
+        except Exception as exc:
+            db.execute("UPDATE manual_drafts SET status=? WHERE fingerprint=?",
+                       ("retry_unconfirmed" if retry else "unconfirmed", fingerprint))
             db.commit()
-            log.warning("Buffer manual draft unconfirmed; inspect Buffer before retrying")
+            log.warning("Buffer manual draft unconfirmed: %s", safe_failure(exc))
 
 
 async def run(history, data_dir: Path) -> None:
