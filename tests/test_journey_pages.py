@@ -115,6 +115,7 @@ def test_journey_pages_are_served_listed_and_linked(monkeypatch):
 
 
 def test_journey_pages_are_built_ahead_so_visitors_never_wait(monkeypatch):
+    monkeypatch.setattr(main, "_prebuild_hour", lambda now=None: True)     # run as if at night
     # Every page missing or over four hours old is built in the background,
     # one at a time; a fresh one is left alone; a visitor then gets it at once.
     client = _client(monkeypatch)
@@ -231,3 +232,11 @@ def test_the_guard_keeps_tomorrow_in_the_evening_and_the_prebuild_waits_for_memo
     assert main._memory_settles(1450, 60) is True
     monkeypatch.setattr(main, "_memory_mb", lambda: 1700.0)
     assert main._memory_settles(1450, 0) is False
+
+
+def test_journey_pages_are_only_built_ahead_at_night_when_memory_is_spare():
+    from datetime import datetime as real_datetime
+    from app.timeutils import london_tz
+    assert main._prebuild_hour(real_datetime(2026, 12, 5, 3, 0, tzinfo=london_tz()))
+    assert not main._prebuild_hour(real_datetime(2026, 12, 5, 9, 0, tzinfo=london_tz()))
+    assert not main._prebuild_hour(real_datetime(2026, 12, 5, 6, 0, tzinfo=london_tz()))
