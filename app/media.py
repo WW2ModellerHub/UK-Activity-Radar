@@ -323,6 +323,9 @@ class WikimediaLookup:
                 score += 2.0
             elif activity.type == "train" and any(x in hay for x in ("train", "railway", "locomotive", "multiple unit")):
                 score += 2.0
+            # One aircraft or train on the move, not a row of tails or a cockpit.
+            if activity.type in {"aircraft", "sar", "train"}:
+                score += photo_preference(description)
 
         return score
 

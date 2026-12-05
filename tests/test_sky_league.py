@@ -70,3 +70,11 @@ def test_the_sky_page_and_card_are_served(monkeypatch):
     assert Image.open(BytesIO(client.get("/sky-now/card.png").content)).size == (1200, 630)
     assert Image.open(BytesIO(client.get("/sky-now/card.png?fit=post").content)).size == (1200, 675)
     assert client.get("/api/sky/league").json()["post"].startswith("✈️ UK sky at ")
+
+
+def test_a_bare_type_code_is_named_when_it_is_known():
+    facts = league(SKY)
+    assert facts["highest"]["model_name"] == "Bombardier Global 5000"   # sent as "GL5T"
+    assert "GL5T" not in post_text(facts, "21:06")
+    unknown = league([_air("aircraft:x", "ZZZ1", code="ZZZZ")])
+    assert unknown["highest"]["model"] == "ZZZZ" and unknown["highest"]["model_name"] is None
