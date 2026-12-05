@@ -2695,7 +2695,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table",
+                "/operators/league-table", "/rail-now",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
@@ -4731,11 +4731,16 @@ def rail_delay_hotspots(request: Request):
     """Stretches of line where trains are running late right now."""
     global _delay_hotspot_cache
     _enforce_public_budget(request, lookup_request_budget)
+    return {"hotspots": _delay_hotspot_rows()}
+
+
+def _delay_hotspot_rows() -> list[dict]:
+    global _delay_hotspot_cache
     computed_at, rows = _delay_hotspot_cache
     if time.monotonic() - computed_at > 20:
         rows = delay_hotspots(rail_line_layer, _live_trains(), _passenger_stations(), datetime.now(timezone.utc))
         _delay_hotspot_cache = (time.monotonic(), rows)
-    return {"hotspots": rows}
+    return rows
 
 
 # "Never computed" must be older than any clock reading, including just after boot.
@@ -4818,8 +4823,12 @@ def leave_estimate(request: Request, station: str, lat: float, lon: float, depar
 @app.get("/api/rail/status")
 def rail_operator_status(request: Request):
     """Each passenger operator: good service, minor or severe delays."""
-    global _operator_status_cache
     _enforce_public_budget(request, lookup_request_budget)
+    return {"operators": _operator_status_rows()}
+
+
+def _operator_status_rows() -> list[dict]:
+    global _operator_status_cache
     computed_at, rows = _operator_status_cache
     if time.monotonic() - computed_at > 30:
         from .line_status import official_status, operator_status, with_official
@@ -4831,7 +4840,44 @@ def rail_operator_status(request: Request):
             except Exception:
                 pass
         _operator_status_cache = (time.monotonic(), rows)
-    return {"operators": rows}
+    return rows
+
+
+def _rail_league() -> dict:
+    """UK rail right now: worst and best operator, biggest delay, worst stretch."""
+    from .rail_league import league, post_text
+    facts = league(_operator_status_rows(), _delay_hotspot_rows())
+    from zoneinfo import ZoneInfo
+    facts["clock"] = datetime.now(ZoneInfo("Europe/London")).strftime("%H:%M")
+    facts["post"] = post_text(facts, facts["clock"])
+    return facts
+
+
+@app.get("/api/rail/league")
+def rail_league_now(request: Request):
+    _enforce_public_budget(request, lookup_request_budget)
+    return _rail_league()
+
+
+_league_card: tuple[float, bytes] = (-1e9, b"")
+
+
+@app.get("/rail-now/card.png", include_in_schema=False)
+def rail_league_card():
+    """The picture for a shared "UK rail right now": refreshed every two minutes."""
+    global _league_card
+    from .share_card import render_league
+    if time.monotonic() - _league_card[0] > 120:
+        _league_card = (time.monotonic(), render_league(_rail_league()))
+    return Response(_league_card[1], media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+
+
+@app.get("/rail-now", include_in_schema=False)
+def rail_league_page(request: Request):
+    """UK train delays right now, as a page worth linking to."""
+    from .seo_pages import rail_now_page
+    return Response(rail_now_page(_rail_league(), _site_origin(request)), media_type="text/html",
+                    headers={"Cache-Control": "public, max-age=60"})
 
 
 @app.get("/api/rail/locate")

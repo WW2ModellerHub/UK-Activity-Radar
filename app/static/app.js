@@ -1712,8 +1712,9 @@
     } catch { box.innerHTML='<p class="transport-empty">Line status couldn’t load right now.</p>';$('detail-subtitle').textContent='';return; }
     const troubled=operators.filter(row=>['severe','minor'].includes(row.status)).length;
     $('detail-subtitle').textContent=!operators.length?'No operators are reporting right now':troubled?`${troubled} operator${troubled===1?'':'s'} with delays`:'Good service everywhere';
+    const shareBar=operators.length?`<div class="league-share"><p>UK rail right now: worst and best operator, biggest delay, worst stretch.</p><button type="button" class="discovery-share" data-league-share>Share</button><a class="discovery-share post-x" data-league-x href="https://x.com/intent/post" target="_blank" rel="noopener" aria-label="Post UK rail right now on X">Post on X</a></div>`:'';
     const tone={severe:'is-very-late',minor:'is-late',good:'is-on-time',unknown:''};
-    box.innerHTML=operators.length?`<div class="line-trains line-status">${operators.map((row,index)=>{
+    box.innerHTML=operators.length?`${shareBar}<div class="line-trains line-status">${operators.map((row,index)=>{
       const facts=row.status==='unknown'?`${row.running} running`:[`${row.late} of ${row.running} late`,row.late?`about ${row.average_delay} min`:null,row.cancelled?`${row.cancelled} cancelled`:null].filter(Boolean).join(' · ');
       const worst=(row.worst||[]).map(train=>`<button type="button" class="line-train line-status-train" data-line-train="${esc(train.id)}"><i class="line-dot ${train.cancelled?'is-bad':'is-late'}" aria-hidden="true"></i><span><strong>${esc(train.name)}</strong>${train.destination?`<small>to ${esc(humanTransitLabel(train.destination))}</small>`:''}</span><b class="${train.cancelled?'is-bad':'is-late'}">${train.cancelled?'Cancelled':`${train.delay_minutes} min late`}</b></button>`).join('');
       // National Rail's own words for this operator, with its current incidents.
@@ -1726,6 +1727,41 @@
       list.hidden=!list.hidden;button.setAttribute('aria-expanded',String(!list.hidden));
     }));
     box.querySelectorAll('[data-line-train]').forEach(button=>button.addEventListener('click',()=>focusActivityById(button.dataset.lineTrain,Math.max(11,map.getZoom()))));
+    if(operators.length)wireLeagueShare(box);
+  }
+
+  // "UK rail right now": the words come from the server, so the post, the
+  // page and its picture all say the same thing. Fetched as the board opens,
+  // with the picture on phones, so a tap can share straight away.
+  function wireLeagueShare(box){
+    let league=null,card=null;
+    fetch('/api/rail/league',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(body=>{league=body;}).catch(()=>{});
+    if(xCanShareFiles())fetch(`/rail-now/card.png?t=${Date.now()}`).then(r=>r.ok?r.blob():null).then(blob=>{
+      if(blob&&/^image\//.test(blob.type))card=new File([blob],'uk-rail-right-now.png',{type:blob.type});
+    }).catch(()=>{});
+    const link=`${location.origin}/rail-now`;
+    const words=()=>league?.post||'🚆 UK rail right now: worst operator, biggest delay and worst stretch. #UKRail';
+    box.querySelector('[data-league-x]')?.addEventListener('click',event=>{
+      event.currentTarget.href=`https://x.com/intent/post?text=${encodeURIComponent(words())}&url=${encodeURIComponent(link)}`;
+      if(card&&navigator.canShare?.({files:[card]})){
+        event.preventDefault();
+        const fallback=event.currentTarget.href;
+        navigator.share({files:[card],text:`${words()} ${link}`}).then(()=>trackProduct('league_posted_x','picture')).catch(error=>{
+          if(error?.name!=='AbortError')window.open(fallback,'_blank','noopener');
+        });
+        return;
+      }
+      trackProduct('league_posted_x','link');
+    });
+    box.querySelector('[data-league-share]')?.addEventListener('click',async()=>{
+      const data={title:'UK rail right now',text:words(),url:link};
+      try{
+        if(card&&navigator.canShare?.({files:[card]}))await navigator.share({...data,files:[card]});
+        else if(navigator.share)await navigator.share(data);
+        else{await navigator.clipboard.writeText(`${words()} ${link}`);showToast('Copied: UK rail right now.');}
+        trackProduct('league_shared','rail');
+      }catch(error){if(error?.name!=='AbortError')showToast('Sharing didn’t work here. Try Post on X.');}
+    });
   }
 
   async function showBusDisruptions(){
@@ -9208,11 +9244,18 @@
   // evidence-led: unidentified aircraft stay hidden rather than being guessed.
   (()=>{
     const view=new URLSearchParams(location.search).get('view');
-    const supported=new Set(['military-aircraft','helicopters','police-helicopters','air-ambulances','aircraft-near-me']);
+    const supported=new Set(['military-aircraft','helicopters','police-helicopters','air-ambulances','aircraft-near-me','line-status']);
     if(!supported.has(view))return;
     const clean=new URL(location.href);
     clean.searchParams.delete('view');
     history.replaceState(null,'',clean.pathname+(clean.search||'')+clean.hash);
+    if(view==='line-status'){
+      // From the "UK train delays right now" page: trains on, and the board.
+      const trains=document.querySelector('[data-layer-toggle="train"]');
+      if(trains&&trains.getAttribute('aria-pressed')!=='true')trains.click();
+      setTimeout(()=>showLineStatus(),0);
+      return;
+    }
     if(view==='aircraft-near-me'){
       setTimeout(()=>document.querySelector('[data-job="planes"]')?.click(),0);
       return;
