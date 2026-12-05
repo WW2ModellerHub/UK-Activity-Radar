@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 import requests
 
-from .media_reference import mentions_all, reference_for, shows_the_outside, tidy_title
+from .media_reference import mentions_all, photo_preference, reference_for, shows_the_outside, tidy_title
 from .models import Event, Vehicle
 
 # Specials whose stock is unknown: an operator's everyday train would be a
@@ -79,6 +79,11 @@ THUMB_WIDTH = 500
 META_FIELDS = "LicenseShortName|UsageTerms|LicenseUrl|Artist|Credit|ImageDescription|ObjectName|Categories"
 # How long a photo of the exact vehicle may hold up an example that is ready.
 EXACT_WAIT_SECONDS = 1.2
+
+
+def _reference_key(query: str) -> str:
+    # "v2": examples chosen before photo_preference are chosen again.
+    return f"reference|v2|{query}".casefold()
 
 
 class WikimediaLookup:
@@ -165,7 +170,7 @@ class WikimediaLookup:
             search = reference_for(kind, operator, model, callsign)
             if not search:
                 continue
-            key = f"reference|{search['query']}".casefold()
+            key = _reference_key(search["query"])
             with self._lock:
                 hit = self._cache.get(key)
                 if (hit and hit.expires > time.time()) or key in self._inflight or plan in self._queued or len(self._queued) > 48:
@@ -375,7 +380,7 @@ class WikimediaLookup:
             step = step.get("fallback")
         value: dict[str, Any] = {"ok": False}
         for step in steps:
-            key = f"reference|{step['query']}".casefold()
+            key = _reference_key(step["query"])
             cached = self._cached_or_claim(key)
             if cached is not None:
                 value = cached
@@ -434,7 +439,7 @@ class WikimediaLookup:
             if not shows_the_outside(f"{title} {self._plain(meta.get('ImageDescription')) or ''}"):
                 continue
             # Prefer photos named for exactly this (title words), then wide ones.
-            score = len(self._tokens(step["query"]) & self._tokens(title)) * 4
+            score = len(self._tokens(step["query"]) & self._tokens(title)) * 4 + photo_preference(text)
             width, height = info.get("width") or 0, info.get("height") or 0
             if width and height and width >= height:
                 score += 2

@@ -258,5 +258,21 @@ NOT_THE_OUTSIDE = re.compile(
     r"logo|sign|signage|livery diagram|model|toy|scale|cabin|galley|wheel|bogie|engine|engines|power unit|spare|component|plaque)\b", re.I)
 
 
+# An example photo should show one vehicle whole. A row of tails on a ramp
+# (a C-17 card once showed only that) is a fine photo, but not of "a C-17".
+SEVERAL_OR_PART = re.compile(
+    r"\b(tails?|tail fins?|fins?|flight ?line|ramp|apron|lined up|line[- ]up|rows?|parked|static display|boneyard|storage|"
+    r"formation|close[- ]up|detail|nose|wing ?tip|refuel(?:l?ing)?|cargo hold|loading|loadmaster|crew|pilots?)\b", re.I)
+# ...and a photo of one moving is what people picture.
+IN_MOTION = re.compile(
+    r"\b(in flight|flying|flies|airborne|landing|lands|take[- ]?off|takes off|taking off|departing|departure|arriving|arrival|"
+    r"approach|on approach|climb(?:s|ing)?|overhead|fly[- ]?past|fly[- ]?by|at speed|passing|passes|running|departs|arrives)\b", re.I)
+
+
+def photo_preference(text: str) -> int:
+    """Extra score for an example photo: one vehicle, moving, beats a crowd or a part."""
+    return (3 if IN_MOTION.search(text) else 0) - (8 if SEVERAL_OR_PART.search(text) else 0)
+
+
 def shows_the_outside(text: str) -> bool:
     return not NOT_THE_OUTSIDE.search(text)
