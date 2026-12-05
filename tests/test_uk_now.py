@@ -104,6 +104,7 @@ def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch
     monkeypatch.setattr(main.state, "all_events", lambda *a, **k: ROADS + FLOODS)
     monkeypatch.setattr(main, "_now_cache", {})
     monkeypatch.setattr(main, "_now_cards", {})
+    monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))
     monkeypatch.setattr(main, "_rail_league", lambda: {"running": 1500, "percent_on_time": 86, "post": "🚆 UK rail"})
     monkeypatch.setattr(main, "_sky_now", lambda: {"up": 170, "military": 2, "post": "✈️ UK sky"})
     client = TestClient(main.app)
@@ -141,3 +142,20 @@ def test_a_closure_said_only_in_the_comment_counts_and_tomtom_is_left_out():
     facts = road_facts([shut, local], NOW)
     assert facts["closures"] == 1 and facts["incidents"] == 0 and facts["roadworks"] == 1
     assert facts["full_closures"][0]["where"] == "M1 southbound J15 to J14"
+
+
+def test_the_picture_is_drawn_again_whenever_the_words_change(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+    moments = iter([{"running": 900, "percent_on_time": 71, "clock": "20:48", "post": "old"},
+                    {"running": 940, "percent_on_time": 76, "clock": "22:37", "post": "new"}])
+    monkeypatch.setattr(main, "_rail_league", lambda: next(moments))
+    monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))
+    monkeypatch.setattr(main, "_league_card", (None, b""))
+    client = TestClient(main.app)
+    first = client.get("/rail-now/card.png").content
+    assert client.get("/api/rail/league").json()["clock"] == "20:48"
+    monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))      # a minute later: new facts
+    assert client.get("/api/rail/league").json()["clock"] == "22:37"
+    assert client.get("/rail-now/card.png").content != first   # the picture follows the words

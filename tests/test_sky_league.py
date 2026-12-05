@@ -61,7 +61,7 @@ def test_the_sky_page_and_card_are_served(monkeypatch):
     import app.main as main
     monkeypatch.setattr(main.state, "all", lambda **kwargs: SKY)
     monkeypatch.setattr(main, "_sky_cache", (-1e9, {}))
-    monkeypatch.setattr(main, "_sky_card", (-1e9, b""))
+    monkeypatch.setattr(main, "_sky_card", (None, b""))
     client = TestClient(main.app)
     page = client.get("/sky-now")
     assert page.status_code == 200 and "What's flying over the UK right now" in page.text

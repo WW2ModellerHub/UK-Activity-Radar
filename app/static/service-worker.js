@@ -1,5 +1,5 @@
-const CACHE = 'uk-activity-radar-shell-v1.5.0-r268';
-const SHELL = ['/', '/about', '/terms', '/privacy', '/data-licences', '/static/map-markers.css?v=16640', '/static/app.css?v=16730', '/static/motion-engine.js?v=16610', '/static/renderer-loader.js?v=16407', '/static/live-object-renderer.js?v=16407', '/static/vendor/maplibre/maplibre-gl.css?v=6.17.0', '/static/vendor/maplibre/maplibre-gl.mjs', '/static/app.js?v=16780', '/static/share.html', '/static/share.css', '/static/share.js', '/static/legal.css?v=16375', '/static/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png', '/static/brand/logo.svg'];
+const CACHE = 'uk-activity-radar-shell-v1.5.0-r269';
+const SHELL = ['/', '/about', '/terms', '/privacy', '/data-licences', '/static/map-markers.css?v=16640', '/static/app.css?v=16730', '/static/motion-engine.js?v=16610', '/static/renderer-loader.js?v=16407', '/static/live-object-renderer.js?v=16407', '/static/vendor/maplibre/maplibre-gl.css?v=6.17.0', '/static/vendor/maplibre/maplibre-gl.mjs', '/static/app.js?v=16790', '/static/share.html', '/static/share.css', '/static/share.js', '/static/legal.css?v=16375', '/static/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png', '/static/brand/logo.svg'];
 self.addEventListener('install', event => {
   // One file failing (the server mid-restart) must not leave nothing saved.
   event.waitUntil(caches.open(CACHE).then(cache => Promise.allSettled(SHELL.map(item => cache.add(item)))).catch(() => null));
@@ -26,6 +26,8 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname === '/ws') return;
   if (url.origin !== self.location.origin) return;
+  // Share-card pictures are live: never kept, so a post never carries an old one.
+  if (url.pathname.endsWith('/card.png')) return;
   if (url.pathname.startsWith('/static/')) {
     // Release assets have a version in the URL. An exact cache hit is the
     // exact code requested by the HTML, so return it immediately rather than
