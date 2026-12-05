@@ -42,6 +42,11 @@ def operator_label(code: str, learned: dict[str, str] | None = None) -> str:
     return f"{group} ({code})" if group else code
 
 
+def named_operator(code: str, learned: dict[str, str] | None = None) -> bool:
+    """True once the operator has a name; a page titled "SMST fleet" is not one anyone searches for."""
+    return operator_label(code, learned).strip().upper() != str(code or "").strip().upper()
+
+
 def noun(code: str) -> str:
     """'coach' for long-distance coach operators, else 'bus'."""
     from .collectors.bods import COACH_OPERATORS
@@ -107,7 +112,7 @@ def fleet_page(origin: str, code: str, label: str, vehicles: list[dict], live: s
     canonical = origin + fleet_path(code)
     return _shell(title=f"{label} bus fleet and vehicle history | UK Activity Radar",
                   description=f"Every {label} bus seen in the last two weeks, the routes each one worked and which are on the road now.",
-                  canonical=canonical, body=body,
+                  canonical=canonical, body=body, index=label.strip().upper() != str(code).strip().upper(),
                   json_ld={"@context": "https://schema.org", "@graph": [
                       {"@type": "CollectionPage", "name": f"{label} fleet", "url": canonical},
                       _breadcrumbs(origin, canonical, [("Home", "/"), ("Fleets", "/fleet"), (label, fleet_path(code))])]})

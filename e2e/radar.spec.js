@@ -3895,3 +3895,22 @@ test('a plane whose airports are not placed has no Route button', async ({ page 
   await expect(page.locator('#detail-subtitle')).toHaveText('London Stansted (STN) → Dublin (DUB)');   // the fixture route has no positions
   await expect(page.locator('#detail-route-view')).toBeHidden();
 });
+
+test('a phone load keeps its layout still while the app starts', async ({ browser }) => {
+  // The open panel used to paint 525px tall and then drop to the tab bar once
+  // app.js ran (layout shift ~0.35), and the map credits folded a frame late.
+  const context = await browser.newContext({ viewport:{ width:390, height:844 }, isMobile:true, hasTouch:true });
+  const page = await context.newPage();
+  await installAppFixture(page);
+  await page.route(/\/static\/app\.js/, async route => { await new Promise(done => setTimeout(done, 1500)); await route.fallback(); });
+  await page.addInitScript(() => {
+    window.__cls = 0;
+    new PerformanceObserver(list => { for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__cls += entry.value; })
+      .observe({ type:'layout-shift', buffered:true });
+  });
+  await page.goto('http://radar.test/');
+  await expect(page.locator('#workspace-shell')).toHaveClass(/js-ready/, { timeout:10000 });
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => window.__cls)).toBeLessThan(0.1);
+  await context.close();
+});

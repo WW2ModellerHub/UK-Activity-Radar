@@ -86,7 +86,7 @@ def test_a_journey_page_gives_the_quickest_way_and_the_bus_only_way():
     assert "08:05 Bus 158 towards Nuneaton from Hinckley Bus Station, get off at Nuneaton Bus Station 08:30" in page
     assert 'href="/journeys/coventry-to-hinckley"' in page and 'href="/trains/hinckley-to-coventry"' in page
     assert "Is there a bus from Hinckley to Coventry?" in page
-    assert "<title>Hinckley to Coventry by bus and train: times and journey planner | UK Activity Radar</title>" in page
+    assert "<title>Hinckley to Coventry by bus and train: times and journey planner</title>" in page
 
 
 def test_journey_pages_are_served_listed_and_linked(monkeypatch):
