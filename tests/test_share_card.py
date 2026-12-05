@@ -170,3 +170,18 @@ def test_an_example_photo_prefers_one_aircraft_flying_to_a_row_of_tails(monkeypa
     monkeypatch.setattr(lookup._session, "get", lambda *a, **k: Reply())
     found = lookup.reference("aircraft", None, "Boeing C-17 Globemaster III", "RCH244")
     assert found["ok"] and found["title"].endswith("in flight")
+
+
+def test_an_exact_photo_search_also_prefers_one_aircraft_flying(monkeypatch):
+    from datetime import datetime, timezone
+
+    from app.media import WikimediaLookup
+    from app.models import Vehicle
+    lookup = WikimediaLookup("https://commons.example/api", enabled=False)
+    plane = Vehicle(id="aircraft:ae49c2", type="aircraft", name="RCH244", lat=54.6, lon=-6.0,
+                    aircraft_model="Boeing C-17 Globemaster III", aircraft_type_code="C17",
+                    source="ADS-B", last_updated=datetime.now(timezone.utc))
+    query = "Boeing C-17 Globemaster III aircraft"
+    tails = lookup._candidate_score(query, "C-17 Globemaster III tails lined up on the flight line.jpg", {}, plane)
+    flying = lookup._candidate_score(query, "Boeing C-17 Globemaster III aircraft in flight.jpg", {}, plane)
+    assert flying > tails

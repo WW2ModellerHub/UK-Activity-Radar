@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
+from .collectors.adsb_lol import _type_name
 from .engagement import _broad_region
 
 # The classifier's military kinds (as in spotter alerts), and those it is
@@ -40,9 +41,11 @@ def _airborne(item) -> bool:
 
 def _plane(item) -> dict:
     badge = str(item.cool_badge or "")
+    # A name, never a bare type code: "B77W" means nothing to most people.
+    name = item.aircraft_model or _type_name(item.aircraft_type_code)
     return {
-        "id": item.id, "name": item.name, "model": item.aircraft_model or item.aircraft_type_code or None,
-        "model_name": item.aircraft_model or None,     # a name, not a type code ("A359")
+        "id": item.id, "name": item.name, "model": name or item.aircraft_type_code or None,
+        "model_name": name or None,
         "operator": item.operator if item.operator and not _NOT_AN_OPERATOR.search(item.operator) else None,
         "badge": (badge.lower() if badge.isupper() else badge) or None,
         "region": _broad_region(item.lat, item.lon),

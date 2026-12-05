@@ -276,8 +276,8 @@ def sky_rows(facts: dict) -> list[tuple[str, str, str, str]]:
 def render_sky(facts: dict) -> bytes:
     """'UK sky at 19:40': aircraft up, and up to four rows, as a PNG."""
     small = " · ".join(x for x in (
-        f"{facts['rescue']} rescue or air-ambulance flight{'s' if facts['rescue'] != 1 else ''}" if facts.get("rescue") else "",
-        f"{facts['rare']} rare airliner{'s' if facts.get('rare') != 1 else ''}" if facts.get("rare") else "") if x)
+        f"{facts['rescue']} rescue" if facts.get("rescue") else "",
+        f"{facts['rare']} rare" if facts.get("rare") else "") if x)
     return _render_board(
         f"UK SKY AT {facts.get('clock') or ''}".strip(),
         f"{facts.get('up', 0):,}" if facts.get("up") else None, "aircraft up now",
