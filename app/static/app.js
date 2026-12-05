@@ -1090,6 +1090,9 @@
     }).join('');
     const box=openInfoPanel(within.length?'Planes above you':'Nearest planes',within.length?`${within.length} within ${miles} miles`:(rows.length?`None within ${miles} miles, so these are the closest`:`None within ${miles} miles right now`),list?`<div class="line-trains">${list}</div>`:'<p class="transport-empty">No aircraft are being tracked near you right now.</p>');
     box.querySelectorAll('[data-job-plane]').forEach(button=>button.addEventListener('click',()=>focusActivityById(button.dataset.jobPlane,map.getZoom())));
+    box.insertAdjacentHTML('afterbegin',boardShareBar('sky','UK sky right now: aircraft up, the star of the sky, military, highest and fastest.','Post UK sky right now on X'));
+    wireBoardShare(box,{api:'/api/sky/league',card:'/sky-now/card.png',page:'/sky-now',file:'uk-sky-right-now.png',
+      title:'UK sky right now',fallback:'✈️ UK sky right now: what is flying over the UK. #avgeek',event:'sky'});
     // Add where each flight is going, for the closest few.
     rows.slice(0,6).forEach(({a})=>fetch(`/api/activity/${encodeURIComponent(a.id)}/flight-route?callsign=${encodeURIComponent(a.name||'')}&lat=${encodeURIComponent(a.lat)}&lon=${encodeURIComponent(a.lon)}`,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(payload=>{
       if(!payload?.found)return;
@@ -1712,7 +1715,7 @@
     } catch { box.innerHTML='<p class="transport-empty">Line status couldn’t load right now.</p>';$('detail-subtitle').textContent='';return; }
     const troubled=operators.filter(row=>['severe','minor'].includes(row.status)).length;
     $('detail-subtitle').textContent=!operators.length?'No operators are reporting right now':troubled?`${troubled} operator${troubled===1?'':'s'} with delays`:'Good service everywhere';
-    const shareBar=operators.length?`<div class="league-share"><p>UK rail right now: worst and best operator, biggest delay, worst stretch.</p><button type="button" class="discovery-share" data-league-share>Share</button><a class="discovery-share post-x" data-league-x href="https://x.com/intent/post" target="_blank" rel="noopener" aria-label="Post UK rail right now on X">Post on X</a></div>`:'';
+    const shareBar=operators.length?boardShareBar('rail','UK rail right now: worst and best operator, biggest delay, worst stretch.','Post UK rail right now on X'):'';
     const tone={severe:'is-very-late',minor:'is-late',good:'is-on-time',unknown:''};
     box.innerHTML=operators.length?`${shareBar}<div class="line-trains line-status">${operators.map((row,index)=>{
       const facts=row.status==='unknown'?`${row.running} running`:[`${row.late} of ${row.running} late`,row.late?`about ${row.average_delay} min`:null,row.cancelled?`${row.cancelled} cancelled`:null].filter(Boolean).join(' · ');
@@ -1727,39 +1730,45 @@
       list.hidden=!list.hidden;button.setAttribute('aria-expanded',String(!list.hidden));
     }));
     box.querySelectorAll('[data-line-train]').forEach(button=>button.addEventListener('click',()=>focusActivityById(button.dataset.lineTrain,Math.max(11,map.getZoom()))));
-    if(operators.length)wireLeagueShare(box);
+    if(operators.length)wireBoardShare(box,{api:'/api/rail/league',card:'/rail-now/card.png',page:'/rail-now',file:'uk-rail-right-now.png',
+      title:'UK rail right now',fallback:'🚆 UK rail right now: worst operator, biggest delay and worst stretch. #UKRail',event:'rail'});
   }
 
-  // "UK rail right now": the words come from the server, so the post, the
-  // page and its picture all say the same thing. Fetched as the board opens,
-  // with the picture on phones, so a tap can share straight away.
-  function wireLeagueShare(box){
+  // "UK rail right now" and "UK sky right now": the words come from the
+  // server, so the post, the page and its picture all say the same thing.
+  // Fetched as the panel opens, with the picture on phones, so a tap can
+  // share straight away.
+  function boardShareBar(kind,words,xLabel){
+    return `<div class="league-share" data-board-share="${esc(kind)}"><p>${esc(words)}</p><button type="button" class="discovery-share" data-league-share>Share</button><a class="discovery-share post-x" data-league-x href="https://x.com/intent/post" target="_blank" rel="noopener" aria-label="${esc(xLabel)}">Post on X</a></div>`;
+  }
+  function wireBoardShare(box,{api,card:cardPath,page,file,title,fallback,event}){
     let league=null,card=null;
-    fetch('/api/rail/league',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(body=>{league=body;}).catch(()=>{});
-    if(xCanShareFiles())fetch(`/rail-now/card.png?fit=post&t=${Date.now()}`).then(r=>r.ok?r.blob():null).then(blob=>{
-      if(blob&&/^image\//.test(blob.type))card=new File([blob],'uk-rail-right-now.png',{type:blob.type});
+    fetch(api,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(body=>{league=body;}).catch(()=>{});
+    // 16:9: X crops a wider attached picture from the sides.
+    if(xCanShareFiles())fetch(`${cardPath}?fit=post&t=${Date.now()}`).then(r=>r.ok?r.blob():null).then(blob=>{
+      if(blob&&/^image\//.test(blob.type))card=new File([blob],file,{type:blob.type});
     }).catch(()=>{});
-    const link=`${location.origin}/rail-now`;
-    const words=()=>league?.post||'🚆 UK rail right now: worst operator, biggest delay and worst stretch. #UKRail';
-    box.querySelector('[data-league-x]')?.addEventListener('click',event=>{
-      event.currentTarget.href=`https://x.com/intent/post?text=${encodeURIComponent(words())}&url=${encodeURIComponent(link)}`;
+    const link=`${location.origin}${page}`;
+    const words=()=>league?.post||fallback;
+    box.querySelector('[data-league-x]')?.addEventListener('click',clickEvent=>{
+      clickEvent.currentTarget.href=`https://x.com/intent/post?text=${encodeURIComponent(words())}&url=${encodeURIComponent(link)}`;
       if(card&&navigator.canShare?.({files:[card]})){
-        event.preventDefault();
-        const fallback=event.currentTarget.href;
-        navigator.share({files:[card],text:`${words()} ${link}`}).then(()=>trackProduct('league_posted_x','picture')).catch(error=>{
-          if(error?.name!=='AbortError')window.open(fallback,'_blank','noopener');
+        clickEvent.preventDefault();
+        const fallbackUrl=clickEvent.currentTarget.href;
+        navigator.share({files:[card],text:`${words()} ${link}`}).then(()=>trackProduct('league_posted_x',`${event}-picture`)).catch(error=>{
+          if(error?.name!=='AbortError')window.open(fallbackUrl,'_blank','noopener');
         });
         return;
       }
-      trackProduct('league_posted_x','link');
+      trackProduct('league_posted_x',event);
     });
     box.querySelector('[data-league-share]')?.addEventListener('click',async()=>{
-      const data={title:'UK rail right now',text:words(),url:link};
+      const data={title,text:words(),url:link};
       try{
         if(card&&navigator.canShare?.({files:[card]}))await navigator.share({...data,files:[card]});
         else if(navigator.share)await navigator.share(data);
-        else{await navigator.clipboard.writeText(`${words()} ${link}`);showToast('Copied: UK rail right now.');}
-        trackProduct('league_shared','rail');
+        else{await navigator.clipboard.writeText(`${words()} ${link}`);showToast(`Copied: ${title}.`);}
+        trackProduct('league_shared',event);
       }catch(error){if(error?.name!=='AbortError')showToast('Sharing didn’t work here. Try Post on X.');}
     });
   }

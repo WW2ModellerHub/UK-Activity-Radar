@@ -239,32 +239,82 @@ def league_rows(facts: dict) -> list[tuple[str, str, str, str]]:
 
 def render_league(facts: dict) -> bytes:
     """'UK rail at 19:10': the big on-time figure and up to four rows, as a PNG."""
+    on_time = facts.get("percent_on_time")
+    return _render_board(
+        f"UK RAIL AT {facts.get('clock') or ''}".strip(),
+        f"{on_time}%" if on_time is not None else None, "of trains on time",
+        f"{facts.get('late', 0):,} of {facts.get('running', 0):,} late", "No trains reporting",
+        "activityradar.uk/rail-now", league_rows(facts))
+
+
+def sky_rows(facts: dict) -> list[tuple[str, str, str, str]]:
+    """(label, headline, detail, tone) for the sky card: what each aircraft
+    is leads, its callsign goes with the label ("HIGHEST · VAJ96V")."""
+    def what(plane: dict) -> str:
+        return plane.get("model_name") or plane.get("model") or plane["name"]
+
+    def label(word: str, plane: dict) -> str:
+        return f"{word} · {plane['name']}" if what(plane) != plane["name"] else word
+    rows = []
+    star = facts.get("star")
+    if star:
+        rows.append((label("STAR OF THE SKY", star), what(star), star.get("badge") or "", "good"))
+    if facts.get("military"):
+        rows.append(("MILITARY", f"{facts['military']} aircraft up", "", "late"))
+    highest = facts.get("highest")
+    if highest:
+        rows.append((label("HIGHEST", highest), what(highest), f"{highest['altitude_ft']:,} ft", "good"))
+    fastest = facts.get("fastest")
+    if fastest and len(rows) < 4:
+        rows.append((label("FASTEST", fastest), what(fastest), f"{fastest['speed_kt']} kt", "good"))
+    busiest = facts.get("busiest_airline")
+    if busiest and len(rows) < 4:
+        rows.append(("BUSIEST AIRLINE", busiest["operator"], f"{busiest['count']} up", "good"))
+    return rows[:4]
+
+
+def render_sky(facts: dict) -> bytes:
+    """'UK sky at 19:40': aircraft up, and up to four rows, as a PNG."""
+    small = " · ".join(x for x in (
+        f"{facts['rescue']} rescue or air-ambulance flight{'s' if facts['rescue'] != 1 else ''}" if facts.get("rescue") else "",
+        f"{facts['rare']} rare airliner{'s' if facts.get('rare') != 1 else ''}" if facts.get("rare") else "") if x)
+    return _render_board(
+        f"UK SKY AT {facts.get('clock') or ''}".strip(),
+        f"{facts.get('up', 0):,}" if facts.get("up") else None, "aircraft up now",
+        small, "No aircraft reporting", "activityradar.uk/sky-now", sky_rows(facts))
+
+
+def _render_board(eyebrow: str, big: str | None, big_label: str, small: str, empty: str, url: str,
+                  rows: list[tuple[str, str, str, str]]) -> bytes:
     image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((40, 40, WIDTH - 40, HEIGHT - 40), radius=36, fill=PANEL)
     draw.rounded_rectangle((84, 82, 148, 146), radius=16, fill=MINT)
     draw.text((116, 114), "R", font=_font("black", 38), fill=BACKGROUND, anchor="mm")
     draw.text((168, 114), "UK Activity Radar", font=_font("bold", 32), fill=WHITE, anchor="lm")
-    draw.text((84, 200), f"UK RAIL AT {facts.get('clock') or ''}".strip(), font=_font("bold", 30), fill=MINT, anchor="lm")
-    on_time = facts.get("percent_on_time")
-    if on_time is None:
-        draw.text((84, 300), "No trains reporting", font=_font("black", 64), fill=WHITE, anchor="lm")
+    draw.text((84, 200), eyebrow, font=_font("bold", 30), fill=MINT, anchor="lm")
+    if big is None:
+        draw.text((84, 300), empty, font=_font("black", 44), fill=WHITE, anchor="lm")
     else:
-        draw.text((84, 300), f"{on_time}%", font=_font("black", 120), fill=WHITE, anchor="lm")
-        draw.text((84, 392), "of trains on time", font=_font("bold", 34), fill=GREY, anchor="lm")
-        draw.text((84, 440), f"{facts.get('late', 0):,} of {facts.get('running', 0):,} late", font=_font("regular", 30), fill=GREY, anchor="lm")
-    draw.text((84, 548), "activityradar.uk/rail-now", font=_font("bold", 26), fill=MINT, anchor="lm")
-    # The rows, on the right.
+        text, font = _fit(draw, big, "black", 120, 360, smallest=72)
+        draw.text((84, 300), text, font=font, fill=WHITE, anchor="lm")
+        draw.text((84, 392), big_label, font=_font("bold", 34), fill=GREY, anchor="lm")
+        if small:
+            text, font = _fit(draw, small, "regular", 30, 360, smallest=20)
+            draw.text((84, 440), text, font=font, fill=GREY, anchor="lm")
+    draw.text((84, 548), url, font=_font("bold", 26), fill=MINT, anchor="lm")
     left, right, top = 470, WIDTH - 84, 92
-    rows = league_rows(facts)
     step = 112 if len(rows) >= 4 else 130
     for number, (label, headline, detail, tone) in enumerate(rows):
         y = top + number * step
         draw.rounded_rectangle((left, y, right, y + step - 14), radius=20, fill=(24, 42, 56))
         draw.rounded_rectangle((left, y, left + 10, y + step - 14), radius=5, fill=TONES[tone])
         draw.text((left + 30, y + 26), label, font=_font("bold", 20), fill=TONES[tone], anchor="lm")
-        draw.text((right - 24, y + 26), detail, font=_font("bold", 24), fill=WHITE, anchor="rm")
-        text, font = _fit(draw, headline, "bold", 38, right - left - 54, smallest=24)
+        room = right - left - 54
+        if detail:
+            detail_text, detail_font = _fit(draw, detail, "bold", 24, room - draw.textlength(label, font=_font("bold", 20)) - 40, smallest=16)
+            draw.text((right - 24, y + 26), detail_text, font=detail_font, fill=WHITE, anchor="rm")
+        text, font = _fit(draw, headline, "bold", 38, room, smallest=24)
         draw.text((left + 30, y + 66), text, font=font, fill=WHITE, anchor="lm")
     buffer = io.BytesIO()
     image.save(buffer, "PNG", optimize=True)

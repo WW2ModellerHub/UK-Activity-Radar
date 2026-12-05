@@ -2698,7 +2698,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table", "/rail-now",
+                "/operators/league-table", "/rail-now", "/sky-now",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
@@ -4886,6 +4886,58 @@ def rail_league_card(fit: str | None = None):
         _league_card = (time.monotonic(), render_league(_rail_league()))
     data = for_post(_league_card[1]) if fit == "post" else _league_card[1]
     return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+
+
+def _sky_league() -> dict:
+    """UK sky right now: aircraft up, the star, military, highest, fastest."""
+    from zoneinfo import ZoneInfo
+
+    from .sky_league import league, post_text
+    # Only aircraft heard in the last three minutes: a plane that landed and
+    # went quiet is not "up".
+    items = state.all(max_age_minutes=3, include_trains=False, include_buses=False, include_vessels=False)
+    facts = league(items)
+    facts["clock"] = datetime.now(ZoneInfo("Europe/London")).strftime("%H:%M")
+    facts["post"] = post_text(facts, facts["clock"])
+    return facts
+
+
+_sky_cache: tuple[float, dict] = (-1e9, {})
+
+
+def _sky_now() -> dict:
+    global _sky_cache
+    if time.monotonic() - _sky_cache[0] > 60:
+        _sky_cache = (time.monotonic(), _sky_league())
+    return _sky_cache[1]
+
+
+@app.get("/api/sky/league")
+def sky_league_now(request: Request):
+    _enforce_public_budget(request, lookup_request_budget)
+    return _sky_now()
+
+
+_sky_card: tuple[float, bytes] = (-1e9, b"")
+
+
+@app.get("/sky-now/card.png", include_in_schema=False)
+def sky_league_card(fit: str | None = None):
+    """The picture for a shared "UK sky right now". ``?fit=post``: 16:9."""
+    global _sky_card
+    from .share_card import for_post, render_sky
+    if time.monotonic() - _sky_card[0] > 120:
+        _sky_card = (time.monotonic(), render_sky(_sky_now()))
+    data = for_post(_sky_card[1]) if fit == "post" else _sky_card[1]
+    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=120"})
+
+
+@app.get("/sky-now", include_in_schema=False)
+def sky_league_page(request: Request):
+    """What is flying over the UK right now, as a page worth linking to."""
+    from .seo_pages import sky_now_page
+    return Response(sky_now_page(_sky_now(), _site_origin(request)), media_type="text/html",
+                    headers={"Cache-Control": "public, max-age=60"})
 
 
 @app.get("/rail-now", include_in_schema=False)

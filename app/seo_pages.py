@@ -699,6 +699,41 @@ def rail_now_page(facts: dict, origin: str) -> str:
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": "UK train delays right now", "url": canonical})
 
 
+def sky_now_page(facts: dict, origin: str) -> str:
+    """UK sky right now: aircraft up, the star, military, highest, fastest, busiest airline."""
+    from .sky_league import describe
+    rows = []
+    star, highest, fastest, busiest = facts.get("star"), facts.get("highest"), facts.get("fastest"), facts.get("busiest_airline")
+    if star:
+        rows.append(("Star of the sky", f"<strong>{escape(describe(star))}</strong><small>over {escape(star['region'])}"
+                     f"{' · ' + escape(star['operator']) if star.get('operator') else ''}</small>", "good"))
+    if facts.get("military"):
+        rows.append(("Military", f"<strong>{facts['military']} aircraft up</strong><small>fast jets, tankers, transports, helicopters and more</small>", "late"))
+    if highest:
+        rows.append(("Highest", f"<strong>{escape(describe(highest))}</strong><small>{highest['altitude_ft']:,} ft</small>", "good"))
+    if fastest:
+        rows.append(("Fastest", f"<strong>{escape(describe(fastest))}</strong><small>{fastest['speed_kt']} knots over the ground</small>", "good"))
+    if busiest:
+        rows.append(("Busiest airline", f"<strong>{escape(busiest['operator'])}</strong><small>{busiest['count']} aircraft up</small>", "good"))
+    if facts.get("rescue"):
+        rows.append(("Rescue and air ambulance", f"<strong>{facts['rescue']} up</strong><small>counted only; never shown here</small>", "late"))
+    table = "".join(f'<tr><th>{escape(label)}</th><td class="status {tone}">{html}</td></tr>' for label, html, tone in rows)
+    clock = facts.get("clock") or _now_clock()
+    lede = (f"At {clock}, {facts['up']:,} aircraft are flying over the UK and nearby"
+            + (f", {facts['military']} of them military" if facts.get("military") else "") + "."
+            ) if facts.get("up") else "No aircraft are reporting right now."
+    body = f"""<p class="eyebrow">Live, updated every minute</p><h1>What's flying over the UK right now</h1>
+<p class="lede">{escape(lede)}</p>
+{f'<table class="board rail-now"><tbody>{table}</tbody></table>' if table else ''}
+<p><a class="button" href="/?view=aircraft-near-me">See the planes above you on the live map</a></p>
+<h2>About this page</h2><p>Worked out from the aircraft broadcasting their position (ADS-B) over the UK and nearby in the last three minutes. Aircraft are named with only a broad area, never a position, and rescue and air-ambulance flights are only counted. See the <a href="/military-aircraft-tracker">military aircraft tracker</a> and <a href="/airports">UK airports</a>.</p>"""
+    canonical = origin + "/sky-now"
+    return _shell(title="What's flying over the UK right now: live aircraft",
+                  description=f"Live at {clock}: how many aircraft are over the UK, the most interesting one, military flights, the highest and the fastest.",
+                  canonical=canonical, body=body, image=origin + "/sky-now/card.png",
+                  json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": "What's flying over the UK right now", "url": canonical})
+
+
 def operators_index(origin: str, rows: list[dict]) -> str:
     items = "".join(
         f'<li><a href="{escape(operator_path(r["operator"]))}">{escape(r["operator"])}</a> <span class="pill {escape(r["status"])}">{escape(r["label"])}</span></li>'
