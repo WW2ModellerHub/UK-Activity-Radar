@@ -90,6 +90,13 @@ SAMPLE_ROWS = 400
 
 def _by_field(container, deadline: float) -> list[list]:
     """For a collection of objects (Vehicle rows...): estimated MB per attribute, from a sample."""
+    if not isinstance(container, (dict, list, set, frozenset, deque, tuple)):
+        attributes = getattr(container, "__dict__", None)
+        if not isinstance(attributes, dict):
+            return []
+        seen: set[int] = set()
+        sizes = [[name, _mb(_deep_bytes(inner, seen, deadline, 10**7)[0])] for name, inner in list(attributes.items())]
+        return sorted((row for row in sizes if row[1] >= 0.25), key=lambda row: -row[1])[:10]
     rows = list(container.values()) if isinstance(container, dict) else list(container)
     if not rows:
         return []
@@ -157,7 +164,7 @@ def deep_sizes(roots: dict, seconds: float = 20.0, max_objects: int = 2_500_000,
     seen.clear()
     inside = {}
     by_name = dict(parts)
-    for where, _ in rows[:3]:
+    for where, _ in rows[:4]:
         try:
             fields = _by_field(by_name[where], time.perf_counter() + 3)
         except Exception:
