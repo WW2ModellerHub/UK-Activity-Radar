@@ -32,10 +32,64 @@ def test_a_card_without_a_photo_stays_a_png():
     assert data[:4] == b"\x89PNG"
 
 
-def test_aircraft_photos_are_never_copied_into_a_card(monkeypatch):
+class _Photo:
+    """A stand-in for the Commons thumbnail download."""
+
+    def __init__(self):
+        buffer = BytesIO()
+        Image.new("RGB", (600, 400), (40, 90, 160)).save(buffer, "JPEG")
+        data = buffer.getvalue()
+        self.raw = type("Raw", (), {"read": lambda _self, size=-1, decode_content=False: data[:size] if size >= 0 else data})()
+
+    def raise_for_status(self):
+        pass
+
+
+def _plane(**extra):
+    from datetime import datetime, timezone
+
+    from app.models import Vehicle
+    return Vehicle(id="aircraft:896180", type="aircraft", name="UAE1", lat=51.5, lon=-0.9, aircraft_model="Airbus A380-800",
+                   operator="Emirates", source="ADS-B", last_updated=datetime.now(timezone.utc), **extra)
+
+
+def test_a_plane_card_gets_a_commons_photo_of_its_type_and_says_it_is_an_example(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main.media_lookup, "lookup", lambda item: {"ok": True, "thumbnail_url": "https://upload.example/a380.jpg", "artist": "A Person",
+                                                                   "license": "CC BY-SA 2.0", "match_kind": "type_reference"})
+    monkeypatch.setattr(main.media_lookup._session, "get", lambda *a, **k: _Photo())
+    monkeypatch.setattr(main.planespotters_photos, "lookup", lambda *a, **k: (_ for _ in ()).throw(AssertionError("never Planespotters")))
+    photo, credit = main._share_photo(_plane())
+    assert photo is not None and photo.size == (600, 400)
+    assert credit == "Example of the type, not this aircraft\nPhoto: A Person · CC BY-SA 2.0 · Wikimedia Commons"
+
+
+def test_a_photo_of_the_exact_plane_carries_only_its_credit(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main.media_lookup, "lookup", lambda item: {"ok": True, "thumbnail_url": "https://upload.example/a6-eua.jpg", "artist": "A Person", "license": "CC BY 4.0"})
+    monkeypatch.setattr(main.media_lookup._session, "get", lambda *a, **k: _Photo())
+    assert main._share_photo(_plane(vehicle_ref="A6-EUA"))[1] == "Photo: A Person · CC BY 4.0 · Wikimedia Commons"
+
+
+def test_search_and_rescue_cards_stay_without_a_photo(monkeypatch):
     from app import main
     from app.models import Vehicle
     called = []
     monkeypatch.setattr(main.media_lookup, "lookup", lambda item: called.append(item) or {"ok": True, "thumbnail_url": "x"})
-    plane = Vehicle(id="aircraft:43c6f1", type="aircraft", name="RAZOR11", lat=52.6, lon=-1.4)
-    assert main._share_photo(plane) == (None, "") and not called
+    rescue = Vehicle(id="sar:43c6f1", type="sar", name="RESCUE 100", lat=52.6, lon=-1.4)
+    assert main._share_photo(rescue) == (None, "") and not called
+
+
+def test_a_plane_card_names_a_real_airline_but_not_a_category():
+    assert card_lines({"type": "aircraft", "name": "UAE1", "aircraft_model": "Airbus A380-800", "operator": "Emirates"})["details"] == "Emirates Airbus A380-800"
+    assert card_lines({"type": "aircraft", "name": "JAKE27", "aircraft_model": "Boeing RC-135 Rivet Joint",
+                       "operator": "Military / special-interest aircraft"})["details"] == "Boeing RC-135 Rivet Joint"
+
+
+def test_an_example_photo_gets_a_two_line_label_on_the_card():
+    photo = Image.new("RGB", (800, 500), (200, 30, 30))
+    data = render({"type": "aircraft", "name": "UAE1", "aircraft_model": "Airbus A380-800"}, photo,
+                  "Example of the type, not this aircraft\nPhoto: A Person · CC BY-SA 2.0 · Wikimedia Commons")
+    card = Image.open(BytesIO(data))
+    # The label band is taller than a one-line credit: dark at 96 px from the foot.
+    assert sum(card.getpixel((900, 630 - 40 - 90))) < sum(card.getpixel((900, 630 - 40 - 130)))
