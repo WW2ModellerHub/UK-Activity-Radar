@@ -5,7 +5,7 @@ a{color:var(--accent)}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line);max-width:960px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:10px;color:var(--text);font-weight:700;text-decoration:none}
 .brand span{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:#54d7a5;color:#071019;font-weight:900}
-.top nav{display:flex;gap:16px;font-size:15px}.top nav a{text-decoration:none;color:var(--muted)}
+.top nav{display:flex;gap:16px;font-size:15px;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}.top nav::-webkit-scrollbar{display:none}.top nav a{white-space:nowrap}.top nav a{text-decoration:none;color:var(--muted)}
 main{max-width:960px;margin:0 auto;padding:24px 16px 48px}
 .eyebrow{margin:0;color:var(--accent);font-size:.8rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 h1{font-size:clamp(1.9rem,6vw,3rem);line-height:1.1;margin:.3rem 0 .6rem}
@@ -59,3 +59,4 @@ footer p{margin:.6rem 0 0;font-size:.8rem}
 .station-notices li.notice-minor,.station-notices li.notice-major,.station-notices li.notice-severe{border-left-color:#d9822b}
 .station-notices li.notice-severe{border-left-color:#c0392b}
 .station-notices b{display:block;font-size:12px;color:#5b6670}
+.rail-now .status{white-space:normal}.rail-now td small{display:block;color:var(--muted);font-weight:600;font-size:.85rem}.rail-now th{width:7.5em;text-align:left;vertical-align:top;color:var(--muted);font-size:.85rem}

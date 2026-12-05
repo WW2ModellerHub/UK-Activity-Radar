@@ -2478,6 +2478,30 @@ test('Line status grades every operator and opens its late trains', async ({ pag
   await expect(northern.locator('.line-status-train')).toContainText('31 min late');
 });
 
+test('the line status board shares UK rail right now, and its page opens the board', async ({ page, context }) => {
+  await context.route('https://x.com/**', route => route.fulfill({ body:'ok' }));
+  await page.route('**/api/rail/status', route => route.fulfill({ json:{ operators:[
+    { operator:'Northern', status:'severe', label:'Severe delays', running:20, late:12, cancelled:0, average_delay:25, worst:[] },
+  ] } }));
+  const post = '🚆 UK rail at 19:25: 40% of trains on time. Worst: Northern, 12 of 20 trains late. #UKRail #trainspotting';
+  await page.route('**/api/rail/league', route => route.fulfill({ json:{ post, clock:'19:25' } }));
+  const leagueLoaded = page.waitForResponse(response => response.url().includes('/api/rail/league'));
+  await page.goto('/?view=line-status');                 // the "right now" page links here
+  await expect(page.locator('#detail-title')).toHaveText('Line status');
+  await expect(page.locator('[data-layer-toggle="train"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.league-share')).toContainText('UK rail right now');
+  await leagueLoaded;
+  const [xPost] = await Promise.all([page.waitForEvent('popup'), page.locator('[data-league-x]').click()]);
+  await xPost.waitForURL(/x\.com/);
+  const url = new URL(xPost.url());
+  expect(url.searchParams.get('text')).toBe(post);
+  expect(url.searchParams.get('url')).toMatch(/\/rail-now$/);
+  await xPost.close();
+  await page.locator('[data-league-share]').click();
+  await expect.poll(() => page.evaluate(() => window.__sharedPayload?.url || '')).toMatch(/\/rail-now$/);
+  expect(await page.evaluate(() => window.__sharedPayload.text)).toBe(post);
+});
+
 test('spotter alerts switch on from Discover with the place and distance', async ({ page }) => {
   await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:52.04,longitude:-0.76}});}}}));
   const posted = [];

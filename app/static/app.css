@@ -2034,3 +2034,7 @@ details.leave-plan.has-decision > summary span { color: #0b63ce; font-weight: 75
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .journey-late-banner.is-late { background: #3a2a10; color: #ffcf8a; } :root:not([data-theme="light"]) .journey-late-banner.is-bad { background: #3d1717; color: #ffb4b4; } }
 :root[data-theme="dark"] .journey-late-banner.is-late { background: #3a2a10; color: #ffcf8a; }
 :root[data-theme="dark"] .journey-late-banner.is-bad { background: #3d1717; color: #ffb4b4; }
+
+/* "UK rail right now": share the league from the top of the line status board. */
+.league-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--subtle); }
+.league-share p { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--muted); }

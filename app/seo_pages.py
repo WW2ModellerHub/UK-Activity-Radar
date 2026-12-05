@@ -170,7 +170,7 @@ def search_title(title: str) -> str:
 
 
 def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: dict | None = None,
-           index: bool = True) -> str:
+           index: bool = True, image: str | None = None) -> str:
     title = search_title(title)
     site = re.match(r"https?://[^/]+", canonical).group(0) if re.match(r"https?://[^/]+", canonical) else ""
     json_ld = _with_hub_breadcrumb(canonical, json_ld)
@@ -181,7 +181,7 @@ def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: 
 <link rel="canonical" href="{escape(canonical, quote=True)}"><meta name="robots" content="{'index,follow,max-image-preview:large' if index else 'noindex,follow'}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="UK Activity Radar">
 <meta property="og:title" content="{escape(title, quote=True)}"><meta property="og:description" content="{escape(description, quote=True)}">
-<meta property="og:url" content="{escape(canonical, quote=True)}"><meta property="og:image" content="{escape(site, quote=True)}/card.png">
+<meta property="og:url" content="{escape(canonical, quote=True)}"><meta property="og:image" content="{escape(image or site + '/card.png', quote=True)}">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/static/brand/logo.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><style>{_seo_css()}</style>{ld}</head>
 <body><header class="top"><a class="brand" href="/"><img src="/static/brand/logo.svg" width="32" height="32" alt="">UK Activity Radar</a><nav><a href="/">Live map</a><a href="/towns">Towns</a><a href="/journeys">Journeys</a><a href="/stations">Stations</a><a href="/operators">Operators</a><a href="/railway-lines">Lines</a><a href="/buses">Buses</a><a href="/airports">Airports</a><a href="/discover-archive">Finds</a><a href="/military-aircraft-tracker">Aircraft</a><a href="/guides">Guides</a></nav></header>
@@ -659,13 +659,53 @@ def operator_page(origin: str, row: dict) -> str:
                   ]})
 
 
+def rail_now_page(facts: dict, origin: str) -> str:
+    """UK rail right now: the worst and best operator, biggest delay, worst stretch."""
+    def operator_link(name: str) -> str:
+        return f'<a href="{escape(operator_path(name))}">{escape(name)}</a>'
+
+    rows = []
+    worst, best = facts.get("worst_operator"), facts.get("best_operator")
+    biggest, stretch, cancelled = facts.get("biggest_delay"), facts.get("worst_stretch"), facts.get("most_cancelled")
+    if worst:
+        rows.append(("Worst operator", f"{operator_link(worst['operator'])}<small>{worst['late']} of {worst['running']} trains late "
+                     f"({worst['percent_late']}%), late trains about {worst['average_delay']} min behind</small>", "bad"))
+    if biggest:
+        to = f" to {escape(biggest['destination'])}" if biggest.get("destination") else ""
+        rows.append(("Biggest delay", f"<strong>{escape(str(biggest['train']))}</strong>{to}<small>{escape(biggest['operator'])} · "
+                     f"{biggest['minutes']} min late</small>", "bad"))
+    if stretch:
+        rows.append(("Worst stretch of line", f"<strong>{escape(stretch['from'])} – {escape(stretch['to'])}</strong>"
+                     f"<small>{stretch['late']} trains late, about {stretch['average_delay']} min on average</small>", "late"))
+    if cancelled:
+        rows.append(("Most cancellations", f"{operator_link(cancelled['operator'])}<small>{cancelled['cancelled']} cancelled</small>", "bad"))
+    if best:
+        rows.append(("Best operator", f"{operator_link(best['operator'])}<small>{'all ' + str(best['running']) + ' trains on time' if not best['late'] else str(best['late']) + ' of ' + str(best['running']) + ' trains late'}</small>", "good"))
+    table = "".join(f'<tr><th>{escape(label)}</th><td class="status {tone}">{html}</td></tr>' for label, html, tone in rows)
+    clock = facts.get("clock") or _now_clock()
+    on_time = facts.get("percent_on_time")
+    lede = (f"At {clock}, {on_time}% of the {facts['running']:,} passenger trains reporting are on time "
+            f"(within five minutes), {facts['late']:,} are late" + (f" and {facts['cancelled']:,} cancelled." if facts.get("cancelled") else ".")
+            ) if on_time is not None else "No trains are reporting right now."
+    body = f"""<p class="eyebrow">Live, updated every minute</p><h1>UK train delays right now</h1>
+<p class="lede">{escape(lede)}</p>
+{f'<table class="board rail-now"><tbody>{table}</tbody></table>' if table else ''}
+<p><a class="button" href="/?view=line-status">See every operator and train on the live map</a></p>
+<h2>About this page</h2><p>Worked out from every passenger train reporting to Network Rail at this moment. A train is late at five or more minutes behind, as the railway counts it. Operators need at least ten trains running to be ranked worst, and twenty to be ranked best, so one late train out of three doesn't top the table. See <a href="/operators">every operator's status</a> and the <a href="/operators/league-table">official punctuality league table</a>.</p>"""
+    canonical = origin + "/rail-now"
+    return _shell(title="UK train delays right now: worst operator and biggest delay",
+                  description=f"Live at {clock}: which UK train operator is running worst, the biggest delay and the worst stretch of line right now.",
+                  canonical=canonical, body=body, image=origin + "/rail-now/card.png",
+                  json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": "UK train delays right now", "url": canonical})
+
+
 def operators_index(origin: str, rows: list[dict]) -> str:
     items = "".join(
         f'<li><a href="{escape(operator_path(r["operator"]))}">{escape(r["operator"])}</a> <span class="pill {escape(r["status"])}">{escape(r["label"])}</span></li>'
         for r in sorted(rows, key=lambda r: r["operator"].lower())
     )
     body = f"""<p class="eyebrow">Live service status</p><h1>UK train operators today</h1>
-<p class="lede">How every passenger train operator is running right now (at {_now_clock()}). See the <a href="/operators/league-table">official punctuality league table</a>.</p><ul class="links">{items}</ul>"""
+<p class="lede">How every passenger train operator is running right now (at {_now_clock()}). See <a href="/rail-now">UK train delays right now</a>: the worst operator, the biggest delay and the worst stretch of line. Or the <a href="/operators/league-table">official punctuality league table</a>.</p><ul class="links">{items}</ul>"""
     canonical = origin + "/operators"
     return _shell(title="UK train operators: live delays and status today | UK Activity Radar",
                   description="Live service status for every UK train operator: which are running well and which have delays or cancellations right now.",
