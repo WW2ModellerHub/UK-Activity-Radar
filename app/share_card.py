@@ -247,11 +247,17 @@ def render_league(facts: dict) -> bytes:
         "activityradar.uk/rail-now", league_rows(facts))
 
 
+def _more_military(facts: dict) -> bool:
+    """Worth its own line: not when the only military aircraft is the star."""
+    star = facts.get("star") or {}
+    return facts.get("military", 0) > (1 if star.get("military") else 0)
+
+
 def sky_rows(facts: dict) -> list[tuple[str, str, str, str]]:
     """(label, headline, detail, tone) for the sky card: what each aircraft
     is leads, its callsign goes with the label ("HIGHEST · VAJ96V")."""
     def what(plane: dict) -> str:
-        return plane.get("model_name") or plane.get("model") or plane["name"]
+        return plane.get("model_name") or plane["name"]    # a name, never a bare code like "GLEX"
 
     def label(word: str, plane: dict) -> str:
         return f"{word} · {plane['name']}" if what(plane) != plane["name"] else word
@@ -259,8 +265,8 @@ def sky_rows(facts: dict) -> list[tuple[str, str, str, str]]:
     star = facts.get("star")
     if star:
         rows.append((label("STAR OF THE SKY", star), what(star), star.get("badge") or "", "good"))
-    if facts.get("military"):
-        rows.append(("MILITARY", f"{facts['military']} aircraft up", "", "late"))
+    if _more_military(facts):
+        rows.append(("MILITARY", f"{facts['military']} aircraft in the air", "", "late"))
     highest = facts.get("highest")
     if highest:
         rows.append((label("HIGHEST", highest), what(highest), f"{highest['altitude_ft']:,} ft", "good"))
@@ -269,18 +275,18 @@ def sky_rows(facts: dict) -> list[tuple[str, str, str, str]]:
         rows.append((label("FASTEST", fastest), what(fastest), f"{fastest['speed_kt']} kt", "good"))
     busiest = facts.get("busiest_airline")
     if busiest and len(rows) < 4:
-        rows.append(("BUSIEST AIRLINE", busiest["operator"], f"{busiest['count']} up", "good"))
+        rows.append(("BUSIEST AIRLINE", busiest["operator"], f"{busiest['count']} in the air", "good"))
     return rows[:4]
 
 
 def render_sky(facts: dict) -> bytes:
     """'UK sky at 19:40': aircraft up, and up to four rows, as a PNG."""
     small = " · ".join(x for x in (
-        f"{facts['rescue']} rescue" if facts.get("rescue") else "",
-        f"{facts['rare']} rare" if facts.get("rare") else "") if x)
+        f"{facts['rescue']} rescue flight{'s' if facts['rescue'] != 1 else ''}" if facts.get("rescue") else "",
+        f"{facts['rare']} rare jet{'s' if facts['rare'] != 1 else ''}" if facts.get("rare") else "") if x)
     return _render_board(
         f"UK SKY AT {facts.get('clock') or ''}".strip(),
-        f"{facts.get('up', 0):,}" if facts.get("up") else None, "aircraft up now",
+        f"{facts.get('up', 0):,}" if facts.get("up") else None, "aircraft in the air",
         small, "No aircraft reporting", "activityradar.uk/sky-now", sky_rows(facts))
 
 
