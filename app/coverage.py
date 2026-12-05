@@ -129,28 +129,19 @@ def coverage_for_event(event: Event) -> dict:
             "event_id": event.id,
             "query": query,
             "articles": gdelt_articles(event),
-            "links": [
-                {"label": "Open verified launch location", "url": google_maps_url(event.lat, event.lon), "type": "map"},
-            ],
+            "links": [],
             "official_url": event.official_url,
             "official_label": "Official RNLI launch record",
             "verified_only": True,
             "verification_note": "Only coverage matching this station, rescue context and launch date is shown. No generic or historic substitute media is used.",
         }
-    links = [
-        {"label": "Google News", "url": google_news_search_url(live_query), "type": "news_search"},
-        {"label": "BBC News", "url": bbc_search_url(live_query), "type": "news_search"},
-        {"label": "Posts on X", "url": x_search_url(query), "type": "social"},
-        {"label": "Map", "url": google_maps_url(event.lat, event.lon), "type": "map"},
-    ]
+    # No generic search links (Google News, BBC, X, a map): they were
+    # searches, not coverage of this event. The official record and stories
+    # that actually match it are kept.
+    links: list[dict] = []
     official_label = "Official source"
     if event.source == "National Highways":
         official_label = "National Highways live incidents"
-        links.insert(0, {
-            "label": "Find specific National Highways alert",
-            "url": national_highways_alert_search_url(event.news_query or query),
-            "type": "official_search",
-        })
     return {
         "event_id": event.id,
         "query": query,
