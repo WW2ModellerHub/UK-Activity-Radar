@@ -11,12 +11,16 @@ import time
 
 WATCHING_SECONDS = 120.0
 _last = 0.0
+# Which kind of interest kept the feed at full rate, and how many polls ran
+# each way: shown in /api/health so a full-rate feed can be explained.
+stats = {"map": 0, "board": 0, "plan": 0, "polls_full": 0, "polls_idle": 0}
 
 
-def note() -> None:
+def note(source: str = "map") -> None:
     """Someone has buses on the map, a bus board open or a bus plan."""
     global _last
     _last = time.monotonic()
+    stats[source] = stats.get(source, 0) + 1
 
 
 def watched() -> bool:
