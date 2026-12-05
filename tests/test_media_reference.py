@@ -332,3 +332,14 @@ def test_a_scanned_book_that_mentions_the_fleet_number_is_not_a_photo_of_the_bus
     found = _lookup(pages)
     found.reference = lambda *a, **k: {"ok": False}
     assert found.lookup(bus)["title"] == "Arriva Midlands bus 3149 Hinckley.jpg"
+
+
+def test_a_type_photo_from_the_exact_search_never_beats_the_example():
+    c17 = Vehicle(id="aircraft:ae49c2", type="aircraft", name="RCH244", lat=52.0, lon=-1.0, source="ADS-B",
+                  aircraft_model="Boeing C-17 Globemaster III")
+    lookup = WikimediaLookup("https://commons.example/api", enabled=True)
+    lookup.reference = lambda *a, **k: {"ok": True, "title": "C-17 in flight.jpg"}
+    lookup._lookup_exact = lambda item: {"ok": True, "title": "Row of C-17 tails.jpg", "match_kind": "type_reference"}
+    assert lookup.lookup(c17)["title"] == "C-17 in flight.jpg"
+    lookup._lookup_exact = lambda item: {"ok": True, "title": "08-8196 landing.jpg", "match_kind": "exact_airframe"}
+    assert lookup.lookup(c17)["title"] == "08-8196 landing.jpg"     # this very aircraft still wins

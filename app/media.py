@@ -357,7 +357,10 @@ class WikimediaLookup:
                 return found
             except Exception:
                 exact = {"ok": False}
-            if exact.get("ok"):
+            # Only a photo of this very aircraft or train beats the example: a
+            # type photo from the exact search skips the one-vehicle, in-flight
+            # preference (a C-17 once got a row of tails).
+            if exact.get("ok") and exact.get("match_kind") != "type_reference":
                 return exact
             self._save_soon()
             return found
