@@ -129,3 +129,41 @@ def test_an_older_page_still_gets_whole_records(monkeypatch):
             update = socket.receive_json()
         assert update["activity_delta"]["upsert"][0]["name"] == "0001" and "patch" not in update["activity_delta"]
         assert "stream" in update
+
+
+def _plane(mach: float, lat: float, seconds: int) -> Vehicle:
+    return Vehicle(id="aircraft:4d2384", type="aircraft", name="RYR1", lat=lat, lon=-1.5, source="test",
+                   mach=mach, wind_speed_kt=30, altitude_ft=24000,
+                   last_updated=datetime.now(timezone.utc) + timedelta(seconds=seconds))
+
+
+def _next_patch(socket):
+    update = socket.receive_json()
+    while not (update.get("activity_delta") or {}).get("patch"):
+        update = socket.receive_json()
+    return update["activity_delta"]["patch"][0]
+
+
+def test_a_plane_nobody_has_open_moves_without_its_panel_detail(monkeypatch):
+    # Mach, wind and the rest are read only in the open plane's panel; they
+    # were about 40% of the stream with the aircraft layer on.
+    live = LiveState()
+    monkeypatch.setattr(main, "state", live)
+    live._vehicles["aircraft:4d2384"] = _plane(0.70, 52.5, 0)
+    client = TestClient(main.app)
+    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as socket:
+        socket.send_json({"action": "viewport", "bbox": [-3, 51, 0, 54], "zoom": 8, "types": ["aircraft"], "patches": True})
+        first = socket.receive_json()
+        while "activities" not in first:
+            first = socket.receive_json()
+        assert first["activities"][0]["mach"] == 0.70          # whole record when it first appears
+        live.upsert(_plane(0.72, 52.6, 5))
+        change = _next_patch(socket)
+        assert change["lat"] == 52.6 and "mach" not in change
+        # Opened: the detail it missed arrives at once, then with every move.
+        socket.send_json({"action": "watching", "activity_id": "aircraft:4d2384"})
+        change = _next_patch(socket)
+        assert change["mach"] == 0.72 and "lat" not in change
+        live.upsert(_plane(0.74, 52.7, 10))
+        change = _next_patch(socket)
+        assert change["mach"] == 0.74 and change["lat"] == 52.7

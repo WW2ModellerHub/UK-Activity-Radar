@@ -5857,6 +5857,13 @@ def unmapped():
 
 # Fields the map never reads: left out of every streamed row.
 STREAM_EXCLUDED_FIELDS = {"delay_history"}
+# Read only in an open aircraft's panel and its share card. A plane nobody
+# has open gets them when it first appears, then only its map fields as it
+# moves; the open one gets everything. They were ~40% of the stream.
+PANEL_ONLY_FIELDS = frozenset({
+    "indicated_airspeed_kt", "true_airspeed_kt", "mach", "selected_altitude_ft", "selected_heading",
+    "wind_direction", "wind_speed_kt", "outside_air_temp_c", "roll_deg", "navigation_modes",
+})
 # Running counts in a source's message ("1,056 messages") tick constantly too.
 _COUNTS = re.compile(r"\d[\d,.]*")
 SOURCE_CLOCK_FIELDS = {"last_message_at", "age_seconds", "messages_seen", "movements_mapped", "movements_unmapped"}
@@ -5929,6 +5936,8 @@ async def websocket_updates(websocket: WebSocket):
                 action = message.get("action")
                 if action == "watching":
                     await set_watching(str(message.get("activity_id") or "") or None)
+                    # Send the opened panel its detail now, not on the next move.
+                    viewport_changed.set()
                     continue
                 if action != "viewport":
                     continue
@@ -5995,6 +6004,7 @@ async def websocket_updates(websocket: WebSocket):
     streamed_train_ids: set[str] = set()
     last_stream_meta: dict | None = None
     last_stream_meta_at = 0.0
+    last_watched_id: str | None = None
     try:
         while True:
             current_state_revision = state.revision
@@ -6002,6 +6012,7 @@ async def websocket_updates(websocket: WebSocket):
             if (
                 current_state_revision == last_state_revision
                 and current_viewport_revision == last_viewport_revision
+                and watched_id == last_watched_id
                 and time.monotonic() - last_send_at < 10.0
             ):
                 await wait_for_refresh()
@@ -6097,6 +6108,7 @@ async def websocket_updates(websocket: WebSocket):
             if (
                 current_viewport_revision == last_viewport_revision
                 and activity_signature == last_activity_signature
+                and watched_id == last_watched_id
                 and now_monotonic - last_send_at < 10.0
             ):
                 last_state_revision = current_state_revision
@@ -6119,6 +6131,7 @@ async def websocket_updates(websocket: WebSocket):
                 transport_mode = "full"
             else:
                 upsert, patch = [], []
+                sent_payload = dict(activity_payload)
                 for key, row in activity_payload.items():
                     old = last_activity_payload.get(key)
                     if old == row:
@@ -6128,8 +6141,22 @@ async def websocket_updates(websocket: WebSocket):
                         continue
                     # A train that moved changes its position, time and a few
                     # words; resending all ~60 fields was ~3 KB a move.
-                    change = {k: v for k, v in row.items() if old.get(k) != v}
-                    gone = [k for k in old if k not in row]
+                    detail = key == watched_id
+                    change = {k: v for k, v in row.items()
+                              if old.get(k) != v and (detail or k not in PANEL_ONLY_FIELDS)}
+                    gone = [k for k in old if k not in row and (detail or k not in PANEL_ONLY_FIELDS)]
+                    if not change and not gone:
+                        # Only panel detail changed: nothing on the map moves.
+                        sent_payload[key] = old
+                        continue
+                    if not detail:
+                        # What this browser now holds: the new map fields, and
+                        # the detail as last sent, so opening the panel sends
+                        # whatever has changed since.
+                        held = {**old, **change}
+                        for k in gone:
+                            held.pop(k, None)
+                        sent_payload[key] = held
                     if gone:
                         change["$unset"] = gone
                     change["id"] = row["id"]
@@ -6191,16 +6218,20 @@ async def websocket_updates(websocket: WebSocket):
                 payload["sources"] = sources_payload
                 payload["summary"] = summary_payload          # its counts tick every second; the map does not read it
                 last_sources, last_sources_at = sources_signature, now_monotonic
-            text = json.dumps(payload, separators=(",", ":"))
-            _stream_stats["messages"] += 1
-            _stream_stats["bytes"] += len(text)
-            await websocket.send_text(text)
+            empty = (transport_mode == "delta" and not any(activity_transport["activity_delta"].values())
+                     and set(payload) <= {"activity_delta", "server_time_ms"} and now_monotonic - last_send_at < 10.0)
+            if not empty:
+                text = json.dumps(payload, separators=(",", ":"))
+                _stream_stats["messages"] += 1
+                _stream_stats["bytes"] += len(text)
+                await websocket.send_text(text)
+                last_send_at = now_monotonic
             last_state_revision = current_state_revision
             last_viewport_revision = current_viewport_revision
             last_activity_signature = activity_signature
-            last_activity_payload = activity_payload
+            last_activity_payload = sent_payload if transport_mode == "delta" else activity_payload
+            last_watched_id = watched_id
             streamed_train_ids = {v.id for v in streamed_vehicles if v.type == "train"}
-            last_send_at = now_monotonic
             await wait_for_refresh()
     except (WebSocketDisconnect, asyncio.CancelledError):
         return
