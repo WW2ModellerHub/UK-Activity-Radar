@@ -204,13 +204,15 @@ def live_facts(*, sky: dict | None, rail: dict | None, routes: list[dict] | None
             head=f"There are {rail['running']:,} trains running on Britain's railways right now, and {rail.get('percent_on_time', '?')}% are on time",
             parts=[], title="How many trains are running right now", source="Network Rail live train running"))
     if routes:
+        # Counted one way, from the day's timetable the planner holds.
         top = routes[0]
         facts.append(_fact(
-            "busiest-route", big=f"{top['trains']:,}", big_label="direct trains a day", small=f"{top['a']} to {top['b']}",
-            rows=[_row(f"{r['trains']:,} A DAY", f"{r['a']} to {r['b']}", "direct trains") for r in routes[:4]],
-            head=f"The busiest direct rail route in Britain is {top['a']} to {top['b']}: {top['trains']:,} direct trains a day",
+            "busiest-route", big=f"{top['trains']:,}", big_label="trains a day, one way", small="between two stations",
+            rows=[_row(f"{r['trains']:,} A DAY", f"{r['a']} to {r['b']}", "") for r in routes[:4]],
+            head=f"More trains run from {top['a']} to {top['b']} than between any other two stations in Britain: "
+                 f"{top['trains']:,} a day",
             parts=["Next: " + ", ".join(f"{r['a']} to {r['b']} ({r['trains']:,})" for r in routes[1:3])],
-            title=f"{top['a']} to {top['b']} is Britain's busiest direct rail route", source="Network Rail timetable"))
+            title=f"The most trains between two stations: {top['a']} to {top['b']}", source="Network Rail timetable"))
     if engineering and engineering.get("big") and engineering["big"] != "0":
         top = (engineering.get("areas") or [None])[0]
         facts.append(_fact(
