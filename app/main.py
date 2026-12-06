@@ -5214,7 +5214,8 @@ def _did_you_know() -> list[dict]:
     routes = [{"a": names[a], "b": names[b], "trains": n} for n, a, b in pairs[:4]]
     facts = []
     for build in (lambda: did_you_know.live_facts(sky=_sky_now(), rail=_rail_now(), routes=routes,
-                                                   steam=_now("steam"), engineering=_now("engineering")),):
+                                                   steam=_now("steam"), engineering=_now("engineering"),
+                                                   longest=popular_routes.longest()),):
         try:
             facts.extend(build())
         except Exception:
