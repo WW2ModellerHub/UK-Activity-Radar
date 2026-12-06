@@ -250,20 +250,38 @@ def operators_compared(before: list[dict], after: list[dict]) -> list[dict]:
     return out
 
 
+def _typical(rows: list) -> list | None:
+    """The middle day of several: [count, ...] lists, a day with none counting as 0 trains.
+
+    One day of engineering closes a branch (4 trains, not 35) or sends
+    trains somewhere else (8 "new" trains from St Pancras high level); the
+    typical day of the four kept leaves both out.
+    """
+    if not rows:
+        return None
+    ranked = sorted(rows, key=lambda row: row[0] if row else 0)
+    middle = ranked[(len(ranked) - 1) // 2]   # the lower middle: an even split leans towards "no trains"
+    return middle if middle and middle[0] else None
+
+
 def operator_detail(before: list[dict], after: list[dict], operator: str, names: dict[str, str] | None = None,
                     min_trains: int = 4) -> dict | None:
-    """Stations and routes that gained or lost trains, and faster or slower journeys, for one operator."""
-    old, new = _fullest(before, operator), _fullest(after, operator)
+    """Stations and routes that gained or lost trains, and faster or slower journeys, for one operator.
+
+    Each station and route is compared on its typical day each side, not
+    on one chosen day: engineering on that one day used to show as a change.
+    """
+    old, new = _fullest(before, operator) or {}, _fullest(after, operator) or {}
     if not old and not new:
         return None
     names = names or {}
     name = lambda crs: names.get(crs) or crs
-    empty = {"operators": {}, "stations": {}, "pairs": {}}
-    old, new = old or empty, new or empty
+    before = [s for s in before if (s["operators"].get(operator) or {}).get("services")]
+    after = [s for s in after if (s["operators"].get(operator) or {}).get("services")]
     stations = []
-    for crs in set(old["stations"]) | set(new["stations"]):
-        a = (old["stations"].get(crs) or {}).get(operator)
-        b = (new["stations"].get(crs) or {}).get(operator)
+    for crs in {c for snap in before + after for c in snap["stations"]}:
+        a = _typical([(snap["stations"].get(crs) or {}).get(operator) for snap in before])
+        b = _typical([(snap["stations"].get(crs) or {}).get(operator) for snap in after])
         if not a and not b:
             continue
         row = {"crs": crs, "name": name(crs), "before": a[0] if a else 0, "after": b[0] if b else 0,
@@ -274,8 +292,11 @@ def operator_detail(before: list[dict], after: list[dict], operator: str, names:
     stations.sort(key=lambda r: (-abs(r["change"]), r["name"]))
     prefix = operator + "|"
     routes = []
-    for key in {k for k in old["pairs"] if k.startswith(prefix)} | {k for k in new["pairs"] if k.startswith(prefix)}:
-        a, b = old["pairs"].get(key), new["pairs"].get(key)
+    for key in {k for snap in before + after for k in snap["pairs"] if k.startswith(prefix)}:
+        a = _typical([snap["pairs"].get(key) for snap in before])
+        b = _typical([snap["pairs"].get(key) for snap in after])
+        if not a and not b:
+            continue
         if max(a[0] if a else 0, b[0] if b else 0) < min_trains:
             continue
         _, frm, to = key.split("|")
@@ -288,10 +309,12 @@ def operator_detail(before: list[dict], after: list[dict], operator: str, names:
     routes.sort(key=lambda r: (-abs(r["change"]), -max(r["before"], r["after"])))
     faster = [r for r in routes if r["typical_before"] and r["typical_after"] and r["before"] >= min_trains and r["after"] >= min_trains]
     faster.sort(key=lambda r: r["typical_after"] - r["typical_before"])
-    a_total = (old["operators"].get(operator) or {}).get("services", 0)
-    b_total = (new["operators"].get(operator) or {}).get("services", 0)
+    # The operator's own total is still its fullest day, as in the national table.
+    a_total = ((old.get("operators") or {}).get(operator) or {}).get("services", 0)
+    b_total = ((new.get("operators") or {}).get(operator) or {}).get("services", 0)
     return {
         "operator": operator, "before_day": old.get("day"), "after_day": new.get("day"),
+        "days_before": len(before), "days_after": len(after),
         "before": a_total, "after": b_total, "change": b_total - a_total,
         "percent": round((b_total - a_total) * 100 / a_total, 1) if a_total else None,
         "stations_gained": sum(1 for s in stations if s["change"] > 0),
