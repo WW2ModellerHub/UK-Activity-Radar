@@ -30,6 +30,11 @@ HUB_COUNT = 150            # pairs touching one of the busiest stations are kept
 SNAPSHOT_AHEAD_DAYS = 8
 MIN_SERVICES = 2000        # a smaller day means the timetable was not loaded: not kept
 BUS_CATEGORIES = {"BR", "BS"}
+# Passenger operators on Network Rail's timetable that the live map does not
+# name as everyday operators (charters are named only here, so they still
+# read as specials elsewhere).
+EXTRA_OPERATOR_NAMES = {"TW": "Tyne and Wear Metro", "SJ": "Sheffield Supertram", "NY": "North Yorkshire Moors Railway",
+                        "LS": "Locomotive Services", "WR": "West Coast Railways", "TY": "Vintage Trains"}
 
 
 # ---- when timetables change ---------------------------------------------
@@ -69,7 +74,7 @@ def hubs(limit: int = HUB_COUNT) -> set[str]:
 def snapshot(planner, day: date, hub_codes: set[str] | None = None) -> dict:
     """A summary of one day's passenger timetable (see the module notes)."""
     from .rail_planner import _clock
-    from .train_identity import operator_name
+    from .train_identity import ATOC_OPERATOR_NAMES
     hub_codes = hub_codes if hub_codes is not None else hubs()
     planner._load_stations()
     crs_of = {t: crs for crs, row in planner.stations.items() for t in row["tiplocs"]}
@@ -100,7 +105,9 @@ def snapshot(planner, day: date, hub_codes: set[str] | None = None) -> dict:
             stops.append((crs, None if arrive is None else int(arrive + offset), None if depart is None else int(depart + offset)))
         if len(stops) < 2:
             continue
-        op = operator_name(row["atoc_code"]) or str(row["atoc_code"] or "").strip() or "Unknown"
+        code = str(row["atoc_code"] or "").strip().upper()
+        # Unknown codes stay apart ("Operator ZZ"), not one "Rail operator" heap.
+        op = ATOC_OPERATOR_NAMES.get(code) or EXTRA_OPERATOR_NAMES.get(code) or (f"Operator {code}" if code else "Unknown")
         totals = operators.setdefault(op, {"services": 0, "buses": 0})
         if category in BUS_CATEGORIES:
             totals["buses"] += 1
