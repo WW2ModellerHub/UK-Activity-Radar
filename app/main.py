@@ -2101,13 +2101,15 @@ def route_page_route(pair: str, request: Request):
         # What the timetable cannot say: closures in National Rail's notices,
         # and trains cancelled in the live feed. Picked up here, not by hand.
         from .route_status import route_notices, with_cancellations
+        from .timeutils import london_tz as _london_zone
         notices: list[dict] = []
         try:
             if rdm.status().get("disruptions"):
                 from .station_knowledge import disruption_items
                 notices = route_notices(frm["name"], to["name"],
                                         disruption_items(rdm.station_disruptions(frm["crs"])),
-                                        disruption_items(rdm.station_disruptions(to["crs"])))
+                                        disruption_items(rdm.station_disruptions(to["crs"])),
+                                        today=datetime.now(_london_zone()).date())
         except Exception:
             notices = []
         if data and data.get("trains"):

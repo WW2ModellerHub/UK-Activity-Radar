@@ -14,6 +14,7 @@ someone to notice that it promises trains that will not run.
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from .rail_incidents import mentions
 
@@ -31,6 +32,24 @@ _SUFFIX = re.compile(r"\s+(?:Central|Parkway|Airport Parkway|International|Inter
                      r"Station|Low Level|High Level|Lime Street|Piccadilly|Victoria|New Street|Temple Meads)$", re.I)
 
 
+# A station with no trains at all: "There are no train services at this
+# station on Sunday 6 December because of engineering work." It names no
+# other station, and it is filed as a station message, not a train service one.
+_STATION_SHUT = re.compile(r"\bno (?:train )?services? (?:at|from|to|call(?:ing)? at) this station\b"
+                           r"|\bthis station (?:is|will be) closed\b|\bno trains? (?:at|call at|will call at) this station\b", re.I)
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+           "november", "december")
+_DATE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)? (" + "|".join(_MONTHS) + r")\b", re.I)
+
+
+def _for_today(text: str, today: date | None) -> bool:
+    """A notice that names dates counts only on one of them (advance notices name later days)."""
+    if today is None:
+        return True
+    days = [(int(d), _MONTHS.index(m.lower()) + 1) for d, m in _DATE.findall(text)]
+    return not days or (today.day, today.month) in days
+
+
 def says_closed(text: str | None) -> bool:
     return bool(_CLOSED.search(str(text or "")))
 
@@ -44,18 +63,28 @@ def _names(name: str) -> list[str]:
     return names
 
 
-def route_notices(fname: str, tname: str, at_from: list[dict] | None, at_to: list[dict] | None) -> list[dict]:
-    """Official train-service notices at either end that name the other end, closures first.
+def route_notices(fname: str, tname: str, at_from: list[dict] | None, at_to: list[dict] | None,
+                  today: date | None = None) -> list[dict]:
+    """Official notices at either end that affect trains between them, closures first.
 
+    A train-service notice counts when it names the other end; any notice
+    that says the station has no trains today counts for every route from it.
     [{"text", "link", "closed": bool, "at": station name}]
     """
     out, seen = [], set()
     for items, here, other in ((at_from, fname, tname), (at_to, tname, fname)):
         for item in items or []:
-            if str(item.get("category") or "") != "Train service":
-                continue
             text = str(item.get("text") or "").strip()
-            if not text or text in seen or not mentions(text, _names(other)):
+            if not text or text in seen:
+                continue
+            if _STATION_SHUT.search(text):
+                if _for_today(text, today):
+                    seen.add(text)
+                    # "this station" reads wrongly on a page about two stations.
+                    named = re.sub(r"\bthis station\b", here, text, flags=re.I)
+                    out.append({"text": named, "link": item.get("link"), "closed": True, "at": here})
+                continue
+            if str(item.get("category") or "") != "Train service" or not mentions(text, _names(other)):
                 continue
             seen.add(text)
             out.append({"text": text, "link": item.get("link"), "closed": says_closed(text), "at": here})

@@ -58,3 +58,29 @@ def test_live_cancellations_are_marked_and_all_cancelled_is_said():
     notes.cancel("A2", "2026-12-06")
     html = route_page("https://x.test", SOU, BMH, {"trains": with_cancellations(TRAINS, notes.get, "2026-12-06")}, now=NINE)
     assert "Every direct train still to run today is cancelled." in html
+
+
+def test_a_station_with_no_trains_today_closes_every_route_from_it():
+    from datetime import date
+    shut = {"category": "Station", "severity": "Minor", "link": "https://www.nationalrail.co.uk/engineering-works/",
+            "text": "There are no train services at this station on Sunday 6 December because of engineering work."}
+    found = route_notices("Southampton Central", "Bournemouth", [shut], [], today=date(2026, 12, 6))
+    assert found == [{"text": shut["text"].replace("this station", "Southampton Central"), "link": shut["link"], "closed": True, "at": "Southampton Central"}]
+    assert route_notices("Southampton Central", "Bournemouth", [shut], [], today=date(2026, 12, 5)) == []   # an advance notice
+    html = route_page("https://x.test", SOU, BMH, {"trains": TRAINS}, now=NINE, notices=found)
+    assert "National Rail says there are no train services at Southampton Central on Sunday 6 December" in html
+
+
+def test_the_route_page_reads_live_notices(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+    shut = {"incidents": [], "station_messages": [{"stationDisruptions": [{"category": "Station", "severity": "Minor",
+            "summary": "There are no train services at this station today because of engineering work."}]}]}
+    monkeypatch.setattr(main.rdm, "status", lambda: {"disruptions": True})
+    monkeypatch.setattr(main.rdm, "station_disruptions", lambda crs: shut if crs == "SOU" else {})
+    monkeypatch.setattr(main, "_stations", lambda: [SOU, BMH])
+    monkeypatch.setattr(main, "smart_places", None)
+    monkeypatch.setattr(main, "_seo_page_cache", {})
+    html = TestClient(main.app).get("/trains/southampton-central-to-bournemouth").text
+    assert "no train services at Southampton Central today" in html
