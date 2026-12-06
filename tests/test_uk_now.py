@@ -107,6 +107,7 @@ def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch
     monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))
     monkeypatch.setattr(main, "_rail_league", lambda: {"running": 1500, "percent_on_time": 86, "post": "🚆 UK rail"})
     monkeypatch.setattr(main, "_sky_now", lambda: {"up": 170, "military": 2, "post": "✈️ UK sky"})
+    monkeypatch.setattr(main, "_specials_today", lambda: [])
     client = TestClient(main.app)
     for path, words in (("/roads-now", "UK road incidents right now"), ("/floods-now", "Flood warnings in force"),
                         ("/weather-now", "UK weather warnings"), ("/uk-now", "The UK right now")):
@@ -119,7 +120,7 @@ def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch
     assert uk["post"].startswith("🇬🇧 The UK at ") and "\n\n1,500 trains" in uk["post"] and "1,500 trains running, 86% on time" in uk["post"]
     assert client.get("/api/now/nonsense").status_code == 404
     cards = client.get("/cards")
-    assert cards.status_code == 200 and "noindex" in cards.text and cards.text.count('class="share-card"') == 6
+    assert cards.status_code == 200 and "noindex" in cards.text and cards.text.count('class="share-card"') == 7
     assert "/static/cards.js" in cards.text and "x.com/intent/post" in cards.text
 
 

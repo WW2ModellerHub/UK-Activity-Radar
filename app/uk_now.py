@@ -46,6 +46,9 @@ TOPICS = {
     "uk": {"path": "/uk-now", "title": "The UK right now: live trains, planes, roads, floods and weather",
            "heading": "The UK right now", "tags": "#UKActivityRadar",
            "about": "Every live train, plane, bus, road incident, flood warning and weather warning the map is showing, in one place. Updated every minute."},
+    "steam": {"path": "/steam-today", "title": "Steam trains and railtours today: specials on the UK main line",
+              "heading": "Steam and specials on the main line today", "tags": "#steam #railtour #trainspotting",
+              "about": "Every railtour and charter train booked on Network Rail's timetable for today, with where it starts, ends and calls. Most main-line steam runs as one of these; a train is called steam only once it is seen running as steam. Booked times can change on the day."},
 }
 
 
@@ -81,7 +84,7 @@ def _board(topic: str, clock: str, *, big: int | None, big_label: str, small: st
             "rows": rows[:4], "post": post, "lede": lede, "path": TOPICS[topic]["path"]}
 
 
-_EYEBROW = {"roads": "UK ROADS", "floods": "UK FLOODS", "weather": "UK WEATHER", "uk": "THE UK"}
+_EYEBROW = {"roads": "UK ROADS", "floods": "UK FLOODS", "weather": "UK WEATHER", "uk": "THE UK", "steam": "SPECIALS"}
 
 
 # --- Roads -----------------------------------------------------------------
@@ -350,3 +353,47 @@ def overview_board(clock: str, *, live_total: int, buses: int, rail: dict, sky: 
             + f" and {incidents} road closures and incidents.")
     return _board("uk", clock, big=live_total, big_label="live on the map now", small=small, empty="Nothing reporting",
                   rows=rows, post=fit_post(head, parts, TOPICS["uk"]["tags"]), lede=lede)
+
+
+# --- Steam and specials ----------------------------------------------------
+
+def _calls_at(special: dict) -> str:
+    stops = [c["name"] for c in special.get("calls") or [] if not c.get("passes")][1:-1]
+    return " · calls at " + ", ".join(stops[:8]) + (" and more" if len(stops) > 8 else "") if stops else ""
+
+
+def steam_board(specials: list[dict], clock: str, day_words: str, steam_uids: frozenset[str] = frozenset()) -> dict:
+    """Today's railtours and charters (see rail_specials), soonest first. Empty
+    coaches and engine moves count only when no tour runs, and are never rows."""
+    from .rail_specials import describe
+    tours = [s for s in specials if s["kind"] in {"railtour", "special"}]
+    moves = [s for s in specials if s not in tours]
+    shown = tours or moves
+    rows, parts = [], []
+    for n, special in enumerate(shown):
+        steam = special["uid"] in steam_uids
+        what = describe(special, steam_live=steam)
+        route = f"{special['origin']} to {special['destination']}"
+        if n < 4:
+            rows.append(_row(f"{special['departs']} · {special['headcode']}", route, what, "bad" if steam else "good"))
+        parts.append((1 + n, f"{special['departs']} {route}: {what[0].lower() + what[1:]}"))
+    steam_count = sum(1 for s in shown if s["uid"] in steam_uids)
+    if tours:
+        head = f"🚂 Steam and specials on the main line {day_words}: {_plural(len(tours), 'railtour or charter', 'railtours and charters')} booked"
+    elif moves:
+        head = f"🚂 Specials on the main line {day_words}: no railtours, {_plural(len(moves), 'charter move')} booked"
+    else:
+        head = f"🚂 Steam and specials {day_words}: no railtours booked on the main line"
+    small = " · ".join(x for x in (f"{steam_count} running as steam" if steam_count else "",
+                                   _plural(len(moves), "stock or engine move") if tours and moves else "") if x)
+    lede = f"At {clock}, {head.split(': ', 1)[1]}."
+    board = _board("steam", clock, big=len(shown), big_label="railtours and charters today" if tours else "charter moves today",
+                   small=small, empty="No railtours booked today", rows=rows,
+                   post=fit_post(head, parts, TOPICS["steam"]["tags"]), lede=lede)
+    # The page lists every one, with its calls; the card has room for four.
+    board["list"] = [_row(f"{s['departs']} · {s['headcode']}", f"{s['origin']} to {s['destination']}",
+                          describe(s, steam_live=s["uid"] in steam_uids)
+                          + _calls_at(s),
+                          "bad" if s["uid"] in steam_uids else "good")
+                     for s in specials]
+    return board

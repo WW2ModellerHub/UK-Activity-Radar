@@ -367,6 +367,30 @@ def spotter_alert(item, spotter: dict | None, now: datetime | None = None) -> di
     }
 
 
+MORNING_SPECIALS_HOURS = (8, 11)   # one heads-up a day, from 8 am
+
+
+def specials_morning_alert(specials: list[dict], spotter: dict | None, now: datetime | None = None) -> dict | None:
+    """'Steam and specials near you today': once a day, for spotters who tick
+    steam, when a railtour or charter is booked within their radius."""
+    from .rail_specials import describe, passing_near
+    if not spotter or "steam" not in set(spotter.get("kinds") or ()) | _expand_legacy(spotter.get("kinds")):
+        return None
+    local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Europe/London"))
+    if not (MORNING_SPECIALS_HOURS[0] <= local.hour < MORNING_SPECIALS_HOURS[1]):
+        return None
+    near = [s for s in passing_near(specials, spotter["lat"], spotter["lon"], spotter["radius_miles"], after=local)
+            if s["kind"] in {"railtour", "special", "locomotive move"}]
+    if not near:
+        return None
+    first = near[0]
+    title = (f"{describe(first)} near you today" if len(near) == 1
+             else f"{len(near)} railtours and specials near you today")
+    body = " · ".join(f"{s['near']['time']} {s['near']['name']}: {s['origin']} to {s['destination']}" for s in near[:3])
+    return {"key": f"specials:{local.date().isoformat()}", "title": title, "body": body,
+            "activity_id": "", "url_path": "/steam-today", "mode": "spotter"}
+
+
 def road_event_key(event, impact: dict | None = None, now: datetime | None = None) -> str:
     """One alert per problem per day, however the feed names or splits it.
 
