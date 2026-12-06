@@ -113,7 +113,9 @@ def test_pages_cards_and_reply_cards_on_the_cards_page(tmp_path, monkeypatch):
     assert area.status_code == 200 and "Buses replace trains: Southampton Central, Bournemouth and Eastleigh" in area.text
     assert Image.open(BytesIO(client.get("/engineering-today/sou/card.png?fit=post").content)).size == (1200, 675)
     assert Image.open(BytesIO(client.get("/engineering-today/card.png").content)).size == (1200, 630)
-    assert client.get("/engineering-today/zzz").status_code == 404
+    gone = client.get("/engineering-today/zzz", follow_redirects=False)
+    assert gone.status_code == 302 and gone.headers["location"] == "/engineering-today"
+    assert "Southampton Central" in client.get("/engineering-today/esl").text      # a station in the area finds it
     cards = client.get("/cards").text
     assert "Reply: Southampton Central, Bournemouth and Eastleigh (today)" in cards and "Follow-up reply" in cards and "/engineering-today/sou/card.png" in cards
 
@@ -138,4 +140,5 @@ def test_a_long_bus_stop_note_is_cut_and_all_day_is_said_plainly():
             "on Blechynden Terrace. Please allow extra time.")
     assert _short_stop(note) == "the north side of the station, on Blechynden Terrace"
     assert _short_stop("Outside the main entrance on Station Road.") == "Outside the main entrance on Station Road"
+    assert _short_stop("Replacement buses depart from the Station forecourt.") == "the station forecourt"
     assert _when({"first": "00:01", "last": "23:59"}) == "all day" and _when({"first": "08:40", "last": "23:45"}) == "08:40 to 23:45"
