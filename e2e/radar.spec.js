@@ -280,6 +280,25 @@ test('live stream deltas update vehicles and hold transient train omissions with
   await expect.poll(() => page.evaluate(() => window.__leafletStats.markerMoves)).toBeGreaterThan(movesBefore);
 });
 
+test('after a pan a train out of view goes at once, and a moved bus arrives as a patch', async ({ page }) => {
+  await page.locator('[data-layer-toggle="train"]').click();
+  await page.locator('[data-layer-toggle="bus"]').click();
+  await expect(page.locator('.marker-bubble')).toHaveCount(3);
+  await waitForViewportRequestsToSettle(page);
+  await page.evaluate(() => {
+    const bus = window.__fixtureSnapshot.activities.find(row => row.id === 'bus-live-7');
+    window.__fixtureSocket.onmessage({data:JSON.stringify({
+      activity_delta:{upsert:[],remove:['train-live-1'],
+        patch:[{id:'bus-live-7',name:'Bus 7 patched',lat:Number(bus.lat)+0.01}],viewport:true},
+    })});
+  });
+  await expect(page.locator('.marker-bubble')).toHaveCount(2);
+  await expect(page.locator('#map')).toHaveAttribute('data-activity-count','2');
+  // The patch kept everything else the bus had and took the new name.
+  await page.locator('.marker-bus').first().evaluate(el => el.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+  await expect(page.locator('#detail-title')).toContainText('Bus 7 patched');
+});
+
 test('trains sharing one station coordinate remain separately rendered', async ({ page }) => {
   await page.locator('#station-boards').click();
   await expect(page.locator('#map')).toHaveAttribute('data-map-zoom','10');

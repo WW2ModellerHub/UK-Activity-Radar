@@ -167,3 +167,30 @@ def test_a_plane_nobody_has_open_moves_without_its_panel_detail(monkeypatch):
         live.upsert(_plane(0.74, 52.7, 10))
         change = _next_patch(socket)
         assert change["mach"] == 0.74 and change["lat"] == 52.7
+
+
+def test_a_pan_sends_what_entered_and_left_not_everything_again(monkeypatch):
+    live = LiveState()
+    monkeypatch.setattr(main, "state", live)
+    stays = _plane(0.70, 52.5, 0)
+    leaves = Vehicle(id="aircraft:north", type="aircraft", name="N1", lat=53.8, lon=-1.5, source="test",
+                     last_updated=datetime.now(timezone.utc))
+    arrives = Vehicle(id="aircraft:south", type="aircraft", name="S1", lat=51.2, lon=-1.5, source="test",
+                      last_updated=datetime.now(timezone.utc))
+    for plane in (stays, leaves, arrives):
+        live._vehicles[plane.id] = plane
+    client = TestClient(main.app)
+    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as socket:
+        socket.send_json({"action": "viewport", "bbox": [-3, 52, 0, 54], "zoom": 8, "types": ["aircraft"], "patches": True})
+        first = socket.receive_json()
+        while "activities" not in first:
+            first = socket.receive_json()
+        assert {row["id"] for row in first["activities"]} == {"aircraft:4d2384", "aircraft:north"}
+        socket.send_json({"action": "viewport", "bbox": [-3, 51, 0, 53], "zoom": 8, "types": ["aircraft"], "patches": True})
+        update = socket.receive_json()
+        while not (update.get("activity_delta") or {}).get("viewport"):
+            assert "activities" not in update
+            update = socket.receive_json()
+        delta = update["activity_delta"]
+        assert [row["id"] for row in delta["upsert"]] == ["aircraft:south"]
+        assert delta["remove"] == ["aircraft:north"] and "patch" not in delta

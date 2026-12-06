@@ -6125,7 +6125,11 @@ async def websocket_updates(websocket: WebSocket):
                 except Exception as error:  # noqa: BLE001 - reported, never raised
                     _note_stream_error(error, row)
             activity_payload = {str(row["id"]): row for row in activity_rows}
-            force_full_snapshot = current_viewport_revision != last_viewport_revision or last_viewport_revision < 0
+            viewport_moved = current_viewport_revision != last_viewport_revision
+            # A pan or a layer switched on resent everything in view, ~500 KB
+            # with planes on, though the browser held most of it. A browser
+            # that merges patches gets only what entered, left or changed.
+            force_full_snapshot = last_viewport_revision < 0 or (viewport_moved and not client_patches)
             if force_full_snapshot:
                 activity_transport = {"activities": activity_rows}
                 transport_mode = "full"
@@ -6165,6 +6169,10 @@ async def websocket_updates(websocket: WebSocket):
                 delta = {"upsert": upsert, "remove": removed}
                 if patch:
                     delta["patch"] = patch
+                if viewport_moved:
+                    # Out of view or switched off: gone now, not held as a
+                    # feed gap the way a train dropping out of the feed is.
+                    delta["viewport"] = True
                 activity_transport = {"activity_delta": delta}
                 transport_mode = "delta"
             # The summary and source list change far less often than
@@ -6218,7 +6226,8 @@ async def websocket_updates(websocket: WebSocket):
                 payload["sources"] = sources_payload
                 payload["summary"] = summary_payload          # its counts tick every second; the map does not read it
                 last_sources, last_sources_at = sources_signature, now_monotonic
-            empty = (transport_mode == "delta" and not any(activity_transport["activity_delta"].values())
+            empty = (transport_mode == "delta" and not viewport_moved
+                     and not any(activity_transport["activity_delta"].values())
                      and set(payload) <= {"activity_delta", "server_time_ms"} and now_monotonic - last_send_at < 10.0)
             if not empty:
                 text = json.dumps(payload, separators=(",", ":"))
