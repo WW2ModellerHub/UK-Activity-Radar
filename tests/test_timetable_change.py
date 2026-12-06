@@ -103,9 +103,27 @@ def test_the_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "_stations", lambda: [{"crs": "CHX", "name": "London Charing Cross"}, {"crs": "DFD", "name": "Dartford"}])
     client = TestClient(main.app)
     page = client.get("/timetable-change")
-    assert page.status_code == 200 and "from <strong>3</strong> to" in page.text and 'href="/timetable-change/southeastern?day=weekday"' in page.text
+    assert page.status_code == 200 and 'href="/timetable-change/southeastern?day=weekday"' in page.text
     detail = client.get("/timetable-change/southeastern")
-    assert detail.status_code == 200 and "Southeastern: the new timetable" in detail.text and "London Charing Cross to Dartford" in detail.text
+    assert detail.status_code == 200 and "London Charing Cross to Dartford" in detail.text
     assert client.get("/timetable-change/nobody").status_code == 404
     api = client.get("/api/timetable-change?operator=Southeastern").json()
     assert api["change"] == "2026-12-13" and api["detail"]["after"] == 5
+
+
+def test_before_the_change_the_pages_say_booked_not_done(tmp_path):
+    from app.timetable_pages import national_page, operator_page
+    planner = RailPlanner(_Store(tmp_path, DAYS))
+    before, after = [snapshot(planner, OLD, hub_codes={"CHX"})], [snapshot(planner, NEW, hub_codes={"CHX"})]
+    change = date(2026, 12, 13)
+    rows = operators_compared(before, after)
+    detail = operator_detail(before, after, "Southeastern", min_trains=1)
+    served = {"before": {"days": 28, "trains": 30000, "on_time": 75.9, "cancelled": 1.0}, "after": None}
+    coming = operator_page("https://x.test", change, "weekday", detail, served, date(2026, 12, 6))
+    assert "new timetable starts on <strong>Sunday 13 December</strong>" in coming and "booked to run <strong>5</strong> trains" in coming
+    assert "Southeastern: the coming timetable" in coming and "Will it deliver?" in coming and "75.9%</strong> on time" in coming
+    assert "<th>Now</th><th>Booked</th>" in coming and "goes from" not in coming
+    done = operator_page("https://x.test", change, "weekday", detail, {**served, "after": {"days": 3, "trains": 3000, "on_time": 80.0, "cancelled": 2.0}}, date(2026, 12, 20))
+    assert "has gone from <strong>3</strong> to <strong>5</strong>" in done and "Does it deliver?" in done and "<th>Before</th><th>After</th>" in done
+    assert "starts on <strong>Sunday 13 December 2026</strong>" in national_page("https://x.test", change, "weekday", rows, date(2026, 12, 6))
+    assert "Since Sunday 13 December 2026" in national_page("https://x.test", change, "weekday", rows, date(2026, 12, 20))
