@@ -80,12 +80,12 @@ def test_the_reply_card_says_more_than_the_notice(tmp_path):
     stops = {"SOU": [{"description": "Blechynden Terrace, north side of the station"}]}
     board = area_board(area, "07:00", [DAY], topic="engineering", path="/engineering-today", stops=stops)
     assert board["path"] == "/engineering-today/sou" and board["big"] == "7"
-    assert [r["label"] for r in board["rows"]] == ["4 STATIONS", "BUSIEST ROUTE", "TRAIN COMPANIES", "CATCH IT · SOUTHAMPTON CENTRAL"]
+    assert [r["label"] for r in board["rows"]] == ["4 STATIONS", "BUSIEST ROUTE", "TRAIN COMPANIES", "BUSES LEAVE · SOUTHAMPTON CENTRAL"]
     post = board["post"]
     assert post.startswith("🚌 Sun 6 Dec: 7 replacement buses, 00:15 to 14:20.\n\n"
                            "Calling at Southampton Central, Bournemouth, Eastleigh, Southampton Airport Parkway.")
     assert "At Southampton Central, buses leave from Blechynden Terrace, north side of the station." in post
-    assert board["more"].startswith("More on Southampton Central, Bournemouth and Eastleigh.\n\n"
+    assert board["more"].startswith("🚌 More detail.\n\n"
                                     "Trains affected: South Western Railway and CrossCountry.\n\nBusiest: Bournemouth to Eastleigh, 5 buses")
     assert post.endswith("#railreplacement") and _x_length(post) <= POST_ROOM
 
@@ -137,5 +137,6 @@ def test_a_long_bus_stop_note_is_cut_and_all_day_is_said_plainly():
     from app.engineering_works import _short_stop, _when
     note = ("Rail replacement buses/coaches during engineering works will depart from the north side of the station, "
             "on Blechynden Terrace. Please allow extra time.")
-    assert _short_stop(note) == "Rail replacement buses/coaches during engineering works will depart from the north side of the station"
+    assert _short_stop(note) == "the north side of the station, on Blechynden Terrace"
+    assert _short_stop("Outside the main entrance on Station Road.") == "Outside the main entrance on Station Road"
     assert _when({"first": "00:01", "last": "23:59"}) == "all day" and _when({"first": "08:40", "last": "23:45"}) == "08:40 to 23:45"
