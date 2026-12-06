@@ -752,7 +752,7 @@ def sky_now_page(facts: dict, origin: str) -> str:
 
 _NOW_LINKS = (("/uk-now", "The UK right now"), ("/rail-now", "Trains"), ("/sky-now", "Planes"),
               ("/roads-now", "Roads"), ("/floods-now", "Floods"), ("/weather-now", "Weather"),
-              ("/steam-today", "Steam and specials"))
+              ("/steam-today", "Steam and specials"), ("/engineering-today", "Engineering works"))
 
 
 def _now_links(here: str) -> str:
@@ -762,9 +762,11 @@ def _now_links(here: str) -> str:
 def now_page(board: dict, origin: str) -> str:
     """A "right now" board from uk_now as a page worth linking to."""
     from .uk_now import TOPICS
-    topic = TOPICS[board["topic"]]
+    topic = {**TOPICS[board["topic"]], **{k: board[k] for k in ("title", "heading") if board.get(k)}}
     rows = "".join(
-        f'<tr><th>{escape(r["label"].title())}</th><td class="status {escape(r["tone"])}"><strong>{escape(r["headline"])}</strong>'
+        f'<tr><th>{escape(r["label"].title())}</th><td class="status {escape(r["tone"])}"><strong>'
+        + (f'<a href="{escape(r["href"], quote=True)}">{escape(r["headline"])}</a>' if r.get("href") else escape(r["headline"]))
+        + '</strong>'
         + (f"<small>{escape(r['detail'])}</small>" if r["detail"] else "") + "</td></tr>"
         for r in board.get("list") or board["rows"])
     body = f"""<p class="eyebrow">Live, updated every minute</p><h1>{escape(topic["heading"])}</h1>
@@ -794,6 +796,7 @@ def cards_page(cards: list[dict], origin: str) -> str:
 <h2>{escape(card["title"])}</h2>
 <a href="{escape(picture, quote=True)}"><img src="{escape(picture, quote=True)}" width="1200" height="675" loading="lazy" alt="{escape(card['title'], quote=True)} card"></a>
 <textarea readonly rows="10" aria-label="Post for {escape(card['title'], quote=True)}">{escape(card["post"])} {escape(link)}</textarea>
+{f'<label class="follow-up">Follow-up reply<textarea readonly rows="6">{escape(card["more"])}</textarea></label>' if card.get("more") else ""}
 <p class="card-actions"><button type="button" class="button" data-share hidden>Share picture and words</button>
 <button type="button" class="button" data-copy>Copy words</button>
 <a class="button" href="{escape(intent, quote=True)}" target="_blank" rel="noopener">Post on X</a>

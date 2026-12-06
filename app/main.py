@@ -17,7 +17,7 @@ import time
 import requests
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
 from html import escape as html_escape
 
@@ -2711,7 +2711,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today",
+                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today", "/engineering-today", "/engineering-weekend",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
@@ -4988,6 +4988,17 @@ def _now_board(topic: str) -> dict:
         return uk_now.overview_board(
             clock, live_total=int(summary.get("visible") or 0), buses=int((summary.get("by_type") or {}).get("bus") or 0),
             rail=_rail_now(), sky=_sky_now(), roads=_now("roads"), floods=_now("floods"), weather=_now("weather"))
+    if topic in {"engineering", "weekend"}:
+        from .engineering_works import areas_on, national_board, weekend_days
+        today = datetime.now(ZoneInfo("Europe/London")).date()
+        days = [today] if topic == "engineering" else weekend_days(today)
+        try:
+            areas = areas_on(schedules, days) if schedules.ready() else []
+        except Exception:
+            areas = []
+        board = national_board(areas, clock, days, topic=topic, path=uk_now.TOPICS[topic]["path"])
+        board["areas"], board["days"] = areas[:60], [d.isoformat() for d in days]
+        return board
     if topic == "steam":
         today = datetime.now(ZoneInfo("Europe/London"))
         return uk_now.steam_board(_specials_today(), clock, f"today ({today.strftime('%a')} {today.day} {today.strftime('%b')})",
@@ -5000,7 +5011,7 @@ def _now_board(topic: str) -> dict:
     return uk_now.weather_board(events, clock)
 
 
-_NOW_TOPICS = ("roads", "floods", "weather", "uk", "steam")
+_NOW_TOPICS = ("roads", "floods", "weather", "uk", "steam", "engineering", "weekend")
 _now_cache: dict[str, tuple[float, dict]] = {}
 _now_cards: dict[str, tuple[object, bytes]] = {}
 
@@ -5098,6 +5109,56 @@ for _topic in _NOW_TOPICS:
     _add_now_routes(_topic)
 
 
+# One area of engineering works in detail: a page, a card and a post written
+# to reply to an official notice with what it leaves out.
+_area_boards: dict[tuple[str, str], tuple[object, dict]] = {}
+
+
+def _works_area(topic: str, key: str) -> dict:
+    from zoneinfo import ZoneInfo
+
+    from .engineering_works import area_board
+    national = _now(topic)
+    hit = _area_boards.get((topic, key))
+    if hit is None or hit[0] is not national:
+        area = next((a for a in national.get("areas") or [] if a["key"] == key), None)
+        if area is None:
+            raise HTTPException(status_code=404, detail="No engineering works there on these days")
+        days = [date.fromisoformat(d) for d in national["days"]]
+        stops = {s["crs"]: rail_replacement.at(s["crs"]) for s in area["stations"][:12]}
+        board = area_board(area, national["clock"], days, topic=topic, path=national["path"], stops=stops)
+        paths = {row["crs"]: row["path"] for row in _stations()}
+        for row in board["list"]:
+            row["href"] = paths.get(row["label"])
+        hit = _area_boards[(topic, key)] = (national, board)
+    return hit[1]
+
+
+def _add_works_area_routes(topic: str) -> None:
+    from .uk_now import TOPICS
+    path = TOPICS[topic]["path"]
+
+    def page(key: str, request: Request) -> Response:
+        from .seo_pages import now_page
+        return Response(now_page(_works_area(topic, key.lower()), _site_origin(request)), media_type="text/html",
+                        headers={"Cache-Control": "public, max-age=60"})
+
+    def card(key: str, fit: str | None = None) -> Response:
+        from .share_card import for_post, render_board
+        board = _works_area(topic, key.lower())
+        hit = _now_cards.get(f"{topic}:{key}")
+        if hit is None or hit[0] is not board:
+            hit = _now_cards[f"{topic}:{key}"] = (board, render_board(board))
+        return Response(for_post(hit[1]) if fit == "post" else hit[1], media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=60"})
+    app.add_api_route(path + "/{key}", page, methods=["GET"], include_in_schema=False)
+    app.add_api_route(path + "/{key}/card.png", card, methods=["GET"], include_in_schema=False)
+
+
+for _topic in ("engineering", "weekend"):
+    _add_works_area_routes(_topic)
+
+
 @app.get("/cards", include_in_schema=False)
 def share_cards_page(request: Request):
     """Every live share card, its post written: for whoever runs the social accounts."""
@@ -5111,7 +5172,18 @@ def share_cards_page(request: Request):
         {"title": "UK floods right now", "path": "/floods-now", "post": _now("floods")["post"]},
         {"title": "UK weather right now", "path": "/weather-now", "post": _now("weather")["post"]},
         {"title": "Steam and specials today", "path": "/steam-today", "post": _now("steam")["post"]},
+        {"title": "Rail engineering today", "path": "/engineering-today", "post": _now("engineering")["post"]},
+        {"title": "Rail engineering this weekend", "path": "/engineering-weekend", "post": _now("weekend")["post"]},
     ]
+    # A reply card for each big area of works, to answer official notices with.
+    for topic, when in (("engineering", "today"), ("weekend", "this weekend")):
+        for area in (_now(topic).get("areas") or [])[:8]:
+            try:
+                board = _works_area(topic, area["key"])
+            except HTTPException:
+                continue
+            cards.append({"title": f"Reply: {area['name']} ({when})", "path": board["path"], "post": board["post"],
+                          "more": board.get("more") or ""})
     return Response(cards_page(cards, _site_origin(request)), media_type="text/html",
                     headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
