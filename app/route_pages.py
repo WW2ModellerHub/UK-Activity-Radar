@@ -75,6 +75,14 @@ def _faq(fname: str, tname: str, trains: list[dict], fares: list[dict] | None = 
         {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in rows]}]
 
 
+def _lower_first(text: str) -> str:
+    """"Buses replace trains ..." reads on after "National Rail says"; a full stop ends it."""
+    text = text.strip()
+    if text[:1].isupper() and not text[1:2].isupper():
+        text = text[0].lower() + text[1:]
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
 def _money(pence: int) -> str:
     return f"£{pence / 100:.2f}"
 
@@ -117,7 +125,7 @@ def related_html(related) -> str:
 
 def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_affiliate_url: str = "",
                now: datetime | None = None, engineering_days: list[str] | None = None, fares: list[dict] | None = None,
-               related=()) -> str:
+               related=(), notices: list[dict] | None = None) -> str:
     timetable = (data or {}).get("trains") or []
     # Rail replacement buses are in the timetable too: never count them as trains.
     trains = [t for t in timetable if not t.get("bus")]
@@ -130,19 +138,24 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
         durations = [t["minutes"] for t in trains]
         fastest, typical = min(durations), round(median(durations))
         upcoming = [t for t in trains if t["depart"] >= clock_now]
-        facts = [f"{len(trains)} direct train{'s' if len(trains) != 1 else ''} today",
+        running = [t for t in upcoming if not t.get("cancelled")]
+        cancelled = [t for t in trains if t.get("cancelled")]
+        facts = [f"{len(trains)} direct train{'s' if len(trains) != 1 else ''} today"
+                 + (f", {len(cancelled)} cancelled" if cancelled else ""),
                  f"typically {_took(typical)}" + (f", fastest {_took(fastest)}" if fastest < typical else ""),
                  f"first {trains[0]['depart']}, last {trains[-1]['depart']}",
                  f"about {miles:.0f} miles apart"]
-        nxt = upcoming[0] if upcoming else None
+        nxt = running[0] if running else None
         lede = (f"The next direct train leaves {escape(fname)} at <strong>{escape(nxt['depart'])}</strong> and arrives at "
                 f"{escape(tname)} at {escape(nxt['arrive'])}." if nxt else
+                "<strong>Every direct train still to run today is cancelled.</strong>" if upcoming else
                 f"The last direct train today has left; the first tomorrow is usually around {escape(trains[0]['depart'])}.")
         def rows(selection: list[dict], gone: bool = False) -> str:
             return "".join(
                 '<tr{}><td class=time>{}</td><td class=time>{}</td><td class=took>{}</td><td>{}<small>{}</small></td></tr>'.format(
-                    ' class="gone"' if gone else "", escape(t["depart"]), escape(t["arrive"]), escape(_took(t["minutes"])),
+                    ' class="gone"' if gone or t.get("cancelled") else "", escape(t["depart"]), escape(t["arrive"]), escape(_took(t["minutes"])),
                     escape(t.get("operator") or ""),
+                    "Cancelled" if t.get("cancelled") else "Part cancelled: check before you travel" if t.get("part_cancelled") else
                     escape("non-stop" if not t.get("stops_between") else f"{t['stops_between']} stop{'s' if t['stops_between'] != 1 else ''} between"))
                 for t in selection)
         head = '<thead><tr><th>Leaves</th><th>Arrives</th><th>Takes</th><th>Train</th></tr></thead>'
@@ -169,6 +182,21 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
     else:
         lede = f"There are no direct trains from {escape(fname)} to {escape(tname)} in today's timetable."
         table, operators, chips = "", [], ""
+    # National Rail's own word beats the timetable: a closure notice leads the page.
+    notices = notices or []
+    closed = next((n for n in notices if n.get("closed")), None)
+    if closed and trains:
+        lede = (f"<strong>Check before you travel:</strong> National Rail says {escape(_lower_first(closed['text']))} "
+                f"The trains below are the booked timetable and may not run.")
+        chips = "<li>Disrupted today</li>" + chips
+    notice_html = ""
+    if notices:
+        items = "".join(
+            f'<li><strong>{escape(n["at"])}:</strong> {escape(n["text"])}'
+            + (f' <a href="{escape(n["link"], quote=True)}" rel="nofollow noopener" target="_blank">National Rail</a>' if str(n.get("link") or "").startswith("https://") else "")
+            + "</li>" for n in notices[:4])
+        notice_html = (f'<section class="engineering"><h2>National Rail notices for this route</h2><ul>{items}</ul>'
+                       f'<p>Where replacement buses leave: <a href="{escape(frm["path"])}">{escape(fname)} station page</a>.</p></section>')
     bus_table = ""
     if buses:
         bus_rows = "".join(
@@ -196,10 +224,11 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
 <h1>{escape(fname)} to {escape(tname)} trains</h1>
 <p class="lede">{lede}</p>
 {f'<ul class="station-facts">{chips}</ul>' if chips else ''}
+{notice_html}
 {works}
 {bus_table}
 <p class="station-actions"><a class="button" href="/?place=rail-station:{escape(frm['crs'])}">Live departures from {escape(fname)}</a>{tickets}</p>
-{f'<h2>Every direct train today</h2>{table}' if table else ''}
+{f'<h2>{"Booked direct trains today" if closed else "Every direct train today"}</h2>{table}' if table else ''}
 {fares_html(fname, tname, fares)}
 {f"<p>Run by {escape(', '.join(operators))}.</p>" if operators else ''}
 <p>Going the other way? See <a href="{escape(back)}">{escape(tname)} to {escape(fname)} trains</a>. Station pages: <a href="{escape(frm['path'])}">{escape(fname)}</a> and <a href="{escape(to['path'])}">{escape(tname)}</a>.</p>
@@ -213,7 +242,7 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
     return _shell(
         title=f"{fname} to {tname} trains: times{', fares' if fares else ''} and journey time | UK Activity Radar",
         description=(f"Rail replacement buses run instead of trains from {fname} to {tname} today: every bus time, and where they leave."
-                     if buses and not trains else
+                     if (buses and not trains) or closed else
                      f"{summary} from {fname} to {tname}{fare_text}: first and last train, every departure and arrival time, and live running."),
         canonical=canonical, body=body,
         json_ld={"@context": "https://schema.org", "@graph": [
