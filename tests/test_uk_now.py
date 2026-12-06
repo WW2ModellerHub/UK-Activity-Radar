@@ -108,6 +108,7 @@ def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch
     monkeypatch.setattr(main, "_rail_league", lambda: {"running": 1500, "percent_on_time": 86, "post": "🚆 UK rail"})
     monkeypatch.setattr(main, "_sky_now", lambda: {"up": 170, "military": 2, "post": "✈️ UK sky"})
     monkeypatch.setattr(main, "_specials_today", lambda: [])
+    monkeypatch.setattr(main, "_did_you_know", lambda: [])
     client = TestClient(main.app)
     for path, words in (("/roads-now", "UK road incidents right now"), ("/floods-now", "Flood warnings in force"),
                         ("/weather-now", "UK weather warnings"), ("/uk-now", "The UK right now")):

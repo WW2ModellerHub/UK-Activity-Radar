@@ -2711,7 +2711,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today", "/engineering-today", "/engineering-weekend",
+                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today", "/engineering-today", "/engineering-weekend", "/did-you-know",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
@@ -5188,6 +5188,88 @@ def _works_cards(topic: str, *, limit: int | None = None, q: str = "") -> list[d
     return found
 
 
+# --- Did you know? -----------------------------------------------------------
+_dyk_cache: tuple[float, list] = (-1e9, [])
+_dyk_stations: tuple[str, list] = ("", [])
+
+
+def _did_you_know() -> list[dict]:
+    """Every 'did you know' fact: station ones once a day, live ones each minute."""
+    global _dyk_cache, _dyk_stations
+    from zoneinfo import ZoneInfo
+
+    from . import did_you_know, seo_pages
+    if time.monotonic() - _dyk_cache[0] <= 60:
+        return _dyk_cache[1]
+    today = datetime.now(ZoneInfo("Europe/London")).date()
+    if _dyk_stations[0] != today.isoformat():
+        seo_pages.station_usage("")                    # loads the bundled figures
+        _dyk_stations = (today.isoformat(), did_you_know.station_facts(seo_pages._USAGE or {}, today))
+    names = {row["crs"]: row["name"] for row in _stations()}
+    best: dict[frozenset, tuple] = {}
+    for a, b, n in popular_routes.pairs():           # each way round is listed: keep the busier
+        if a in names and b in names and n > best.get(frozenset((a, b)), (0,))[0]:
+            best[frozenset((a, b))] = (n, a, b)
+    pairs = sorted(best.values(), reverse=True)
+    routes = [{"a": names[a], "b": names[b], "trains": n} for n, a, b in pairs[:4]]
+    facts = []
+    for build in (lambda: did_you_know.live_facts(sky=_sky_now(), rail=_rail_now(), routes=routes,
+                                                   steam=_now("steam"), engineering=_now("engineering")),):
+        try:
+            facts.extend(build())
+        except Exception:
+            pass
+    facts = _dyk_stations[1] + facts
+    _dyk_cache = (time.monotonic(), facts)
+    return facts
+
+
+def _dyk(key: str) -> dict:
+    fact = next((f for f in _did_you_know() if f["key"] == key), None)
+    if fact is None:
+        raise HTTPException(status_code=404, detail="No such fact right now")
+    return fact
+
+
+@app.get("/api/did-you-know")
+def did_you_know_api(request: Request):
+    _enforce_public_budget(request, lookup_request_budget)
+    return [{k: f[k] for k in ("key", "big", "big_label", "post", "path", "source")} for f in _did_you_know()]
+
+
+@app.get("/did-you-know", include_in_schema=False)
+def did_you_know_index(request: Request):
+    from .seo_pages import now_page
+    facts = _did_you_know()
+    board = {"topic": "didyouknow", "clock": "", "rows": [], "path": "/did-you-know",
+             "lede": f"{len(facts)} true facts from the data behind the live map, some changing by the minute.",
+             "list": [{"label": f["big"], "headline": f["heading"].removeprefix("Did you know? "), "detail": f["source"],
+                       "tone": "good", "href": f["path"]} for f in facts]}
+    return Response(now_page(board, _site_origin(request), image=False), media_type="text/html",
+                    headers={"Cache-Control": "public, max-age=60"})
+
+
+@app.get("/did-you-know/{key}", include_in_schema=False)
+def did_you_know_page(key: str, request: Request):
+    from .seo_pages import now_page
+    try:
+        fact = _dyk(key)
+    except HTTPException:
+        return RedirectResponse("/did-you-know", status_code=302)
+    return Response(now_page(fact, _site_origin(request)), media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
+
+
+@app.get("/did-you-know/{key}/card.png", include_in_schema=False)
+def did_you_know_card(key: str, fit: str | None = None):
+    from .share_card import for_post, render_board
+    fact = _dyk(key)
+    hit = _now_cards.get(f"dyk:{key}")
+    if hit is None or hit[0] is not fact:
+        hit = _now_cards[f"dyk:{key}"] = (fact, render_board(fact))
+    return Response(for_post(hit[1]) if fit == "post" else hit[1], media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=60"})
+
+
 @app.get("/cards/engineering", include_in_schema=False)
 def engineering_cards_page(request: Request, q: str = "", when: str = "today"):
     """Reply cards for engineering works at one station, or every area: for
@@ -5227,6 +5309,7 @@ def share_cards_page(request: Request):
         {"title": "UK weather right now", "path": "/weather-now", "post": _now("weather")["post"]},
         {"title": "Steam and specials today", "path": "/steam-today", "post": _now("steam")["post"]},
     ]
+    cards.extend({"title": f["heading"], "path": f["path"], "post": f["post"], "section": "didyouknow"} for f in _did_you_know())
     for topic in ("engineering", "weekend"):
         cards.extend(_works_cards(topic, limit=8))
     return Response(cards_page(cards, _site_origin(request)), media_type="text/html",
