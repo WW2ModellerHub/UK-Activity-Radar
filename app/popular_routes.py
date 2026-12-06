@@ -110,7 +110,7 @@ class PopularRoutes:
             return [(b, n) for a, b, n in self._pairs if a == crs]
 
     def refresh(self, trips, built: str) -> None:
-        trips = list(trips)
+        trips = [trip for trip in trips if not getattr(trip, "bus", False)]   # replacement buses are not trains
         pairs = busiest_pairs(trips)
         if not pairs:
             return

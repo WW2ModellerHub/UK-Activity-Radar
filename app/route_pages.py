@@ -118,7 +118,10 @@ def related_html(related) -> str:
 def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_affiliate_url: str = "",
                now: datetime | None = None, engineering_days: list[str] | None = None, fares: list[dict] | None = None,
                related=()) -> str:
-    trains = (data or {}).get("trains") or []
+    timetable = (data or {}).get("trains") or []
+    # Rail replacement buses are in the timetable too: never count them as trains.
+    trains = [t for t in timetable if not t.get("bus")]
+    buses = [t for t in timetable if t.get("bus")]
     now = now or datetime.now(LONDON)
     clock_now = now.strftime("%H:%M")
     fname, tname = frm["name"], to["name"]
@@ -152,9 +155,32 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
                       f'<table class="board route-table">{head}<tbody>{rows(earlier, gone=True)}</tbody></table></details>')
         operators = sorted({t["operator"] for t in trains if t.get("operator")})
         chips = "".join(f"<li>{escape(f)}</li>" for f in facts)
+    elif buses:
+        upcoming = [t for t in buses if t["depart"] >= clock_now]
+        nxt = upcoming[0] if upcoming else None
+        lede = (f"No direct trains today: <strong>rail replacement buses</strong> run instead. "
+                + (f"The next bus leaves {escape(fname)} at <strong>{escape(nxt['depart'])}</strong> and is due at "
+                   f"{escape(tname)} at {escape(nxt['arrive'])}." if nxt else "The last replacement bus today has left."))
+        chips = "".join(f"<li>{escape(f)}</li>" for f in [
+            f"{len(buses)} replacement bus{'es' if len(buses) != 1 else ''} today",
+            f"first {buses[0]['depart']}, last {buses[-1]['depart']}",
+            f"typically {_took(round(median(t['minutes'] for t in buses)))} by bus"])
+        table, operators = "", []
     else:
         lede = f"There are no direct trains from {escape(fname)} to {escape(tname)} in today's timetable."
         table, operators, chips = "", [], ""
+    bus_table = ""
+    if buses:
+        bus_rows = "".join(
+            '<tr{}><td class=time>{}</td><td class=time>{}</td><td class=took>{}</td><td>Rail replacement bus<small>{}</small></td></tr>'.format(
+                ' class="gone"' if t["depart"] < clock_now else "", escape(t["depart"]), escape(t["arrive"]),
+                escape(_took(t["minutes"])), escape(t.get("operator") or ""))
+            for t in buses)
+        bus_table = (f'<section class="engineering"><h2>Replacement buses today</h2>'
+                     f'<p>Buses replace {"some " if trains else ""}trains between {escape(fname)} and {escape(tname)}. '
+                     f'See the <a href="{escape(frm["path"])}">{escape(fname)} station page</a> for where the buses leave.</p>'
+                     f'<table class="board route-table"><thead><tr><th>Leaves</th><th>Arrives</th><th>Takes</th><th>Bus</th></tr></thead>'
+                     f'<tbody>{bus_rows}</tbody></table></section>')
     affiliate_url = str(trainline_affiliate_url or "").strip()
     tickets = (f'<a class="button secondary" href="{escape(affiliate_url, quote=True)}" target="_blank" rel="sponsored nofollow noopener">'
                f'Check tickets on Trainline</a><small class="affiliate-note">Affiliate link · UK Activity Radar may earn a commission if you book.</small>'
@@ -171,6 +197,7 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
 <p class="lede">{lede}</p>
 {f'<ul class="station-facts">{chips}</ul>' if chips else ''}
 {works}
+{bus_table}
 <p class="station-actions"><a class="button" href="/?place=rail-station:{escape(frm['crs'])}">Live departures from {escape(fname)}</a>{tickets}</p>
 {f'<h2>Every direct train today</h2>{table}' if table else ''}
 {fares_html(fname, tname, fares)}
@@ -185,7 +212,9 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
     fare_text = f", fares from {_money(cheapest['pence'])}" if cheapest else ""
     return _shell(
         title=f"{fname} to {tname} trains: times{', fares' if fares else ''} and journey time | UK Activity Radar",
-        description=f"{summary} from {fname} to {tname}{fare_text}: first and last train, every departure and arrival time, and live running.",
+        description=(f"Rail replacement buses run instead of trains from {fname} to {tname} today: every bus time, and where they leave."
+                     if buses and not trains else
+                     f"{summary} from {fname} to {tname}{fare_text}: first and last train, every departure and arrival time, and live running."),
         canonical=canonical, body=body,
         json_ld={"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "name": f"{fname} to {tname} trains", "url": canonical},

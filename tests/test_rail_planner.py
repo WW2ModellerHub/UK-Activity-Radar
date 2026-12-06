@@ -283,3 +283,18 @@ def test_a_day_shares_repeated_stop_values_to_save_memory():
     assert day.trips[0].stops[0][3] is day.trips[1].stops[0][3]
     assert day.trips[0].operator is day.trips[2].operator
     assert day.trips[1].stops[1] == ("STP", 670.0, None, "3")
+
+
+def test_a_replacement_bus_is_offered_but_called_a_bus(tmp_path):
+    class _BusStore(_Store):
+        def effective_rows(self, running_date):
+            rows = super().effective_rows(running_date)
+            for row in rows:
+                if row["train_uid"] == "D1":
+                    row["train_category"] = "BR"
+            return rows
+    planner = RailPlanner(_BusStore(tmp_path, TRAINS))
+    when = datetime(2026, 12, 1, 9, 50, tzinfo=london_tz())
+    leg = planner.plan({"LEI": 0}, {"BHM": 0}, when)["journeys"][0]["legs"][0]
+    assert leg["headcode"] == "1N10" and leg["replacement_bus"] is True
+    assert "live" not in leg

@@ -8232,7 +8232,7 @@
       if(leg.mode==='walk')return `<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk ${Number(leg.minutes)||1} min</strong><span>${esc([leg.from?`from ${leg.from}`:null,`to ${leg.to}`].filter(Boolean).join(' '))}</span></div><b></b></li>`;
       const what=leg.mode==='bus'
         ? [leg.route?`Bus ${leg.route}`:'Bus',leg.towards?`towards ${leg.towards}`:null,leg.operator].filter(Boolean).join(' · ')
-        : [leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
+        : [leg.replacement_bus?'Rail replacement bus':null,leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
       const stops=Number(leg.stops);
       return `<li class="journey-leg is-${leg.mode}"><span class="journey-leg-icon">${leg.mode==='bus'?icons.bus:icons.train}</span><div><strong>${esc(providerClock(leg.departs))} ${esc(leg.from)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Get off at ${esc(leg.to||'')} ${esc(providerClock(leg.arrives))}${stops>0?` · ${stops} stop${stops===1?'':'s'}`:''}</span>${legAlerts(leg)}</div><b>${leg.mode==='train'?railLegLive(leg):busLegLive(leg)}</b></li>`;
     }).join('');
@@ -8266,10 +8266,10 @@
           const wait=Math.round((Date.parse(leg.departs)-Date.parse(option.legs[i-1].arrives))/60000);
           steps.push(`<li class="journey-change"><span>Change at ${esc(leg.origin)}${Number.isFinite(wait)?` · ${wait} min`:''}</span></li>`);
         }
-        const what=[leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
+        const what=[leg.replacement_bus?'Rail replacement bus':null,leg.operator,leg.towards?`towards ${leg.towards}`:null].filter(Boolean).join(' · ');
         const legLate=Number(leg.delay_minutes)||0;
         const legLeaves=legLate>=3?`<span class="journey-expected">${esc(providerClock(new Date(Date.parse(leg.departs)+legLate*60000).toISOString()))}</span> <s class="journey-booked-time">${esc(providerClock(leg.departs))}</s>`:esc(providerClock(leg.departs));
-        steps.push(`<li class="journey-leg"><span class="journey-leg-icon">${icons.train}</span><div><strong>${legLeaves} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${legLate>=3?`<span class="journey-expected">${esc(providerClock(new Date(Date.parse(leg.arrives)+legLate*60000).toISOString()))}</span> <s class="journey-booked-time">${esc(providerClock(leg.arrives))}</s>`:esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span>${legAlerts(leg)}</div><b>${railLegLive(leg)}</b></li>`);
+        steps.push(`<li class="journey-leg${leg.replacement_bus?' is-bus':''}"><span class="journey-leg-icon">${leg.replacement_bus?icons.bus:icons.train}</span><div><strong>${legLeaves} ${esc(leg.origin)}${leg.platform?` <small class="journey-platform">Platform ${esc(leg.platform)}</small>`:''}</strong><span>${esc(what)}</span><span>Arrive ${esc(leg.destination)} ${legLate>=3?`<span class="journey-expected">${esc(providerClock(new Date(Date.parse(leg.arrives)+legLate*60000).toISOString()))}</span> <s class="journey-booked-time">${esc(providerClock(leg.arrives))}</s>`:esc(providerClock(leg.arrives))} · ${Number(leg.stops)||1} stop${Number(leg.stops)===1?'':'s'}</span>${legAlerts(leg)}</div><b>${railLegLive(leg)}</b></li>`);
       });
       if(walkOut>=2)steps.push(`<li class="journey-leg is-walk"><span class="journey-leg-icon">${icons.route||'•'}</span><div><strong>Walk from ${esc(option.legs[option.legs.length-1].destination)}</strong><span>About ${walkOut} min</span></div><b></b></li>`);
       // Journeys come ranked by when they will really get you there.
