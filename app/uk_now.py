@@ -362,6 +362,11 @@ def _calls_at(special: dict) -> str:
     return " · calls at " + ", ".join(stops[:8]) + (" and more" if len(stops) > 8 else "") if stops else ""
 
 
+def _short(name: str) -> str:
+    """'Kingswear (for Dartmouth)' -> 'Kingswear': the card has one line."""
+    return re.sub(r"\s*\(.*?\)", "", name).strip() or name
+
+
 def _routes(specials: list[dict]) -> list[dict]:
     """Shuttles run the same route many times: one entry per route and
     operator, either way round, in the order the first run sets off."""
@@ -391,19 +396,21 @@ def steam_board(specials: list[dict], clock: str, day_words: str, steam_uids: fr
     for n, route in enumerate(routes):
         first = route["first"]
         steam = any(s["uid"] in steam_uids for s in route["runs"])
-        what = describe(first, steam_live=steam)
-        where = f"{first['origin']} to {first['destination']}" + (" and back" if len(route["ways"]) > 1 else "")
+        back = len(route["ways"]) > 1
+        where = f"{_short(first['origin'])} to {_short(first['destination'])}"
         runs = len(route["runs"])
         label = f"{first['departs']} · {first['headcode']}" if runs == 1 else f"From {first['departs']} · {runs} runs"
+        detail = " · ".join(x for x in (first.get("operator") or describe(first), "return" if back else "",
+                                         "steam now" if steam else "") if x)
         if n < 4:
-            rows.append(_row(label.upper(), where, what, "bad" if steam else "good"))
-        by = f", {first['operator']}" if first.get("operator") else ""
-        parts.append((1 + n, f"{first['departs']} {where}{by}" + (f" ({runs} runs)" if runs > 1 else "")
-                      + (", running as steam" if steam else "")))
+            rows.append(_row(label.upper(), where, detail, "bad" if steam else "good"))
+        parts.append((1 + n, f"{first['departs']} {where}{' and back' if back else ''}"
+                      + (f", {first['operator']}" if first.get("operator") else "")
+                      + (f" ({runs} runs)" if runs > 1 else "") + (", running as steam" if steam else "")))
     steam_count = sum(1 for s in shown if s["uid"] in steam_uids)
     trains = _plural(len(shown), "special train") + ("" if len(routes) == len(shown) else f" on {_plural(len(routes), 'route')}")
     if tours:
-        head = f"🚂 Steam and specials on the main line {day_words}: {trains} booked, often steam-hauled"
+        head = f"🚂 Steam and specials {day_words}: {trains}, often steam-hauled"
     elif moves:
         head = f"🚂 Specials on the main line {day_words}: no railtours, {_plural(len(moves), 'charter move')} booked"
     else:
