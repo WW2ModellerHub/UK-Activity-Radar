@@ -6042,7 +6042,7 @@
     renderRanking();
   }
 
-  async function focusActivityById(id, focusZoom=11) {
+  async function focusActivityById(id, focusZoom=11, exactZoom=null) {
     let activity=activityById(id);
     if(!activity){
       try {
@@ -6062,6 +6062,8 @@
       updateLayerToggleUi();
     }
     selectActivity(activity.id,true,focusZoom);
+    // selectActivity never zooms out; a link to a plane should, so it shows the sky around it.
+    if(exactZoom!=null&&Number.isFinite(activity.lat)&&Number.isFinite(activity.lon))map.setView([activity.lat,activity.lon],exactZoom,{animate:false});
     sendViewport();
     return true;
   }
@@ -9458,8 +9460,18 @@
       tries+=1;
       const live=document.body.dataset.liveState==='live'||activities.length>0;
       if(!live&&tries<40){setTimeout(attempt,250);return;}
-      if(await focusActivityById(wanted,13)===false)return;
-      trackProduct('deep_link_opened',wanted.split(':')[0]||'item');
+      // A plane at 480 knots crosses a street-level map in under a minute:
+      // open aircraft wider, and follow anything that moves so it stays on
+      // screen (the link was shared to show that one thing).
+      const kind=wanted.split(':')[0];
+      const flying=['aircraft','sar'].includes(kind);
+      if(await focusActivityById(wanted,flying?9:13,flying?9:null)===false)return;
+      const opened=activityById(wanted);
+      if(opened&&opened.kind!=='event'&&['train','bus','vessel','sar','aircraft','satellite','gritter'].includes(opened.type)){
+        trackedActivityId=opened.id;
+        renderTrackingControl(opened);
+      }
+      trackProduct('deep_link_opened',kind||'item');
     };
     setTimeout(attempt,300);
   })();
