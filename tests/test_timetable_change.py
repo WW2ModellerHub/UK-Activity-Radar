@@ -127,3 +127,24 @@ def test_before_the_change_the_pages_say_booked_not_done(tmp_path):
     assert "has gone from <strong>3</strong> to <strong>5</strong>" in done and "Does it deliver?" in done and "<th>Before</th><th>After</th>" in done
     assert "starts on <strong>Sunday 13 December 2026</strong>" in national_page("https://x.test", change, "weekday", rows, date(2026, 12, 6))
     assert "Since Sunday 13 December 2026" in national_page("https://x.test", change, "weekday", rows, date(2026, 12, 20))
+
+
+def _snap(day: str, services: int, pairs: dict, stations: dict | None = None) -> dict:
+    return {"day": day, "operators": {"Thameslink": {"services": services, "buses": 0}},
+            "stations": stations or {}, "pairs": {f"Thameslink|{k}": v for k, v in pairs.items()}}
+
+
+def test_one_day_of_engineering_is_not_a_timetable_change():
+    # Seen live: the Wimbledon loop closed on the day compared ("4 → 35
+    # trains") and a diversion via St Pancras high level ("new direct trains").
+    loop, diverted = "WIM|LTN", "SPX|BDM"
+    before = [_snap("2026-12-07", 650, {loop: [35, 70, 2450]}), _snap("2026-12-08", 651, {loop: [4, 70, 280]}),
+              _snap("2026-12-09", 649, {loop: [35, 70, 2450]}), _snap("2026-12-10", 650, {loop: [35, 70, 2450]})]
+    after = [_snap("2026-12-14", 665, {loop: [35, 68, 2380], diverted: [8, 60, 480]}),
+             _snap("2026-12-15", 664, {loop: [35, 68, 2380]}),
+             _snap("2026-12-16", 664, {loop: [36, 68, 2448]})]
+    detail = operator_detail(before, after, "Thameslink", min_trains=1)
+    route = next(r for r in detail["routes"] if r["from"] == "WIM")
+    assert (route["before"], route["after"]) == (35, 35)
+    assert not detail["new_direct"] and not any(r["from"] == "SPX" for r in detail["routes"])
+    assert (detail["before"], detail["after"]) == (651, 665)   # the operator total is still its fullest day

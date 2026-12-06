@@ -155,6 +155,9 @@ def operator_page(origin: str, change: date, kind: str, detail: dict, served: di
         lede = (f"On {escape(KINDS[kind])}, {escape(op)} has gone from <strong>{detail['before']:,}</strong> to <strong>{detail['after']:,}</strong> trains "
                 f"since {escape(change.strftime('%-d %B'))}: {escape(_signed(detail['change']))}{escape(_pct(detail))}. "
                 f"Compared: {escape(_day(detail['before_day']))} and {escape(_day(detail['after_day']))}.")
+    if max(detail.get("days_before", 1), detail.get("days_after", 1)) > 1:
+        lede += (f" Stations and routes are compared on their typical day ({detail.get('days_before', 1)} days kept before,"
+                 f" {detail.get('days_after', 1)} after), so one day's engineering work does not show as a change.")
     body = f"""<p class="eyebrow">Timetable change · {escape(change.strftime('%-d %B %Y'))}</p>
 <h1>{escape(op)}: the {"coming" if coming else "new"} timetable</h1>
 <p class="lede">{lede}</p>
