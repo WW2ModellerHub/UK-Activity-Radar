@@ -142,3 +142,39 @@ def test_a_long_bus_stop_note_is_cut_and_all_day_is_said_plainly():
     assert _short_stop("Outside the main entrance on Station Road.") == "Outside the main entrance on Station Road"
     assert _short_stop("Replacement buses depart from the Station forecourt.") == "the station forecourt"
     assert _when({"first": "00:01", "last": "23:59"}) == "all day" and _when({"first": "08:40", "last": "23:45"}) == "08:40 to 23:45"
+
+
+def test_finding_the_works_at_a_station_from_the_cards_page(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+    real = areas_on(_store(tmp_path), [DAY])
+    monkeypatch.setattr("app.engineering_works.areas_on", lambda _store, days: real)
+    monkeypatch.setattr(main.schedules, "ready", lambda: True)
+    for name, value in (("_now_cache", {}), ("_now_cards", {}), ("_area_boards", {})):
+        monkeypatch.setattr(main, name, value)
+    monkeypatch.setattr(main, "_specials_today", lambda: [])
+    monkeypatch.setattr(main, "_rail_now", lambda: {"running": 900, "percent_on_time": 80, "post": "🚆 UK rail"})
+    monkeypatch.setattr(main, "_sky_now", lambda: {"up": 150, "military": 0, "post": "✈️ UK sky"})
+    client = TestClient(main.app)
+    cards = client.get("/cards").text
+    assert 'action="/cards/engineering"' in cards and 'href="#engineering"' in cards and 'id="engineering"' in cards
+    found = client.get("/cards/engineering?q=eastleigh").text
+    assert "Engineering works at eastleigh today" in found and found.count('class="share-card"') == 1
+    assert "Reply: Southampton Central, Bournemouth and Eastleigh (today)" in found and "Copy follow-up" in found
+    assert client.get("/cards/engineering?q=ESL").text.count('class="share-card"') == 1
+    every = client.get("/cards/engineering").text
+    assert every.count('class="share-card"') == 3           # the national card and both areas
+    none = client.get("/cards/engineering?q=Penzance").text
+    assert "No engineering works at Penzance today" in none and "<li>Leicester and Market Harborough</li>" in none
+
+
+def test_a_station_page_links_to_the_works_around_it():
+    from datetime import datetime
+
+    from app.seo_pages import engineering_html
+    from app.timeutils import london_tz
+    today = datetime.now(london_tz()).date().isoformat()
+    html = engineering_html("Eastleigh", [{"day": today, "buses": 12, "first": "08:00", "last": "20:00", "between": []}], [], "ESL")
+    assert 'href="/engineering-today/esl"' in html
+    assert "/engineering-" not in engineering_html("Eastleigh", [{"day": "2099-01-01", "buses": 1}], [], "ESL")
