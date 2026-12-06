@@ -17,7 +17,7 @@ class FakeState:
         return []
 
 
-def _store(tmp_path: Path) -> ScheduleStore:
+def _store(tmp_path: Path, extra=()) -> ScheduleStore:
     store = ScheduleStore(tmp_path / "schedule.sqlite")
     today = datetime.now(london_tz()).date().isoformat()
     trains = [
@@ -43,6 +43,10 @@ def _store(tmp_path: Path) -> ScheduleStore:
             conn.execute(
                 """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,signalling_id,locations_json)
                    VALUES(?,?,?,?,?,?,?)""", (uid, today, today, "1111111", "P", "1L00", json.dumps(locations)))
+        for row in extra:
+            conn.execute(
+                """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,signalling_id,train_category,locations_json)
+                   VALUES(?,?,?,?,?,?,?,?)""", (row[0], today, today, "1111111", "P", "0B00", row[1], json.dumps(row[2])))
     store.ensure_call_index()
     store.ready = lambda: True
     return store
@@ -178,3 +182,31 @@ def test_engineering_works_read_well_on_station_and_route_pages():
     page = route_page("https://x.test", STATIONS[0], STATIONS[1], {"trains": []}, engineering_days=["2026-11-22"],
                       now=datetime(2026, 11, 21, 8, 0, tzinfo=london_tz()))
     assert "Replacement buses run between Hinckley and Leicester on Sunday 22 November" in page
+
+
+def test_replacement_buses_are_not_counted_as_direct_trains(tmp_path):
+    store = _store(tmp_path, [("B00001", "BR", [{"tiploc_code": "HINCKLY", "public_departure": "1208"},
+                                                {"tiploc_code": "LESTER", "public_arrival": "1258"}])])
+    svc = SmartPlacesService(tmp_path, store, FakeState())
+    assert svc.direct_destinations("HNK")["trains"] == 2
+    route = svc.direct_trains("HNK", "LEI")["trains"]
+    assert [(t["depart"], t["bus"]) for t in route] == [("08:08", False), ("09:08", False), ("12:08", True)]
+
+
+def test_a_route_page_with_only_buses_says_no_trains_run():
+    from app.route_pages import route_page
+    buses = {"trains": [
+        {"depart": "08:10", "arrive": "09:40", "minutes": 90, "stops_between": 3, "operator": "South Western Railway", "bus": True},
+        {"depart": "10:10", "arrive": "11:45", "minutes": 95, "stops_between": 3, "operator": "South Western Railway", "bus": True}]}
+    html = route_page("https://x.test", STATIONS[0], STATIONS[1], buses,
+                      now=datetime(2026, 12, 6, 9, 0, tzinfo=london_tz()))
+    assert "2 direct trains" not in html and "Every direct train today" not in html
+    assert "No direct trains today" in html and "rail replacement buses" in html
+    assert "next bus leaves Hinckley at <strong>10:10</strong>" in html
+    assert "2 replacement buses today" in html and "Replacement buses today" in html
+    assert 'href="/station/hinckley-hnk"' in html and "where the buses leave" in html
+    assert "How many direct trains" not in html
+    # Trains and buses both running: only the trains are counted as trains.
+    mixed = {"trains": [{"depart": "07:00", "arrive": "07:20", "minutes": 20, "stops_between": 0, "operator": "X"}, *buses["trains"]]}
+    html = route_page("https://x.test", STATIONS[0], STATIONS[1], mixed, now=datetime(2026, 12, 6, 6, 0, tzinfo=london_tz()))
+    assert "1 direct train today" in html and "Buses replace some trains" in html

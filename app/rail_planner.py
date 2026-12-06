@@ -49,6 +49,9 @@ def _clock(value) -> float | None:
     return int(raw[:2]) * 60 + int(raw[2:]) + (0.5 if half else 0)
 
 
+BUS_CATEGORIES = {"BR", "BS"}
+
+
 @dataclass
 class Trip:
     uid: str
@@ -57,6 +60,9 @@ class Trip:
     origin: str
     destination: str
     stops: list[tuple[str, float | None, float | None, str | None]] = field(default_factory=list)  # crs, arr, dep, platform
+    # A rail replacement bus (timetable category BR or BS): it is in the
+    # timetable like a train, and can be used like one, but it is a bus.
+    bus: bool = False
 
 
 @dataclass
@@ -188,7 +194,8 @@ class RailPlanner:
             index = len(trips)
             trips.append(Trip(uid=str(row["train_uid"]), headcode=str(row["signalling_id"] or "").strip(),
                               operator=operator_name(row["atoc_code"]),
-                              origin=self._name(stops[0][0]), destination=self._name(stops[-1][0]), stops=stops))
+                              origin=self._name(stops[0][0]), destination=self._name(stops[-1][0]), stops=stops,
+                              bus=category.strip() in BUS_CATEGORIES))
             for i in range(len(stops) - 1):
                 depart = stops[i][2]
                 if depart is None:
@@ -592,7 +599,7 @@ class RailPlanner:
                 "departs": self._clock_text(day, start[2]), "arrives": self._clock_text(day, end[1]),
                 "platform": start[3], "towards": trip.destination,
                 "stops": alight - board, "path": self._path(trip.stops[board:alight + 1]),
-                **self._live(trip, day),
+                **({"replacement_bus": True} if trip.bus else self._live(trip, day)),
             })
         first, last = rows[0], rows[-1]
         departs, arrives = datetime.fromisoformat(first["departs"]), datetime.fromisoformat(last["arrives"])

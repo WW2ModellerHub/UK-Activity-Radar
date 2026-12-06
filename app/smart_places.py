@@ -751,6 +751,7 @@ class SmartPlacesService:
                 calls.append((target[0],target[1] or target[0],arrival))
             if calls:
                 runs.append({"train_uid":row['train_uid'],"headcode":row['signalling_id'],"operator":operator_name(row['atoc_code']),
+                             "bus":str(row['train_category'] or '').strip().upper() in {"BR","BS"},
                              "depart":public(locations[start].get('public_departure')),"calls":calls})
         return runs
 
@@ -775,6 +776,7 @@ class SmartPlacesService:
             return None
         counts: dict[str,int]={}
         labels: dict[str,str]={}
+        runs=[run for run in runs if not run.get('bus')]     # replacement buses are not direct trains
         for run in runs:
             for target,label,_ in run['calls']:
                 counts[target]=counts.get(target,0)+1
@@ -811,7 +813,8 @@ class SmartPlacesService:
             took=(minutes(arrival)-minutes(run['depart']))%(24*60)
             stops=next(i for i,(code,_,_) in enumerate(run['calls']) if code==to_crs)
             trains.append({"depart":f"{run['depart'][:2]}:{run['depart'][2:]}","arrive":f"{arrival[:2]}:{arrival[2:]}",
-                           "minutes":took,"stops_between":stops,"operator":run['operator'],"headcode":run['headcode'],"train_uid":run['train_uid']})
+                           "minutes":took,"stops_between":stops,"operator":run['operator'],"headcode":run['headcode'],"train_uid":run['train_uid'],
+                           "bus":bool(run.get('bus'))})
         trains.sort(key=lambda t:t['depart'])
         result={"day":day.isoformat(),"trains":trains}
         with self._lock:
