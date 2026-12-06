@@ -769,14 +769,15 @@ def sky_now_page(facts: dict, origin: str) -> str:
 
 _NOW_LINKS = (("/uk-now", "The UK right now"), ("/rail-now", "Trains"), ("/sky-now", "Planes"),
               ("/roads-now", "Roads"), ("/floods-now", "Floods"), ("/weather-now", "Weather"),
-              ("/steam-today", "Steam and specials"), ("/engineering-today", "Engineering works"))
+              ("/steam-today", "Steam and specials"), ("/engineering-today", "Engineering works"),
+              ("/did-you-know", "Did you know?"))
 
 
 def _now_links(here: str) -> str:
     return " · ".join(f'<a href="{path}">{escape(name)}</a>' for path, name in _NOW_LINKS if path != here)
 
 
-def now_page(board: dict, origin: str) -> str:
+def now_page(board: dict, origin: str, image: bool = True) -> str:
     """A "right now" board from uk_now as a page worth linking to."""
     from .uk_now import TOPICS
     topic = {**TOPICS[board["topic"]], **{k: board[k] for k in ("title", "heading") if board.get(k)}}
@@ -790,14 +791,15 @@ def now_page(board: dict, origin: str) -> str:
 <p class="lede">{escape(board["lede"])}</p>
 {f'<table class="board rail-now"><tbody>{rows}</tbody></table>' if rows else ''}
 <p><a class="button" href="/">See it on the live map</a></p>
+{f'<p class="source">Source: {escape(board["source"])}.</p>' if board.get("source") else ''}
 <h2>About this page</h2><p>{escape(topic["about"])}</p><p>More right now: {_now_links(board["path"])}.</p>"""
     canonical = origin + board["path"]
     return _shell(title=topic["title"], description=board["lede"][:300], canonical=canonical, body=body,
-                  image=origin + board["path"] + "/card.png",
+                  image=origin + board["path"] + "/card.png" if image else None,
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": topic["heading"], "url": canonical})
 
 
-CARD_SECTIONS = (("now", "Right now"), ("engineering", "Engineering works today"),
+CARD_SECTIONS = (("now", "Right now"), ("didyouknow", "Did you know?"), ("engineering", "Engineering works today"),
                  ("weekend", "Engineering works this weekend"))
 
 
