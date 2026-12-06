@@ -1,0 +1,111 @@
+"""The timetable change tracker: keep each day's timetable, compare either side of a change."""
+import json
+import sqlite3
+from datetime import date
+
+from app.rail_planner import RailPlanner
+from app.timetable_change import (SnapshotStore, change_dates, delivery, nearest_change, operator_detail,
+                                  operators_compared, pick_days, snapshot)
+
+OLD, NEW = date(2026, 12, 9), date(2026, 12, 16)      # Wednesdays either side of 13 December
+
+
+class _Store:
+    def __init__(self, tmp_path, days):
+        self.path = tmp_path / "s.db"
+        with sqlite3.connect(self.path) as con:
+            con.execute("CREATE TABLE tiplocs(tiploc TEXT, stanox TEXT, crs TEXT, description TEXT, lat REAL, lon REAL)")
+            for tiploc, crs, name in (("CHRX", "CHX", "LONDON CHARING CROSS"), ("DRTFD", "DFD", "DARTFORD"),
+                                      ("SEVNOKS", "SEV", "SEVENOAKS"), ("ASHFKY", "AFK", "ASHFORD INTERNATIONAL")):
+                con.execute("INSERT INTO tiplocs VALUES(?,?,?,?,?,?)", (tiploc, "", crs, name, 51.5, 0.1))
+        self.days = days
+
+    def _connect(self):
+        return sqlite3.connect(self.path)
+
+    def effective_rows(self, running_date):
+        out = []
+        for n, (op, category, calls) in enumerate(self.days[running_date]):
+            locations = [{"tiploc_code": t, "public_arrival": a, "public_departure": d} for t, a, d in calls]
+            out.append({"train_uid": f"T{n}", "signalling_id": "2D00", "atoc_code": op, "train_category": category,
+                        "locations_json": json.dumps(locations)})
+        return out
+
+
+def _train(dep, arr, to="DRTFD"):
+    return ("SE", "OO", [("CHRX", None, dep), (to, arr, None)])
+
+
+DAYS = {
+    OLD: [_train("0700", "0745"), _train("0800", "0845"), _train("0900", "0930", "SEVNOKS"),
+          ("SE", "BR", [("SEVNOKS", None, "1000"), ("ASHFKY", "1100", None)])],          # a replacement bus
+    NEW: [_train("0630", "0710"), _train("0700", "0740"), _train("0800", "0840"), _train("2330", "0010"),
+          _train("1000", "1100", "ASHFKY")],                                              # a new direct route, past midnight
+}
+
+
+def test_change_days_are_the_second_sunday_of_december_and_third_of_may():
+    assert change_dates(2026) == [date(2026, 5, 17), date(2026, 12, 13)]
+    assert nearest_change(date(2026, 12, 6)) == date(2026, 12, 13)
+    assert nearest_change(date(2027, 1, 20)) == date(2026, 12, 13)
+    assert nearest_change(date(2027, 4, 20)) == date(2027, 5, 16)
+
+
+def test_a_snapshot_counts_trains_departures_and_journeys(tmp_path):
+    planner = RailPlanner(_Store(tmp_path, DAYS))
+    snap = snapshot(planner, OLD, hub_codes={"CHX"})
+    assert snap["operators"]["Southeastern"] == {"services": 3, "buses": 1}
+    assert snap["stations"]["CHX"]["Southeastern"] == [3, 420, 540]
+    assert snap["pairs"]["Southeastern|CHX|DFD"] == [2, 45, 90]
+    assert "Southeastern|SEV|AFK" not in snap["pairs"]                 # buses are not trains
+
+
+def test_the_comparison_finds_more_trains_new_routes_and_faster_journeys(tmp_path):
+    planner = RailPlanner(_Store(tmp_path, DAYS))
+    store = SnapshotStore(tmp_path / "snaps")
+    for day in DAYS:
+        store.save(snapshot(planner, day, hub_codes={"CHX"}))
+    before_days, after_days = pick_days(store.days(), date(2026, 12, 13), "weekday")
+    assert (before_days, after_days) == (["2026-12-09"], ["2026-12-16"])
+    before, after = [store.load(d) for d in before_days], [store.load(d) for d in after_days]
+    rows = operators_compared(before, after)
+    assert rows[0]["operator"] == "Southeastern" and (rows[0]["before"], rows[0]["after"], rows[0]["percent"]) == (3, 5, 66.7)
+    assert rows[0]["buses_before"] == 1
+    detail = operator_detail(before, after, "Southeastern", {"CHX": "London Charing Cross", "DFD": "Dartford", "AFK": "Ashford International"}, min_trains=1)
+    dartford = next(r for r in detail["routes"] if r["to"] == "DFD")
+    assert (dartford["before"], dartford["after"], dartford["typical_before"], dartford["typical_after"]) == (2, 4, 45, 40)
+    assert [r["to_name"] for r in detail["new_direct"]] == ["Ashford International"]
+    assert [r["to"] for r in detail["lost_direct"]] == ["SEV"]
+    assert detail["faster"][0]["to"] == "DFD"
+    chx = next(s for s in detail["stations"] if s["crs"] == "CHX")
+    assert (chx["first_before"], chx["first_after"], chx["last_after"]) == ("07:00", "06:30", "23:30")
+
+
+def test_delivery_compares_four_weeks_before_with_every_day_since():
+    days = [{"day": "2026-12-10", "trains": 100, "on_time": 80, "cancelled": 5},
+            {"day": "2026-12-14", "trains": 100, "on_time": 70, "cancelled": 10}]
+    assert delivery(days, date(2026, 12, 13)) == {
+        "before": {"days": 1, "trains": 100, "on_time": 80.0, "cancelled": 5.0},
+        "after": {"days": 1, "trains": 100, "on_time": 70.0, "cancelled": 10.0}}
+
+
+def test_the_pages(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+    planner = RailPlanner(_Store(tmp_path, DAYS))
+    store = SnapshotStore(tmp_path / "snaps")
+    for day in DAYS:
+        store.save(snapshot(planner, day, hub_codes={"CHX"}))
+    monkeypatch.setattr(main, "timetable_snapshots", store)
+    monkeypatch.setattr("app.timetable_change.nearest_change", lambda today: date(2026, 12, 13))
+    monkeypatch.setattr(main, "_seo_page_cache", {})
+    monkeypatch.setattr(main, "_stations", lambda: [{"crs": "CHX", "name": "London Charing Cross"}, {"crs": "DFD", "name": "Dartford"}])
+    client = TestClient(main.app)
+    page = client.get("/timetable-change")
+    assert page.status_code == 200 and "from <strong>3</strong> to" in page.text and 'href="/timetable-change/southeastern?day=weekday"' in page.text
+    detail = client.get("/timetable-change/southeastern")
+    assert detail.status_code == 200 and "Southeastern: the new timetable" in detail.text and "London Charing Cross to Dartford" in detail.text
+    assert client.get("/timetable-change/nobody").status_code == 404
+    api = client.get("/api/timetable-change?operator=Southeastern").json()
+    assert api["change"] == "2026-12-13" and api["detail"]["after"] == 5
