@@ -186,7 +186,7 @@ def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: 
 <link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/static/brand/logo.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><style>{_seo_css()}</style>{ld}</head>
 <body><header class="top"><a class="brand" href="/"><img src="/static/brand/logo.svg" width="32" height="32" alt="">UK Activity Radar</a><nav><a href="/">Live map</a><a href="/towns">Towns</a><a href="/journeys">Journeys</a><a href="/stations">Stations</a><a href="/operators">Operators</a><a href="/railway-lines">Lines</a><a href="/buses">Buses</a><a href="/airports">Airports</a><a href="/discover-archive">Finds</a><a href="/military-aircraft-tracker">Aircraft</a><a href="/guides">Guides</a></nav></header>
 <main>{body}</main>
-<footer><a href="/">Live map</a> · <a href="/stations">All stations</a> · <a href="/operators">Train operators</a> · <a href="/military-aircraft-tracker">Aircraft trackers</a> · <a href="/guides">Tracking guides</a> · <a href="/about">About</a> · <a href="/data-licences">Data licences</a><p>Times and delays from Network Rail open data. Contains information of Network Rail Infrastructure Limited.</p></footer>
+<footer><a href="/">Live map</a> · <a href="/stations">All stations</a> · <a href="/operators">Train operators</a> · <a href="/military-aircraft-tracker">Aircraft trackers</a> · <a href="/guides">Tracking guides</a> · <a href="/about">About</a> · <a href="/data-licences">Data licences</a> · <a href="https://x.com/ActivityRadarUK" target="_blank" rel="noopener me">Follow @ActivityRadarUK on X ↗</a><p>Times and delays from Network Rail open data. Contains information of Network Rail Infrastructure Limited.</p></footer>
 </body></html>"""
 
 
@@ -977,7 +977,7 @@ def guide_page(origin: str, slug: str) -> str:
                   json_ld={"@context": "https://schema.org", "@graph": [
                       {"@type": "Article", "headline": guide["heading"], "description": guide["description"],
                        "mainEntityOfPage": canonical, "author": {"@type": "Organization", "name": "UK Activity Radar"},
-                       "publisher": {"@type": "Organization", "name": "UK Activity Radar", "url": origin}},
+                       "publisher": {"@type": "Organization", "name": "UK Activity Radar", "url": origin, "sameAs": ["https://x.com/ActivityRadarUK"]}},
                       _breadcrumbs(origin, canonical, [("Home", "/"), ("Guides", "/guides"),
                                                        (guide["heading"], f"/guides/{slug}")]),
                   ]})
