@@ -305,7 +305,9 @@ def _render_board(eyebrow: str, big: str | None, big_label: str, small: str, emp
     draw.rounded_rectangle((84, 82, 148, 146), radius=16, fill=MINT)
     draw.text((116, 114), "R", font=_font("black", 38), fill=BACKGROUND, anchor="mm")
     draw.text((168, 114), "UK Activity Radar", font=_font("bold", 32), fill=WHITE, anchor="lm")
-    draw.text((84, 200), eyebrow, font=_font("bold", 30), fill=MINT, anchor="lm")
+    # Never under the rows: a long eyebrow shrinks to the left column.
+    eyebrow_text, eyebrow_font = _fit(draw, eyebrow, "bold", 30, 360, smallest=20)
+    draw.text((84, 200), eyebrow_text, font=eyebrow_font, fill=MINT, anchor="lm")
     if big is None:
         draw.text((84, 300), empty, font=_font("black", 44), fill=WHITE, anchor="lm")
     else:

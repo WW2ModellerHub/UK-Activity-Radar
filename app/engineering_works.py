@@ -12,6 +12,7 @@ train companies, the busiest route and where the buses leave from.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections import Counter
 from datetime import date, timedelta
@@ -152,9 +153,16 @@ def _when(area: dict) -> str:
     return "all day" if first <= "00:30" and last >= "23:30" else f"{first} to {last}"
 
 
+_BOILERPLATE = re.compile(
+    r"^(?:rail\s+)?replacement\s+(?:bus(?:es)?|coach(?:es)?)(?:\s*(?:/|and|or)\s*coach(?:es)?)?\s+(?:services?\s+)?"
+    r"(?:during\s+engineering\s+works?\s+)?(?:will\s+)?(?:depart|leave|operate|run|call|stop)s?\s+(?:from\s+)?", re.I)
+
+
 def _short_stop(text: str, room: int = 120) -> str:
-    """The first part of a long 'where the buses leave' note."""
+    """Where the buses leave, without the words every note starts with, and
+    only its first part when long."""
     text = " ".join(str(text or "").split()).rstrip(".")
+    text = (_BOILERPLATE.sub("", text) or text).split(". ")[0]
     if len(text) <= room:
         return text
     cut = max(text.rfind(mark, 0, room) for mark in (".", ";", ",", " ("))
@@ -190,7 +198,7 @@ def national_board(areas: list[dict], clock: str, days: list[date], *, topic: st
     stations = sum(len(a["stations"]) for a in areas)
     small = " · ".join(x for x in (_plural(len(areas), "area", "areas") if areas else "", _plural(stations, "station", "stations") if stations else "") if x)
     lede = f"{head.split(': ', 1)[1].capitalize()}, {when}." if areas else f"No replacement buses are booked {label}."
-    board = {"topic": topic, "clock": clock, "eyebrow": f"RAIL ENGINEERING · {when.upper()}", "big": f"{buses:,}",
+    board = {"topic": topic, "clock": clock, "eyebrow": f"ENGINEERING · {when.upper()}", "big": f"{buses:,}",
              "big_label": "replacement buses" + (" today" if label == "today" else " this weekend"), "small": small,
              "empty": "No engineering works", "rows": rows, "post": fit_post(head, parts, TAGS), "lede": lede, "path": path}
     board["list"] = [{"label": (" · ".join(a["operators"][:2]) or "Replacement buses").upper(), "headline": a["name"],
@@ -208,8 +216,8 @@ def area_board(area: dict, clock: str, days: list[date], *, topic: str, path: st
     # Where the buses leave from, at the busiest station that publishes it.
     catch = next(((s["name"], _short_stop(stop["description"])) for s in area["stations"]
                   for stop in stops.get(s["crs"], []) if stop.get("description")), None)
-    rows = [{"label": f"{len(area['stations'])} STATIONS", "headline": ", ".join(s["name"] for s in area["stations"][:3]),
-             "detail": f"and {len(area['stations']) - 3} more" if len(area["stations"]) > 3 else "", "tone": "late"}]
+    rows = [{"label": f"{len(area['stations'])} STATIONS", "headline": " and ".join(s["name"] for s in area["stations"][:2]),
+             "detail": f"and {len(area['stations']) - 2} more" if len(area["stations"]) > 2 else "", "tone": "late"}]
     if area["routes"]:
         route = area["routes"][0]
         rows.append({"label": "BUSIEST ROUTE", "headline": " to ".join(route["between"]),
@@ -218,7 +226,7 @@ def area_board(area: dict, clock: str, days: list[date], *, topic: str, path: st
         rows.append({"label": "TRAIN COMPANIES", "headline": _and(area["operators"][:2]),
                      "detail": f"and {len(area['operators']) - 2} more" if len(area["operators"]) > 2 else "", "tone": "good"})
     if catch:
-        rows.append({"label": f"CATCH IT · {catch[0].upper()}", "headline": catch[1], "detail": "", "tone": "good"})
+        rows.append({"label": f"BUSES LEAVE · {catch[0].upper()}", "headline": catch[1][:1].upper() + catch[1][1:], "detail": "", "tone": "good"})
     timing = _when(area)
     on_days = _days_of(area, days)
     # A reply: the notice already names the area, so the post leads with the numbers.
@@ -233,16 +241,16 @@ def area_board(area: dict, clock: str, days: list[date], *, topic: str, path: st
         parts.append((3, "Trains affected: " + _and(area["operators"][:3])))
     if area["routes"]:
         parts.append((4, "Busiest: " + "; ".join(f"{' to '.join(r['between'])}, {_plural(r['buses'], 'bus', 'buses')}"
-                                                  for r in area["routes"][:2])))
+                                                  for r in area["routes"][:1])))
     parts.sort(key=lambda p: p[0])
     post = fit_post(head, parts, REPLY_TAGS)
     # A second reply, for the thread: whatever the first had no room for.
     left = [p for p in parts if p[1] not in post]
     # Where to catch the bus goes last there: it is the longest.
     left = [(9 if text.startswith("At ") else n, text) for n, text in left]
-    more = fit_post(f"More on {area['name']}", sorted(left), REPLY_TAGS) if left else ""
+    more = fit_post("🚌 More detail", sorted(left), REPLY_TAGS) if left else ""
     small = " · ".join(x for x in (timing, _days_of(area, days)) if x)
-    return {"topic": topic, "clock": clock, "eyebrow": f"BUSES REPLACE TRAINS · {when.upper()}", "big": f"{area['buses']:,}",
+    return {"topic": topic, "clock": clock, "eyebrow": f"ENGINEERING · {when.upper()}", "big": f"{area['buses']:,}",
             "big_label": "replacement buses", "small": small, "empty": "", "rows": rows[:4],
             "post": post, "more": more, "path": f"{path}/{area['key']}",
             "lede": f"Buses replace trains around {area['name']} ({when}): {_plural(area['buses'], 'bus', 'buses')}"
