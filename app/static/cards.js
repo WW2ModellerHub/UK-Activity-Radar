@@ -13,6 +13,12 @@
       try{await navigator.clipboard.writeText(words.value);}catch{words.select();document.execCommand('copy');}
       copy.textContent='Copied';setTimeout(()=>{copy.textContent='Copy words';},1500);
     });
+    const more=card.querySelector('[data-copy-more]');
+    if(more)more.addEventListener('click',async()=>{
+      const text=card.querySelector('.follow-up textarea');
+      try{await navigator.clipboard.writeText(text.value);}catch{text.select();document.execCommand('copy');}
+      more.textContent='Copied';setTimeout(()=>{more.textContent='Copy follow-up';},1500);
+    });
     if(!canShareFiles())return;
     const share=card.querySelector('[data-share]');
     let file=null;

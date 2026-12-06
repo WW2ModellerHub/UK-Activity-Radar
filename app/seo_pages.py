@@ -250,7 +250,24 @@ def replacement_stops_html(name: str, stops: list[dict]) -> str:
             '<p class="source">Rail replacement stop locations from the Rail Delivery Group (Rail Data Marketplace).</p></section>')
 
 
-def engineering_html(name: str, days: list[dict], stops: list[dict] | None = None) -> str:
+def _works_link(crs: str | None, days: list[dict]) -> str:
+    """'All the works around here today' (or this weekend): the area page."""
+    if not crs:
+        return ""
+    from datetime import date as _date, datetime as _datetime
+
+    from .engineering_works import weekend_days
+    from .timeutils import london_tz
+    today = _datetime.now(london_tz()).date()
+    booked = {str(d.get("day")) for d in days}
+    if today.isoformat() in booked:
+        return f'<p><a class="button secondary" href="/engineering-today/{escape(crs.lower())}">See all the works around here today</a></p>'
+    if booked & {d.isoformat() for d in weekend_days(today)}:
+        return f'<p><a class="button secondary" href="/engineering-weekend/{escape(crs.lower())}">See all the works around here this weekend</a></p>'
+    return ""
+
+
+def engineering_html(name: str, days: list[dict], stops: list[dict] | None = None, crs: str | None = None) -> str:
     """Engineering works: the days this week when buses replace trains here."""
     if not days:
         return replacement_stops_html(name, stops or [])
@@ -262,7 +279,7 @@ def engineering_html(name: str, days: list[dict], stops: list[dict] | None = Non
         for d in days[:7])
     return (f'<section class="engineering"><h2>Engineering works at {escape(name)}</h2>'
             f'<p>Buses replace some trains on these days, from the published timetable:</p><ul>{items}</ul>'
-            '<p class="source">Check with the train company before you travel.</p></section>'
+            '<p class="source">Check with the train company before you travel.</p>' + _works_link(crs, days) + '</section>'
             + replacement_stops_html(name, stops or []))
 
 
@@ -312,7 +329,7 @@ def station_facts_html(crs: str, name: str, facts: dict, paths: dict[str, str]) 
         chips.append(f"{usage['rank']:,}{_ordinal(usage['rank'])} busiest in Britain")
     if facts.get("bus_stops"):
         chips.append(f"{facts['bus_stops']} bus stop{'s' if facts['bus_stops'] != 1 else ''} within 400 m")
-    works = engineering_html(name, facts.get("engineering") or [], facts.get("replacement_stops") or [])
+    works = engineering_html(name, facts.get("engineering") or [], facts.get("replacement_stops") or [], crs)
     works = station_notices_html(name, facts.get("notices") or []) + station_knowledge_html(name, facts.get("knowledge")) + works
     if not chips:
         return works, ""
@@ -780,31 +797,60 @@ def now_page(board: dict, origin: str) -> str:
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": topic["heading"], "url": canonical})
 
 
-def cards_page(cards: list[dict], origin: str) -> str:
+CARD_SECTIONS = (("now", "Right now"), ("engineering", "Engineering works today"),
+                 ("weekend", "Engineering works this weekend"))
+
+
+def _engineering_finder(q: str = "", when: str = "today") -> str:
+    options = "".join(f'<option value="{v}"{" selected" if v == when else ""}>{label}</option>'
+                      for v, label in (("today", "Today"), ("weekend", "This weekend")))
+    return f"""<form class="card-finder" action="/cards/engineering" method="get">
+<label for="works-q"><strong>Find engineering works at a station</strong> <small>Type the station from the notice you are replying to</small></label>
+<div><input id="works-q" name="q" value="{escape(q, quote=True)}" placeholder="e.g. Eastleigh" autocomplete="off">
+<select name="when" aria-label="When">{options}</select><button class="button" type="submit">Find</button></div></form>"""
+
+
+def cards_page(cards: list[dict], origin: str, *, heading: str = "Live share cards", lede: str | None = None,
+               q: str = "", when: str = "today", extra: str = "") -> str:
     """Every live share card on one page, each with its post written: for
-    whoever runs the social accounts. Not for search."""
+    whoever runs the social accounts. Not for search.
+
+    Cards carry a ``section`` ("now", "engineering", "weekend"); each section
+    has a heading the jump links at the top go to."""
     import time
     from urllib.parse import quote
     stamp = int(time.time())
-    items = []
+    items, current = [], None
+    present = []
     for card in cards:
+        section = card.get("section") or "now"
+        if section != current:
+            current = section
+            present.append(section)
+            label = dict(CARD_SECTIONS).get(section, section)
+            items.append(f'<h2 class="card-section" id="{escape(section, quote=True)}">{escape(label)}</h2>')
         link = origin + card["path"]
         intent = f"https://x.com/intent/post?text={quote(card['post'])}&url={quote(link)}"
         # A fresh address each time, so no cache anywhere shows an older moment.
         picture = f"{card['path']}/card.png?fit=post&at={stamp}"
+        more = (f'<label class="follow-up">Follow-up reply<textarea readonly rows="6">{escape(card["more"])}</textarea></label>'
+                f'<p class="card-actions"><button type="button" class="button" data-copy-more>Copy follow-up</button></p>'
+                if card.get("more") else "")
         items.append(f"""<section class="share-card" data-card="{escape(picture, quote=True)}" data-link="{escape(link, quote=True)}">
-<h2>{escape(card["title"])}</h2>
+<h3>{escape(card["title"])}</h3>
 <a href="{escape(picture, quote=True)}"><img src="{escape(picture, quote=True)}" width="1200" height="675" loading="lazy" alt="{escape(card['title'], quote=True)} card"></a>
 <textarea readonly rows="10" aria-label="Post for {escape(card['title'], quote=True)}">{escape(card["post"])} {escape(link)}</textarea>
-{f'<label class="follow-up">Follow-up reply<textarea readonly rows="6">{escape(card["more"])}</textarea></label>' if card.get("more") else ""}
 <p class="card-actions"><button type="button" class="button" data-share hidden>Share picture and words</button>
 <button type="button" class="button" data-copy>Copy words</button>
 <a class="button" href="{escape(intent, quote=True)}" target="_blank" rel="noopener">Post on X</a>
-<a class="button" href="{escape(picture, quote=True)}" download>Download picture</a></p></section>""")
-    body = f"""<p class="eyebrow">For posting</p><h1>Live share cards</h1>
-<p class="lede">Every card as it is right now, with its post written. On a phone, Share hands the app the picture and the words together; on a computer, download the picture and attach it to the post. Cards refresh every two minutes.</p>
-{''.join(items)}<script src="/static/cards.js" defer></script>"""
-    return _shell(title="Live share cards | UK Activity Radar", description="Live share cards with posts written, for social media.",
+<a class="button" href="{escape(picture, quote=True)}" download>Download picture</a></p>{more}</section>""")
+    jumps = " · ".join(f'<a href="#{key}">{escape(label)}</a>' for key, label in CARD_SECTIONS if key in present)
+    body = f"""<p class="eyebrow">For posting</p><h1>{escape(heading)}</h1>
+<p class="lede">{escape(lede or "Every card as it is right now, with its post written. On a phone, Share hands the app the picture and the words together; on a computer, download the picture and attach it to the post. Cards refresh every two minutes.")}</p>
+{_engineering_finder(q, when)}
+{f'<p class="card-jumps">Jump to: {jumps}</p>' if len(present) > 1 else ''}
+{extra}{''.join(items)}<script src="/static/cards.js?v=2" defer></script>"""
+    return _shell(title=f"{heading} | UK Activity Radar", description="Live share cards with posts written, for social media.",
                   canonical=origin + "/cards", body=body, index=False)
 
 

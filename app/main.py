@@ -5167,6 +5167,52 @@ for _topic in ("engineering", "weekend"):
     _add_works_area_routes(_topic)
 
 
+def _works_cards(topic: str, *, limit: int | None = None, q: str = "") -> list[dict]:
+    """The national engineering card, then a reply card for each area (those
+    with a station matching ``q``, when given), biggest first."""
+    when = "today" if topic == "engineering" else "this weekend"
+    national = _now(topic)
+    found = []
+    if not q:
+        found.append({"title": f"Rail engineering {when}", "path": national["path"], "post": national["post"], "section": topic})
+    wanted = " ".join(q.lower().split())
+    areas = [a for a in national.get("areas") or []
+             if not wanted or any(wanted == s["crs"].lower() or wanted in s["name"].lower() for s in a["stations"])]
+    for area in areas[:limit] if limit else areas:
+        try:
+            board = _works_area(topic, area["key"])
+        except HTTPException:
+            continue
+        found.append({"title": f"Reply: {area['name']} ({when})", "path": board["path"], "post": board["post"],
+                      "more": board.get("more") or "", "section": topic})
+    return found
+
+
+@app.get("/cards/engineering", include_in_schema=False)
+def engineering_cards_page(request: Request, q: str = "", when: str = "today"):
+    """Reply cards for engineering works at one station, or every area: for
+    answering an official notice."""
+    from html import escape
+
+    from .seo_pages import cards_page
+    topic = "weekend" if when == "weekend" else "engineering"
+    q = q.strip()[:60]
+    cards = _works_cards(topic, q=q)
+    label = "today" if topic == "engineering" else "this weekend"
+    if q:
+        heading = f"Engineering works at {q} {label}" if cards else f"No engineering works at {q} {label}"
+    else:
+        heading = f"Every engineering works card {label}"
+    extra = ""
+    if q and not cards:
+        names = sorted({a["name"] for a in _now(topic).get("areas") or []})
+        extra = ("<p>No replacement buses are booked at a station by that name. Areas with works "
+                 f"{label}:</p><ul>" + "".join(f"<li>{escape(n)}</li>" for n in names[:60]) + "</ul>")
+    return Response(cards_page(cards, _site_origin(request), heading=heading, q=q, when="weekend" if topic == "weekend" else "today",
+                               lede="A reply card for each area of works, with its post and a follow-up written.", extra=extra),
+                    media_type="text/html", headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+
+
 @app.get("/cards", include_in_schema=False)
 def share_cards_page(request: Request):
     """Every live share card, its post written: for whoever runs the social accounts."""
@@ -5180,18 +5226,9 @@ def share_cards_page(request: Request):
         {"title": "UK floods right now", "path": "/floods-now", "post": _now("floods")["post"]},
         {"title": "UK weather right now", "path": "/weather-now", "post": _now("weather")["post"]},
         {"title": "Steam and specials today", "path": "/steam-today", "post": _now("steam")["post"]},
-        {"title": "Rail engineering today", "path": "/engineering-today", "post": _now("engineering")["post"]},
-        {"title": "Rail engineering this weekend", "path": "/engineering-weekend", "post": _now("weekend")["post"]},
     ]
-    # A reply card for each big area of works, to answer official notices with.
-    for topic, when in (("engineering", "today"), ("weekend", "this weekend")):
-        for area in (_now(topic).get("areas") or [])[:8]:
-            try:
-                board = _works_area(topic, area["key"])
-            except HTTPException:
-                continue
-            cards.append({"title": f"Reply: {area['name']} ({when})", "path": board["path"], "post": board["post"],
-                          "more": board.get("more") or ""})
+    for topic in ("engineering", "weekend"):
+        cards.extend(_works_cards(topic, limit=8))
     return Response(cards_page(cards, _site_origin(request)), media_type="text/html",
                     headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
