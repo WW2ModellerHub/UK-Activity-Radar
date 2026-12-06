@@ -183,6 +183,8 @@ rail_planner = RailPlanner(schedules, state, cache_dir=DATA_DIR / "rail_days")
 from .rail_fares import RailFares  # noqa: E402
 from .popular_routes import PopularRoutes  # noqa: E402
 popular_routes = PopularRoutes(DATA_DIR / "popular_routes.json")
+from .timetable_change import SnapshotStore  # noqa: E402
+timetable_snapshots = SnapshotStore(DATA_DIR / "timetable_snapshots")
 
 
 def _fares_archive() -> Path:
@@ -1267,6 +1269,8 @@ async def lifespan(app: FastAPI):
             # The busiest direct routes, for the sitemap, from that same timetable.
             from .timeutils import london_tz as _london
             popular_routes.keep_fresh(rail_planner, lambda: datetime.now(_london()).date(), delay_seconds=420)
+            # Each day's timetable, kept: a timetable change can then be compared after the old one is gone.
+            timetable_snapshots.keep_fresh(rail_planner, lambda: datetime.now(_london()).date(), delay_seconds=900)
         if settings.auto_sync_schedule:
             tasks.append(asyncio.create_task(_schedule_sync_loop()))
 
@@ -2142,6 +2146,67 @@ def _related_train_routes(frm: dict, to: dict) -> list[tuple[str, list]]:
     return groups
 
 
+def _timetable_compare(kind: str):
+    from .timeutils import london_tz
+    from .timetable_change import nearest_change, operators_compared, pick_days
+    today = datetime.now(london_tz()).date()
+    change = nearest_change(today)
+    before_days, after_days = pick_days(timetable_snapshots.days(), change, kind)
+    before = [s for s in (timetable_snapshots.load(d) for d in before_days) if s]
+    after = [s for s in (timetable_snapshots.load(d) for d in after_days) if s]
+    return today, change, before, after, (operators_compared(before, after) if before and after else [])
+
+
+def _timetable_kind(day: str | None) -> str:
+    return day if day in {"weekday", "saturday", "sunday"} else "weekday"
+
+
+@app.get("/api/timetable-change")
+def timetable_change_api(request: Request, day: str | None = None, operator: str | None = None):
+    """Trains before and after the nearest timetable change, by operator (or one operator in detail)."""
+    _enforce_public_budget(request, lookup_request_budget)
+    from .timetable_change import delivery, operator_detail
+    kind = _timetable_kind(day)
+    today, change, before, after, rows = _timetable_compare(kind)
+    out = {"change": change.isoformat(), "kind": kind, "kept_days": timetable_snapshots.days(),
+           "before_days": [s["day"] for s in before], "after_days": [s["day"] for s in after], "operators": rows}
+    if operator:
+        names = {s["crs"]: s["name"] for s in _stations()}
+        out["detail"] = operator_detail(before, after, operator, names) if before and after else None
+        out["delivery"] = delivery(history_store.operator_days(operator, days=120), change) if history_store else None
+    return out
+
+
+@app.get("/timetable-change", include_in_schema=False)
+def timetable_change_page(request: Request, day: str | None = None):
+    from .timetable_pages import national_page
+    kind = _timetable_kind(day)
+    origin = _site_origin(request)
+    def build():
+        today, change, before, after, rows = _timetable_compare(kind)
+        return national_page(origin, change, kind, rows, today)
+    return _cached_page(f"timetable-change:{kind}", 900, build, heavy=True)
+
+
+@app.get("/timetable-change/{operator_slug}", include_in_schema=False)
+def timetable_change_operator_page(operator_slug: str, request: Request, day: str | None = None):
+    from .seo_pages import slug
+    from .timetable_change import delivery, operator_detail
+    from .timetable_pages import operator_page
+    kind = _timetable_kind(day)
+    origin = _site_origin(request)
+    def build():
+        today, change, before, after, rows = _timetable_compare(kind)
+        match = next((r["operator"] for r in rows if slug(r["operator"]) == operator_slug), None)
+        if match is None:
+            raise HTTPException(status_code=404, detail="No timetable change for this operator")
+        names = {s["crs"]: s["name"] for s in _stations()}
+        detail = operator_detail(before, after, match, names)
+        served = delivery(history_store.operator_days(match, days=120), change) if history_store else None
+        return operator_page(origin, change, kind, detail, served, today)
+    return _cached_page(f"timetable-change:{operator_slug}:{kind}", 900, build, heavy=True)
+
+
 @app.get("/operators", include_in_schema=False)
 def operators_page(request: Request):
     from .seo_pages import operators_index
@@ -2731,7 +2796,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today", "/engineering-today", "/engineering-weekend", "/did-you-know",
+                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today", "/engineering-today", "/engineering-weekend", "/did-you-know", "/timetable-change",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
