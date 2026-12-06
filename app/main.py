@@ -5897,6 +5897,9 @@ async def websocket_updates(websocket: WebSocket):
     }
     viewport_revision = 0
     viewport_changed = asyncio.Event()
+    # A browser that says it can merge field patches gets only what changed
+    # on things it already has; an older page keeps whole records.
+    client_patches = False
 
     watched_id: str | None = None
 
@@ -5919,7 +5922,7 @@ async def websocket_updates(websocket: WebSocket):
                 state.set_tracking_count(watched_id, viewer_counts[watched_id])
 
     async def receive_client() -> None:
-        nonlocal viewport_revision
+        nonlocal viewport_revision, client_patches
         try:
             while True:
                 message = await websocket.receive_json()
@@ -5929,6 +5932,8 @@ async def websocket_updates(websocket: WebSocket):
                     continue
                 if action != "viewport":
                     continue
+                if message.get("patches") is True:
+                    client_patches = True
                 raw = message.get("bbox")
                 try:
                     if isinstance(raw, list) and len(raw) == 4:
@@ -5988,6 +5993,8 @@ async def websocket_updates(websocket: WebSocket):
     last_sources = None
     last_sources_at = 0.0
     streamed_train_ids: set[str] = set()
+    last_stream_meta: dict | None = None
+    last_stream_meta_at = 0.0
     try:
         while True:
             current_state_revision = state.revision
@@ -6111,9 +6118,27 @@ async def websocket_updates(websocket: WebSocket):
                 activity_transport = {"activities": activity_rows}
                 transport_mode = "full"
             else:
-                upsert = [row for key, row in activity_payload.items() if last_activity_payload.get(key) != row]
+                upsert, patch = [], []
+                for key, row in activity_payload.items():
+                    old = last_activity_payload.get(key)
+                    if old == row:
+                        continue
+                    if old is None or not client_patches:
+                        upsert.append(row)
+                        continue
+                    # A train that moved changes its position, time and a few
+                    # words; resending all ~60 fields was ~3 KB a move.
+                    change = {k: v for k, v in row.items() if old.get(k) != v}
+                    gone = [k for k in old if k not in row]
+                    if gone:
+                        change["$unset"] = gone
+                    change["id"] = row["id"]
+                    patch.append(change)
                 removed = [key for key in last_activity_payload if key not in activity_payload]
-                activity_transport = {"activity_delta": {"upsert": upsert, "remove": removed}}
+                delta = {"upsert": upsert, "remove": removed}
+                if patch:
+                    delta["patch"] = patch
+                activity_transport = {"activity_delta": delta}
                 transport_mode = "delta"
             # The summary and source list change far less often than
             # vehicles move: sent only when they change (they were 12 KB of
@@ -6125,7 +6150,8 @@ async def websocket_updates(websocket: WebSocket):
                 # uses this to correct for a fast/slow device clock, which
                 # otherwise makes every train start late, run ahead or jump.
                 "server_time_ms": int(time.time() * 1000),
-                "stream": {
+            }
+            stream_meta = {
                     "train_min_zoom": settings.train_min_map_zoom,
                     "trains_in_memory": live_counts.get("train", 0),
                     "trains_streamed": sum(v.type == "train" for v in streamed_vehicles),
@@ -6147,11 +6173,15 @@ async def websocket_updates(websocket: WebSocket):
                     "weather_events": sum(e.type == "weather" for e in streamed_events),
                     "zoom": zoom,
                     "selected_types": sorted(visible_types) if not all_types else None,
-                    "transport": transport_mode,
-                    "upserts": len(activity_rows) if force_full_snapshot else len(activity_transport["activity_delta"]["upsert"]),
-                    "removals": 0 if force_full_snapshot else len(activity_transport["activity_delta"]["remove"]),
-                },
             }
+            # The map's counts and limits: sent when what is on the map
+            # changes, and the national totals (which tick every second) at
+            # most every 30 s; 530 bytes a message before, a browser keeps the last.
+            meta_signature = {k: v for k, v in stream_meta.items() if not k.endswith("_in_memory")}
+            if (not client_patches or meta_signature != last_stream_meta
+                    or now_monotonic - last_stream_meta_at >= 30):
+                payload["stream"] = stream_meta
+                last_stream_meta, last_stream_meta_at = meta_signature, now_monotonic
             # Each source carries its last-message time and age, which change
             # every second: compare what a viewer sees, and refresh the times
             # at most every 30 seconds.

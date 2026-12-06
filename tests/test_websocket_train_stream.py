@@ -77,3 +77,55 @@ def test_websocket_sends_sources_only_when_they_change_and_no_unused_fields(monk
         update = socket.receive_json()
         assert "activity_delta" in update and "sources" not in update and "summary" not in update
     assert main._stream_stats["bytes"] > sent_before
+
+
+def test_a_moved_train_is_sent_as_the_fields_that_changed(monkeypatch):
+    # Every move resent the whole record (~3 KB, ~60 fields), and the stream
+    # counts went with every message: most of Render's bandwidth.
+    live = LiveState()
+    monkeypatch.setattr(main, "state", live)
+    train = _train("td:XX:0001", 0)
+    train.operator, train.origin, train.destination = "Southeastern", "London Charing Cross", "Dartford"
+    live._vehicles[train.id] = train
+    client = TestClient(main.app)
+    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as socket:
+        socket.send_json({"action": "viewport", "bbox": [-3, 51, 0, 54], "zoom": 10, "types": ["train"], "patches": True})
+        first = socket.receive_json()
+        while "activities" not in first:
+            first = socket.receive_json()
+        assert "stream" in first
+        moved = _train("td:XX:0001", 0)
+        moved.operator, moved.origin, moved.destination = "Southeastern", "London Charing Cross", "Dartford"
+        moved.lat = 52.6
+        moved.last_updated = datetime.now(timezone.utc) + timedelta(seconds=5)
+        live.upsert(moved)
+        update = socket.receive_json()
+        while not (update.get("activity_delta") or {}).get("patch"):
+            update = socket.receive_json()
+        delta = update["activity_delta"]
+        assert delta["upsert"] == [] and len(delta["patch"]) == 1
+        change = delta["patch"][0]
+        assert change["id"] == "td:XX:0001" and change["lat"] == 52.6 and "last_updated" in change
+        assert "operator" not in change and "origin" not in change
+        assert "stream" not in update                 # unchanged counts are not resent
+
+
+def test_an_older_page_still_gets_whole_records(monkeypatch):
+    live = LiveState()
+    monkeypatch.setattr(main, "state", live)
+    live._vehicles["td:XX:0001"] = _train("td:XX:0001", 0)
+    client = TestClient(main.app)
+    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as socket:
+        socket.send_json({"action": "viewport", "bbox": [-3, 51, 0, 54], "zoom": 10, "types": ["train"]})
+        first = socket.receive_json()
+        while "activities" not in first:
+            first = socket.receive_json()
+        moved = _train("td:XX:0001", 0)
+        moved.lat = 52.6
+        moved.last_updated = datetime.now(timezone.utc) + timedelta(seconds=5)
+        live.upsert(moved)
+        update = socket.receive_json()
+        while not (update.get("activity_delta") or {}).get("upsert"):
+            update = socket.receive_json()
+        assert update["activity_delta"]["upsert"][0]["name"] == "0001" and "patch" not in update["activity_delta"]
+        assert "stream" in update

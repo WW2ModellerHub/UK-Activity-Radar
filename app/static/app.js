@@ -7615,8 +7615,10 @@
     const deltaChanged = isDelta && (
       (payload.activity_delta.remove || []).length > 0
       || (payload.activity_delta.upsert || []).length > 0
+      || (payload.activity_delta.patch || []).length > 0
     );
-    streamMeta = payload.stream || {};
+    // Sent when it changes: a message without it keeps the last.
+    if (payload.stream) streamMeta = payload.stream;
     if (selectedId) setTimeout(() => syncDetailSocial(activityById(selectedId)), 0);
     // Sent only when they change: an update without them keeps the last.
     if (Array.isArray(payload.sources)) latestSources = payload.sources;
@@ -7649,6 +7651,19 @@
       }
       for (const row of payload.activity_delta.upsert || []) if (row?.id) {
         if(row.type==='train'||merged.get(row.id)?.type==='train')deltaHasTrain=true;
+        deltaIds.add(row.id);
+        const pending=deferredTrainRemovals.get(row.id);
+        if(pending){clearTimeout(pending);deferredTrainRemovals.delete(row.id);}
+        merged.set(row.id,row);
+      }
+      // Only the fields that changed, for things already on the map.
+      for (const change of payload.activity_delta.patch || []) if (change?.id) {
+        const current=merged.get(change.id);
+        if(!current)continue;
+        const {$unset,...fields}=change;
+        const row={...current,...fields};
+        for(const key of $unset||[])delete row[key];
+        if(row.type==='train')deltaHasTrain=true;
         deltaIds.add(row.id);
         const pending=deferredTrainRemovals.get(row.id);
         if(pending){clearTimeout(pending);deferredTrainRemovals.delete(row.id);}
@@ -7717,7 +7732,7 @@
     if (!socket || socket.readyState !== WebSocket.OPEN) return;
     const b = map.getBounds();
     const types = viewportActivityTypes();
-    socket.send(JSON.stringify({ action: 'viewport', bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: map.getZoom(), types }));
+    socket.send(JSON.stringify({ action: 'viewport', bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: map.getZoom(), types, patches: true }));
   }
   function queueViewport() { clearTimeout(viewportTimer); viewportTimer = setTimeout(sendViewport, 120); }
 
