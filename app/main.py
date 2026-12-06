@@ -5121,7 +5121,11 @@ def _works_area(topic: str, key: str) -> dict:
     national = _now(topic)
     hit = _area_boards.get((topic, key))
     if hit is None or hit[0] is not national:
-        area = next((a for a in national.get("areas") or [] if a["key"] == key), None)
+        areas = national.get("areas") or []
+        # Areas are worked out afresh each day: a link already posted finds
+        # the area its station is in now.
+        area = next((a for a in areas if a["key"] == key), None) or next(
+            (a for a in areas if any(s["crs"].lower() == key for s in a["stations"])), None)
         if area is None:
             raise HTTPException(status_code=404, detail="No engineering works there on these days")
         days = [date.fromisoformat(d) for d in national["days"]]
@@ -5140,7 +5144,11 @@ def _add_works_area_routes(topic: str) -> None:
 
     def page(key: str, request: Request) -> Response:
         from .seo_pages import now_page
-        return Response(now_page(_works_area(topic, key.lower()), _site_origin(request)), media_type="text/html",
+        try:
+            board = _works_area(topic, key.lower())
+        except HTTPException:
+            return RedirectResponse(path, status_code=302)     # the works are over: every area today
+        return Response(now_page(board, _site_origin(request)), media_type="text/html",
                         headers={"Cache-Control": "public, max-age=60"})
 
     def card(key: str, fit: str | None = None) -> Response:

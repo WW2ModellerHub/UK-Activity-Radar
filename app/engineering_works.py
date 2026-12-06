@@ -163,6 +163,9 @@ def _short_stop(text: str, room: int = 120) -> str:
     only its first part when long."""
     text = " ".join(str(text or "").split()).rstrip(".")
     text = (_BOILERPLATE.sub("", text) or text).split(". ")[0]
+    # 'the Station forecourt' -> 'the station forecourt' (a name stays: 'Station Road')
+    text = re.sub(r"\b(the|of the|at the)\s+Station\b(?!\s+(?:Road|Street|Approach|Square|Hill|Lane|Parade|Way))",
+                  lambda m: m.group(1) + " station", text)
     if len(text) <= room:
         return text
     cut = max(text.rfind(mark, 0, room) for mark in (".", ";", ",", " ("))
