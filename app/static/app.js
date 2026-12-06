@@ -7632,12 +7632,20 @@
       return;
     }
     let streamed, deltaIds=null, deltaHasTrain=false;
+    const viewportDelta=isDelta&&payload.activity_delta.viewport===true;
     if (isDelta) {
       const merged = new Map(activities.map(row=>[row.id,row]));
       deltaIds=new Set();
+      // After a pan or a layer change, what left the view goes at once; a
+      // train missing from an ordinary update is held, as a feed gap.
+      if(viewportDelta)deltaHasTrain=true;
       for (const id of payload.activity_delta.remove || []) {
         const current=merged.get(id);
-        if(current?.type==='train'){
+        if(viewportDelta){
+          const pending=deferredTrainRemovals.get(id);
+          if(pending){clearTimeout(pending);deferredTrainRemovals.delete(id);}
+          merged.delete(id);deltaIds.add(id);
+        }else if(current?.type==='train'){
           deltaHasTrain=true;
           if(deferredTrainRemovals.has(id))continue;
           const timer=setTimeout(()=>{
