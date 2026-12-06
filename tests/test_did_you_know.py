@@ -77,3 +77,42 @@ def test_pages_cards_and_the_cards_section(monkeypatch):
     cards = client.get("/cards").text
     assert 'id="didyouknow"' in cards and "/did-you-know/trains-now/card.png" in cards
     assert client.get("/api/did-you-know").json()[0]["key"] == "busiest-station"
+
+
+def test_the_busiest_station_in_each_nation():
+    usage = _usage()
+    usage["stations"]["GLC"] = {"name": "Glasgow Central", "region": "Scotland", "district": "Glasgow", "usage": {YEAR: 30_000_000}, "rank": 5}
+    usage["stations"]["EDB"] = {"name": "Edinburgh", "region": "Scotland", "district": "Edinburgh", "usage": {YEAR: 25_000_000}, "rank": 6}
+    facts = {f["key"]: f for f in station_facts(usage, date(2026, 12, 6))}
+    nations = facts["busiest-per-nation"]
+    assert [(r["label"], r["headline"]) for r in nations["rows"]] == [("ENGLAND", "Station 0"), ("SCOTLAND", "Glasgow Central"),
+                                                                      ("WALES", "Station 5")]
+    scotland = facts["busiest-in-scotland"]
+    assert scotland["post"].startswith("💡 Did you know? Glasgow Central is the busiest station in Scotland: 30.0 million")
+    assert "Next: Edinburgh (25.0 million)" in scotland["post"] and scotland["post"].endswith("#DidYouKnow #ScotRail")
+    assert facts["busiest-in-wales"]["rows"][0]["headline"] == "Station 5"
+    for fact in facts.values():
+        assert _x_length(fact["post"]) <= POST_ROOM
+
+
+def test_the_longest_journey_from_the_timetable():
+    from types import SimpleNamespace
+
+    from app.popular_routes import longest_trips
+    def trip(code, op, a, b, start, end, n=10):
+        return SimpleNamespace(headcode=code, operator=op, origin=a, destination=b,
+                               stops=[(f"X{i}", None if i == 0 else start + i, start + i if i < n - 1 else None, None) for i in range(n - 1)]
+                               + [("END", end, None, None)])
+    trips = [trip("1S25", "Caledonian Sleeper", "London Euston", "Fort William", 21 * 60 + 15, 35 * 60 + 2, 20),
+             trip("1S25", "Caledonian Sleeper", "London Euston", "Fort William", 21 * 60 + 15, 35 * 60 + 2, 20),
+             trip("1V60", "CrossCountry", "Aberdeen", "Penzance", 8 * 60 + 20, 21 * 60 + 47, 40),
+             trip("2A10", "Northern", "Leeds", "York", 9 * 60, 9 * 60 + 25)]
+    longest = longest_trips(trips)
+    assert [t["origin"] for t in longest] == ["London Euston", "Aberdeen", "Leeds"]      # each route once
+    assert longest[0]["minutes"] == 827 and longest[0]["depart"] == "21:15" and longest[0]["arrive"] == "11:02"
+    fact = live_facts(sky=None, rail=None, routes=None, steam=None, engineering=None, longest=longest)[0]
+    assert fact["key"] == "longest-journey" and fact["big"] == "13h 47m"
+    assert fact["post"].startswith("💡 Did you know? The longest train journey you can make in Britain today without changing is "
+                                   "London Euston to Fort William: 13h 47m, leaving at 21:15.")
+    assert "Longest by day: Aberdeen to Penzance, 13h 27m" in fact["post"]
+    assert _x_length(fact["post"]) <= POST_ROOM

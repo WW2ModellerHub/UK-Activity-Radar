@@ -139,6 +139,33 @@ def station_facts(usage: dict, today: date) -> list[dict]:
         parts=[f"The 10 busiest alone see {top10 * 100 / total:.0f}%", f"Altogether: {_people(total)} entries and exits in {year}"],
         title=f"Half of all rail passengers use just {half} stations", source=ORR))
 
+    # The busiest in each nation, and a card each for Scotland and Wales.
+    def nation(row):
+        return row["region"] if row["region"] in {"Scotland", "Wales"} else "England"
+    leaders = {}
+    for v, _, r in used:
+        leaders.setdefault(nation(r), []).append((v, r))
+    if {"England", "Scotland", "Wales"} <= set(leaders):
+        tops = [(place, leaders[place][0]) for place in ("England", "Scotland", "Wales")]
+        facts.append(_fact(
+            "busiest-per-nation", big="3", big_label="nations, three busiest stations", small=year,
+            rows=[_row(place.upper(), _name(r["name"]), f"{_people(v)} a year") for place, (v, r) in tops],
+            head="The busiest station in each nation: " + "; ".join(f"{place}, {_name(r['name'])} ({_people(v)})" for place, (v, r) in tops),
+            parts=[f"{_name(tops[1][1][1]['name'])} sees about {_people(tops[1][1][0] / 365)} a day, "
+                   f"{_name(tops[2][1][1]['name'])} about {_people(tops[2][1][0] / 365)}"],
+            title="The busiest station in England, Scotland and Wales", source=ORR))
+        for place in ("Scotland", "Wales"):
+            ranked = leaders[place]
+            v, r = ranked[0]
+            facts.append(_fact(
+                f"busiest-in-{place.lower()}", big=_people(v), big_label="entries and exits a year", small=f"{_name(r['name'])} · {year}",
+                rows=[_row(f"{i}. {_people(n)}", _name(x["name"]), x.get("district") or "") for i, (n, x) in enumerate(ranked[:4], 1)],
+                head=f"{_name(r['name'])} is the busiest station in {place}: {_people(v)} entries and exits in {year}",
+                parts=[f"That's about {_people(v / 365)} a day",
+                       "Next: " + ", ".join(f"{_name(x['name'])} ({_people(n)})" for n, x in ranked[1:3])],
+                title=f"{_name(r['name'])} is the busiest station in {place}", source=ORR,
+                tags="#DidYouKnow #ScotRail" if place == "Scotland" else "#DidYouKnow #TrainsInWales"))
+
     # Station of the day: a different one each day, from the 1,500 busiest.
     pool = used[:1500]
     pick = int(hashlib.sha256(today.isoformat().encode()).hexdigest(), 16) % len(pool)
@@ -165,9 +192,29 @@ def _ordinal(n: int) -> str:
 
 # --- Live and today ----------------------------------------------------------
 
+def _hours(minutes: int) -> str:
+    h, m = divmod(int(minutes), 60)
+    return f"{h}h {m:02d}m" if h else f"{m} min"
+
+
 def live_facts(*, sky: dict | None, rail: dict | None, routes: list[dict] | None, steam: dict | None,
-               engineering: dict | None) -> list[dict]:
+               engineering: dict | None, longest: list[dict] | None = None) -> list[dict]:
     facts = []
+    if longest:
+        top = longest[0]
+        # A sleeper is the longest by time; the longest daytime train is a fact too.
+        day = next((t for t in longest if "sleeper" not in str(t.get("operator") or "").lower()
+                    and t["depart"] >= "05:00" and t["depart"] <= t["arrive"]), None)
+        parts = [f"It calls at {top['stops']} stations" + (f", run by {top['operator']}" if top.get("operator") else "")]
+        if day and day is not top:
+            parts.insert(0, f"Longest by day: {day['origin']} to {day['destination']}, {_hours(day['minutes'])}")
+        facts.append(_fact(
+            "longest-journey", big=_hours(top["minutes"]), big_label="the longest train journey today", small=f"{top['depart']} to {top['arrive']}",
+            rows=[_row(_hours(t["minutes"]).upper(), f"{t['origin']} to {t['destination']}",
+                       " · ".join(x for x in (t.get("operator"), f"{t['depart']}–{t['arrive']}") if x)) for t in longest[:4]],
+            head=f"The longest train journey you can make in Britain today without changing is {top['origin']} to {top['destination']}: "
+                 f"{_hours(top['minutes'])}, leaving at {top['depart']}",
+            parts=parts, title=f"The longest train journey today: {top['origin']} to {top['destination']}", source="Network Rail timetable"))
     sky = sky or {}
     high, fast = sky.get("highest"), sky.get("fastest")
     if high and high.get("altitude_ft"):

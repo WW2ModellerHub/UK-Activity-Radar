@@ -53,15 +53,46 @@ def busiest_pairs(trips, per_station: int = PER_STATION, min_trains: int = MIN_T
     return out
 
 
+def longest_trips(trips, keep: int = 8) -> list[dict]:
+    """The day's longest passenger trains, by time from first departure to
+    last arrival: the longest journeys you can make without changing."""
+    found = []
+    for trip in trips:
+        stops = getattr(trip, "stops", None) or []
+        start = next((s[2] for s in stops if s[2] is not None), None)
+        end = next((s[1] for s in reversed(stops) if s[1] is not None), None)
+        if start is None or end is None or end <= start:
+            continue
+        found.append({"headcode": trip.headcode, "operator": trip.operator, "origin": trip.origin, "destination": trip.destination,
+                      "minutes": round(end - start), "depart": _hhmm(start), "arrive": _hhmm(end), "stops": len(stops)})
+    found.sort(key=lambda t: -t["minutes"])
+    out, seen = [], set()
+    for trip in found:                       # one per route: not every sleeper twice
+        route = (trip["origin"], trip["destination"])
+        if route not in seen:
+            seen.add(route)
+            out.append(trip)
+        if len(out) >= keep:
+            break
+    return out
+
+
+def _hhmm(minutes: float) -> str:
+    m = int(round(minutes)) % 1440
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
 class PopularRoutes:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
         self._pairs: list[tuple[str, str, int]] = []
+        self._longest: list[dict] = []
         self._built = ""
         self._lock = threading.Lock()
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self._pairs = [tuple(row) for row in data.get("pairs") or []]
+            self._longest = list(data.get("longest") or [])
             self._built = str(data.get("built") or "")
         except (OSError, ValueError):
             pass
@@ -70,19 +101,25 @@ class PopularRoutes:
         with self._lock:
             return list(self._pairs)
 
+    def longest(self) -> list[dict]:
+        with self._lock:
+            return list(self._longest)
+
     def from_station(self, crs: str) -> list[tuple[str, int]]:
         with self._lock:
             return [(b, n) for a, b, n in self._pairs if a == crs]
 
     def refresh(self, trips, built: str) -> None:
+        trips = list(trips)
         pairs = busiest_pairs(trips)
         if not pairs:
             return
+        longest = longest_trips(trips)
         with self._lock:
-            self._pairs, self._built = pairs, built
+            self._pairs, self._longest, self._built = pairs, longest, built
         try:
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"built": built, "pairs": pairs}), encoding="utf-8")
+            tmp.write_text(json.dumps({"built": built, "pairs": pairs, "longest": longest}), encoding="utf-8")
             tmp.replace(self.path)
         except OSError:
             pass
@@ -93,7 +130,7 @@ class PopularRoutes:
             time.sleep(delay_seconds)
             while True:
                 day = today()
-                if self._built != day.isoformat():
+                if self._built != day.isoformat() or not self._longest:
                     try:
                         timetable = rail_planner.day(day)
                         if timetable is not None:
