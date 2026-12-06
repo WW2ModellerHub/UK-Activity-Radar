@@ -73,13 +73,13 @@ def test_the_steam_board_lists_the_tours_and_says_steam_only_when_seen(tmp_path)
     board = steam_board(specials, "07:30", "today (Sun 6 Dec)")
     assert board["big"] == "1" and board["path"] == "/steam-today" and board["small"] == "1 stock or engine move"
     assert board["rows"] == [{"label": "08:12 · 1Z86", "headline": "Crewe to Carlisle",
-                              "detail": "Railtour by West Coast Railways, often steam", "tone": "good"}]
-    assert board["post"].startswith("🚂 Steam and specials on the main line today (Sun 6 Dec): 1 special train booked, often steam-hauled.\n\n"
+                              "detail": "West Coast Railways", "tone": "good"}]
+    assert board["post"].startswith("🚂 Steam and specials today (Sun 6 Dec): 1 special train, often steam-hauled.\n\n"
                                     "08:12 Crewe to Carlisle, West Coast Railways.")
     assert board["post"].endswith("#steam #railtour #trainspotting") and _x_length(board["post"]) <= POST_ROOM
     assert "calls at Hellifield" in board["list"][0]["detail"]
     seen = steam_board(specials, "09:00", "today", frozenset({"W10001"}))
-    assert seen["rows"][0]["detail"] == "Steam railtour by West Coast Railways" and seen["small"].startswith("1 running as steam")
+    assert seen["rows"][0]["detail"] == "West Coast Railways · steam now" and seen["small"].startswith("1 running as steam")
     quiet = steam_board([], "07:30", "today")
     assert quiet["big"] == "0" and "no railtours booked" in quiet["post"]
 
@@ -141,5 +141,6 @@ def test_a_tour_booked_twice_shows_once_and_a_shuttle_is_one_route(tmp_path):
     board = steam_board(specials, "10:00", "today", now=datetime(2026, 12, 6, 13, 0, tzinfo=london_tz()))
     assert board["big"] == "4" and board["small"].startswith("on 2 routes")
     # Crewe to Carlisle has finished by 13:00: the shuttle still running comes first.
-    assert board["rows"][0]["label"] == "FROM 11:00 · 3 RUNS" and board["rows"][0]["headline"] == "Leicester to Nottingham and back"
+    assert board["rows"][0]["label"] == "FROM 11:00 · 3 RUNS" and board["rows"][0]["headline"] == "Leicester to Nottingham"
+    assert board["rows"][0]["detail"] == "Vintage Trains · return"
     assert "11:00 Leicester to Nottingham and back, Vintage Trains (3 runs)" in board["post"]
