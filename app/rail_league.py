@@ -21,13 +21,13 @@ MIN_CANCELLED_TO_MENTION = 3
 # X counts a link as 23 characters, plus the space before it.
 POST_ROOM = 280 - 24
 
-_ABBREVIATIONS = {"bdg": "Bridge", "jn": "Junction", "jct": "Junction", "pkwy": "Parkway", "rd": "Road",
+_ABBREVIATIONS = {"bdg": "Bridge", "jn": "Junction", "jct": "Junction", "pkwy": "Parkway", "parkwy": "Parkway", "rd": "Road",
                   "st": "St", "int": "International", "intl": "International", "cen": "Central", "ctl": "Central"}
 
 
 def place(name) -> str:
     """'SMETHWICK GALTON BDG L.L.' -> 'Smethwick Galton Bridge'."""
-    text = re.sub(r"\s+(?:[LH]\.?\s?L\.?|LL|HL)$", "", str(name or "").strip(), flags=re.I)
+    text = re.sub(r"\s+(?:[LH]\.?\s?L\.?|LL|HL|LT)$", "", str(name or "").strip(), flags=re.I)
     words = []
     for word in text.split():
         bare = word.strip(".").casefold()

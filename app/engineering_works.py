@@ -72,7 +72,9 @@ def areas_on(store, days: list[date]) -> list[dict]:
                         stations[tiploc] = (str(crs).strip().upper(), _tidy(name), lat, lon)
     except sqlite3.Error:
         return []
-    # Buses that share a station are one area of works (union-find).
+    # Buses that share two stations (a stretch of line) are one area of works.
+    # Sharing only one is not enough: a busy station can sit at the edge of
+    # two separate works.
     parent: dict[int, int] = {}
 
     def root(x: int) -> int:
@@ -80,16 +82,21 @@ def areas_on(store, days: list[date]) -> list[dict]:
             parent[x] = parent[parent[x]]
             x = parent[x]
         return x
-    first_at: dict[str, int] = {}
-    for _, schedule_id, tiploc, *_ in calls:
-        root(schedule_id)
+    routes: dict[int, list[tuple[str, str]]] = {}
+    for _, schedule_id, tiploc, clock, *_ in calls:
         station = stations.get(tiploc)
         if station:
-            crs = station[0]
-            if crs in first_at:
-                parent[root(schedule_id)] = root(first_at[crs])
+            routes.setdefault(schedule_id, []).append((clock or "", station[0]))
+    first_at: dict[object, int] = {}
+    for schedule_id, stops in routes.items():
+        root(schedule_id)
+        served = sorted({crs for _, crs in stops})
+        links = {frozenset((a, b)) for i, a in enumerate(served) for b in served[i + 1:]} or {frozenset(served)}
+        for link in links:
+            if link in first_at:
+                parent[root(schedule_id)] = root(first_at[link])
             else:
-                first_at[crs] = schedule_id
+                first_at[link] = schedule_id
     groups: dict[int, dict] = {}
     for day, schedule_id, tiploc, clock, atoc, origin, destination in calls:
         group = groups.setdefault(root(schedule_id), {
@@ -139,7 +146,19 @@ def _plural(n: int, one: str, many: str) -> str:
 
 
 def _when(area: dict) -> str:
-    return f"{area['first']} to {area['last']}" if area.get("first") and area.get("last") and area["first"] != area["last"] else ""
+    first, last = area.get("first"), area.get("last")
+    if not first or not last or first == last:
+        return ""
+    return "all day" if first <= "00:30" and last >= "23:30" else f"{first} to {last}"
+
+
+def _short_stop(text: str, room: int = 120) -> str:
+    """The first part of a long 'where the buses leave' note."""
+    text = " ".join(str(text or "").split()).rstrip(".")
+    if len(text) <= room:
+        return text
+    cut = max(text.rfind(mark, 0, room) for mark in (".", ";", ",", " ("))
+    return text[:cut].rstrip() if cut > 30 else text[:room - 1].rstrip() + "…"
 
 
 def _days_of(area: dict, days: list[date]) -> str:
@@ -187,7 +206,7 @@ def area_board(area: dict, clock: str, days: list[date], *, topic: str, path: st
     when = day_words(days)
     stops = stops or {}
     # Where the buses leave from, at the busiest station that publishes it.
-    catch = next(((s["name"], stop["description"]) for s in area["stations"]
+    catch = next(((s["name"], _short_stop(stop["description"])) for s in area["stations"]
                   for stop in stops.get(s["crs"], []) if stop.get("description")), None)
     rows = [{"label": f"{len(area['stations'])} STATIONS", "headline": ", ".join(s["name"] for s in area["stations"][:3]),
              "detail": f"and {len(area['stations']) - 3} more" if len(area["stations"]) > 3 else "", "tone": "late"}]
@@ -219,7 +238,9 @@ def area_board(area: dict, clock: str, days: list[date], *, topic: str, path: st
     post = fit_post(head, parts, REPLY_TAGS)
     # A second reply, for the thread: whatever the first had no room for.
     left = [p for p in parts if p[1] not in post]
-    more = fit_post(f"More on {area['name']}", left, REPLY_TAGS) if left else ""
+    # Where to catch the bus goes last there: it is the longest.
+    left = [(9 if text.startswith("At ") else n, text) for n, text in left]
+    more = fit_post(f"More on {area['name']}", sorted(left), REPLY_TAGS) if left else ""
     small = " · ".join(x for x in (timing, _days_of(area, days)) if x)
     return {"topic": topic, "clock": clock, "eyebrow": f"BUSES REPLACE TRAINS · {when.upper()}", "big": f"{area['buses']:,}",
             "big_label": "replacement buses", "small": small, "empty": "", "rows": rows[:4],

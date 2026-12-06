@@ -117,3 +117,25 @@ def test_pages_cards_and_reply_cards_on_the_cards_page(tmp_path, monkeypatch):
     assert client.get("/engineering-today/zzz").status_code == 404
     cards = client.get("/cards").text
     assert "Reply: Southampton Central, Bournemouth and Eastleigh (today)" in cards and "Follow-up reply" in cards and "/engineering-today/sou/card.png" in cards
+
+
+def test_separate_works_that_only_meet_at_one_station_stay_apart(tmp_path):
+    store = _store(tmp_path)
+    with store._connect() as conn:
+        conn.executemany("INSERT INTO tiplocs(tiploc,crs,description,lat,lon) VALUES(?,?,?,?,?)",
+                         [("PMTH", "PMH", "PORTSMOUTH HARBOUR", 50.797, -1.108), ("FAREHAM", "FRM", "FAREHAM", 50.853, -1.178)])
+    for n in range(2):
+        _bus(store, f"P5000{n}", "SN", [("PMTH", f"0{n}00"), ("FAREHAM", f"0{n}20"), ("SOTON", f"0{n}50")], "PORTSMOUTH HARBOUR", "SOUTHAMPTON CENTRAL")
+    with store._connect() as conn:
+        store._rebuild_replacement_index_on(conn, "2026-12-05")
+    names = [a["name"] for a in areas_on(store, [DAY])]
+    assert "Fareham, Portsmouth Harbour and Southampton Central" in names
+    assert "Southampton Central, Bournemouth and Eastleigh" in names
+
+
+def test_a_long_bus_stop_note_is_cut_and_all_day_is_said_plainly():
+    from app.engineering_works import _short_stop, _when
+    note = ("Rail replacement buses/coaches during engineering works will depart from the north side of the station, "
+            "on Blechynden Terrace. Please allow extra time.")
+    assert _short_stop(note) == "Rail replacement buses/coaches during engineering works will depart from the north side of the station"
+    assert _when({"first": "00:01", "last": "23:59"}) == "all day" and _when({"first": "08:40", "last": "23:45"}) == "08:40 to 23:45"
