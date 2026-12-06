@@ -83,8 +83,7 @@ def test_the_reply_card_says_more_than_the_notice(tmp_path):
     assert [r["label"] for r in board["rows"]] == ["4 STATIONS", "BUSIEST ROUTE", "TRAIN COMPANIES", "BUSES LEAVE · SOUTHAMPTON CENTRAL"]
     post = board["post"]
     assert post.startswith("🚌 Sun 6 Dec: 7 replacement buses, 00:15 to 14:20.\n\n"
-                           "Calling at Southampton Central, Bournemouth, Eastleigh, Southampton Airport Parkway.")
-    assert "At Southampton Central, buses leave from Blechynden Terrace, north side of the station." in post
+                           "At Southampton Central, buses leave from Blechynden Terrace, north side of the station.")
     assert board["more"].startswith("🚌 More detail.\n\n"
                                     "Trains affected: South Western Railway and CrossCountry.\n\nBusiest: Bournemouth to Eastleigh, 5 buses")
     assert post.endswith("#railreplacement") and _x_length(post) <= POST_ROOM

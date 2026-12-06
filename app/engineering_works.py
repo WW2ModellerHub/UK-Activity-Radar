@@ -233,10 +233,11 @@ def area_board(area: dict, clock: str, days: list[date], *, topic: str, path: st
     head = (f"🚌 {when}: {_plural(area['buses'], 'replacement bus', 'replacement buses')}"
             + (f", {timing}" if timing else "") + (f", {on_days}" if on_days else ""))
     # Least important (highest number) dropped first until it fits on X.
-    parts = [(1, "Calling at " + ", ".join(s["name"] for s in area["stations"][:6])
-              + (f" and {len(area['stations']) - 6} more" if len(area["stations"]) > 6 else ""))]
+    # Where to catch the bus is what a notice never says: it goes first.
+    parts = [(2, "Calling at " + ", ".join(s["name"] for s in area["stations"][:4])
+              + (f" and {len(area['stations']) - 4} more" if len(area["stations"]) > 4 else ""))]
     if catch:
-        parts.append((2, f"At {catch[0]}, buses leave from {catch[1].rstrip('.')}"))
+        parts.insert(0, (1, f"At {catch[0]}, buses leave from {catch[1].rstrip('.')}"))
     if area["operators"]:
         parts.append((3, "Trains affected: " + _and(area["operators"][:3])))
     if area["routes"]:
@@ -246,8 +247,6 @@ def area_board(area: dict, clock: str, days: list[date], *, topic: str, path: st
     post = fit_post(head, parts, REPLY_TAGS)
     # A second reply, for the thread: whatever the first had no room for.
     left = [p for p in parts if p[1] not in post]
-    # Where to catch the bus goes last there: it is the longest.
-    left = [(9 if text.startswith("At ") else n, text) for n, text in left]
     more = fit_post("🚌 More detail", sorted(left), REPLY_TAGS) if left else ""
     small = " · ".join(x for x in (timing, _days_of(area, days)) if x)
     return {"topic": topic, "clock": clock, "eyebrow": f"ENGINEERING · {when.upper()}", "big": f"{area['buses']:,}",
