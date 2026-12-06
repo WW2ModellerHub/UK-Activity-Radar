@@ -6047,8 +6047,8 @@
     if(!activity){
       try {
         // Only "not found" means it has ended; a busy or rate-limited server is asked again.
-        for(let attempt=0;attempt<3&&!activity;attempt+=1){
-          if(attempt)await new Promise(resolve=>setTimeout(resolve,1500*attempt));
+        for(let attempt=0;attempt<5&&!activity;attempt+=1){
+          if(attempt)await new Promise(resolve=>setTimeout(resolve,2000));
           activity=activityById(id);
           if(activity)break;
           const response=await fetch(`/api/activity/${encodeURIComponent(id)}`,{cache:'no-store'}).catch(()=>null);
@@ -9461,17 +9461,18 @@
     if(!wanted||wanted.length>120)return;
     mapPlacedByLink=true;
     history.replaceState(null,'',location.pathname+location.hash);
-    let tries=0;
+    let tries=0, waitedForFeed=0;
     // Turn its layer on at once, so the live feed brings it in while we wait.
     const wantedType=wanted.split(':')[0];
     if(toggleableActivityTypes.has(wantedType)){enabledActivityTypes.add(wantedType);updateLayerToggleUi();sendViewport();}
     const attempt=async()=>{
       tries+=1;
       const live=document.body.dataset.liveState==='live'||activities.length>0;
-      // Wait up to 15 s for it to arrive in the live feed before asking the
-      // server: a refused lookup (busy, rate limited) must not lose a plane
-      // that is on the map anyway.
-      if((!live||!activityById(wanted))&&tries<60){setTimeout(attempt,250);return;}
+      if(!live&&tries<40){setTimeout(attempt,250);return;}
+      // Give the live feed a moment to bring it in; the lookup below keeps
+      // checking the feed too, so a refused lookup (busy, rate limited) does
+      // not lose a plane that is on the map anyway.
+      if(!activityById(wanted)&&tries<48&&(waitedForFeed=(waitedForFeed||0)+1)<=8){setTimeout(attempt,250);return;}
       // A plane at 480 knots crosses a street-level map in under a minute:
       // open aircraft wider, and follow anything that moves so it stays on
       // screen (the link was shared to show that one thing).
