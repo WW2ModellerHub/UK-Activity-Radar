@@ -74,8 +74,8 @@ def test_the_steam_board_lists_the_tours_and_says_steam_only_when_seen(tmp_path)
     assert board["big"] == "1" and board["path"] == "/steam-today" and board["small"] == "1 stock or engine move"
     assert board["rows"] == [{"label": "08:12 · 1Z86", "headline": "Crewe to Carlisle",
                               "detail": "Railtour by West Coast Railways, often steam", "tone": "good"}]
-    assert board["post"].startswith("🚂 Steam and specials on the main line today (Sun 6 Dec): 1 railtour or charter booked.\n\n"
-                                    "08:12 Crewe to Carlisle: railtour by West Coast Railways, often steam.")
+    assert board["post"].startswith("🚂 Steam and specials on the main line today (Sun 6 Dec): 1 special train booked, often steam-hauled.\n\n"
+                                    "08:12 Crewe to Carlisle, West Coast Railways.")
     assert board["post"].endswith("#steam #railtour #trainspotting") and _x_length(board["post"]) <= POST_ROOM
     assert "calls at Hellifield" in board["list"][0]["detail"]
     seen = steam_board(specials, "09:00", "today", frozenset({"W10001"}))
@@ -126,3 +126,20 @@ def test_a_station_page_names_the_specials_passing_through():
                                       "near": {"time": "09:51", "name": "Settle Junction", "passes": True}}])
     assert "Steam and specials near Settle today" in html and "09:51" in html and "passes Settle Junction" in html
     assert _specials_html("Settle", []) == ""
+
+
+def test_a_tour_booked_twice_shows_once_and_a_shuttle_is_one_route(tmp_path):
+    from app.uk_now import steam_board
+    store = _store(tmp_path)
+    # The same tour again under a short-notice id, retimed: the newer one stands.
+    _add(store, "V20001", "1Z86", "WR", [{"tiploc_code": "CREWE", "departure": "0830"},
+                                          {"tiploc_code": "CARLILE", "arrival": "1230"}], source="VSTP")
+    for n, (a, b, t) in enumerate([("LESTER", "NOTTM", "1100"), ("NOTTM", "LESTER", "1200"), ("LESTER", "NOTTM", "1300")]):
+        _add(store, f"T3000{n}", f"1Z5{n}", "TY", [{"tiploc_code": a, "departure": t}, {"tiploc_code": b, "arrival": t[:2] + "40"}])
+    specials = specials_on(store, DAY)
+    assert [s["departs"] for s in specials if s["headcode"] == "1Z86"] == ["08:30"]
+    board = steam_board(specials, "10:00", "today", now=datetime(2026, 12, 6, 13, 0, tzinfo=london_tz()))
+    assert board["big"] == "4" and board["small"].startswith("on 2 routes")
+    # Crewe to Carlisle has finished by 13:00: the shuttle still running comes first.
+    assert board["rows"][0]["label"] == "FROM 11:00 · 3 RUNS" and board["rows"][0]["headline"] == "Leicester to Nottingham and back"
+    assert "11:00 Leicester to Nottingham and back, Vintage Trains (3 runs)" in board["post"]

@@ -78,6 +78,16 @@ def specials_on(store, running_date: date) -> list[dict]:
             continue
         timed.append((row, headcode, operator, kind, locations))
         codes.update(str(loc.get("tiploc_code") or "").strip().upper() for loc in locations)
+    # One tour sometimes stands in the timetable twice under two ids (a short-
+    # notice VSTP copy beside the original): keep the newer one.
+    chosen: dict[tuple, tuple] = {}
+    for entry in timed:
+        row, headcode, _, _, locations = entry
+        key = (headcode, locations[0].get("tiploc_code"), locations[-1].get("tiploc_code"))
+        rank = (row["source"] == "VSTP", str(row["start_date"] or ""), int(row["id"]))
+        if key not in chosen or rank > chosen[key][0]:
+            chosen[key] = (rank, entry)
+    timed = [entry for _, entry in chosen.values()]
     places = store.location_geography(codes)
     for row, headcode, operator, kind, locations in timed:
         calls = []
