@@ -2098,9 +2098,27 @@ def route_page_route(pair: str, request: Request):
             fares = rail_fares.between(frm["crs"], to["crs"], railcard="YNG")   # with the national ⅓-off railcards too
         except Exception:
             fares = []
+        # What the timetable cannot say: closures in National Rail's notices,
+        # and trains cancelled in the live feed. Picked up here, not by hand.
+        from .route_status import route_notices, with_cancellations
+        notices: list[dict] = []
+        try:
+            if rdm.status().get("disruptions"):
+                from .station_knowledge import disruption_items
+                notices = route_notices(frm["name"], to["name"],
+                                        disruption_items(rdm.station_disruptions(frm["crs"])),
+                                        disruption_items(rdm.station_disruptions(to["crs"])))
+        except Exception:
+            notices = []
+        if data and data.get("trains"):
+            try:
+                data = {**data, "trains": with_cancellations(data["trains"], state.rail_notes.get, data.get("day") or "")}
+            except Exception:
+                pass
         return route_page(origin, frm, to, data, settings.trainline_affiliate_url, engineering_days=works, fares=fares,
-                          related=_related_train_routes(frm, to))
-    return _cached_page(f"route:{frm['crs']}:{to['crs']}", 600, build, heavy=True)
+                          related=_related_train_routes(frm, to), notices=notices)
+    # Short: live cancellations and notices change through the day.
+    return _cached_page(f"route:{frm['crs']}:{to['crs']}", 180, build, heavy=True)
 
 
 RELATED_TRAIN_ROUTES = 8
