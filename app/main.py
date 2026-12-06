@@ -62,7 +62,7 @@ from .models import SourceStatus
 from .engagement import build_today_payload, safe_share_payload
 from .commute_alerts import (
     MAX_PLACE_ROAD_ALERTS_PER_DAY, CommuteAlertStore, alert_for_activity, journey_alerts, road_key_prefix, journey_bboxes, journey_due, leave_alert,
-    normalise_saved_trains, saved_train_alerts, spotter_alert,
+    normalise_saved_trains, saved_train_alerts, specials_morning_alert, spotter_alert,
     saved_train_status, within_alert_hours,
 )
 from .coverage import coverage_for_event
@@ -770,6 +770,10 @@ async def _commute_alert_loop() -> None:
             continue
         activities = state.all_activities()
         cool_now = state.cool_candidates(limit=50)
+        try:
+            specials_today = await asyncio.to_thread(_specials_today)
+        except Exception:
+            specials_today = []
         for saved in store.active():
             # Saved trains alert whenever they change, not only in commute hours.
             train_alerts = [
@@ -780,6 +784,8 @@ async def _commute_alert_loop() -> None:
             place_alerts = saved.preferences.get("mode") != "trains-only" and within_alert_hours(saved.preferences)
             spotter = saved.preferences.get("spotter")
             spots = [spotter_alert(item, spotter) for item in cool_now] if spotter else []
+            if spotter:
+                spots.insert(0, specials_morning_alert(specials_today, spotter))
             journey = saved.preferences.get("journey")
             drive_alerts: list[dict] = []
             if journey_due(journey):
@@ -816,7 +822,8 @@ async def _commute_alert_loop() -> None:
             if candidate is None:
                 continue
             # Opens the app on the item itself, not the shared summary page.
-            candidate["url"] = f"{settings.public_base_url}/?open={quote(candidate['activity_id'], safe='')}"
+            candidate["url"] = (f"{settings.public_base_url}{candidate['url_path']}" if candidate.get("url_path")
+                                else f"{settings.public_base_url}/?open={quote(candidate['activity_id'], safe='')}")
             candidate["tag"] = f"commute-{hashlib.sha256(candidate['key'].encode()).hexdigest()[:20]}"
             try:
                 await asyncio.to_thread(_send_commute_push, saved.subscription, candidate)
@@ -2024,6 +2031,12 @@ def station_page_route(name: str, request: Request):
         except Exception:
             pass
         facts["replacement_stops"] = rail_replacement.at(crs)
+        try:
+            from .rail_specials import passing_near
+            facts["specials"] = passing_near(_specials_today(), station["lat"], station["lon"], 1,
+                                             after=datetime.now(timezone.utc))
+        except Exception:
+            pass
         # National Rail Knowledgebase (Rail Data Marketplace): step-free access,
         # staffing, ticket office, toilets... cached an hour; optional.
         if rdm.status().get("stations"):
@@ -2698,7 +2711,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now",
+                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
@@ -4975,6 +4988,10 @@ def _now_board(topic: str) -> dict:
         return uk_now.overview_board(
             clock, live_total=int(summary.get("visible") or 0), buses=int((summary.get("by_type") or {}).get("bus") or 0),
             rail=_rail_now(), sky=_sky_now(), roads=_now("roads"), floods=_now("floods"), weather=_now("weather"))
+    if topic == "steam":
+        today = datetime.now(ZoneInfo("Europe/London"))
+        return uk_now.steam_board(_specials_today(), clock, f"today ({today.strftime('%a')} {today.day} {today.strftime('%b')})",
+                                  _steam_running())
     events = state.all_events()
     if topic == "roads":
         return uk_now.roads_board(events, clock)
@@ -4983,7 +5000,7 @@ def _now_board(topic: str) -> dict:
     return uk_now.weather_board(events, clock)
 
 
-_NOW_TOPICS = ("roads", "floods", "weather", "uk")
+_NOW_TOPICS = ("roads", "floods", "weather", "uk", "steam")
 _now_cache: dict[str, tuple[float, dict]] = {}
 _now_cards: dict[str, tuple[object, bytes]] = {}
 
@@ -4993,6 +5010,50 @@ def _now(topic: str) -> dict:
     if hit is None or time.monotonic() - hit[0] > 60:
         hit = _now_cache[topic] = (time.monotonic(), _now_board(topic))
     return hit[1]
+
+
+# Today's railtours and charters, from the timetable: one query a day, kept
+# ten minutes so late-added (VSTP) specials show up.
+_specials_cache: tuple[str, float, list] = ("", -1e9, [])
+
+
+def _specials_today() -> list[dict]:
+    global _specials_cache
+    from zoneinfo import ZoneInfo
+
+    from .rail_specials import specials_on
+    today = datetime.now(ZoneInfo("Europe/London")).date()
+    day, at, found = _specials_cache
+    if day != today.isoformat() or time.monotonic() - at > 600:
+        try:
+            found = specials_on(schedules, today) if schedules.ready() else []
+        except sqlite3.Error:
+            found = []
+        _specials_cache = (today.isoformat(), time.monotonic(), found)
+    return found
+
+
+def _steam_running() -> frozenset[str]:
+    """UIDs of trains on the map now that the classifier is sure are steam."""
+    return frozenset(str(v.train_uid).strip() for v in state.cool_candidates(limit=50)
+                     if getattr(v, "cool_subtype", None) == "steam" and getattr(v, "train_uid", None))
+
+
+@app.get("/api/rail/specials")
+def rail_specials(request: Request, lat: float | None = None, lon: float | None = None, radius: float = 15):
+    """Today's railtours and charters; with lat and lon, those still to pass within ``radius`` miles."""
+    from zoneinfo import ZoneInfo
+
+    from .rail_specials import passing_near, public
+    _enforce_public_budget(request, lookup_request_budget)
+    specials, steam = _specials_today(), _steam_running()
+    body: dict = {"specials": [{**public(s), "steam": s["uid"] in steam} for s in specials]}
+    if lat is not None and lon is not None:
+        if not (49 <= lat <= 61 and -9 <= lon <= 2.5):
+            raise HTTPException(status_code=400, detail="Outside Great Britain")
+        now = datetime.now(ZoneInfo("Europe/London"))
+        body["near"] = [{**s, "steam": s["uid"] in steam} for s in passing_near(specials, lat, lon, radius, after=now)]
+    return JSONResponse(body, headers={"Cache-Control": "public, max-age=120"})
 
 
 @app.get("/api/now/{topic}")
@@ -5021,13 +5082,16 @@ def _now_page(topic: str, request: Request) -> Response:
 
 
 def _add_now_routes(topic: str) -> None:
+    from .uk_now import TOPICS
+
     def page(request: Request) -> Response:
         return _now_page(topic, request)
 
     def card(fit: str | None = None) -> Response:
         return _now_card(topic, fit)
-    app.add_api_route(f"/{topic}-now", page, methods=["GET"], include_in_schema=False)
-    app.add_api_route(f"/{topic}-now/card.png", card, methods=["GET"], include_in_schema=False)
+    path = TOPICS[topic]["path"]
+    app.add_api_route(path, page, methods=["GET"], include_in_schema=False)
+    app.add_api_route(f"{path}/card.png", card, methods=["GET"], include_in_schema=False)
 
 
 for _topic in _NOW_TOPICS:
@@ -5046,6 +5110,7 @@ def share_cards_page(request: Request):
         {"title": "UK roads right now", "path": "/roads-now", "post": _now("roads")["post"]},
         {"title": "UK floods right now", "path": "/floods-now", "post": _now("floods")["post"]},
         {"title": "UK weather right now", "path": "/weather-now", "post": _now("weather")["post"]},
+        {"title": "Steam and specials today", "path": "/steam-today", "post": _now("steam")["post"]},
     ]
     return Response(cards_page(cards, _site_origin(request)), media_type="text/html",
                     headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})

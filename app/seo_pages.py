@@ -496,6 +496,7 @@ def station_page(
 {facts_chips}
 {snapshot}
 {table}
+{_specials_html(name, (facts or {}).get("specials"))}
 {f'<h2>Operators at {escape(name)}</h2><ul class="links">{operator_links}</ul>' if operator_links else ''}
 {direct_section}
 {popular_html}
@@ -514,6 +515,21 @@ def station_page(
             _breadcrumbs(origin, canonical, [("Home", "/"), ("Stations", "/stations"), (name, station["path"])]),
         ]},
     )
+
+
+def _specials_html(name: str, specials: list[dict] | None) -> str:
+    """Railtours and charters booked through or near the station today (see rail_specials)."""
+    if not specials:
+        return ""
+    from .rail_specials import describe
+    items = "".join(
+        f'<li><strong>{escape(s["near"]["time"])}</strong> {escape(s["origin"])} to {escape(s["destination"])} '
+        f'<small>{escape(describe(s, steam_live=bool(s.get("steam"))))} · '
+        f'{"passes" if s["near"]["passes"] else "calls at"} {escape(s["near"]["name"])}</small></li>'
+        for s in specials[:6])
+    return (f'<h2>Steam and specials near {escape(name)} today</h2><ul class="links">{items}</ul>'
+            '<p><small>Booked times from the timetable; they can change on the day. '
+            '<a href="/steam-today">Every special today</a>.</small></p>')
 
 
 def station_letter_path(letter: str) -> str:
@@ -735,7 +751,8 @@ def sky_now_page(facts: dict, origin: str) -> str:
 
 
 _NOW_LINKS = (("/uk-now", "The UK right now"), ("/rail-now", "Trains"), ("/sky-now", "Planes"),
-              ("/roads-now", "Roads"), ("/floods-now", "Floods"), ("/weather-now", "Weather"))
+              ("/roads-now", "Roads"), ("/floods-now", "Floods"), ("/weather-now", "Weather"),
+              ("/steam-today", "Steam and specials"))
 
 
 def _now_links(here: str) -> str:
@@ -749,7 +766,7 @@ def now_page(board: dict, origin: str) -> str:
     rows = "".join(
         f'<tr><th>{escape(r["label"].title())}</th><td class="status {escape(r["tone"])}"><strong>{escape(r["headline"])}</strong>'
         + (f"<small>{escape(r['detail'])}</small>" if r["detail"] else "") + "</td></tr>"
-        for r in board["rows"])
+        for r in board.get("list") or board["rows"])
     body = f"""<p class="eyebrow">Live, updated every minute</p><h1>{escape(topic["heading"])}</h1>
 <p class="lede">{escape(board["lede"])}</p>
 {f'<table class="board rail-now"><tbody>{rows}</tbody></table>' if rows else ''}

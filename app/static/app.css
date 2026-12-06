@@ -1882,6 +1882,14 @@ body.radar-debug .data-feeds-admin { display: block; }
 @media (max-width: 760px) { .leaflet-control-attribution.is-folded { margin-right: 8px !important; } }
 
 /* Discover: the finds first; alert set-up folded underneath them. */
+.specials-today { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.specials-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.specials-today ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.specials-today li { display: grid; grid-template-columns: 3.2em 1fr; column-gap: 8px; }
+.specials-today li b { grid-row: span 2; font-variant-numeric: tabular-nums; }
+.specials-today li small, .specials-note { color: var(--muted); }
+.specials-today li.steam small { color: var(--bad, #b42318); font-weight: 700; }
+.specials-note { margin: 8px 0 0; font-size: .8rem; }
 .spotter-fold { margin: 14px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .spotter-fold > summary { cursor: pointer; padding: 12px 14px; font-weight: 700; }
 .spotter-fold[open] > summary { border-bottom: 1px solid var(--line); }

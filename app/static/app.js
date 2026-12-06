@@ -6576,7 +6576,37 @@
   }
 
   function renderDiscoveryExperience() {
-    renderDiscoveryNowStatus();renderDiscoveryMissions();renderFieldGuide();
+    renderDiscoveryNowStatus();renderDiscoveryMissions();renderFieldGuide();loadSpecialsToday();
+  }
+
+  // Railtours and charters booked today: near you first (your spotter alert
+  // place, or where you last were), never asking for your location for it.
+  let specialsLoadedAt=0;
+  async function loadSpecialsToday() {
+    const box=$('specials-today'),list=$('specials-list');
+    if(!box||!list||Date.now()-specialsLoadedAt<600000)return;
+    specialsLoadedAt=Date.now();
+    const spotter=commuteAlertStatus?.subscribed?commuteAlertStatus.preferences?.spotter:null;
+    const where=spotter||lastFix||lastKnownDeviceLocation;
+    const radius=spotter?.radius_miles||15;
+    const query=where?`?lat=${(+where.lat).toFixed(3)}&lon=${(+where.lon).toFixed(3)}&radius=${radius}`:'';
+    let data;
+    try{const response=await fetch(`/api/rail/specials${query}`);if(!response.ok)throw new Error(String(response.status));data=await response.json();}
+    catch{specialsLoadedAt=0;return;}
+    const tours=(data.specials||[]).filter(s=>s.kind==='railtour'||s.kind==='special');
+    const near=(data.near||[]).filter(s=>s.kind!=='empty coaches');
+    const rows=near.length?near.slice(0,4).map(s=>({time:s.near.time,line:`${s.near.passes?'Passes':'At'} ${s.near.name}`,what:`${s.origin} to ${s.destination}`,steam:s.steam,describe:s.steam?'Running as steam now':(s.describe||'')}))
+      :tours.slice(0,3).map(s=>({time:s.departs,line:`${s.origin} to ${s.destination}`,what:'',steam:s.steam,describe:s.steam?'Running as steam now':s.describe}));
+    if(!rows.length){box.hidden=true;return;}
+    $('specials-title').textContent=near.length?`Steam and specials near you today (${near.length})`:`Steam and specials today (${tours.length})`;
+    list.replaceChildren(...rows.map(row=>{
+      const item=document.createElement('li');if(row.steam)item.classList.add('steam');
+      const time=document.createElement('b');time.textContent=row.time;
+      const text=document.createElement('span');text.textContent=row.line+(row.what?` · ${row.what}`:'');
+      const small=document.createElement('small');small.textContent=row.describe;
+      item.append(time,text,small);return item;
+    }));
+    box.hidden=false;
   }
 
   function clearDiscoveryDetail() {
@@ -6911,7 +6941,7 @@
     const unsupported=pushUnsupportedReason();
     note.textContent=!commuteAlertStatus.configured?'Alerts are not available yet.'
       : spotter?`On within ${spotter.radius_miles} miles of where you switched it on. Turn it off and on again to move it.`
-      : (alertsNeedHomeScreen()?'':unsupported)||'A phone alert when one of these comes near you, 7am to 10pm.';
+      : (alertsNeedHomeScreen()?'':unsupported)||'A phone alert when one of these comes near you, 7am to 10pm, and a heads-up at 8am when a railtour is booked near you.';
   }
   function spotterKinds(){ return [...document.querySelectorAll('[data-spotter-kind]:checked')].map(box=>box.dataset.spotterKind); }
   async function toggleSpotter() {
