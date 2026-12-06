@@ -4991,7 +4991,7 @@ def _now_board(topic: str) -> dict:
     if topic == "steam":
         today = datetime.now(ZoneInfo("Europe/London"))
         return uk_now.steam_board(_specials_today(), clock, f"today ({today.strftime('%a')} {today.day} {today.strftime('%b')})",
-                                  _steam_running())
+                                  _steam_running(), now=today)
     events = state.all_events()
     if topic == "roads":
         return uk_now.roads_board(events, clock)

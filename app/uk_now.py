@@ -362,38 +362,62 @@ def _calls_at(special: dict) -> str:
     return " · calls at " + ", ".join(stops[:8]) + (" and more" if len(stops) > 8 else "") if stops else ""
 
 
-def steam_board(specials: list[dict], clock: str, day_words: str, steam_uids: frozenset[str] = frozenset()) -> dict:
-    """Today's railtours and charters (see rail_specials), soonest first. Empty
-    coaches and engine moves count only when no tour runs, and are never rows."""
+def _routes(specials: list[dict]) -> list[dict]:
+    """Shuttles run the same route many times: one entry per route and
+    operator, either way round, in the order the first run sets off."""
+    routes: dict[tuple, dict] = {}
+    for special in specials:
+        key = (frozenset((special["origin"], special["destination"])), special.get("operator"))
+        route = routes.setdefault(key, {"first": special, "runs": [], "ways": set()})
+        route["runs"].append(special)
+        route["ways"].add((special["origin"], special["destination"]))
+    return list(routes.values())
+
+
+def steam_board(specials: list[dict], clock: str, day_words: str, steam_uids: frozenset[str] = frozenset(),
+                now: datetime | None = None) -> dict:
+    """Today's railtours and charters (see rail_specials), one row per route,
+    those still to run first. Empty coaches and engine moves are listed only
+    on a day with no tour."""
     from .rail_specials import describe
     tours = [s for s in specials if s["kind"] in {"railtour", "special"}]
     moves = [s for s in specials if s not in tours]
     shown = tours or moves
+    routes = _routes(shown)
+    if now is not None:
+        later = [r for r in routes if any(datetime.fromisoformat(s["ends_at"]) >= now for s in r["runs"])]
+        routes = later + [r for r in routes if r not in later]
     rows, parts = [], []
-    for n, special in enumerate(shown):
-        steam = special["uid"] in steam_uids
-        what = describe(special, steam_live=steam)
-        route = f"{special['origin']} to {special['destination']}"
+    for n, route in enumerate(routes):
+        first = route["first"]
+        steam = any(s["uid"] in steam_uids for s in route["runs"])
+        what = describe(first, steam_live=steam)
+        where = f"{first['origin']} to {first['destination']}" + (" and back" if len(route["ways"]) > 1 else "")
+        runs = len(route["runs"])
+        label = f"{first['departs']} · {first['headcode']}" if runs == 1 else f"From {first['departs']} · {runs} runs"
         if n < 4:
-            rows.append(_row(f"{special['departs']} · {special['headcode']}", route, what, "bad" if steam else "good"))
-        parts.append((1 + n, f"{special['departs']} {route}: {what[0].lower() + what[1:]}"))
+            rows.append(_row(label.upper(), where, what, "bad" if steam else "good"))
+        by = f", {first['operator']}" if first.get("operator") else ""
+        parts.append((1 + n, f"{first['departs']} {where}{by}" + (f" ({runs} runs)" if runs > 1 else "")
+                      + (", running as steam" if steam else "")))
     steam_count = sum(1 for s in shown if s["uid"] in steam_uids)
+    trains = _plural(len(shown), "special train") + ("" if len(routes) == len(shown) else f" on {_plural(len(routes), 'route')}")
     if tours:
-        head = f"🚂 Steam and specials on the main line {day_words}: {_plural(len(tours), 'railtour or charter', 'railtours and charters')} booked"
+        head = f"🚂 Steam and specials on the main line {day_words}: {trains} booked, often steam-hauled"
     elif moves:
         head = f"🚂 Specials on the main line {day_words}: no railtours, {_plural(len(moves), 'charter move')} booked"
     else:
         head = f"🚂 Steam and specials {day_words}: no railtours booked on the main line"
     small = " · ".join(x for x in (f"{steam_count} running as steam" if steam_count else "",
+                                   f"on {_plural(len(routes), 'route')}" if len(routes) != len(shown) else "",
                                    _plural(len(moves), "stock or engine move") if tours and moves else "") if x)
     lede = f"At {clock}, {head.split(': ', 1)[1]}."
-    board = _board("steam", clock, big=len(shown), big_label="railtours and charters today" if tours else "charter moves today",
+    board = _board("steam", clock, big=len(shown), big_label="special trains today" if tours else "charter moves today",
                    small=small, empty="No railtours booked today", rows=rows,
                    post=fit_post(head, parts, TOPICS["steam"]["tags"]), lede=lede)
-    # The page lists every one, with its calls; the card has room for four.
+    # The page lists every train, with its calls; the card has room for four routes.
     board["list"] = [_row(f"{s['departs']} · {s['headcode']}", f"{s['origin']} to {s['destination']}",
-                          describe(s, steam_live=s["uid"] in steam_uids)
-                          + _calls_at(s),
+                          describe(s, steam_live=s["uid"] in steam_uids) + _calls_at(s),
                           "bad" if s["uid"] in steam_uids else "good")
                      for s in specials]
     return board
