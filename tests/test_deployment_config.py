@@ -369,3 +369,14 @@ def test_the_blueprint_disk_is_never_smaller_than_the_live_one():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "render.yaml").read_text(encoding="utf-8")
     assert int(re.search(r"sizeGB:\s*(\d+)", text).group(1)) >= 30
+
+
+def test_every_surface_links_to_the_x_account():
+    follow = 'href="https://x.com/ActivityRadarUK"'
+    for page in ("index.html", "about.html", "data-licences.html", "share.html"):
+        assert follow in (ROOT / "app" / "static" / page).read_text(encoding="utf-8"), page
+    index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    assert index.count(follow) == 2                      # the More menu and the footer
+    assert '"sameAs":["https://x.com/ActivityRadarUK"]' in index
+    from app.seo_pages import _shell
+    assert follow in _shell(title="t", description="d", canonical="https://x.test/a", body="")
