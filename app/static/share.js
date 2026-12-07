@@ -23,10 +23,15 @@
     const payload=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(payload.detail||'This live activity is no longer available.');
     document.title=`${payload.name} — UK Activity Radar`;
-    const journey=payload.origin&&payload.destination?`${place(payload.origin)} → ${place(payload.destination)}`:payload.destination?`To ${place(payload.destination)}`:'';
+    // Airport codes ("LHR") stay in capitals; only railway names are recased.
+    const end=value=>['aircraft','sar'].includes(payload.type)&&/^[A-Z0-9]{3,4}$/.test(String(value||'').trim())?String(value).trim():place(value);
+    const journey=payload.origin&&payload.destination?`${end(payload.origin)} → ${end(payload.destination)}`:payload.destination?`To ${end(payload.destination)}`:'';
     const where=payload.near||payload.location;
     const subtitle=journey||where||plainStatus(payload.subtitle)||'Current live activity';
-    const height=payload.altitude_ft!=null?`${Math.round(Number(payload.altitude_ft)).toLocaleString('en-GB')} ft`:'';
+    // Barometric heights read a little below zero on the ground on a
+    // high-pressure day: never print a negative height.
+    const feet=payload.altitude_ft==null||payload.altitude_ft===''?NaN:Number(payload.altitude_ft);
+    const height=!Number.isFinite(feet)?'':feet<100?'Near ground level':`${Math.round(feet).toLocaleString('en-GB')} ft`;
     const facts=[
       row('Running',running(payload)),
       row('Where',journey?where:''),  // otherwise it is already the line under the name

@@ -146,6 +146,12 @@ _AIRLINE_CALLSIGNS = {
     "TOM": "TUI Airways", "VIR": "Virgin Atlantic", "WZZ": "Wizz Air",
     "EIN": "Aer Lingus", "KLM": "KLM", "AFR": "Air France",
     "DLH": "Lufthansa", "UAL": "United Airlines", "AAL": "American Airlines",
+    # Operators of the rare types this feed keeps (747s, A380s, MD-11s).
+    "CLX": "Cargolux", "GEC": "Lufthansa Cargo", "BOX": "AeroLogic", "ABW": "AirBridgeCargo",
+    "UAE": "Emirates", "QTR": "Qatar Airways", "SIA": "Singapore Airlines", "ETD": "Etihad Airways",
+    "QFA": "Qantas", "KAL": "Korean Air", "CPA": "Cathay Pacific", "ANA": "All Nippon Airways",
+    "AIC": "Air India", "UPS": "UPS Airlines", "FDX": "FedEx Express", "GTI": "Atlas Air",
+    "NCA": "Nippon Cargo Airlines", "CKS": "Kalitta Air", "SQC": "Singapore Airlines Cargo",
 }
 
 _AIRCRAFT_CATEGORIES = {
@@ -284,14 +290,19 @@ RARE_AIRLINER_TYPES = frozenset({
 })
 
 
-def _is_interesting_aircraft(row: dict) -> bool:
-    if str(row.get("t") or "").strip().upper() in RARE_AIRLINER_TYPES:
-        return True
+def _is_special_flight(row: dict) -> bool:
+    """Military-flagged, or a military / special-flight callsign."""
     call = str(row.get("flight") or row.get("callsign") or "").strip().upper().replace(" ", "")
     dbflags = _num(row.get("dbFlags")) or 0
     # ADSB.lol/readsb convention: bit 0 marks military. Callsign fallback catches
     # common military/special-flight identities without turning this into a general plane tracker.
     return bool((int(dbflags) & 1) or (call and _INTERESTING_CALLSIGN.search(call)))
+
+
+def _is_interesting_aircraft(row: dict) -> bool:
+    if str(row.get("t") or "").strip().upper() in RARE_AIRLINER_TYPES:
+        return True
+    return _is_special_flight(row)
 
 def parse_interesting_aircraft_response(
     payload: dict, *, now: datetime | None = None, source_name: str = "ADSB.lol"
@@ -324,10 +335,14 @@ def parse_interesting_aircraft_response(
         gs = _num(row.get("gs")); track = _num(row.get("track"))
         altitude_ft = _altitude_ft(row)
         bits = [x for x in (reg, model_name or model, f"{altitude_ft:.0f} ft" if altitude_ft is not None else None) if x]
+        # Rare airliners (a Cargolux 747, an A380) are in this feed for their
+        # type, not because they are military: only flagged or military
+        # callsign aircraft get the military fallback label.
+        fallback = "Military / special-interest aircraft" if _is_special_flight(row) else None
         v = Vehicle(
             id=f"aircraft:{hex_id}", type="aircraft", name=callsign or reg or f"Special aircraft {hex_id.upper()}",
-            subtitle=" • ".join(bits) or "Military / special-interest aircraft", lat=lat, lon=lon,
-            operator=owner or "Military / special-interest aircraft", status=_aircraft_status(row, details), speed=gs, speed_unit="kt" if gs is not None else None,
+            subtitle=" • ".join(bits) or fallback or "Rare airliner", lat=lat, lon=lon,
+            operator=owner or fallback, status=_aircraft_status(row, details), speed=gs, speed_unit="kt" if gs is not None else None,
             position_method="gps", position_label=f"ADS-B / MLAT position from {source_name}", source=source_name, source_id=hex_id,
             vehicle_ref=reg, aircraft_type_code=model, aircraft_model=model_name, altitude_ft=altitude_ft,
             identity_label=model_name or model or reg,

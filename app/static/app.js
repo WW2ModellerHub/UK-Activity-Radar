@@ -726,7 +726,7 @@
     if (a.type === 'incident') { score += 10; reasons.push('active incident'); }
     if (a.type === 'road' && /closed|closure|collision|accident|blocked|severe|major/.test(text)) { score += 12; reasons.push('significant road disruption'); }
     if (a.type === 'weather' && /red|amber|severe/.test(text)) { score += 14; reasons.push('higher-impact weather warning'); }
-    if (a.type === 'flood' && /severe|warning/.test(text)) { score += 11; reasons.push('active flood warning'); }
+    if (a.type === 'flood' && floodLevel(a) !== 'minor') { score += 11; reasons.push('active flood warning'); }
     if (a.type === 'earthquake') { const m=Number((String(a.status||'').match(/[0-9]+(?:\.[0-9]+)?/)||[])[0]||0); score += m>=3?20:10; reasons.push(`recent UK earthquake${m?` M${m}`:''}`); }
     if (a.type === 'wave' && /(?:[4-9]|\d{2,})\.?\d* m/.test(text)) { score += 13; reasons.push('large live wave reading'); }
     if (a.type === 'outage') { score += a.interesting ? 13 : 5; reasons.push('live power outage'); }
@@ -1561,13 +1561,15 @@
   // Layers on but nothing of them in view (zoomed in on a quiet place): say
   // so, and offer to zoom out, instead of a map that looks broken.
   let nothingInViewTimer=null;
+  function nothingInViewShowing(){const box=document.getElementById('nothing-in-view');return !!box&&!box.classList.contains('hidden');}
   function scheduleNothingInView(delay=3500){clearTimeout(nothingInViewTimer);nothingInViewTimer=setTimeout(syncNothingInView,delay);}
   function syncNothingInView(){
     let box=$('nothing-in-view');
     const kinds=[['train','trains'],['bus','buses'],['aircraft','aircraft']].filter(([t])=>enabledActivityTypes.has(t));
     let show=false;
     try{
-      if(kinds.length&&!selectedId&&!selectedPlaceId&&currentWorkspace==='useful'&&!document.body.classList.contains('journey-route-focus')){
+      // No activities at all means the first snapshot has not landed yet.
+      if(kinds.length&&activities.length&&!selectedId&&!selectedPlaceId&&currentWorkspace==='useful'&&!document.body.classList.contains('journey-route-focus')){
         const bounds=map.getBounds();
         show=!activities.some(a=>kinds.some(([t])=>t===a.type)&&Number.isFinite(a.lat)&&bounds.contains([a.lat,a.lon]));
       }
@@ -2388,11 +2390,22 @@
 
   // How serious a roadwork, incident, flood or weather warning is, in one
   // word the map colours by: severe, major, minor, or planned.
+  // Environment Agency floods carry the numeric level in severity (1 severe
+  // warning, 2 warning, 3 alert) and the label in status. category is the
+  // same "Flood warning" for every one, so it must not decide the level.
+  function floodLevel(v) {
+    const n = String(v?.severity ?? '').trim();
+    if (n === '1') return 'severe';
+    if (n === '2') return 'major';
+    if (n === '3' || n === '4') return 'minor';
+    const text = `${v?.status||''} ${v?.severity||''}`.toLowerCase();
+    return /severe/.test(text)?'severe':/warning/.test(text)?'major':'minor';
+  }
   function eventLevel(v) {
     if (v?.kind !== 'event') return null;
     if (['road','incident'].includes(v.type)) return v.impact?.level || (v.impact?.active===false?'planned':'minor');
     const text = `${v.severity||''} ${v.category||''} ${v.name||''}`.toLowerCase();
-    if (v.type === 'flood') return /severe/.test(text)?'severe':/warning/.test(text)?'major':'minor';
+    if (v.type === 'flood') return floodLevel(v);
     if (v.type === 'weather') return /\bred\b/.test(text)?'severe':/amber/.test(text)?'major':'minor';
     return null;
   }
@@ -3867,6 +3880,9 @@
 
   function renderMap(changedIds=null) {
     syncEmptyMapHint();
+    // "Nothing in view" is judged when the map stops moving; on a slow first
+    // load that is before any trains arrive. Re-judge it once they do.
+    if(nothingInViewShowing())scheduleNothingInView(250);
     scheduleEventLines();
     scheduleEventBrief();
     if(changedIds&&renderMapDelta(changedIds))return;
@@ -5971,7 +5987,7 @@
       const bearing = a.bearing == null ? null : `${Math.round(a.bearing)}°`;
       const identityLabel = a.type === 'vessel' ? 'MMSI' : (['sar','aircraft'].includes(a.type) ? 'Registration' : 'Vehicle');
       const groundPhase=['sar','aircraft'].includes(a.type)?aircraftGroundPhase(a):null;
-      const altitude = groundPhase ? groundPhase.chip : a.altitude_ft == null ? null : `${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`;
+      const altitude = groundPhase ? groundPhase.chip : a.altitude_ft == null ? null : Number(a.altitude_ft) < 100 ? 'Near ground level' : `${Math.round(Number(a.altitude_ft)).toLocaleString('en-GB')} ft`;
       const isAircraft=['sar','aircraft'].includes(a.type);
       const aircraftType=isAircraft ? (a.aircraft_model || a.aircraft_type_code || 'Type not identified by live feed') : null;
       const publishedRoute=a.route || (a.origin&&a.destination?`${a.origin} → ${a.destination}`:null);

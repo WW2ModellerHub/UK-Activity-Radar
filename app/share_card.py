@@ -70,6 +70,14 @@ def running_text(payload: dict) -> tuple[str, str] | None:
 _NOT_AN_OPERATOR = re.compile(r"special[- ]interest|^military\b|unknown|private owner", re.I)
 
 
+def _feet(value) -> float | None:
+    try:
+        feet = float(value)
+    except (TypeError, ValueError):
+        return None
+    return feet if feet == feet else None
+
+
 def card_lines(payload: dict) -> dict:
     """The words on the card, from the shared-page facts."""
     if payload.get("type") in {"aircraft", "sar"}:
@@ -89,8 +97,11 @@ def card_lines(payload: dict) -> dict:
         airline = str(payload.get("operator") or "")
         real = airline and airline != payload.get("name") and not _NOT_AN_OPERATOR.search(airline)
         details.append(f"{airline} {payload['aircraft_model']}" if real else payload["aircraft_model"])
-    if payload.get("altitude_ft") is not None:
-        details.append(f"{round(float(payload['altitude_ft'])):,} ft")
+    feet = _feet(payload.get("altitude_ft"))
+    if feet is not None:
+        # Barometric heights dip below zero on the ground on a high-pressure
+        # day: never print a negative height.
+        details.append("Near ground level" if feet < 100 else f"{round(feet):,} ft")
     if payload.get("operator") and payload.get("type") != "aircraft":
         details.append(payload["operator"])
     return {
