@@ -24,7 +24,7 @@ module.exports = async function route(rec, shape) {
   if (!/replacement bus/i.test(text)) throw new Error(`no replacement buses on ${path} today: pick another route from /engineering-today`);
 
   // Landscape: the text pages are laid out for reading, not video. Scale up.
-  const bigger = () => v ? null : rec.page.addStyleTag({ content: 'body{zoom:1.25}' });
+  const bigger = () => v ? null : rec.page.addStyleTag({ content: 'body{zoom:1.2} main,.top,footer{max-width:640px;margin-left:24px;margin-right:0}' });
   await bigger();
   await rec.start();
   rec.mark('route');

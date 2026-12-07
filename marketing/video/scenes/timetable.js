@@ -18,7 +18,7 @@ module.exports = async function timetable(rec, shape) {
   await rec.page.addStyleTag({ content: 'html{scroll-behavior:auto!important}' });
   rec.fact(`national: ${(await rec.page.$eval('main, body', e => e.innerText.slice(0, 700))).replace(/\s+/g, ' ')}`);
   // Landscape: the text pages are laid out for reading, not video. Scale up.
-  const bigger = () => v ? null : rec.page.addStyleTag({ content: 'body{zoom:1.25}' });
+  const bigger = () => v ? null : rec.page.addStyleTag({ content: 'body{zoom:1.2} main,.top,footer{max-width:640px;margin-left:24px;margin-right:0}' });
   await bigger();
   await rec.start();
   rec.mark('national');
