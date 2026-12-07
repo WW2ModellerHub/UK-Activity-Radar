@@ -48,9 +48,12 @@ module.exports = {
     credit: `Aircraft: FlyItalyADSB (CC BY-SA 4.0) · adsb.lol (ODbL) · ${MAP}`,
     segments: [
       { clip: 'planes', from: 'national', to: 'busy+1.0' },
-      { clip: 'planes', from: 'tap-0.8', to: 'end' },
-      { clip: 'planes-share', from: 'share', to: 'end' },
+      { clip: 'planes', from: 'tap-0.8', to: 'end', tr: 'circleopen', punch: {} },
+      { clip: 'planes-share', from: 'share', to: 'end', tr: 'slideup' },
     ],
+    // The share card the site made for this plane (saved by the share scene).
+    // Check the card for a photo credit before posting.
+    pops: [{ seg: 2, at: 1.6, dur: 2.8, clip: 'planes-share', file: 'card.png', label: 'Share card' }],
     captions: [
       { seg: 0, at: 0, dur: 3.1, kind: 'hook', text: 'What’s that plane *overhead?*' },
       { seg: 0, at: 3.3, dur: 3.0, text: f => `${pick(/aircraft markers in national view: (\d+)/, f) || 'Hundreds of'} aircraft over the UK *right now*` },
