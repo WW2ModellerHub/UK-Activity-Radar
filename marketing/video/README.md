@@ -53,9 +53,29 @@ still.
   nothing suitable is live: run them again later.
 - `storyboard.js` says how each video is cut: segments, captions, credit line
   and end-card line. Captions can be functions of the take's facts.
-- `lib/overlays.js` draws captions, the credit line and the animated end card
-  (from `app/static/brand/logo.svg`, Inter) with Chromium. `edit.js` puts it
-  together with ffmpeg (trims, cross-fades, overlays).
+- `lib/overlays.js` draws captions, the credit line, screenshot cards and the
+  animated end card (from `app/static/brand/logo.svg`, Inter) with Chromium,
+  as frames of CSS animations stepped one by one. `edit.js` puts it together
+  with ffmpeg.
+
+### Effects (storyboard keys)
+
+- Captions build word by word: highlighted `*words*` get a green sweep, and the
+  hook words slam in.
+- `tr` on a segment names the ffmpeg `xfade` transition into it (default: a
+  rotating set: smoothleft, circleopen, slideup, fadewhite, wipeleft). The end
+  card arrives with `zoomin`.
+- Camera: the opening shot starts punched in and pulls out; every shot then
+  pushes in slowly. `punch` on a segment zooms in on the tap and back out. New
+  takes log where the tap landed (`@tap` marks); for older takes give
+  `punch: { x, y }` as fractions of the frame. `cam: [[t, zoom, x, y], ...]`
+  sets the keyframes by hand.
+- `pops`: a "screenshot" of part of the take (`from` a time, `crop` as
+  `[x, y, w, h]` fractions) or a file in the clip folder (`file`) flies in with
+  a shutter flash over dimmed footage, holds, and flies out.
+- A green progress bar runs along the top.
+- Any key (`segments`, `captions`, `pops`, ...) can be given per shape under
+  `vertical:` or `landscape:`.
 
 ## Re-cut after 13 December 2026
 

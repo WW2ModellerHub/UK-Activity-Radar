@@ -23,7 +23,8 @@ module.exports = async function roads(rec, shape) {
   if (!best) throw new Error('no National Highways events with a road line right now');
   // Roadside camera stills: their reuse terms for social video are unconfirmed.
   // The "tap Trains, Buses or Aircraft" tip is noise once Roads is turned off.
-  await rec.hide('.detail-panel img, .detail-panel figure, #empty-map-hint');
+  // Roadside camera stills (TfL JamCams and others): reuse terms unclear, never shown.
+  await rec.hide('.detail-panel img, .detail-panel figure, #detail-photo, #empty-map-hint');
   rec.fact(`road event: ${best.name} · ${best.subtitle} (${best.id}); ${best.n} NH events with lines`);
   const flood = await page.evaluate(async () => {
     const r = await fetch('/floods-now'); const t = await r.text(); return /(\d+) flood (alert|warning)s? in force/.exec(t)?.[0] || '';

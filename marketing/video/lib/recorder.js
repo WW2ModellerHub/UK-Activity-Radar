@@ -159,6 +159,8 @@ class Recorder {
   async tap(x, y) {
     await this.page.evaluate(([x, y]) => { const d = document.createElement('div'); d.className = 'rec-tap'; d.style.left = x + 'px'; d.style.top = y + 'px';
       document.body.appendChild(d); setTimeout(() => d.remove(), 800); }, [x, y]);
+    // Where the tap landed, as fractions of the frame: the editor punches in on it.
+    if (this.started) this.marks.push({ name: '@tap', t: (Date.now() - this.started) / 1000, x: x / this.spec.viewport.width, y: y / this.spec.viewport.height });
     await this.wait(180);
     if (this.spec.hasTouch) await this.page.touchscreen.tap(x, y); else { await this.page.mouse.move(x, y, { steps: 8 }); await this.page.mouse.click(x, y); }
   }

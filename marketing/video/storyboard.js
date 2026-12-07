@@ -16,8 +16,19 @@ module.exports = {
     credit: `${RAIL} · ${MAP}`,
     segments: [
       { clip: 'trains', from: 'national', to: 'busy+1.2' },
-      { clip: 'trains', from: 'tap-0.9', to: 'end' },
+      // punch: zoom on the tap (its position comes from the take; x/y only
+      // for takes recorded before taps were logged).
+      { clip: 'trains', from: 'tap-0.9', to: 'end', tr: 'circleopen', punch: { x: 0.536, y: 0.477 } },
     ],
+    landscape: {
+      segments: [
+        { clip: 'trains', from: 'national', to: 'busy+1.2' },
+        { clip: 'trains', from: 'tap-0.9', to: 'end', tr: 'circleopen', punch: { x: 0.358, y: 0.317 } },
+      ],
+      pops: [{ seg: 1, at: 6.4, dur: 3.2, from: 'tap+5.5', crop: [0.695, 0.545, 0.295, 0.15], label: 'Why it’s late', maxW: 760 }],
+    },
+    // A "screenshot" of the panel's own explanation, flown in.
+    pops: [{ seg: 1, at: 6.4, dur: 3.2, from: 'tap+5.5', crop: [0.02, 0.515, 0.96, 0.19], label: 'Why it’s late' }],
     captions: [
       { seg: 0, at: 0, dur: 3.1, kind: 'hook', text: 'Every train in Britain. *Live.*' },
       { seg: 0, at: 3.3, dur: 3.8, text: 'Coloured by lateness', sub: 'Green on time · amber late · red very late' },
@@ -84,6 +95,8 @@ module.exports = {
       } },
       { seg: 2, at: 3.6, dur: 3.0, text: 'Check yours', sub: '*activityradar.uk/timetable-change*' },
     ],
+    pops: [{ seg: 0, at: 'table+0.3', dur: 2.8, from: 'table+0.5', crop: [0, 0.34, 1, 0.56], label: 'Every operator, booked' }],
+    landscape: { pops: [{ seg: 0, at: 'table+0.3', dur: 2.8, from: 'table+0.5', crop: [0.02, 0.24, 0.6, 0.62], label: 'Every operator, booked', maxW: 820 }] },
     thumb: 'deliver+0.4',
     still: 2.0,
   },
@@ -107,6 +120,8 @@ module.exports = {
       { seg: 0, at: 'buses+0.1', dur: 2.8, text: 'Every *replacement bus* today' },
       { seg: 1, at: 0.3, dur: 4.2, text: 'Then plan it, live', sub: f => /min late/.test(pick(/planner: (.*)/, f) || '') ? 'Lateness, platforms and fares' : 'Platforms and fares' },
     ],
+    pops: [{ seg: 0, at: 'buses+0.4', dur: 2.6, from: 'buses+0.5', crop: [0.02, 0.28, 0.96, 0.5], label: 'Replacement buses' }],
+    landscape: { pops: [{ seg: 0, at: 'buses+0.4', dur: 2.6, from: 'buses+0.5', crop: [0.04, 0.16, 0.92, 0.84], label: 'Replacement buses', maxW: 820 }] },
     thumb: 'buses+0.4',
   },
 
@@ -115,13 +130,29 @@ module.exports = {
     endLine: 'Roads, rail, floods and more, live',
     credit: `Powered by National Highways · Incidents © TomTom · Environment Agency flood data · ${MAP}`,
     segments: [
-      { clip: 'roads', from: 'national', to: 'detail+4.2' },
-      { clip: 'roads', from: 'floodzoom-0.6', to: 'end-0.5' },
+      { clip: 'roads', from: 'national', to: 'detail+4.2', punch: { x: 0.5, y: 0.35 } },
+      { clip: 'roads', from: 'floodzoom-0.6', to: 'end-1.3', tr: 'slideup' },
     ],
+    // Vertical take: a roadside camera still loads at detail+3.6 (licence
+    // unclear), so this shot ends before it.
+    vertical: {
+      segments: [
+        { clip: 'roads', from: 'national', to: 'detail+3.0', punch: { x: 0.5, y: 0.35 } },
+        { clip: 'roads', from: 'floodzoom-0.6', to: 'end-0.5', tr: 'slideup' },
+      ],
+    },
+    pops: [{ seg: 0, at: 'detail+0.7', dur: 2.2, from: 'detail+1.5', crop: [0, 0.375, 1, 0.3], label: 'When it clears' }],
+    landscape: {
+      segments: [
+        { clip: 'roads', from: 'national', to: 'detail+4.2', punch: { x: 0.36, y: 0.49 } },
+        { clip: 'roads', from: 'floodzoom-0.6', to: 'end-1.8', tr: 'slideup' },
+      ],
+      pops: [{ seg: 0, at: 'detail+1.2', dur: 2.8, from: 'detail+1.5', crop: [0.69, 0, 0.3, 0.43], label: 'When it clears', maxW: 640 }],
+    },
     captions: [
       { seg: 0, at: 0, dur: 3.0, kind: 'hook', text: 'Roadworks and closures *near you*' },
       { seg: 0, at: 'lines+0.2', dur: 3.0, text: 'Drawn along the road', sub: 'Red severe · orange major · grey dashed planned' },
-      { seg: 0, at: 'detail+0.1', dur: 4.0, text: 'Lanes closed, why, and when it clears' },
+      { seg: 0, at: 'detail+0.1', dur: 2.9, text: 'Lanes closed, why, and when it clears' },
       { seg: 1, at: 0.3, dur: 4.0, text: 'Plus flood alerts', sub: 'From the Environment Agency, live' },
     ],
     thumb: 'lines+0.5',
