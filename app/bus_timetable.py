@@ -1086,9 +1086,14 @@ class BusTimetableService:
         db=self._db(region)
         now=datetime.now(tz=london_tz())
         rows=[]
+        clock0=time.monotonic(); parts={}
+        def lap(name):
+            nonlocal clock0
+            parts[name]=round((time.monotonic()-clock0)*1000); clock0=time.monotonic()
         with sqlite3.connect(db) as con:
             con.row_factory=sqlite3.Row
             stop_ids=self._find_stop_ids(con,place)
+            lap("stop_ms")
             if not stop_ids:
                 return {"mode":"no_timetable_stop","source":"DfT BODS GTFS timetable","rows":[],"region":region,"note":"The regional BODS timetable is ready but this NaPTAN stop could not be matched to a GTFS stop."}
             # The stop's own calls first, by the stop index, then the day's
@@ -1100,9 +1105,11 @@ class BusTimetableService:
                                   t.route_id,t.service_id,t.headsign
                                   FROM stop_times st CROSS JOIN trips t ON t.trip_id=st.trip_id
                                   WHERE st.stop_id IN ({q_stop})""", stop_ids).fetchall()
+            lap("calls_ms"); parts["calls"]=len(calls)
             route_info={}
             for service_date in (now.date()-timedelta(days=1), now.date()):
                 active=_service_ids(con,service_date)
+                lap(f"services_{service_date.day}_ms")
                 if not active:
                     continue
                 for r in calls:
@@ -1133,6 +1140,7 @@ class BusTimetableService:
                         "stop_id":r['stop_id'],"status":"Scheduled",
                         "stop_sequence":r['stop_sequence'],"region":region,
                     })
+        lap("window_ms")
         rows.sort(key=lambda x:x['scheduled'])
         # Where each bus finishes, with its position for the town: the
         # headsign when it says where (not this stop), else the last stop.
@@ -1146,6 +1154,7 @@ class BusTimetableService:
                     if not row["destination"] or row["destination"].casefold() == here:
                         row["destination"] = clean_headsign(last[0])
                     row["end_lat"], row["end_lon"] = last[1], last[2]
+        lap("ends_ms")
         dedup=[]
         seen=set()
         for row in rows:
@@ -1155,7 +1164,7 @@ class BusTimetableService:
             seen.add(key)
             dedup.append(row)
         return {
-            "mode":"published_timetable","source":"DfT BODS GTFS timetable","rows":dedup[:limit],"region":region,
+            "mode":"published_timetable","source":"DfT BODS GTFS timetable","rows":dedup[:limit],"region":region,"parts":parts,
             "note":"Published stop times from the official BODS regional GTFS timetable. Live BODS vehicle positions are matched by GTFS trip ID where available."
                    + (" A newer regional timetable is refreshing in the background." if refreshing else ""),
         }
