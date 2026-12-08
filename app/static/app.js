@@ -2956,6 +2956,13 @@
     if(Number.isFinite(lat)&&Number.isFinite(lon)){map.setView([lat,lon],18);collapseWorkspaceOnPhone?.();}
   });
 
+  // Save under a bus stop's times: the times come first, as on a station.
+  function busStopActions(place){
+    if(place?.place_type!=='bus_stop')return '';
+    const saved=savedPlaces.has(place.id);
+    return `<div class="station-actions"><button type="button" class="station-save${saved?' is-saved':''}" data-station-save>${saved?'Saved ✓':'Save stop'}</button></div>`;
+  }
+
   // Save and the station page, side by side under a station board.
   function stationActions(place){
     if(!place||!/^[A-Z]{3}$/.test(String(place.crs||'')))return '';
@@ -2993,7 +3000,7 @@
       else mode='No due services found';
       const targetBlock=targeted?`<div class="board-secondary"><p class="board-heading">Also approaching</p>${targeted}</div>`:'';
       const note=board.note?`<p class="board-note">${esc(board.note)}</p>`:'';
-      html=`<p class="board-heading">${esc(mode)}</p>${note}${rows||'<p class="board-empty">No buses due.</p>'}${targetBlock}`;
+      html=`<p class="board-heading">${esc(mode)}</p>${note}${rows||'<p class="board-empty">No buses due.</p>'}${targetBlock}${busStopActions(place)}`;
     }
     box.classList.remove('hidden');
     const nextHtml=html||'<p class="board-empty">Nothing due right now.</p>';
@@ -3006,7 +3013,7 @@
       box.querySelector('[data-station-save]')?.addEventListener('click',event=>{
         $('save-place')?.click();
         const saved=savedPlaces.has(place.id);
-        event.currentTarget.textContent=saved?'Saved ✓':'Save station';
+        event.currentTarget.textContent=saved?'Saved ✓':(place.place_type==='bus_stop'?'Save stop':'Save station');
         event.currentTarget.classList.toggle('is-saved',saved);
       });
       box.querySelectorAll('[data-board-tab]').forEach(button=>button.addEventListener('click',()=>{
@@ -3067,7 +3074,8 @@
     $('detail-subtitle').textContent=p.place_type==='bus_stop' ? busStopIndicator(p.subtitle) : (p.subtitle || ({rail_station:'Rail station',rain_gauge:'Rain gauge'}[p.place_type]||'Place'));
     $('detail-fields').innerHTML=[field('Type',(p.place_type||'').replaceAll('_',' ')),field('Code',p.crs||p.atco_code||p.naptan_code),field('Operator',p.operator),field('Source',p.source),field('Latitude',Number(p.lat).toFixed(5)),field('Longitude',Number(p.lon).toFixed(5))].join('');
     $('follow').classList.add('hidden'); $('track-activity')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden'); $('post-x')?.classList.add('hidden');
-    const savePlace=$('save-place'); if(savePlace){savePlace.classList.remove('hidden');savePlace.textContent=savedPlaces.has(p.id)?'Saved ✓':'Save place';}
+    // A bus stop's Save sits under its times (busStopActions), so the times are first.
+    const savePlace=$('save-place'); if(savePlace){savePlace.classList.toggle('hidden',p.place_type==='bus_stop');savePlace.textContent=savedPlaces.has(p.id)?'Saved ✓':'Save place';}
     clearCoverage(); clearDiscoveryDetail();
     // detail-usually too: a train's "Usually on time…" stayed under a bus stop opened after it.
     for(const id2 of ['detail-insight','detail-photo','detail-related','detail-usually']){const el=$(id2);if(el){el.classList.add('hidden');el.innerHTML='';}}
