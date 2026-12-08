@@ -222,7 +222,7 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
     assert "/static/app.css?v=16800" in index
     assert "/static/map-markers.css?v=16640" in index
-    assert "/static/app.js?v=16805" in index
+    assert "/static/app.js?v=16806" in index
     assert "/static/motion-engine.js?v=16610" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16407" in index
@@ -236,10 +236,10 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     assert "NETWORK_FIRST_ASSETS" not in worker
     assert "/static/app.css?v=16800" in worker
     assert "/static/map-markers.css?v=16640" in worker
-    assert "/static/app.js?v=16805" in worker
+    assert "/static/app.js?v=16806" in worker
     assert "/static/motion-engine.js?v=16610" in worker
     assert "/static/live-object-renderer.js?v=16407" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r275" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r276" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():
@@ -380,3 +380,11 @@ def test_every_surface_links_to_the_x_account():
     assert '"sameAs":["https://x.com/ActivityRadarUK"]' in index
     from app.seo_pages import _shell
     assert follow in _shell(title="t", description="d", canonical="https://x.test/a", body="")
+
+
+def test_bus_stops_are_drawn_above_the_buses():
+    # In a city most stops sat under buses and their route labels and could
+    # not be tapped (Leeds: 7 of 55). Leaflet's vehicle markers are at 600.
+    app = (ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "map.getPane('busStopPane').style.zIndex = '615'" in app
+    assert "pane:p.place_type==='bus_stop'?'busStopPane':'placePane'" in app

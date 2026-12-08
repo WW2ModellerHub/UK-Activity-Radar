@@ -190,6 +190,11 @@
   map.createPane('placePane');
   // A station is a reference point, not a cover over trains reporting there.
   map.getPane('placePane').style.zIndex = '580';
+  // Bus stops are small dots under busy buses and their route labels: at
+  // street level in a city most were covered and could not be tapped. Above
+  // the vehicles, a bus at a stop is still tappable around the dot.
+  map.createPane('busStopPane');
+  map.getPane('busStopPane').style.zIndex = '615';
   let trafficLayer = null;
   let trafficIncidentLayer = null;
   let trafficMode = 'off';
@@ -2601,7 +2606,7 @@
       let marker=placeMarkers.get(p.id);
       const positionSignature=`${Number(p.lat).toFixed(6)}|${Number(p.lon).toFixed(6)}`;
       if (!marker) {
-        marker=L.marker([p.lat,p.lon],{icon:placeMarkerIcon(p),pane:'placePane',riseOnHover:true,zIndexOffset:1600});
+        marker=L.marker([p.lat,p.lon],{icon:placeMarkerIcon(p),pane:p.place_type==='bus_stop'?'busStopPane':'placePane',riseOnHover:true,zIndexOffset:1600});
         bindHoverCard(marker,`<div class="activity-tooltip-card"><strong>${placeIcons[p.place_type]||iconSvg('pin')} ${esc(p.name)}</strong><span>${esc(p.subtitle || p.source || 'Place')}</span><small>Click for departures</small></div>`,{direction:'top',offset:[0,-11],opacity:.97,className:'activity-tooltip'});
         marker.on('click',()=>selectPlace(p.id,true));
         marker.__positionSignature=positionSignature;
@@ -2620,10 +2625,17 @@
     return placeMode;
   }
 
+  const BUS_STOP_MIN_ZOOM=13;
+  let busStopZoomHinted=false;
   async function fetchPlaces() {
     const placeModeNow=effectivePlaceMode();
     fetchedPlaceMode=placeModeNow;
     if (placeModeNow === 'off') { placeFetchSeq+=1; places=[]; renderPlaces(); return; }
+    // Stops are only sent from zoom 13: say so, once each time the map is
+    // zoomed out past it, rather than show a town with no stops.
+    if(placeMode==='bus'&&map.getZoom()<BUS_STOP_MIN_ZOOM){
+      if(!busStopZoomHinted){busStopZoomHinted=true;showToast('Zoom in to see bus stops.');}
+    } else busStopZoomHinted=false;
     const b=map.getBounds(), seq=++placeFetchSeq;
     try {
       const u=`/api/places?west=${encodeURIComponent(b.getWest())}&south=${encodeURIComponent(b.getSouth())}&east=${encodeURIComponent(b.getEast())}&north=${encodeURIComponent(b.getNorth())}&zoom=${encodeURIComponent(map.getZoom())}&mode=${encodeURIComponent(placeModeNow)}`;
@@ -9233,7 +9245,6 @@
     else if(action==='bus-stops'){
       placeMode=placeMode==='bus'?'off':'bus';
       if($('place-mode'))$('place-mode').value=placeMode;
-      if(placeMode==='bus'&&map.getZoom()<14)showToast('Zoom in to see bus stops.');
       fetchPlaces(); updateLayerToggleUi();
     }
     else if(action==='bus-disruptions')showBusDisruptions();
