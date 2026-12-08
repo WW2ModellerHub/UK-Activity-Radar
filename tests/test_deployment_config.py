@@ -220,7 +220,7 @@ def test_long_lived_service_rechecks_schedule_and_reference_data():
 def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
-    assert "/static/app.css?v=16800" in index
+    assert "/static/app.css?v=16809" in index
     assert "/static/map-markers.css?v=16640" in index
     assert "/static/app.js?v=16808" in index
     assert "/static/motion-engine.js?v=16610" in index
@@ -234,12 +234,12 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
         assert f"/static/{retired}" not in worker
         assert not (ROOT / "app" / "static" / retired).exists()
     assert "NETWORK_FIRST_ASSETS" not in worker
-    assert "/static/app.css?v=16800" in worker
+    assert "/static/app.css?v=16809" in worker
     assert "/static/map-markers.css?v=16640" in worker
     assert "/static/app.js?v=16808" in worker
     assert "/static/motion-engine.js?v=16610" in worker
     assert "/static/live-object-renderer.js?v=16407" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r278" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r279" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():
@@ -388,3 +388,11 @@ def test_bus_stops_are_drawn_above_the_buses():
     app = (ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
     assert "map.getPane('busStopPane').style.zIndex = '615'" in app
     assert "pane:p.place_type==='bus_stop'?'busStopPane':'placePane'" in app
+
+
+def test_on_phones_the_chip_rows_sit_on_a_backdrop_not_on_the_markers():
+    css = (Path(__file__).resolve().parents[1] / "app" / "static" / "app.css").read_text(encoding="utf-8")
+    assert ".map-panel::before" in css
+    assert ".map-panel:has(#sub-chips:not([hidden]))::before" in css
+    block = css[css.index(".map-panel::before"):]
+    assert "pointer-events: none" in block[:400] and "z-index: 790" in block[:400]
