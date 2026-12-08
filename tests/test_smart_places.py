@@ -539,3 +539,27 @@ def test_environment_measure_url_rejects_external_userinfo_host():
         assert str(exc) == "Unsupported Environment Agency measure URL"
     else:
         raise AssertionError("external Environment Agency URL was accepted")
+
+
+def test_a_stop_board_finds_live_buses_without_copying_the_whole_map(tmp_path: Path):
+    # Each departure looked its bus up with state.all(), which copies every
+    # live vehicle (~50,000): a busy stop's board took 30-50 seconds.
+    from app.state import LiveState
+    state=LiveState()
+    for n in range(40):
+        bus=_bus(f'bus:ARMD:{n}',vehicle_ref=str(n)); bus.journey_ref=f'trip-{n}'
+        state.upsert(bus)
+    calls=[]
+    real_all=state.all
+    state.all=lambda **kw: calls.append(kw) or real_all(**kw)
+    class Timetables:
+        def board_for_stop(self, place, limit):
+            return {'mode':'published_timetable','rows':[{'trip_id':f'trip-{n}','route':'158','scheduled':'2026-12-08T10:00:00+00:00'} for n in range(10)]}
+        def live_progress(self, *args):
+            return None
+    svc=SmartPlacesService(tmp_path,ScheduleStore(tmp_path/'schedule.sqlite'),state,bods_collector_getter=lambda: None)
+    svc.bus_timetables=Timetables()
+    payload=svc.bus_board({'atco_code':'2600TEST','naptan_code':'test','lat':52.535,'lon':-1.371},10)
+    assert [row['live_vehicle_id'] for row in payload['rows']]==[f'bus:ARMD:{n}' for n in range(10)]
+    assert calls==[]
+    assert set(payload['timing'])=={'timetable_ms','live_ms'}

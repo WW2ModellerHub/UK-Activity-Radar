@@ -1326,16 +1326,21 @@ class SmartPlacesService:
         direct=self.state.get(f"bus:{ref}") if hasattr(self.state,'get') else None
         if direct is not None:
             return direct.id
-        for item in self.state.all(include_buses=True,include_vessels=False):
-            if item.type=='bus' and str(item.vehicle_ref or '').strip()==ref:
+        for item in self._live_buses():
+            if str(item.vehicle_ref or '').strip()==ref:
                 return item.id
         return None
 
-    def _match_live_bus_trip(self, trip_id: str | None) -> str | None:
+    def _live_buses(self) -> list:
+        if hasattr(self.state,'live_buses'):
+            return self.state.live_buses()
+        return [v for v in self.state.all(include_buses=True,include_vessels=False) if getattr(v,'type',None)=='bus']
+
+    def _match_live_bus_trip(self, trip_id: str | None, buses: list | None = None) -> str | None:
         trip=str(trip_id or '').strip()
         if not trip: return None
-        for item in self.state.all(include_buses=True,include_vessels=False):
-            if getattr(item,'type',None)=='bus' and str(getattr(item,'journey_ref',None) or '').strip()==trip:
+        for item in (buses if buses is not None else self._live_buses()):
+            if str(getattr(item,'journey_ref',None) or '').strip()==trip:
                 return item.id
         return None
 
@@ -1358,19 +1363,27 @@ class SmartPlacesService:
         if stop_keys:
             has_coords=place.get('lat') is not None and place.get('lon') is not None
             plat=float(place['lat']) if has_coords else None; plon=float(place['lon']) if has_coords else None
-            for v in self.state.all(include_buses=True,include_vessels=False):
-                if getattr(v,'type',None)!='bus' or str(getattr(v,'next_location',None) or '').strip().casefold() not in stop_keys: continue
+            buses=self._live_buses()
+            for v in buses:
+                if str(getattr(v,'next_location',None) or '').strip().casefold() not in stop_keys: continue
                 km=_distance_km(plat,plon,v.lat,v.lon) if has_coords else None
                 targeted.append({"route":v.route,"destination":v.destination,"operator":v.operator,"vehicle_ref":v.vehicle_ref,"live_vehicle_id":v.id,"distance_km":round(km,1) if km is not None else None,"bearing":v.bearing,"speed":v.speed,"speed_unit":v.speed_unit,"status":"Live • reporting this as current/next stop"})
             targeted.sort(key=lambda x:x['distance_km'] if x['distance_km'] is not None else 99999)
 
         timetable=None
         if place.get('lat') is not None and place.get('lon') is not None:
+            started=time.monotonic()
             timetable=self.bus_timetables.board_for_stop(place,limit)
+            timing={"timetable_ms":round((time.monotonic()-started)*1000)}
             if timetable.get('mode')=='published_timetable':
+                started=time.monotonic()
                 rows=timetable.get('rows') or []
+                by_trip={}
+                for item in (buses if stop_keys else self._live_buses()):
+                    by_trip.setdefault(str(getattr(item,'journey_ref',None) or '').strip(), item.id)
+                by_trip.pop('',None)
                 for row in rows:
-                    live_id=self._match_live_bus_trip(row.get('trip_id'))
+                    live_id=by_trip.get(str(row.get('trip_id') or '').strip())
                     if live_id:
                         row['live_vehicle_id']=live_id
                         row['status']='Live • ' + str(row.get('status') or 'scheduled')
@@ -1393,7 +1406,8 @@ class SmartPlacesService:
                     pass
                 next_live=next((x.get('live_vehicle_id') for x in rows if x.get('live_vehicle_id')),None)
                 if not next_live and targeted: next_live=targeted[0].get('live_vehicle_id')
-                return {**timetable,"source":"DfT BODS GTFS timetable + live BODS","rows":rows,"targeted_live":targeted[:3],"next_live_id":next_live,"note":"Published stop times come from the official BODS regional GTFS timetable. Live GTFS-RT buses are matched by trip ID; buses explicitly reporting this stop are shown separately."}
+                timing["live_ms"]=round((time.monotonic()-started)*1000)
+                return {**timetable,"timing":timing,"source":"DfT BODS GTFS timetable + live BODS","rows":rows,"targeted_live":targeted[:3],"next_live_id":next_live,"note":"Published stop times come from the official BODS regional GTFS timetable. Live GTFS-RT buses are matched by trip ID; buses explicitly reporting this stop are shown separately."}
             if timetable.get('mode')=='timetable_sync':
                 if targeted:
                     return {"mode":"live_next_stop","source":"DfT BODS live GPS","rows":targeted[:limit],"next_live_id":targeted[0]['live_vehicle_id'],"retry_seconds":timetable.get('retry_seconds',5),"note":f"{timetable.get('note','Published timetable is preparing')} Live buses explicitly targeting this stop are shown meanwhile."}

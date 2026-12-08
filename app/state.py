@@ -576,6 +576,17 @@ class LiveState:
                 self._events[event.id] = event
             self._touch_unlocked()
 
+    def live_buses(self) -> list[Vehicle]:
+        """The buses heard from in the last five minutes, uncopied: read them, never change them.
+
+        A stop board looked up each departure's bus with ``all()``, which
+        copies every live vehicle (~50,000 rows); a dozen calls per board
+        took 30-50 seconds and much of the memory.
+        """
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=5)
+        with self._lock:
+            return [v for v in self._vehicles.values() if v.type == "bus" and v.last_updated >= cutoff]
+
     def get(self, activity_id: str) -> Vehicle | Event | None:
         with self._lock:
             item = self._vehicles.get(activity_id) or self._events.get(activity_id)
