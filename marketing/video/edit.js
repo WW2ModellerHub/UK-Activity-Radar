@@ -177,7 +177,9 @@ async function build(id, shape, maker) {
 
   // 3-second GIF and a still, from the moment the storyboard picks.
   const thumbAt = pick('thumb') ?? 1;
-  const tStart = typeof thumbAt === 'string' ? segTime(0, thumbAt) : thumbAt;
+  // A mark names a moment in whichever segment shows it.
+  const inSeg = typeof thumbAt === 'string' ? segs.findIndex(s => { try { const t = at(s.meta, thumbAt); return t >= s.a && t <= s.a + s.len; } catch { return false; } }) : -1;
+  const tStart = Math.min(total - 3.2, typeof thumbAt === 'string' ? segTime(Math.max(0, inSeg), thumbAt) : thumbAt);
   const gw = shape === 'vertical' ? 480 : 640;
   execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-ss', tStart.toFixed(2), '-t', '3', '-i', `${base}.mp4`, '-vf',
     `fps=12,scale=${gw}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`, `${base}.gif`]);

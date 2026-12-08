@@ -153,6 +153,20 @@ class Recorder {
     }, null, 1));
   }
 
+  // Save what an element shows right now as <name>.png in the clip folder,
+  // at full resolution, for a screenshot pop-in. Never scrolls the page (that
+  // would show in the recording); skipped if the element is not in view.
+  async snap(selector, name, pad = 6) {
+    const box = await this.page.locator(selector).first().boundingBox().catch(() => null);
+    const vp = this.spec.viewport;
+    if (!box || box.y < 0 || box.y + box.height > vp.height || box.width < 20) { this.fact(`snap ${name}: not in view`); return null; }
+    const clip = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: Math.min(vp.width, box.width + 2 * pad), height: Math.min(vp.height - box.y + pad, box.height + 2 * pad) };
+    const file = path.join(this.outDir, `${name}.png`);
+    await this.page.screenshot({ path: file, clip });
+    this.fact(`snap ${name}: saved`);
+    return file;
+  }
+
   // ---- helpers for scenes ----
   wait(ms) { return this.page.waitForTimeout(ms); }
 

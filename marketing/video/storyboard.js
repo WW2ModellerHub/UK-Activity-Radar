@@ -25,10 +25,10 @@ module.exports = {
         { clip: 'trains', from: 'national', to: 'busy+1.2' },
         { clip: 'trains', from: 'tap-0.9', to: 'end', tr: 'circleopen', punch: { x: 0.358, y: 0.317 } },
       ],
-      pops: [{ seg: 1, at: 6.4, dur: 3.2, from: 'tap+5.5', crop: [0.695, 0.545, 0.295, 0.15], label: 'Why it’s late', maxW: 760 }],
+      pops: [{ seg: 1, at: 6.4, dur: 3.2, file: 'why.png', label: 'Why it’s late', maxW: 760 }],
     },
     // A "screenshot" of the panel's own explanation, flown in.
-    pops: [{ seg: 1, at: 6.4, dur: 3.2, from: 'tap+5.5', crop: [0.02, 0.515, 0.96, 0.19], label: 'Why it’s late' }],
+    pops: [{ seg: 1, at: 6.4, dur: 3.2, file: 'why.png', label: 'Why it’s late' }],
     captions: [
       { seg: 0, at: 0, dur: 3.1, kind: 'hook', text: 'Every train in Britain. *Live.*' },
       { seg: 0, at: 3.3, dur: 3.8, text: 'Coloured by lateness', sub: 'Green on time · amber late · red very late' },
@@ -48,7 +48,7 @@ module.exports = {
     credit: `Aircraft: FlyItalyADSB (CC BY-SA 4.0) · adsb.lol (ODbL) · ${MAP}`,
     segments: [
       { clip: 'planes', from: 'national', to: 'busy+1.0' },
-      { clip: 'planes', from: 'tap-0.8', to: 'end', tr: 'circleopen', punch: {} },
+      { clip: 'planes', from: 'glide', to: 'end', tr: 'circleopen', punch: {} },
       { clip: 'planes-share', from: 'share', to: 'end', tr: 'slideup' },
     ],
     // The share card the site made for this plane (saved by the share scene).
@@ -56,9 +56,9 @@ module.exports = {
     pops: [{ seg: 2, at: 1.6, dur: 2.8, clip: 'planes-share', file: 'card.png', label: 'Share card' }],
     captions: [
       { seg: 0, at: 0, dur: 3.1, kind: 'hook', text: 'What’s that plane *overhead?*' },
-      { seg: 0, at: 3.3, dur: 3.0, text: f => `${pick(/aircraft markers in national view: (\d+)/, f) || 'Hundreds of'} aircraft over the UK *right now*` },
-      { seg: 1, at: 0.1, dur: 2.0, text: 'Tap one' },
-      { seg: 1, at: 2.3, dur: 4.4, text: f => {
+      { seg: 0, at: 3.3, dur: 3.0, text: f => `${pick(/aircraft markers in national view: (\d+)/, f) || 'Hundreds of'} aircraft on the map *right now*` },
+      { seg: 1, at: 'tap-0.9', dur: 2.0, text: 'Tap one' },
+      { seg: 1, at: 'detail+0.5', dur: 4.4, text: f => {
         const m = /panel: \S+ (?:Route )?× (.+?) \([A-Z]{3}\) → (.+?) \([A-Z]{3}\)/.exec(f);
         return m ? `*${m[1]} → ${m[2]}*` : 'Where it’s going';
       }, sub: 'Route, height and speed, live' },
@@ -124,7 +124,7 @@ module.exports = {
       { seg: 1, at: 0.3, dur: 4.2, text: 'Then plan it, live', sub: f => /min late/.test(pick(/planner: (.*)/, f) || '') ? 'Lateness, platforms and fares' : 'Platforms and fares' },
     ],
     pops: [{ seg: 0, at: 'buses+0.4', dur: 2.6, from: 'buses+0.5', crop: [0.02, 0.28, 0.96, 0.5], label: 'Replacement buses' }],
-    landscape: { pops: [{ seg: 0, at: 'buses+0.4', dur: 2.6, from: 'buses+0.5', crop: [0.04, 0.16, 0.92, 0.84], label: 'Replacement buses', maxW: 820 }] },
+    landscape: { pops: [{ seg: 0, at: 'buses+0.4', dur: 2.6, from: 'buses+0.5', crop: [0.04, 0.16, 0.58, 0.84], label: 'Replacement buses', maxW: 640 }] },
     thumb: 'buses+0.4',
   },
 

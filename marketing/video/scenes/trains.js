@@ -10,7 +10,7 @@ module.exports = async function trains(rec, shape) {
   await rec.goto(`/?lat=${v ? 54.3 : 54.1}&lon=${v ? -2.6 : -2.2}&zoom=6&layer=train`, 9000);
   if (!v) await page.locator('#workspace-collapse').click().catch(() => {});
   await rec.wait(1500);
-  rec.fact(`trains drawn at national zoom: ${await page.evaluate(() => document.getElementById('map').dataset.activityCount)}`);
+  rec.fact(`trains drawn at national zoom: ${await page.evaluate(() => document.getElementById('map')?.dataset.activityCount)}`);
 
   let target = await findLateTrain(page) || await findLateTrain(page, { minDelay: 2 });
   if (!target) throw new Error('no late passenger train in any hub right now');
@@ -41,6 +41,8 @@ module.exports = async function trains(rec, shape) {
   await page.waitForSelector('.detail-panel.has-selection.is-train', { timeout: 8000 });
   rec.mark('detail');
   await rec.wait(3800);
+  // The panel's own "Why is it late?" box, for the screenshot pop-in.
+  await rec.snap('.detail-panel .delay-why', 'why');
   rec.fact(`detail panel: ${(await page.$eval('.detail-panel', e => e.innerText.slice(0, 900))).replace(/\s+/g, ' ')}`);
   rec.mark('stops');
   if (v) await rec.scrollEl('.detail-panel', 140, 1400);

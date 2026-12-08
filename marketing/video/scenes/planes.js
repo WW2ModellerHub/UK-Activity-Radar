@@ -29,30 +29,46 @@ module.exports = async function planes(rec, shape) {
   // published route touches a UK airport (EG..). After the tap, the route on
   // screen must agree with where it usually flies; if not, close and try the
   // next one. Checked against the live feed, never assumed.
-  const big = 'A38|747|787|777|A35|A34|A33|767';
-  const tried = new Set();
+  const big = /A38|747|787|777|A35|A34|A33|767/;
+  const airliner = /A3|A2|7[0-9]7|E1|E2|E-?J|CRJ/;
+  // Candidates come from the live feed: airborne above 8,000 ft, a named
+  // airline, airliner type; big jets and those nearest the view first.
+  const feed = await page.evaluate(async () => {
+    const c = window.__map.getCenter();
+    const j = await (await fetch(`/api/aircraft/nearby?lat=${c.lat}&lon=${c.lng}&radius_miles=60`)).json();
+    return { c: [c.lat, c.lng], rows: (j.activities || []).map(a => ({ id: a.id, name: a.name, lat: a.lat, lon: a.lon, alt: a.altitude_ft,
+      ground: /ground/i.test(a.status || ''), op: a.operator || '', type: `${a.aircraft_model || ''} ${a.aircraft_type_code || ''}` })) };
+  });
+  const why = {};
+  const no = (k) => { why[k] = (why[k] || 0) + 1; return false; };
+  const cands = feed.rows.filter(f => (f.ground || !(Number(f.alt) > 8000)) ? no('low or on ground')
+    : (!f.op || /military|special|unknown/i.test(f.op)) ? no('no airline')
+    : !airliner.test(f.type) ? no('not an airliner') : true);
+  const dist = f => Math.hypot(f.lat - feed.c[0], (f.lon - feed.c[1]) * 0.62);
+  cands.sort((x, y) => (big.test(y.type) - big.test(x.type)) || dist(x) - dist(y));
+  console.log(`  ${feed.rows.length} in feed, ${cands.length} candidates: ${JSON.stringify(why)}`);
   let p = null, info = null, text = '';
-  for (let attempt = 0; attempt < 12 && !text; attempt++) {
-    p = null;
-    const rows = await pickPlane(page, { re: 'A3|A2|7[0-9]7|E1|E2|E-?J|CRJ', prefer: big, all: true, margin: v ? { top: 220, bottom: 330 } : { right: 380 } });
-    const feed = await page.evaluate(async () => {
-      const c = window.__map.getCenter();
-      const j = await (await fetch(`/api/aircraft/nearby?lat=${c.lat}&lon=${c.lng}&radius_miles=60`)).json();
-      return (j.activities || []).map(a => ({ id: a.id, name: a.name, alt: a.altitude_ft, ground: /ground/i.test(a.status || ''), op: a.operator || '' }));
-    });
-    for (const r of rows) {
-      const f = feed.find(a => a.name === r.title.split(' · ')[0]);
-      // A named airline: the share page labels unknown operators "Military / special-interest".
-      if (!f || tried.has(f.id) || f.ground || !(Number(f.alt) > 4000) || !f.op || /military|special|unknown/i.test(f.op)) continue;
-      tried.add(f.id);
-      const route = await page.evaluate(async id => (await (await fetch(`/api/activity/${encodeURIComponent(id)}/flight-route`)).json()).route || null, f.id);
-      if (!route || ![route.origin?.icao, route.destination?.icao].some(c => /^EG/.test(c || ''))) continue;
-      p = r; info = { ...f, route }; break;
-    }
-    if (!p) { await rec.wait(900); continue; }
-    // Re-read the marker position just before the tap: planes move.
-    const now = await pickPlane(page, { re: 'A3|A2|7[0-9]7|E1|E2|E-?J|CRJ', all: true, gap: 0, margin: {} });
-    const here = now.find(r => r.title === p.title) || p;
+  for (const f of cands.slice(0, 14)) {
+    if (text) break;
+    const route = await page.evaluate(async id => (await (await fetch(`/api/activity/${encodeURIComponent(id)}/flight-route`)).json()).route || null, f.id);
+    if (!route || ![route.origin?.icao, route.destination?.icao].some(c => /^EG/.test(c || ''))) { console.log(`  ${f.name}: no UK route`); continue; }
+    // Glide over to it, one zoom level closer so neighbours spread out, with
+    // the plane where the detail panel will not cover it.
+    const target = v ? { x: 216, y: 330 } : { x: 450, y: 360 };
+    rec.mark('glide');
+    await page.evaluate(([lat, lon, tx, ty]) => {
+      const m = window.__map, size = m.getSize(), z = 10;
+      const pt = m.project([lat, lon], z).subtract([tx - size.x / 2, ty - size.y / 2]);
+      m.flyTo(m.unproject(pt, z), z, { duration: 1.4, easeLinearity: 0.25 });
+    }, [f.lat, f.lon, target.x, target.y]);
+    await rec.wait(2000);
+    const rows = await pickPlane(page, { re: '.', all: true, gap: 0, margin: {} });
+    const mine = rows.find(r => r.title.split(' · ')[0] === f.name);
+    if (!mine) { console.log(`  ${f.name}: marker not found`); continue; }
+    const clear = await pickPlane(page, { re: '.', all: true, gap: 40, margin: {} });
+    if (!clear.some(r => r.title === mine.title)) { console.log(`  ${f.name}: too crowded`); continue; }
+    p = mine; info = { ...f, route };
+    const here = p;
     rec.mark('tap');
     await rec.tap(here.x, here.y);
     await page.waitForSelector('.detail-panel.has-selection', { timeout: 8000 }).catch(() => {});
