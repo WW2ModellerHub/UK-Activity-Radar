@@ -1029,7 +1029,7 @@ class BusTimetableService:
             with sqlite3.connect(self._db(region)) as con:
                 rows = con.execute(
                     """SELECT st.stop_sequence, st.departure_time, st.arrival_time, s.name, s.lat, s.lon
-                       FROM stop_times st JOIN stops s ON s.stop_id=st.stop_id
+                       FROM stop_times st CROSS JOIN stops s ON s.stop_id=st.stop_id
                        WHERE st.trip_id=? AND st.stop_sequence<=? ORDER BY st.stop_sequence""",
                     (trip_id, stop_sequence)).fetchall()
         except sqlite3.Error:
@@ -1091,41 +1091,48 @@ class BusTimetableService:
             stop_ids=self._find_stop_ids(con,place)
             if not stop_ids:
                 return {"mode":"no_timetable_stop","source":"DfT BODS GTFS timetable","rows":[],"region":region,"note":"The regional BODS timetable is ready but this NaPTAN stop could not be matched to a GTFS stop."}
+            # The stop's own calls first, by the stop index, then the day's
+            # services checked in Python. Asking SQLite for "this stop AND
+            # one of 700 services" let it start from the services and read
+            # every trip running that day: 50-60 seconds for a city stop.
+            q_stop=','.join('?' for _ in stop_ids)
+            calls=con.execute(f"""SELECT st.stop_id,st.trip_id,st.arrival_time,st.departure_time,st.stop_sequence,
+                                  t.route_id,t.service_id,t.headsign
+                                  FROM stop_times st CROSS JOIN trips t ON t.trip_id=st.trip_id
+                                  WHERE st.stop_id IN ({q_stop})""", stop_ids).fetchall()
+            route_info={}
             for service_date in (now.date()-timedelta(days=1), now.date()):
                 active=_service_ids(con,service_date)
                 if not active:
                     continue
-                active_list=list(active)
-                for start in range(0,len(active_list),700):
-                    ids=active_list[start:start+700]
-                    q_stop=','.join('?' for _ in stop_ids)
-                    q_service=','.join('?' for _ in ids)
-                    sql=f"""SELECT st.stop_id,st.trip_id,st.arrival_time,st.departure_time,st.stop_sequence,
-                             t.route_id,t.service_id,t.headsign,r.short_name,r.long_name,a.name AS agency_name,
-                             (SELECT MAX(x.stop_sequence) FROM stop_times x WHERE x.trip_id=st.trip_id) AS last_seq
-                             FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
-                             LEFT JOIN routes r ON r.route_id=t.route_id
-                             LEFT JOIN agencies a ON a.agency_id=r.agency_id
-                             WHERE st.stop_id IN ({q_stop}) AND t.service_id IN ({q_service})"""
-                    for r in con.execute(sql,[*stop_ids,*ids]).fetchall():
-                        if r['last_seq'] is not None and r['stop_sequence']==r['last_seq']:
-                            continue        # it ends here: nothing to catch
-                        clock=r['departure_time'] or r['arrival_time']
-                        mins=_gtfs_minutes(clock)
-                        if mins is None:
-                            continue
-                        due=datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz())+timedelta(minutes=mins)
-                        delta=(due-now).total_seconds()/60
-                        if delta < -2 or delta > 240:
-                            continue
-                        rows.append({
-                            "scheduled":due.isoformat(),"clock":due.strftime("%H:%M"),"minutes":max(0,int(delta)),
-                            "route":r['short_name'] or r['route_id'],"route_long_name":r['long_name'],
-                            "destination":clean_headsign(r['headsign']),"via":route_via(r['long_name']),
-                            "operator":r['agency_name'],"trip_id":r['trip_id'],
-                            "stop_id":r['stop_id'],"status":"Scheduled",
-                            "stop_sequence":r['stop_sequence'],"region":region,
-                        })
+                for r in calls:
+                    if r['service_id'] not in active:
+                        continue
+                    clock=r['departure_time'] or r['arrival_time']
+                    mins=_gtfs_minutes(clock)
+                    if mins is None:
+                        continue
+                    due=datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz())+timedelta(minutes=mins)
+                    delta=(due-now).total_seconds()/60
+                    if delta < -2 or delta > 240:
+                        continue
+                    last_seq=con.execute("SELECT MAX(stop_sequence) FROM stop_times WHERE trip_id=?",(r['trip_id'],)).fetchone()[0]
+                    if last_seq is not None and r['stop_sequence']==last_seq:
+                        continue        # it ends here: nothing to catch
+                    if r['route_id'] not in route_info:
+                        route_info[r['route_id']]=con.execute(
+                            """SELECT r.short_name,r.long_name,a.name AS agency_name FROM routes r
+                               LEFT JOIN agencies a ON a.agency_id=r.agency_id WHERE r.route_id=?""",(r['route_id'],)).fetchone()
+                    info=route_info[r['route_id']]
+                    short_name,long_name,agency=(info['short_name'],info['long_name'],info['agency_name']) if info else (None,None,None)
+                    rows.append({
+                        "scheduled":due.isoformat(),"clock":due.strftime("%H:%M"),"minutes":max(0,int(delta)),
+                        "route":short_name or r['route_id'],"route_long_name":long_name,
+                        "destination":clean_headsign(r['headsign']),"via":route_via(long_name),
+                        "operator":agency,"trip_id":r['trip_id'],
+                        "stop_id":r['stop_id'],"status":"Scheduled",
+                        "stop_sequence":r['stop_sequence'],"region":region,
+                    })
         rows.sort(key=lambda x:x['scheduled'])
         # Where each bus finishes, with its position for the town: the
         # headsign when it says where (not this stop), else the last stop.
