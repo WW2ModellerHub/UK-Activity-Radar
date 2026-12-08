@@ -1709,6 +1709,44 @@ test('the railway network is drawn with the train layer and cleared without it',
   await expect(page.locator('#map')).toHaveAttribute('data-rail-lines', '0');
 });
 
+test('a railway tile that fails on zoom-in keeps the lines drawn and is asked again', async ({ page }) => {
+  let detailAsks = 0;
+  await page.route('**/api/rail/lines/1/**', route => {
+    detailAsks += 1;
+    if (detailAsks === 1) return route.fulfill({ status:503, body:'restarting' });
+    return route.fulfill({ json:{ level:1, lines:[{ id:'d1', points:[[52.48,-2.05],[52.49,-1.99]] }, { id:'d2', points:[[52.47,-2.04],[52.45,-2.01]] }, { id:'d3', points:[[52.44,-2.0],[52.42,-1.98]] }] } });
+  });
+  await page.locator('[data-layer-chip="train"]').click();
+  await expect(page.locator('#map')).toHaveAttribute('data-rail-lines', '2');
+  await page.evaluate(() => {
+    const map = window.__stubMap;
+    map.getContainer = map.getContainer || (() => map._container);
+    map.getBounds = () => ({ getWest:()=>-2.2, getSouth:()=>52.3, getEast:()=>-2.1, getNorth:()=>52.4, contains:()=>true });
+    map.setView([52.35, -2.15], 10);
+    map.fire('zoomend');
+  });
+  await expect.poll(() => detailAsks).toBeGreaterThanOrEqual(1);
+  // The failed tile is not "no railway here": the national lines stay drawn.
+  await expect(page.locator('#map')).toHaveAttribute('data-rail-lines', '2');
+  // ...and it is asked again, then the detailed lines replace them.
+  await expect(page.locator('#map')).toHaveAttribute('data-rail-lines', '3', { timeout:8000 });
+  expect(detailAsks).toBe(2);
+});
+
+test('line status tries again by itself before showing an error', async ({ page }) => {
+  let asks = 0;
+  await page.route('**/api/rail/status', route => {
+    asks += 1;
+    if (asks === 1) return route.fulfill({ status:502, body:'bad gateway' });
+    return route.fulfill({ json:{ operators:[{ operator:'Fixture Rail', status:'good', label:'Good service', running:4, late:0, cancelled:0, worst:[] }] } });
+  });
+  await page.locator('[data-layer-chip="train"]').click();
+  await page.locator('[data-sub-action="line-status"]').first().click();
+  await expect(page.locator('.line-status-row')).toHaveCount(1, { timeout:8000 });
+  await expect(page.getByText('Line status couldn’t load right now.')).toHaveCount(0);
+  expect(asks).toBe(2);
+});
+
 test('train markers show punctuality only when lateness is known', async ({ page }) => {
   await page.locator('[data-layer-chip="train"]').click();
   await waitForViewportRequestsToSettle(page);

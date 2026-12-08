@@ -901,7 +901,9 @@
 
   function railCell(level, cx, cy) {
     const key = `${level}:${cx}:${cy}`;
-    if (!railLines.cells.has(key)) railLines.cells.set(key, fetchRailLineJson(`/api/rail/lines/${level}/${cx}/${cy}`).catch(() => { railLines.cells.delete(key); return { lines:[] }; }));
+    // A failed tile gives null (not "no lines"): the lines already drawn stay
+    // and the tile is asked again, instead of the map going blank on zoom.
+    if (!railLines.cells.has(key)) railLines.cells.set(key, fetchRailLineJson(`/api/rail/lines/${level}/${cx}/${cy}`).catch(() => { railLines.cells.delete(key); return null; }));
     return railLines.cells.get(key);
   }
 
@@ -940,15 +942,19 @@
       const centreCx = Math.floor(centre.lng / 0.5), centreCy = Math.floor(centre.lat / 0.5);
       keys.sort((a,b)=>(Math.abs(a[0]-centreCx)+Math.abs(a[1]-centreCy))-(Math.abs(b[0]-centreCx)+Math.abs(b[1]-centreCy)));
       const requests = keys.map(([cx, cy]) => railCell(level, cx, cy));
-      if (requests.length) {
-        const central = await requests[0];
+      let failed = 0;
+      const paint = result => {
         if (seq !== railLines.seq) return;
-        drawRailLines(level, central?.lines || []);
-      }
-      await Promise.all(requests.slice(1).map(async request => {
-        const result = await request;
-        if (seq === railLines.seq) drawRailLines(level, result?.lines || []);
-      }));
+        if (!result) { failed += 1; return; }
+        drawRailLines(level, result.lines || []);
+      };
+      if (requests.length) paint(await requests[0]);
+      if (seq !== railLines.seq) return;
+      await Promise.all(requests.slice(1).map(async request => paint(await request)));
+      clearTimeout(railLines.retryTimer);
+      if (failed && seq === railLines.seq && (railLines.retries = (railLines.retries || 0) + 1) <= 5) {
+        railLines.retryTimer = setTimeout(() => { if (seq === railLines.seq) updateRailLines(); }, 3000 * railLines.retries);
+      } else if (!failed) railLines.retries = 0;
     } catch {}
   }
 
@@ -1713,11 +1719,19 @@
   async function showLineStatus(){
     const box=openInfoPanel('Line status','Checking every operator…','<p class="transport-empty">Checking live trains…</p>');
     let operators=[];
-    try {
-      const response=await fetch('/api/rail/status',{cache:'no-store'});
-      if(!response.ok)throw new Error();
-      operators=(await response.json()).operators||[];
-    } catch { box.innerHTML='<p class="transport-empty">Line status couldn’t load right now.</p>';$('detail-subtitle').textContent='';return; }
+    // One quiet retry first: a deploy or a busy moment fails a request for a
+    // few seconds, and the board was then simply an error.
+    const load=async()=>{const response=await fetch('/api/rail/status',{cache:'no-store'});if(!response.ok)throw new Error();return (await response.json()).operators||[];};
+    try { operators=await load(); }
+    catch {
+      try { await new Promise(done=>setTimeout(done,2500)); operators=await load(); }
+      catch {
+        box.innerHTML='<p class="transport-empty">Line status couldn’t load right now.</p><button type="button" class="mini-button" data-line-status-retry>Try again</button>';
+        $('detail-subtitle').textContent='';
+        box.querySelector('[data-line-status-retry]')?.addEventListener('click',()=>showLineStatus());
+        return;
+      }
+    }
     const troubled=operators.filter(row=>['severe','minor'].includes(row.status)).length;
     $('detail-subtitle').textContent=!operators.length?'No operators are reporting right now':troubled?`${troubled} operator${troubled===1?'':'s'} with delays`:'Good service everywhere';
     const shareBar=operators.length?boardShareBar('rail','UK rail right now: worst and best operator, biggest delay, worst stretch.','Post UK rail right now on X'):'';
