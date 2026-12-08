@@ -1273,6 +1273,19 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
   .sub-chips { top: 120px; left: 0; right: 0; padding: 0 40px 2px 12px; }
   .layout:has(#workspace-shell.collapsed) .sub-chips { left: 0; }
   .sub-chips .layer-chip.sub-chip { height: 34px; }
+  .sub-chips .layer-chip.sub-chip:not([aria-pressed="true"]) { background: var(--surface); }
+  /* A backdrop under the search box and chip rows: with lots of buses in
+     view, markers and route numbers showed through between the chips. Solid
+     down to the last chip row, then fading into the map. */
+  .map-panel::before {
+    content: ""; position: absolute; z-index: 790; top: 0; left: 0; right: 0; height: 150px; pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--surface) 94%, transparent) 0, color-mix(in srgb, var(--surface) 90%, transparent) 120px, transparent 150px);
+  }
+  .map-panel:has(#sub-chips:not([hidden]))::before {
+    height: 194px;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--surface) 94%, transparent) 0, color-mix(in srgb, var(--surface) 90%, transparent) 162px, transparent 194px);
+  }
+  body.journey-route-focus .map-panel::before, .layout.focus-mode .map-panel::before { display: none; }
 }
 
 /* Alerts for saved trains alone: no place to choose, so no place form. */
