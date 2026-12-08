@@ -160,3 +160,22 @@ class CpuSampler:
 
 
 sampler = CpuSampler()
+
+
+BACKGROUND_NICE = 10
+
+
+def lower_this_thread(nice: int = BACKGROUND_NICE) -> bool:
+    """Run the calling thread at a lower CPU priority (Linux: per thread).
+
+    For background work nobody is waiting on (a region's timetable rebuild, a
+    day of rail journeys built ahead): with one core, it then takes the time
+    left over by requests and the live feeds instead of competing with them.
+    Only ever lowered, never raised back, so call it only on a thread that is
+    background work for its whole life.
+    """
+    try:
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), nice)
+        return True
+    except (AttributeError, OSError):
+        return False

@@ -877,6 +877,11 @@ class BusTimetableService:
         ))
 
     def _build_region(self, region: str) -> None:
+        # Nobody waits on a rebuild (the old file serves until it is swapped),
+        # yet its CSV parsing and compression took a fifth of the one core
+        # while it ran. Always on a background thread (bods-index, bods-gtfs-*).
+        from .cpu_profile import lower_this_thread
+        lower_this_thread()
         tmp_zip = self.data_dir / f"{region}.download.zip"
         tmp_db = self.data_dir / f"{region}.building.sqlite"
         try:

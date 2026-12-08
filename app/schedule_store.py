@@ -130,12 +130,18 @@ class ScheduleStore:
         self._ready_until = 0.0
         self._stanox_tiplocs: dict[str, tuple[frozenset[str], float]] = {}
         self._schedule_calls: dict[tuple[int, str], tuple[frozenset[str], ScheduleInfo | None, float]] = {}
+        # A train TRUST cannot match is looked up again by headcode on every
+        # movement it reports, three service days each time: the largest
+        # steady CPU cost of the rail worker. The answer only changes when
+        # schedules are written, which clears this.
+        self._headcode_rows: dict[tuple[str, str], tuple[list, float]] = {}
         self._init_db()
 
     ROUTE_MISS_SECONDS = 120.0
     READY_SECONDS = 60.0
     STANOX_SECONDS = 900.0
     SCHEDULE_CALLS_SECONDS = 600.0
+    HEADCODE_ROWS_SECONDS = 300.0
 
     def clear_route_cache(self) -> None:
         with self._route_cache_lock:
@@ -143,6 +149,7 @@ class ScheduleStore:
             self._route_miss.clear()
             self._stanox_tiplocs.clear()
             self._schedule_calls.clear()
+            self._headcode_rows.clear()
             self._ready_until = 0.0
 
     def booked_platform(self, schedule_id: int, tiploc: str) -> str | None:
@@ -660,6 +667,24 @@ class ScheduleStore:
         """
         day = running_date.isoformat()
         code = str(headcode or "").strip().upper()
+        if code and train_uids is None:
+            key = (day, code)
+            held = self._headcode_rows.get(key)
+            now = time.monotonic()
+            if held is not None and held[1] > now:
+                return list(held[0])
+            rows = self._effective_rows_uncached(running_date, train_uids=None, headcode=code)
+            if len(self._headcode_rows) > 20000:
+                self._headcode_rows.clear()
+            self._headcode_rows[key] = (rows, now + self.HEADCODE_ROWS_SECONDS)
+            return list(rows)
+        return self._effective_rows_uncached(running_date, train_uids=train_uids, headcode=code)
+
+    def _effective_rows_uncached(
+        self, running_date: date, *, train_uids: Iterable[str] | None, headcode: str,
+    ) -> list[sqlite3.Row]:
+        day = running_date.isoformat()
+        code = headcode
         with self._connect() as conn:
             uids = None if train_uids is None else sorted({
                 str(uid or "").strip().upper() for uid in train_uids if str(uid or "").strip()
@@ -1330,6 +1355,13 @@ class ScheduleStore:
         return self._info_from_row(ranked[0][1], ranked[0][2])
 
     def upsert_vstp(self, schedule: dict) -> None:
+        try:
+            self._upsert_vstp(schedule)
+        finally:
+            # After the commit, so no lookup can keep the old answer.
+            self._headcode_rows.clear()
+
+    def _upsert_vstp(self, schedule: dict) -> None:
         # VSTP schema varies slightly from the overnight JSON; normalize the
         # useful fields and retain the schedule as a short-lived database row.
         uid = str(schedule.get("CIF_train_uid") or schedule.get("train_uid") or schedule.get("schedule_id") or "").strip()
