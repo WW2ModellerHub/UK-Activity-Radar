@@ -1096,50 +1096,60 @@ class BusTimetableService:
             lap("stop_ms")
             if not stop_ids:
                 return {"mode":"no_timetable_stop","source":"DfT BODS GTFS timetable","rows":[],"region":region,"note":"The regional BODS timetable is ready but this NaPTAN stop could not be matched to a GTFS stop."}
-            # The stop's own calls first, by the stop index, then the day's
-            # services checked in Python. Asking SQLite for "this stop AND
-            # one of 700 services" let it start from the services and read
-            # every trip running that day: 50-60 seconds for a city stop.
+            # Only what the stop index holds (stop, time, trip, stop number):
+            # reading the table for each of a city stop's ~4,000 calls was a
+            # random disk read each, 20 seconds. Trips are looked up only for
+            # the few departures in the next four hours.
             q_stop=','.join('?' for _ in stop_ids)
-            calls=con.execute(f"""SELECT st.stop_id,st.trip_id,st.arrival_time,st.departure_time,st.stop_sequence,
-                                  t.route_id,t.service_id,t.headsign
-                                  FROM stop_times st CROSS JOIN trips t ON t.trip_id=st.trip_id
-                                  WHERE st.stop_id IN ({q_stop})""", stop_ids).fetchall()
+            calls=con.execute(f"""SELECT stop_id,trip_id,departure_time,stop_sequence FROM stop_times
+                                  WHERE stop_id IN ({q_stop})""", stop_ids).fetchall()
             lap("calls_ms"); parts["calls"]=len(calls)
-            route_info={}
+            candidates=[]
             for service_date in (now.date()-timedelta(days=1), now.date()):
-                active=_service_ids(con,service_date)
-                lap(f"services_{service_date.day}_ms")
-                if not active:
-                    continue
+                midnight=datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz())
                 for r in calls:
-                    if r['service_id'] not in active:
-                        continue
-                    clock=r['departure_time'] or r['arrival_time']
-                    mins=_gtfs_minutes(clock)
+                    mins=_gtfs_minutes(r['departure_time'])
                     if mins is None:
                         continue
-                    due=datetime.combine(service_date, datetime.min.time(), tzinfo=london_tz())+timedelta(minutes=mins)
+                    due=midnight+timedelta(minutes=mins)
                     delta=(due-now).total_seconds()/60
-                    if delta < -2 or delta > 240:
-                        continue
-                    last_seq=con.execute("SELECT MAX(stop_sequence) FROM stop_times WHERE trip_id=?",(r['trip_id'],)).fetchone()[0]
-                    if last_seq is not None and r['stop_sequence']==last_seq:
-                        continue        # it ends here: nothing to catch
-                    if r['route_id'] not in route_info:
-                        route_info[r['route_id']]=con.execute(
-                            """SELECT r.short_name,r.long_name,a.name AS agency_name FROM routes r
-                               LEFT JOIN agencies a ON a.agency_id=r.agency_id WHERE r.route_id=?""",(r['route_id'],)).fetchone()
-                    info=route_info[r['route_id']]
-                    short_name,long_name,agency=(info['short_name'],info['long_name'],info['agency_name']) if info else (None,None,None)
-                    rows.append({
-                        "scheduled":due.isoformat(),"clock":due.strftime("%H:%M"),"minutes":max(0,int(delta)),
-                        "route":short_name or r['route_id'],"route_long_name":long_name,
-                        "destination":clean_headsign(r['headsign']),"via":route_via(long_name),
-                        "operator":agency,"trip_id":r['trip_id'],
-                        "stop_id":r['stop_id'],"status":"Scheduled",
-                        "stop_sequence":r['stop_sequence'],"region":region,
-                    })
+                    if -2 <= delta <= 240:
+                        candidates.append((service_date, due, delta, r))
+            trips={}
+            wanted=sorted({c[3]['trip_id'] for c in candidates})
+            for start_at in range(0,len(wanted),500):
+                chunk=wanted[start_at:start_at+500]
+                for t in con.execute(f"SELECT trip_id,service_id,route_id,headsign FROM trips WHERE trip_id IN ({','.join('?' for _ in chunk)})",chunk):
+                    trips[t['trip_id']]=t
+            lap("trips_ms"); parts["candidates"]=len(candidates)
+            active_by_day={}
+            route_info={}
+            for service_date, due, delta, r in candidates:
+                trip=trips.get(r['trip_id'])
+                if trip is None:
+                    continue
+                if service_date not in active_by_day:
+                    active_by_day[service_date]=_service_ids(con,service_date)
+                    lap(f"services_{service_date.day}_ms")
+                if trip['service_id'] not in active_by_day[service_date]:
+                    continue
+                last_seq=con.execute("SELECT MAX(stop_sequence) FROM stop_times WHERE trip_id=?",(r['trip_id'],)).fetchone()[0]
+                if last_seq is not None and r['stop_sequence']==last_seq:
+                    continue        # it ends here: nothing to catch
+                if trip['route_id'] not in route_info:
+                    route_info[trip['route_id']]=con.execute(
+                        """SELECT r.short_name,r.long_name,a.name AS agency_name FROM routes r
+                           LEFT JOIN agencies a ON a.agency_id=r.agency_id WHERE r.route_id=?""",(trip['route_id'],)).fetchone()
+                info=route_info[trip['route_id']]
+                short_name,long_name,agency=(info['short_name'],info['long_name'],info['agency_name']) if info else (None,None,None)
+                rows.append({
+                    "scheduled":due.isoformat(),"clock":due.strftime("%H:%M"),"minutes":max(0,int(delta)),
+                    "route":short_name or trip['route_id'],"route_long_name":long_name,
+                    "destination":clean_headsign(trip['headsign']),"via":route_via(long_name),
+                    "operator":agency,"trip_id":r['trip_id'],
+                    "stop_id":r['stop_id'],"status":"Scheduled",
+                    "stop_sequence":r['stop_sequence'],"region":region,
+                })
         lap("window_ms")
         rows.sort(key=lambda x:x['scheduled'])
         # Where each bus finishes, with its position for the town: the
