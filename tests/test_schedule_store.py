@@ -496,3 +496,21 @@ def test_a_headcode_is_looked_up_once_until_schedules_change(tmp_path, monkeypat
         "schedule_segment": [{"signalling_id": "1F10", "schedule_location": [{"tiploc_id": "LESTER", "scheduled_departure_time": "081000"}]}],
     })
     assert sorted(r["train_uid"] for r in store.effective_rows(day, headcode="1F10")) == ["A12345", "V99999"]
+
+
+def test_a_vstp_write_keeps_other_headcodes_cached(tmp_path, monkeypatch):
+    store = ScheduleStore(tmp_path / "schedule.sqlite")
+    _schedule(store)                                   # 1F10, A12345
+    _schedule(store, uid="B22222", headcode="2K44")
+    day = date(2026, 11, 5)
+    store.effective_rows(day, headcode="1F10")
+    store.effective_rows(day, headcode="2K44")
+    # A short-notice overlay moves A12345 from 1F10 to 1F99: both codes change.
+    store.upsert_vstp({
+        "CIF_train_uid": "A12345", "schedule_start_date": "2026-11-05", "schedule_end_date": "2026-11-05",
+        "schedule_days_runs": "1111111", "CIF_stp_indicator": "O",
+        "schedule_segment": [{"signalling_id": "1F99", "schedule_location": [{"tiploc_id": "LESTER", "scheduled_departure_time": "081000"}]}],
+    })
+    assert {k[1] for k in store._headcode_rows} == {"2K44"}
+    assert store.effective_rows(day, headcode="1F10") == []
+    assert [r["train_uid"] for r in store.effective_rows(day, headcode="1F99")] == ["A12345"]

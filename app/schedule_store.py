@@ -141,7 +141,7 @@ class ScheduleStore:
     READY_SECONDS = 60.0
     STANOX_SECONDS = 900.0
     SCHEDULE_CALLS_SECONDS = 600.0
-    HEADCODE_ROWS_SECONDS = 300.0
+    HEADCODE_ROWS_SECONDS = 1800.0
 
     def clear_route_cache(self) -> None:
         with self._route_cache_lock:
@@ -1355,18 +1355,26 @@ class ScheduleStore:
         return self._info_from_row(ranked[0][1], ranked[0][2])
 
     def upsert_vstp(self, schedule: dict) -> None:
+        touched: set[str] | None = None
         try:
-            self._upsert_vstp(schedule)
+            touched = self._upsert_vstp(schedule)
         finally:
-            # After the commit, so no lookup can keep the old answer.
-            self._headcode_rows.clear()
+            # After the commit, so no lookup can keep the old answer. Only
+            # the headcodes this write touched: VSTP arrives every few
+            # seconds, and clearing everything kept the cache nearly empty.
+            if touched is None:
+                self._headcode_rows.clear()
+            else:
+                for key in [k for k in list(self._headcode_rows) if k[1] in touched]:
+                    self._headcode_rows.pop(key, None)
 
-    def _upsert_vstp(self, schedule: dict) -> None:
+    def _upsert_vstp(self, schedule: dict) -> set[str]:
+        """Write one VSTP schedule; the headcodes whose rows it changed."""
         # VSTP schema varies slightly from the overnight JSON; normalize the
         # useful fields and retain the schedule as a short-lived database row.
         uid = str(schedule.get("CIF_train_uid") or schedule.get("train_uid") or schedule.get("schedule_id") or "").strip()
         if not uid:
-            return
+            return set()
         raw_segment = schedule.get("schedule_segment")
         if isinstance(raw_segment, list):
             # Live VSTP messages carry the segment as a one-item list.
@@ -1383,6 +1391,11 @@ class ScheduleStore:
         with self._connect() as conn:
             # One UID may have distinct short-notice variations on different
             # dates. Replacing tomorrow's row must not delete today's service.
+            # Every headcode this UID has ever had: an overlay changes which
+            # schedule wins for the UID, and so the answer for those codes.
+            touched = {str(row[0] or "").strip().upper() for row in conn.execute(
+                "SELECT DISTINCT signalling_id FROM schedules WHERE train_uid=?", (uid,),
+            )}
             old_ids=[row[0] for row in conn.execute(
                 "SELECT id FROM schedules WHERE source='VSTP' AND train_uid=? AND COALESCE(start_date,'')=? AND COALESCE(stp_indicator,'')=?",
                 (uid, start or '', indicator or ''),
@@ -1391,7 +1404,9 @@ class ScheduleStore:
                 conn.executemany("DELETE FROM schedule_calls WHERE schedule_id=?",((row_id,) for row_id in old_ids))
                 conn.executemany("DELETE FROM schedules WHERE id=?", ((row_id,) for row_id in old_ids))
             if str(schedule.get('transaction_type') or '').lower() == 'delete':
-                return
+                return touched
+            new_code = segment.get("signalling_id") or segment.get("CIF_headcode") or schedule.get("signalling_id") or schedule.get("CIF_headcode")
+            touched.add(str(new_code or "").strip().upper())
             cursor=conn.execute(
                 """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,service_code,
                    origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json,train_category,power_type,
@@ -1419,6 +1434,7 @@ class ScheduleStore:
                     loc.get('public_arrival'),loc.get('public_departure'),loc.get('platform'),
                 ) for loc in locations if str(loc.get('tiploc_code') or '').strip()]
             )
+        return touched
 
 
 def _download_schedule(username: str, password: str, out_path: Path, progress: Callable[[str, dict], None] | None = None) -> dict:
