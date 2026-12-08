@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import gzip
 import os
 import re
 from math import cos, radians
@@ -1653,39 +1655,97 @@ class BusTimetableService:
 # Built only from regions already downloaded for live use: a route page never
 # triggers a regional download.
 _ROUTE_INDEX: dict[str, tuple[float, list[dict]]] = {}
+_ROUTE_INDEX_LOCKS: dict[str, threading.Lock] = {}
+_ROUTE_INDEX_GUARD = threading.Lock()
+_ROUTE_INDEX_ALL: tuple[tuple, list[dict]] | None = None
+
+
+def _route_index_file(service: "BusTimetableService", region: str) -> Path:
+    return service._db(region).with_suffix(".routes.json.gz")
+
+
+def _build_route_index(service: "BusTimetableService", region: str) -> list[dict] | None:
+    """One region's routes: from the saved copy when it matches the timetable file, else from the database.
+
+    Building it reads every trip in the region (tens of seconds of CPU). It
+    was rebuilt after every restart, by every request that arrived before
+    the first build finished: after a deploy, crawlers on /bus pages had all
+    40 request threads building the same index, and the site stalled.
+    """
+    db = service._db(region)
+    try:
+        stamp = db.stat().st_mtime
+    except OSError:
+        return None
+    saved = _route_index_file(service, region)
+    try:
+        with gzip.open(saved, "rt", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if data.get("db_mtime") == stamp:
+            return data["routes"]
+    except (OSError, ValueError, KeyError):
+        pass
+    rows: dict[tuple[str, str], dict] = {}
+    try:
+        with sqlite3.connect(db, timeout=30) as con:
+            for agency, short, headsign in con.execute(
+                    """SELECT COALESCE(a.name, r.agency_id), r.short_name, t.headsign
+                       FROM routes r LEFT JOIN agencies a ON a.agency_id=r.agency_id
+                       JOIN trips t ON t.route_id=r.route_id
+                       WHERE r.short_name IS NOT NULL AND r.short_name<>''
+                       GROUP BY a.name, r.short_name, t.headsign"""):
+                key = (str(agency or "").strip(), str(short).strip())
+                if not key[0] or not key[1]:
+                    continue
+                row = rows.setdefault(key, {"region": region, "operator": key[0], "route": key[1], "destinations": []})
+                if headsign and headsign not in row["destinations"]:
+                    row["destinations"].append(headsign)
+    except sqlite3.Error:
+        return None
+    built = sorted(rows.values(), key=lambda r: (r["operator"].lower(), _route_sort(r["route"])))
+    try:
+        tmp = saved.with_suffix(".tmp")
+        with gzip.open(tmp, "wt", encoding="utf-8") as handle:
+            json.dump({"db_mtime": stamp, "routes": built}, handle)
+        os.replace(tmp, saved)
+    except OSError:
+        pass
+    return built
 
 
 def route_index(service: "BusTimetableService") -> list[dict]:
-    """Every (operator, route number) in the ready regions, with destinations."""
-    out: list[dict] = []
+    """Every (operator, route number) in the ready regions, with destinations.
+
+    The same list object is returned until a region changes, so callers can
+    key their own look-ups on it.
+    """
+    global _ROUTE_INDEX_ALL
     now = datetime.now().timestamp()
+    stamps = []
     for region in REGION_URLS:
         if not service._db(region).exists() or not service.ready(region):
             continue
         cached = _ROUTE_INDEX.get(region)
-        if cached and now - cached[0] < 6 * 3600:
-            out.extend(cached[1])
-            continue
-        rows: dict[tuple[str, str], dict] = {}
-        try:
-            with sqlite3.connect(service._db(region), timeout=30) as con:
-                for agency, short, headsign in con.execute(
-                        """SELECT COALESCE(a.name, r.agency_id), r.short_name, t.headsign
-                           FROM routes r LEFT JOIN agencies a ON a.agency_id=r.agency_id
-                           JOIN trips t ON t.route_id=r.route_id
-                           WHERE r.short_name IS NOT NULL AND r.short_name<>''
-                           GROUP BY a.name, r.short_name, t.headsign"""):
-                    key = (str(agency or "").strip(), str(short).strip())
-                    if not key[0] or not key[1]:
+        if not cached or now - cached[0] >= 6 * 3600:
+            with _ROUTE_INDEX_GUARD:
+                lock = _ROUTE_INDEX_LOCKS.setdefault(region, threading.Lock())
+            with lock:              # one build per region; the others wait for it
+                cached = _ROUTE_INDEX.get(region)
+                if not cached or now - cached[0] >= 6 * 3600:
+                    built = _build_route_index(service, region)
+                    if built is None:
                         continue
-                    row = rows.setdefault(key, {"region": region, "operator": key[0], "route": key[1], "destinations": []})
-                    if headsign and headsign not in row["destinations"]:
-                        row["destinations"].append(headsign)
-        except sqlite3.Error:
-            continue
-        built = sorted(rows.values(), key=lambda r: (r["operator"].lower(), _route_sort(r["route"])))
-        _ROUTE_INDEX[region] = (now, built)
-        out.extend(built)
+                    cached = (now, built)
+                    _ROUTE_INDEX[region] = cached
+        stamps.append((region, cached[0]))
+    key = tuple(stamps)
+    current = _ROUTE_INDEX_ALL
+    if current is not None and current[0] == key:
+        return current[1]
+    out: list[dict] = []
+    for region, _ in stamps:
+        out.extend(_ROUTE_INDEX[region][1])
+    _ROUTE_INDEX_ALL = (key, out)
     return out
 
 

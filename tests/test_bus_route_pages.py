@@ -140,3 +140,28 @@ def test_a_live_bus_says_where_it_is_and_how_many_minutes_away(tmp_path):
                                     now=datetime(2026, 12, 1, 10, 21, tzinfo=london_tz()))
     assert at_stop["at_stop"] is True and at_stop["live_minutes"] == 0
     assert service.live_progress("west_midlands", "T1", 2, 55.9, -3.2, due) is None      # nowhere near its route
+
+
+def test_the_route_index_is_built_once_and_kept_across_restarts(tmp_path, monkeypatch):
+    # After a deploy every crawler request on a /bus page built the same index
+    # at once (40 threads); and every restart built it again from scratch.
+    import threading
+    import app.bus_timetable as bt
+    service = _service(tmp_path)
+    monkeypatch.setattr(service, "ready", lambda region: True)
+    builds = []
+    real = bt._build_route_index
+    def counted(*args):
+        builds.append(1)
+        return real(*args)
+    monkeypatch.setattr(bt, "_build_route_index", counted)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(route_index(service))) for _ in range(8)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    assert len(builds) == 1 and all(r is results[0] for r in results)     # one build, one shared list
+    assert route_index(service) is results[0]
+    # A restart: the in-memory cache is gone, the saved copy is used, no query.
+    _ROUTE_INDEX.clear()
+    monkeypatch.setattr(bt.sqlite3, "connect", lambda *a, **k: (_ for _ in ()).throw(AssertionError("rebuilt")))
+    assert [(r["operator"], r["route"]) for r in route_index(service)] == [("Arriva Midlands", "158")]
