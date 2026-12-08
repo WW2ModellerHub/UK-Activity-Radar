@@ -156,7 +156,7 @@ def test_successful_bods_snapshot_clears_predictions_removed_upstream(monkeypatc
             if status.mode == "ready":
                 collector._stop.set()
 
-        def upsert(self, vehicle):
+        def upsert(self, vehicle, owned=False):
             raise AssertionError("empty snapshot should not upsert")
 
     collector = BODSCollector(settings, State())
@@ -193,7 +193,7 @@ def test_empty_gtfs_snapshot_uses_siri_vm_fallback(monkeypatch):
             if status.mode == "live":
                 collector._stop.set()
 
-        def upsert(self, vehicle):
+        def upsert(self, vehicle, owned=False):
             self.rows.append(vehicle)
 
     state = State()
@@ -230,7 +230,7 @@ def test_on_the_bulk_fallback_the_status_says_why_the_live_api_was_passed_over(m
             if status.mode == "live":
                 collector._stop.set()
 
-        def upsert(self, vehicle):
+        def upsert(self, vehicle, owned=False):
             pass
 
     class Response:
@@ -284,7 +284,7 @@ def test_live_buses_are_fetched_every_minute_when_nobody_is_watching_them(monkey
     monkeypatch.setattr(bods_module, "parse_siri_predictions_from_payload", lambda *_: [])
 
     def waits(watching: bool) -> float:
-        state = SimpleNamespace(source=lambda name: None, set_source=lambda status: None, upsert=lambda v: None)
+        state = SimpleNamespace(source=lambda name: None, set_source=lambda status: None, upsert=lambda v, owned=False: None)
         collector = BODSCollector(settings, state)
         collector._fetch = lambda: (b"pb", "application/x-protobuf", "gtfs-rt")
         collector.learn_in_background = lambda rows: None
