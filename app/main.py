@@ -1152,6 +1152,9 @@ net_meter.install()
 async def lifespan(app: FastAPI):
     global trust_collector, td_collector, vstp_collector, rail_feed_hub, darwin_collector, allocation_collector, bods_collector, bods_sx_collector, roads_collector, vms_collector, speed_collector, features_collector, floods_collector, ais_collector, rnli_collector, adsb_sar_collector, london_fire_collector, met_office_collector, traffic_flow_service, world_collectors, smart_places, street_manager_store, billing_store, billing_service, commute_alert_store
     tasks: list[asyncio.Task] = []
+    # Always on, so a slow spell can be explained after it happens.
+    from .cpu_profile import sampler as cpu_sampler
+    cpu_sampler.start()
     tasks.append(asyncio.create_task(_state_maintenance_loop()))
     tasks.append(asyncio.create_task(_runtime_monitor_loop()))
     # Preparing all three railway geometry levels from the bundled 9 MB file
@@ -3345,6 +3348,13 @@ async def health_runtime(detail: bool = False):
     # The breakdown counts live rows and cached tiles: do that off the event loop.
     report = await asyncio.to_thread(runtime_report, True) if detail else runtime_report()
     return JSONResponse(report, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/health/cpu")
+def health_cpu():
+    """Which threads used the CPU, and where in the code, over the last minute and since start."""
+    from .cpu_profile import sampler as cpu_sampler
+    return cpu_sampler.report()
 
 
 @app.get("/api/health")
