@@ -374,7 +374,7 @@ def test_bus_stop_without_predictions_does_not_show_nearby_bus(tmp_path: Path):
     payload=svc.bus_board({'atco_code':'2600TEST','naptan_code':'test'},10)
     assert payload['mode']=='no_due_predictions'
     assert payload['rows']==[]
-    assert 'Nearby buses are deliberately not shown' in payload['note']
+    assert payload['note'] == 'No buses are due here right now.'
 
 
 class FakePredictions:

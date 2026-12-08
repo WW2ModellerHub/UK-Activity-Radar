@@ -2690,6 +2690,9 @@
     const words={'opp':'Opposite','opposite':'Opposite','o/s':'Outside','os':'Outside','adj':'Next to','nr':'Near','near':'Near','by':'By','in':'In','at':'At','before':'Before','after':'After','bay':'Bay','stand':'Stand','stop':'Stop'};
     if(!raw)return 'Bus stop';
     const key=raw.toLowerCase().replace(/\.$/,'');
+    // "adj", "nr", "by" alone need the thing they are next to, which the
+    // stop data does not give: "Bus stop · Next to" read as broken.
+    if(/^(adj|nr|near|by|in|at|before|after)$/.test(key))return 'Bus stop';
     if(words[key]&&!/^(bay|stand|stop)$/.test(key))return `Bus stop · ${words[key]}`;
     return `Bus stop · ${raw.replace(/^(opp|o\/s|adj|nr)\b\.?/i,m=>words[m.toLowerCase().replace('.','')]||m)}`;
   }
@@ -3066,7 +3069,8 @@
     $('follow').classList.add('hidden'); $('track-activity')?.classList.add('hidden'); $('share-activity')?.classList.add('hidden'); $('post-x')?.classList.add('hidden');
     const savePlace=$('save-place'); if(savePlace){savePlace.classList.remove('hidden');savePlace.textContent=savedPlaces.has(p.id)?'Saved ✓':'Save place';}
     clearCoverage(); clearDiscoveryDetail();
-    for(const id2 of ['detail-insight','detail-photo','detail-related']){const el=$(id2);if(el){el.classList.add('hidden');el.innerHTML='';}}
+    // detail-usually too: a train's "Usually on time…" stayed under a bus stop opened after it.
+    for(const id2 of ['detail-insight','detail-photo','detail-related','detail-usually']){const el=$(id2);if(el){el.classList.add('hidden');el.innerHTML='';}}
     const box=$('detail-placeboard'); box.classList.remove('hidden');
     const cached=placeBoardCache.get(id);
     // A link to the station's page: passenger numbers, lines and history.
@@ -4066,7 +4070,9 @@
       // Buses still on the map are a few minutes old, not gone.
       messages.push(busShown ? 'Bus positions may be a few minutes behind' : 'Live bus feed temporarily unavailable');
     } else if (busTotal && busesSelected) {
-      messages.push(zoom < busMin ? `${fmt(busTotal)} live buses • zoom in to see them` : `${fmt(busShown)} buses in view`);
+      // "0 buses in view" over a street map said nothing useful: say nothing.
+      if (zoom < busMin) messages.push(`${fmt(busTotal)} live buses • zoom in to see them`);
+      else if (busShown) messages.push(`${fmt(busShown)} bus${busShown === 1 ? '' : 'es'} in view`);
     }
     if (!messages.length) { note.classList.add('hidden'); return; }
     note.classList.remove('hidden');

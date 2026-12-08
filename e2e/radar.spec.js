@@ -1603,6 +1603,24 @@ test('a bus stop board reads time, route, where to and how soon', async ({ page 
   await expect(rows.nth(1).locator('.bus-board-soon')).toHaveText('');     // over an hour: the time says it
 });
 
+test('a bus stop opened after a train shows nothing of that train, and no half-finished subtitle', async ({ page }) => {
+  const body = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'places.json'), 'utf8'));
+  for (const row of body.places) if (row.place_type === 'bus_stop') row.subtitle = 'adj';
+  await page.route(url => new URL(url).pathname === '/api/places', route => route.fulfill({ json: body }));
+  await page.route('**/api/places/bus*490000077A/board*', route => route.fulfill({ json: { board: { mode:'published_timetable', note:null, rows:[
+    { clock:'08:12', route:'148', destination:'Coventry', operator:'Stagecoach Midlands', minutes:7, trip_id:'t1' } ] } } }));
+  // What a train panel leaves behind: its "usually" line.
+  await page.evaluate(() => { const box = document.getElementById('detail-usually'); box.textContent = 'Usually: on time on 7 of the last 11 days we saw it.'; box.classList.remove('hidden'); });
+  await page.locator('.useful-details summary').click();
+  await page.locator('#place-mode').selectOption('all');
+  const stop = page.locator('.place-marker.place-bus_stop');
+  await stop.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#detail-placeboard .bus-board-row')).toHaveCount(1);
+  await expect(page.locator('#detail-usually')).toBeHidden();
+  await expect(page.locator('#detail-subtitle')).toHaveText('Bus stop');
+  await expect(page.locator('#detail-placeboard .board-note')).toHaveCount(0);
+});
+
 test('a live bus on the stop board counts down and says where it is now', async ({ page }) => {
   await page.route('**/api/places/bus*490000077A/board*', route => route.fulfill({ json: { board: { mode:'published_timetable', rows:[
     { clock:'08:12', route:'158', destination:'Hinckley', operator:'Arriva Midlands', minutes:7, trip_id:'t1', status:'Live • Scheduled',
