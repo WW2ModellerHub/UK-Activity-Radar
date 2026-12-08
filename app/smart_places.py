@@ -1407,18 +1407,19 @@ class SmartPlacesService:
                 next_live=next((x.get('live_vehicle_id') for x in rows if x.get('live_vehicle_id')),None)
                 if not next_live and targeted: next_live=targeted[0].get('live_vehicle_id')
                 timing["live_ms"]=round((time.monotonic()-started)*1000)
-                return {**timetable,"timing":timing,"source":"DfT BODS GTFS timetable + live BODS","rows":rows,"targeted_live":targeted[:3],"next_live_id":next_live,"note":"Published stop times come from the official BODS regional GTFS timetable. Live GTFS-RT buses are matched by trip ID; buses explicitly reporting this stop are shown separately."}
+                return {**timetable,"timing":timing,"source":"DfT BODS GTFS timetable + live BODS","rows":rows,"targeted_live":targeted[:3],"next_live_id":next_live,"note":timetable.get("note")}
             if timetable.get('mode')=='timetable_sync':
                 if targeted:
-                    return {"mode":"live_next_stop","source":"DfT BODS live GPS","rows":targeted[:limit],"next_live_id":targeted[0]['live_vehicle_id'],"retry_seconds":timetable.get('retry_seconds',5),"note":f"{timetable.get('note','Published timetable is preparing')} Live buses explicitly targeting this stop are shown meanwhile."}
+                    return {"mode":"live_next_stop","source":"DfT BODS live GPS","rows":targeted[:limit],"next_live_id":targeted[0]['live_vehicle_id'],"retry_seconds":timetable.get('retry_seconds',5),"note":"Full times for this area are still loading. Meanwhile, these buses say they are heading here."}
                 return timetable
 
         if targeted:
             rows=targeted[:limit]
-            return {"mode":"live_next_stop","source":"DfT BODS live GPS","rows":rows,"next_live_id":rows[0]['live_vehicle_id'],"note":"These live buses explicitly report this as their current/next stop. No ETA is invented."}
+            return {"mode":"live_next_stop","source":"DfT BODS live GPS","rows":rows,"next_live_id":rows[0]['live_vehicle_id'],"note":"These buses say they are heading here next. No timetable times are known for this stop."}
 
-        note="Nearby buses are deliberately not shown as if they were due. No stop-specific live prediction was published and no live vehicle currently reports this as its next stop."
-        if timetable and timetable.get('note'): note += " " + str(timetable['note'])
+        # Plain words: nearby buses are not shown as if due, and nothing says why in jargon.
+        note="No buses are due here right now."
+        if timetable and timetable.get('mode')=='timetable_sync': note="Times for this area are still loading. Try again in a minute."
         return {"mode":"no_due_predictions","source":"DfT BODS","rows":[],"note":note}
 
     def bus_vehicle_journey(self, vehicle, limit: int = 12) -> dict:

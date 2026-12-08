@@ -1102,7 +1102,7 @@ class BusTimetableService:
             stop_ids=self._find_stop_ids(con,place)
             lap("stop_ms")
             if not stop_ids:
-                return {"mode":"no_timetable_stop","source":"DfT BODS GTFS timetable","rows":[],"region":region,"note":"The regional BODS timetable is ready but this NaPTAN stop could not be matched to a GTFS stop."}
+                return {"mode":"no_timetable_stop","source":"DfT BODS GTFS timetable","rows":[],"region":region,"note":"This stop isn't in the published bus timetable, so only buses that say they are heading here can be shown."}
             # Only what the stop index holds (stop, time, trip, stop number):
             # reading the table for each of a city stop's ~4,000 calls was a
             # random disk read each, 20 seconds. Trips are looked up only for
@@ -1182,8 +1182,8 @@ class BusTimetableService:
             dedup.append(row)
         return {
             "mode":"published_timetable","source":"DfT BODS GTFS timetable","rows":dedup[:limit],"region":region,"parts":parts,
-            "note":"Published stop times from the official BODS regional GTFS timetable. Live BODS vehicle positions are matched by GTFS trip ID where available."
-                   + (" A newer regional timetable is refreshing in the background." if refreshing else ""),
+            # Shown under the board: only something the rider can use.
+            "note":"Newer times for this area are loading." if refreshing else None,
         }
 
     def trip_label(self, vehicle) -> dict | None:
