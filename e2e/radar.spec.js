@@ -1747,6 +1747,24 @@ test('line status tries again by itself before showing an error', async ({ page 
   expect(asks).toBe(2);
 });
 
+test('a fresh load starts with no map filters, whatever was left on last time', async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('uk-radar-aircraft-filter', 'military');
+    localStorage.setItem('uk-radar-map-filters', JSON.stringify({ train:'late', bus:'coaches', road:'closures' }));
+  });
+  await page.reload();
+  await expect(page.locator('[data-aircraft-filter="military"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-aircraft-filter=""]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-map-filter="train:late"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-map-filter="road:closures"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#aircraft-drawer-count')).toBeHidden();
+  expect(await page.evaluate(() => [localStorage.getItem('uk-radar-aircraft-filter'), localStorage.getItem('uk-radar-map-filters')])).toEqual([null, null]);
+  // A filter chosen now is not kept for the next visit either.
+  await page.evaluate(() => document.querySelector('[data-aircraft-filter="helicopters"]').click());
+  await page.reload();
+  await expect(page.locator('[data-aircraft-filter="helicopters"]')).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('train markers show punctuality only when lateness is known', async ({ page }) => {
   await page.locator('[data-layer-chip="train"]').click();
   await waitForViewportRequestsToSettle(page);

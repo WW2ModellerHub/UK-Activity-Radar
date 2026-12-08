@@ -372,13 +372,13 @@
   let aircraftLandingView = '';
   // Which aircraft to show, from the chips under the Aircraft toggle. Only
   // planes are filtered; trains, buses and the rest are untouched.
+  // The rest of the Filter drawer: trains, buses, roads. Every load starts
+  // with none: a filter left on from a past visit hid most of the map with
+  // nothing saying why. (They used to be remembered per device; the old
+  // saved values are cleared.)
   let aircraftFilter = '';
-  try { aircraftFilter = localStorage.getItem('uk-radar-aircraft-filter') || ''; } catch {}
-  // The rest of the Filter drawer: trains, buses, roads. Remembered per device.
   let trainFilter = '', busFilter = '', roadFilter = '';
-  try { ({train:trainFilter='',bus:busFilter='',road:roadFilter=''} = JSON.parse(localStorage.getItem('uk-radar-map-filters') || '{}')); } catch {}
-  if (trainFilter === 'late') lateTrainsOnly = true;
-  if (!['', 'all', 'closures', 'crashes', 'works', 'soon', 'new', 'motorways', 'bus'].includes(roadFilter)) roadFilter = '';
+  try { localStorage.removeItem('uk-radar-aircraft-filter'); localStorage.removeItem('uk-radar-map-filters'); } catch {}
   let operatorOptionsSignature = '';
   let trackedActivityId = null;
   const usefulActivityTypeOrder = ['train','bus','aircraft','road','roadfeature','incident','weather','flood'];
@@ -1501,12 +1501,8 @@
     $('aircraft-drawer')?.classList.toggle('open',open);
     $('aircraft-drawer-tab')?.setAttribute('aria-expanded',String(open));
   }
-  function saveMapFilters() {
-    try{
-      localStorage.setItem('uk-radar-aircraft-filter',aircraftFilter);
-      localStorage.setItem('uk-radar-map-filters',JSON.stringify({train:trainFilter,bus:busFilter,road:roadFilter}));
-    }catch{}
-  }
+  // Filters last for this visit only (see where they are declared).
+  function saveMapFilters() {}
   function updateAircraftFilterUi() {
     const drawer=$('aircraft-drawer');
     if(!drawer)return;
