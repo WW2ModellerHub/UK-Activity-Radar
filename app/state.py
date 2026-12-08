@@ -349,8 +349,15 @@ class LiveState:
             if not self._train_headcode_index.get(code):
                 self._train_headcode_index.pop(code, None)
 
-    def upsert(self, vehicle: Vehicle) -> None:
-        stored = apply_cool_classification(deepcopy(vehicle))
+    def upsert(self, vehicle: Vehicle, *, owned: bool = False) -> None:
+        """Store a vehicle report.
+
+        ``owned`` hands over an object the caller built for this write and
+        never changes again (the bus feed parses thousands every poll): it is
+        stored as it is. The deep copy otherwise taken was a steady share of
+        the server's CPU.
+        """
+        stored = apply_cool_classification(vehicle if owned else deepcopy(vehicle))
         with self._lock:
             previous=self._vehicles.get(vehicle.id)
             if previous is not None and stored.type == 'train' and stored.last_updated < previous.last_updated:

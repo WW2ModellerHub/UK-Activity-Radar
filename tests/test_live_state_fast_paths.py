@@ -208,3 +208,13 @@ def test_old_or_finished_train_projection_cannot_live_forever():
     assert state.all(include_buses=False, include_vessels=False) == []
     assert state.find_train_by_uid("C1C17") is None
     assert state.count_type("train", max_age_minutes=45) == 0
+
+
+def test_a_feed_can_hand_over_a_vehicle_without_it_being_copied():
+    state = LiveState()
+    mine = _vehicle("bus:kept", "bus", "Kept bus")
+    state.upsert(mine)
+    assert state._vehicles["bus:kept"] is not mine          # a caller that keeps its object gets a copy
+    fresh = _vehicle("bus:handed", "bus", "Handed bus")
+    state.upsert(fresh, owned=True)
+    assert state._vehicles["bus:handed"] is fresh            # a fresh one handed over is stored as it is

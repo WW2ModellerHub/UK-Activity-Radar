@@ -35,3 +35,22 @@ def test_the_health_endpoint_reports_it():
     import app.main as main
     body = TestClient(main.app).get("/api/health/cpu").json()
     assert {"last_minute", "since_start", "samples"} <= set(body)
+
+
+def test_background_work_can_lower_only_its_own_thread(tmp_path):
+    import os
+    import threading
+    from app.cpu_profile import lower_this_thread
+
+    seen = {}
+
+    def work():
+        seen["lowered"] = lower_this_thread(5)
+        seen["nice"] = os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
+
+    before = os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
+    t = threading.Thread(target=work)
+    t.start(); t.join()
+    assert seen["lowered"] is True
+    assert seen["nice"] >= before + 5 or seen["nice"] == 19
+    assert os.getpriority(os.PRIO_PROCESS, threading.get_native_id()) == before

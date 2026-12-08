@@ -816,7 +816,8 @@ class BODSCollector:
                 # Only what is already known: publishing buses never waits on look-ups.
                 self.label_from_timetable(fresh, lookups=False)
                 for vehicle in fresh:
-                    self.state.upsert(vehicle)
+                    # Parsed fresh this poll; the learner below works on its own copies.
+                    self.state.upsert(vehicle, owned=True)
                 self.learn_in_background(fresh)
 
                 self._messages_seen += len(fresh)

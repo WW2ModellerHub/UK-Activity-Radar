@@ -6,6 +6,7 @@ import re
 import threading
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any
 
 import requests
@@ -13,8 +14,18 @@ import requests
 from ..models import Event, SourceStatus
 
 
-def _norm(value: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(value).lower().split(":")[-1])
+_NON_ALNUM = re.compile(r"[^a-z0-9]")
+
+
+@lru_cache(maxsize=8192)
+def _norm_key(value: str) -> str:
+    return _NON_ALNUM.sub("", value.lower().split(":")[-1])
+
+
+def _norm(value: Any) -> str:
+    # The same few hundred DATEX keys come round for every record of every
+    # download: a regex per key per lookup was most of this thread's CPU.
+    return _norm_key(value if isinstance(value, str) else str(value))
 
 
 def _walk(obj: Any):
@@ -46,8 +57,16 @@ def _first(obj: Any, *names: str) -> str | None:
     whichever came first in the document, so planned works showed the date the
     record was written as their start.)
     """
-    for name in names:
-        for value in _scalars_for(obj, {name}):
+    # One walk of the record for every name, not one walk per name.
+    wanted = [_norm(n) for n in names]
+    found: dict[str, list[Any]] = {key: [] for key in wanted}
+    for node in _walk(obj):
+        for key, value in node.items():
+            bucket = found.get(_norm(key))
+            if bucket is not None and not isinstance(value, (dict, list)):
+                bucket.append(value)
+    for key in wanted:
+        for value in found[key]:
             text = str(value).strip()
             if text and text.lower() not in {"none", "null"}:
                 return text

@@ -472,3 +472,27 @@ def test_a_train_waiting_to_start_says_so_instead_of_early():
     _not_started(train, datetime(2026, 11, 5, 9, 31, tzinfo=london_tz()), "Leicester")
     assert train.delay_minutes is None and train.status == "Not started"
     assert train.position_label == "Due to start from Leicester at 09:31"
+
+
+def test_a_headcode_is_looked_up_once_until_schedules_change(tmp_path, monkeypatch):
+    """An unmatched train asks again on every movement; the answer is kept until a VSTP write."""
+    store = ScheduleStore(tmp_path / "schedule.sqlite")
+    _schedule(store)
+    queries = []
+    real = store._effective_rows_uncached
+    monkeypatch.setattr(store, "_effective_rows_uncached", lambda *a, **k: queries.append(k) or real(*a, **k))
+    day = date(2026, 11, 5)
+    first = store.effective_rows(day, headcode="1F10")
+    again = store.effective_rows(day, headcode=" 1f10 ")
+    assert [r["train_uid"] for r in first] == [r["train_uid"] for r in again] == ["A12345"]
+    assert len(queries) == 1
+    # A train_uids lookup is never served from the headcode cache.
+    store.effective_rows(day, train_uids=["A12345"])
+    assert len(queries) == 2
+
+    store.upsert_vstp({
+        "CIF_train_uid": "V99999", "schedule_start_date": "2026-11-05", "schedule_end_date": "2026-11-05",
+        "schedule_days_runs": "1111111", "CIF_stp_indicator": "N",
+        "schedule_segment": [{"signalling_id": "1F10", "schedule_location": [{"tiploc_id": "LESTER", "scheduled_departure_time": "081000"}]}],
+    })
+    assert sorted(r["train_uid"] for r in store.effective_rows(day, headcode="1F10")) == ["A12345", "V99999"]
