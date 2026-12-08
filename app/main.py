@@ -2283,6 +2283,31 @@ def _bus_routes() -> list[dict]:
         return []
 
 
+_BUS_ROUTE_SLUGS: tuple[int, dict, dict] | None = None
+
+
+def _bus_route_slugs() -> tuple[dict, dict]:
+    """({(operator slug, route slug): route}, {operator slug: [routes]}), built once per route list.
+
+    Each /bus page slugged every one of tens of thousands of routes (two
+    regular expressions each) to find its own.
+    """
+    global _BUS_ROUTE_SLUGS
+    from .seo_pages import slug
+    routes = _bus_routes()
+    cached = _BUS_ROUTE_SLUGS
+    if cached is not None and cached[0] == id(routes):
+        return cached[1], cached[2]
+    by_route: dict = {}
+    by_operator: dict = {}
+    for row in routes:
+        op = slug(row["operator"])
+        by_route.setdefault((op, slug(row["route"])), row)
+        by_operator.setdefault(op, []).append(row)
+    _BUS_ROUTE_SLUGS = (id(routes), by_route, by_operator)
+    return by_route, by_operator
+
+
 def _fleet_vehicle_path(operator: str | None, vehicle: str | None) -> str | None:
     from .fleet_pages import vehicle_path
     return vehicle_path(operator, vehicle) if operator and vehicle else None
@@ -2373,7 +2398,7 @@ def buses_page(request: Request):
 def bus_operator_page(operator: str, request: Request):
     from .bus_route_pages import operator_routes_page
     from .seo_pages import slug
-    routes = [r for r in _bus_routes() if slug(r["operator"]) == operator]
+    routes = _bus_route_slugs()[1].get(operator) or []
     if not routes:
         raise HTTPException(status_code=404, detail="Bus operator not found")
     return _cached_page(f"bus-op:{operator}", 600, lambda: operator_routes_page(_site_origin(request), routes[0]["operator"], routes,
@@ -2400,7 +2425,7 @@ def bus_route_page(operator: str, route: str, request: Request):
     from .bus_route_pages import live_on_route, route_page
     from .bus_timetable import route_profile
     from .seo_pages import slug
-    found = next((r for r in _bus_routes() if slug(r["operator"]) == operator and slug(r["route"]) == route), None)
+    found = _bus_route_slugs()[0].get((operator, route))
     if found is None:
         raise HTTPException(status_code=404, detail="Bus route not found")
     origin = _site_origin(request)
@@ -2409,9 +2434,9 @@ def bus_route_page(operator: str, route: str, request: Request):
         profile = route_profile(smart_places.bus_timetables, found["region"], found["operator"], found["route"])
         if profile is None:
             raise HTTPException(status_code=404, detail="Bus route not found")
-        buses = [row for row in state.all(include_trains=False, include_vessels=False, bus_limit=20000) if row.type == "bus"]
+        buses = state.live_buses()          # read only: copying every live bus per page was costly
         from .bus_route_pages import neighbour_routes
-        siblings = [r for r in _bus_routes() if r["operator"] == found["operator"]]
+        siblings = [r for r in _bus_route_slugs()[1].get(operator) or [] if r["operator"] == found["operator"]]
         return route_page(origin, profile, live_on_route(profile, buses), _fleets_for(found["operator"]),
                           related=neighbour_routes(siblings, found["route"]))
     return _cached_page(f"bus:{operator}/{route}", 120, build, heavy=True)
