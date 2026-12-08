@@ -1621,6 +1621,22 @@ test('a bus stop opened after a train shows nothing of that train, and no half-f
   await expect(page.locator('#detail-placeboard .board-note')).toHaveCount(0);
 });
 
+test('a bus stop panel puts the times first and Save under them', async ({ page }) => {
+  await page.route('**/api/places/bus*490000077A/board*', route => route.fulfill({ json: { board: { mode:'published_timetable', rows:[
+    { clock:'08:12', route:'148', destination:'Coventry', operator:'Stagecoach Midlands', minutes:7, trip_id:'t1' } ] } } }));
+  await page.locator('.useful-details summary').click();
+  await page.locator('#place-mode').selectOption('all');
+  await page.locator('.place-marker.place-bus_stop').evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await expect(page.locator('#detail-placeboard .bus-board-row')).toHaveCount(1);
+  await expect(page.locator('#save-place')).toBeHidden();
+  const save = page.locator('#detail-placeboard [data-station-save]');
+  await expect(save).toHaveText('Save stop');
+  const [rowY, saveY] = await Promise.all([page.locator('#detail-placeboard .bus-board-row').boundingBox(), save.boundingBox()]);
+  expect(saveY.y).toBeGreaterThan(rowY.y);
+  await save.click();
+  await expect(save).toHaveText('Saved ✓');
+});
+
 test('a live bus on the stop board counts down and says where it is now', async ({ page }) => {
   await page.route('**/api/places/bus*490000077A/board*', route => route.fulfill({ json: { board: { mode:'published_timetable', rows:[
     { clock:'08:12', route:'158', destination:'Hinckley', operator:'Arriva Midlands', minutes:7, trip_id:'t1', status:'Live • Scheduled',
@@ -1928,7 +1944,7 @@ test('mobile first visit can find a bus, save the stop, and reach simple alerts'
   await page.locator('[data-job="bus"]').click();
   await expect(page.locator('#detail-title')).toContainText('Central Station Stop A');
   await expect(page.locator('#detail-placeboard')).toContainText('City Centre');
-  await page.locator('#save-place').click();
+  await page.locator('#detail-placeboard [data-station-save]').click();
   await page.locator('[data-workspace="live"]').click();
   await expect(page.locator('[data-workspace-panel="live"] .experience-hero')).toContainText('Saved');
   await expect(page.locator('#saved-places-list')).toContainText('Central Station Stop A');
@@ -2880,7 +2896,7 @@ test('tapping a saved place chooses it for the departures and alerts below; Map 
   await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:52.036,longitude:-0.772}});}}}));
   await page.locator('[data-job="bus"]').click();
   await expect(page.locator('#detail-title')).toContainText('Central Station Stop A');
-  await page.locator('#save-place').click();
+  await page.locator('#detail-placeboard [data-station-save]').click();
   await page.locator('#detail-close').click();
   await page.locator('[data-workspace="live"]').click();
   const rows = page.locator('#saved-places-list .saved-place-row');
@@ -3182,7 +3198,7 @@ test('train alerts offer stations, not bus stops', async ({ page }) => {
   await page.evaluate(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){success({coords:{latitude:52.036,longitude:-0.772}});}}}));
   await page.locator('[data-job="bus"]').click();
   await expect(page.locator('#detail-title')).toContainText('Central Station Stop A');
-  await page.locator('#save-place').click();
+  await page.locator('#detail-placeboard [data-station-save]').click();
   await page.locator('#detail-close').click();
   await page.locator('[data-workspace="live"]').click();
   const places = page.locator('#commute-alert-place option');
