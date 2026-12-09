@@ -1771,14 +1771,16 @@
     };
     refresh();
     const timer=setInterval(()=>{if(!box.isConnected){clearInterval(timer);return;}refresh();},60000);
-    const link=`${location.origin}${page}`;
+    // X keeps a link's card for days, so a plain /sky-now showed a picture
+    // from another day: the minute in the link makes each post its own.
+    const link=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${location.origin}${page}?at=${d.getUTCFullYear()}${p(d.getUTCMonth()+1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`;};
     const words=()=>league?.post||fallback;
     box.querySelector('[data-league-x]')?.addEventListener('click',clickEvent=>{
-      clickEvent.currentTarget.href=`https://x.com/intent/post?text=${encodeURIComponent(words())}&url=${encodeURIComponent(link)}`;
+      clickEvent.currentTarget.href=`https://x.com/intent/post?text=${encodeURIComponent(words())}&url=${encodeURIComponent(link())}`;
       if(card&&navigator.canShare?.({files:[card]})){
         clickEvent.preventDefault();
         const fallbackUrl=clickEvent.currentTarget.href;
-        navigator.share({files:[card],text:`${words()} ${link}`}).then(()=>trackProduct('league_posted_x',`${event}-picture`)).catch(error=>{
+        navigator.share({files:[card],text:`${words()} ${link()}`}).then(()=>trackProduct('league_posted_x',`${event}-picture`)).catch(error=>{
           if(error?.name!=='AbortError')window.open(fallbackUrl,'_blank','noopener');
         });
         return;
@@ -1786,11 +1788,11 @@
       trackProduct('league_posted_x',event);
     });
     box.querySelector('[data-league-share]')?.addEventListener('click',async()=>{
-      const data={title,text:words(),url:link};
+      const data={title,text:words(),url:link()};
       try{
         if(card&&navigator.canShare?.({files:[card]}))await navigator.share({...data,files:[card]});
         else if(navigator.share)await navigator.share(data);
-        else{await navigator.clipboard.writeText(`${words()} ${link}`);showToast(`Copied: ${title}.`);}
+        else{await navigator.clipboard.writeText(`${words()} ${link()}`);showToast(`Copied: ${title}.`);}
         trackProduct('league_shared',event);
       }catch(error){if(error?.name!=='AbortError')showToast('Sharing didn’t work here. Try Post on X.');}
     });

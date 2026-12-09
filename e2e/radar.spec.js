@@ -914,10 +914,10 @@ test('the Planes above you panel shares UK sky right now', async ({ page, contex
   await xPost.waitForURL(/x\.com/);
   const url = new URL(xPost.url());
   expect(url.searchParams.get('text')).toBe(post);
-  expect(url.searchParams.get('url')).toMatch(/\/sky-now$/);
+  expect(url.searchParams.get('url')).toMatch(/\/sky-now\?at=\d{12}$/);
   await xPost.close();
   await page.locator('[data-board-share="sky"] [data-league-share]').click();
-  await expect.poll(() => page.evaluate(() => window.__sharedPayload?.url || '')).toMatch(/\/sky-now$/);
+  await expect.poll(() => page.evaluate(() => window.__sharedPayload?.url || '')).toMatch(/\/sky-now\?at=\d{12}$/);
 });
 
 test('closing the Planes above you panel keeps its aircraft area on and can reopen it', async ({ page }) => {
@@ -2625,10 +2625,10 @@ test('the line status board shares UK rail right now, and its page opens the boa
   await xPost.waitForURL(/x\.com/);
   const url = new URL(xPost.url());
   expect(url.searchParams.get('text')).toBe(post);
-  expect(url.searchParams.get('url')).toMatch(/\/rail-now$/);
+  expect(url.searchParams.get('url')).toMatch(/\/rail-now\?at=\d{12}$/);
   await xPost.close();
   await page.locator('[data-league-share]').click();
-  await expect.poll(() => page.evaluate(() => window.__sharedPayload?.url || '')).toMatch(/\/rail-now$/);
+  await expect.poll(() => page.evaluate(() => window.__sharedPayload?.url || '')).toMatch(/\/rail-now\?at=\d{12}$/);
   expect(await page.evaluate(() => window.__sharedPayload.text)).toBe(post);
 });
 

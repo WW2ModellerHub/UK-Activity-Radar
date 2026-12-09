@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
@@ -113,7 +114,7 @@ def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch
     for path, words in (("/roads-now", "UK road incidents right now"), ("/floods-now", "Flood warnings in force"),
                         ("/weather-now", "UK weather warnings"), ("/uk-now", "The UK right now")):
         page = client.get(path)
-        assert page.status_code == 200 and words in page.text and f'{path}/card.png"' in page.text
+        assert page.status_code == 200 and words in page.text and re.search(re.escape(f'{path}/card.png') + r'\?at=\d{12}"', page.text)
         assert Image.open(BytesIO(client.get(f"{path}/card.png").content)).size == (1200, 630)
         assert Image.open(BytesIO(client.get(f"{path}/card.png?fit=post").content)).size == (1200, 675)
     uk = client.get("/api/now/uk").json()
@@ -123,6 +124,8 @@ def test_every_board_has_a_page_a_card_and_the_cards_page_lists_them(monkeypatch
     cards = client.get("/cards")
     assert cards.status_code == 200 and "noindex" in cards.text and cards.text.count('class="share-card"') == 9
     assert "/static/cards.js" in cards.text and "x.com/intent/post" in cards.text
+    # Each post links to an address of its own, so X fetches this moment's card, not one from days ago.
+    assert re.search(r'data-link="[^"]*/sky-now\?at=\d{12}"', cards.text)
 
 
 def test_every_post_has_the_same_layout():

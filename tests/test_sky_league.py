@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 from app.models import Vehicle
@@ -66,7 +67,8 @@ def test_the_sky_page_and_card_are_served(monkeypatch):
     page = client.get("/sky-now")
     assert page.status_code == 200 and "What's flying over the UK right now" in page.text
     assert "Eurofighter Typhoon" in page.text and "RESCUE 100" not in page.text
-    assert '/sky-now/card.png"' in page.text
+    # A new picture address each minute: X keeps a link's card for days.
+    assert re.search(r'/sky-now/card\.png\?at=\d{12}"', page.text)
     assert Image.open(BytesIO(client.get("/sky-now/card.png").content)).size == (1200, 630)
     assert Image.open(BytesIO(client.get("/sky-now/card.png?fit=post").content)).size == (1200, 675)
     assert client.get("/api/sky/league").json()["post"].startswith("✈️ UK sky at ")
