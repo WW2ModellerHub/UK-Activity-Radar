@@ -78,3 +78,28 @@ def test_operator_status_from_national_rail_drops_stale_incident_links():
                            "late": 1, "cancelled": 0, "average_delay": 6, "worst": []}], official)
     assert rows[0]["status"] == "minor" and rows[0]["label"] == "Disruption"   # never "Good service" while disrupted
     assert any(r["operator"] == "Chiltern Railways" for r in rows)            # listed even with no live trains
+
+
+def test_a_train_message_about_somewhere_far_away_is_left_off_the_station() -> None:
+    """Hinckley showed "Trains between Ely and Cambridge may be delayed" (CrossCountry serves both)."""
+    from app.station_knowledge import disruption_items
+    places = {"ely": (52.3912, 0.2671), "cambridge": (52.1943, 0.1374), "nuneaton": (52.5264, -1.4637),
+              "hinckley": (52.5364, -1.3720)}
+    locate = lambda name: places.get(name.strip().lower())
+    here = {"name": "Hinckley", "lat": 52.5364, "lon": -1.3720}
+    far = {"category": "Train service", "severity": "Minor", "description": "P2 #Cambridge",
+           "summary": "Trains between Ely and Cambridge may de delayed or revised."}
+    near = {"category": "Train service", "severity": "Minor", "description": "#Nuneaton",
+            "summary": "Trains between Nuneaton and Leicester may be delayed."}
+    unknown = {"category": "Train service", "severity": "Minor", "summary": "Some trains may be busier than usual."}
+    lift = {"category": "Station", "severity": "Normal", "summary": "The lift to platform 2 is out of order."}
+    payload = {"incidents": [], "station_messages": [{"crsCode": "HNK", "stationDisruptions": [far, near, unknown, lift]}]}
+    texts = [row["text"] for row in disruption_items(payload, here=here, locate=locate)]
+    assert not any("Ely" in t for t in texts)
+    assert any("Nuneaton" in t for t in texts)
+    assert any("busier" in t for t in texts)
+    assert any("lift" in t for t in texts)
+    # The station itself named: always kept. Without a location, nothing is dropped.
+    named = {**far, "summary": "Trains between Ely and Cambridge, and at Hinckley, may be delayed."}
+    assert disruption_items({"station_messages": [{"stationDisruptions": [named]}]}, here=here, locate=locate)
+    assert disruption_items({"station_messages": [{"stationDisruptions": [far]}]})

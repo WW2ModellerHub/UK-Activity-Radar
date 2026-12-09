@@ -1858,6 +1858,31 @@ def _store_page(key: str, hit: tuple[float, str]) -> None:
 _MIN_PUBLIC_STATION_DIRECTORY = 2500
 
 
+def _station_point_by_name(text: str):
+    """(lat, lon) of the station with this name ("Cambridge", "Ely"), or None."""
+    global _station_names
+    rows = _stations()
+    if _station_names[0] is not rows:
+        index: dict[str, tuple[float, float]] = {}
+        for row in rows:
+            key = str(row.get("name") or "").strip().lower()
+            if key and key not in index:
+                index[key] = (row["lat"], row["lon"])
+        _station_names = (rows, index)
+    return _station_names[1].get(str(text or "").strip().lower())
+
+
+_station_names: tuple = (None, {})
+
+
+def _station_notices(crs: str) -> list[dict]:
+    """National Rail's messages for a station, less those about somewhere far away."""
+    from .station_knowledge import disruption_items
+    code = str(crs or "").upper()
+    here = next((row for row in _stations() if row["crs"] == code), None)
+    return disruption_items(rdm.station_disruptions(code), here=here, locate=_station_point_by_name)
+
+
 def _stations() -> list[dict]:
     """Every station with a CRS code, named and pathed, refreshed hourly."""
     global _station_directory
@@ -2053,8 +2078,7 @@ def station_page_route(name: str, request: Request):
                 pass
         if rdm.status().get("disruptions"):
             try:
-                from .station_knowledge import disruption_items
-                facts["notices"] = disruption_items(rdm.station_disruptions(crs))
+                facts["notices"] = _station_notices(crs)
             except Exception:
                 pass
         # Each direct destination links to its route page ("Hinckley to Leicester trains").
@@ -2112,10 +2136,9 @@ def route_page_route(pair: str, request: Request):
         notices: list[dict] = []
         try:
             if rdm.status().get("disruptions"):
-                from .station_knowledge import disruption_items
                 notices = route_notices(frm["name"], to["name"],
-                                        disruption_items(rdm.station_disruptions(frm["crs"])),
-                                        disruption_items(rdm.station_disruptions(to["crs"])),
+                                        _station_notices(frm["crs"]),
+                                        _station_notices(to["crs"]),
                                         today=datetime.now(_london_zone()).date())
         except Exception:
             notices = []
@@ -3716,7 +3739,9 @@ def place_board(place_id: str, request: Request, limit: int = 10, railcard: str 
             try:
                 payload["official_disruptions"] = rdm.station_disruptions(crs)
                 from .station_knowledge import disruption_items
-                payload["station_notices"] = disruption_items(payload["official_disruptions"])
+                here = next((row for row in _stations() if row["crs"] == str(crs).upper()), None)
+                payload["station_notices"] = disruption_items(payload["official_disruptions"], here=here,
+                                                              locate=_station_point_by_name)
             except (ValueError, RuntimeError, requests.RequestException):
                 payload["official_disruptions_unavailable"] = True
     elif typ == "bus_stop":

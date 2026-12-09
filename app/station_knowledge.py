@@ -140,12 +140,51 @@ _SEVERITY = {"severe": 3, "major": 2, "minor": 1, "normal": 0}
 _LINK = re.compile(r"""href=["']([^"']+)["']""")
 
 
-def disruption_items(payload) -> list[dict]:
+# "Trains between Ely and Cambridge may be delayed", tagged "#Cambridge".
+_BETWEEN = re.compile(r"\bbetween ([A-Z][\w'&.-]*(?: [A-Z][\w'&.-]*)*) and ([A-Z][\w'&.-]*(?: [A-Z][\w'&.-]*)*)")
+_AT = re.compile(r"\b(?:at|from|to) ([A-Z][\w'&.-]*(?: [A-Z][\w'&.-]*)*)")
+_TAG = re.compile(r"#([A-Za-z][\w-]*)")
+ELSEWHERE_KM = 50.0
+
+
+def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    import math
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(min(1.0, h)))
+
+
+def _about_elsewhere(text: str, description, here: dict | None, locate) -> bool:
+    """A train service message that only names places far from this station.
+
+    National Rail attaches an operator's messages to every station it serves:
+    Hinckley showed "Trains between Ely and Cambridge may be delayed" because
+    CrossCountry calls at both. Kept when it names this station, or anywhere
+    within ELSEWHERE_KM, or when none of its places can be found.
+    """
+    if not here or locate is None or here.get("lat") is None:
+        return False
+    name = str(here.get("name") or "").strip().lower()
+    if name and name in text.lower():
+        return False
+    places: list[str] = [p.replace("-", " ") for p in _TAG.findall(str(description or ""))]
+    for match in _BETWEEN.finditer(text):
+        places += [match.group(1), match.group(2)]
+    if not places:
+        places = [m.group(1) for m in _AT.finditer(text)]
+    point = (float(here["lat"]), float(here["lon"]))
+    found = [spot for spot in (locate(place) for place in places) if spot]
+    return bool(found) and all(_km(point, spot) > ELSEWHERE_KM for spot in found)
+
+
+def disruption_items(payload, here: dict | None = None, locate=None) -> list[dict]:
     """Official disruption messages for a station (Disruptions Experience API), plain text.
 
     [{"category": "Train service", "severity": "Minor", "text": "...", "link": url|None}],
     worst first. Train service problems come before station facilities (a
-    broken lift), and the same message is shown once.
+    broken lift), and the same message is shown once. With ``here`` (the
+    station's name, lat, lon) and ``locate`` (place name -> (lat, lon) or
+    None), train service messages about somewhere far away are left out.
     """
     if not isinstance(payload, dict):
         return []
@@ -165,6 +204,8 @@ def disruption_items(payload) -> list[dict]:
         if not text or text in seen:
             continue
         seen.add(text)
+        if category == "Train service" and _about_elsewhere(text, item.get("description"), here, locate):
+            continue
         text = re.sub(r"\s*Latest information can be found in the Disruptions area of the\s*National Rail website\.?", "", text).strip()
         # "More details and the full impact to your journey can be found in the
         # Disruptions area of the National Rail website.": the link says that.
