@@ -23,7 +23,7 @@ from html import escape as html_escape
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 
@@ -1564,6 +1564,38 @@ app.add_middleware(_HeadAndSlashes)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+VISITS_DB = DATA_DIR / "visits.sqlite"
+_visit_counter = None
+
+
+def _visits():
+    global _visit_counter
+    if _visit_counter is None:
+        from .visits import VisitCounter
+        _visit_counter = VisitCounter(VISITS_DB)
+    return _visit_counter
+
+
+@app.middleware("http")
+async def count_page_visits(request: Request, call_next):
+    """Count a person loading a page (no cookie, nothing kept about them: app/visits.py)."""
+    response = await call_next(request)
+    try:
+        from .visits import counted
+        user_agent = request.headers.get("user-agent", "")
+        if counted(request.method, request.url.path, response.status_code,
+                   response.headers.get("content-type", ""), user_agent):
+            forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            ip = request.headers.get("cf-connecting-ip") or forwarded or (request.client.host if request.client else "")
+            _visits().record(path=request.url.path, ip=ip, user_agent=user_agent,
+                             referer=request.headers.get("referer", ""),
+                             country=request.headers.get("cf-ipcountry", ""),
+                             own_host=urlsplit(_site_origin()).hostname or "")
+    except Exception:
+        pass
+    return response
+
+
 @app.middleware("http")
 async def track_in_flight(request: Request, call_next):
     """Which requests are running, for the restart black box."""
@@ -1825,6 +1857,7 @@ def robots(request: Request):
         "Allow: /\n"
         "Disallow: /api/\n"
         "Disallow: /billing/\n"
+        "Disallow: /stats\n"
         f"Sitemap: {origin}/sitemap.xml\n"
     )
     return Response(body, media_type="text/plain", headers={"Cache-Control": "public, max-age=3600"})
@@ -2917,6 +2950,19 @@ def _legal_page(filename: str, request: Request) -> Response:
 @app.get("/terms", include_in_schema=False)
 def service_terms(request: Request):
     return _legal_page("terms.html", request)
+
+
+@app.get("/stats", include_in_schema=False)
+def visit_stats(request: Request, key: str = "", days: int = 30):
+    """Visit counts for the site's owner: /stats?key=<STATS_TOKEN>."""
+    token = getattr(settings, "stats_token", "")
+    if not token or not hmac.compare_digest(key.encode(), token.encode()):
+        raise HTTPException(status_code=404)
+    report = _visits().report(days=days)
+    if "json" in request.query_params.get("format", ""):
+        return JSONResponse(report, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+    from .visits import report_html
+    return HTMLResponse(report_html(report), headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 
 @app.get("/privacy", include_in_schema=False)

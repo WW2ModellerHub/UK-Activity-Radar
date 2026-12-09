@@ -127,6 +127,9 @@ class Settings:
     # Optional public search/measurement integrations. GA4 remains fail-closed
     # and the browser does not load Google's tag until the visitor consents.
     google_site_verification: str = os.getenv("GOOGLE_SITE_VERIFICATION", "").strip()
+    # Opens /stats (the cookieless visit counts). A secret: set only in the
+    # host's environment. Unset, /stats does not exist.
+    stats_token: str = os.getenv("STATS_TOKEN", "").strip()
     ga4_enabled: bool = _bool("GA4_ENABLED", False)
     ga4_measurement_id: str = os.getenv("GA4_MEASUREMENT_ID", "").strip().upper()
     # Google Tag Manager instead of (or as well as) a bare GA4 id. Public, not
