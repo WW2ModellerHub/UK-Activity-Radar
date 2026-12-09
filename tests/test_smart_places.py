@@ -563,3 +563,40 @@ def test_a_stop_board_finds_live_buses_without_copying_the_whole_map(tmp_path: P
     assert [row['live_vehicle_id'] for row in payload['rows']]==[f'bus:ARMD:{n}' for n in range(10)]
     assert calls==[]
     assert set(payload['timing'])=={'timetable_ms','live_ms'}
+
+
+def test_a_station_board_keeps_its_trains_until_a_schedule_calling_there_is_written(tmp_path: Path):
+    store=ScheduleStore(tmp_path/'schedule.sqlite')
+    now=datetime.now(london_tz())
+    today=now.date().isoformat()
+    def locs(minutes):
+        return [{'tiploc_code':'NUNEAT','scheduled_departure':(now+timedelta(minutes=minutes-10)).strftime('%H%M')},
+                {'tiploc_code':'HNK','scheduled_departure':(now+timedelta(minutes=minutes)).strftime('%H%M')},
+                {'tiploc_code':'LESTER','scheduled_arrival':(now+timedelta(minutes=minutes+20)).strftime('%H%M')}]
+    def insert(uid, minutes):
+        with store._connect() as con:
+            con.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(uid,today,today,'1111111','P','EM','1L23','NUNEAT','LESTER','Nuneaton','Leicester',json.dumps(locs(minutes))))
+    with store._connect() as con:
+        con.execute("INSERT INTO tiplocs(tiploc,stanox,crs,description,lat,lon) VALUES('HNK','12345','HNK','HINCKLEY',52.535,-1.371)")
+    insert('C00001', 20)
+    store.ensure_call_index()
+    svc=SmartPlacesService(tmp_path,store,FakeState())
+    uids=lambda: {row['train_uid'] for row in svc._scheduled_station_calls('HNK',10)['departures']}
+    assert uids()=={'C00001'}
+    assert svc._station_candidates
+    # Written behind the store's back: the board still answers from what it held.
+    insert('C00002', 25)
+    with store._connect() as con:
+        sid=con.execute("SELECT id FROM schedules WHERE train_uid='C00002'").fetchone()[0]
+        con.execute("INSERT INTO schedule_calls(schedule_id,tiploc) VALUES(?, 'HNK')",(sid,))
+    assert uids()=={'C00001'}
+    # A short-notice schedule elsewhere does not clear Hinckley's...
+    store.upsert_vstp({"CIF_train_uid":"V00009","schedule_start_date":today,"schedule_end_date":today,"schedule_days_runs":"1111111","CIF_stp_indicator":"N",
+        "schedule_segment":[{"signalling_id":"2X99","schedule_location":[{"location":{"tiploc":{"tiploc_id":"CREWE"}},"scheduled_departure_time":"120000"}]}]})
+    assert uids()=={'C00001'}
+    # ...one calling at Hinckley does, and the board shows it at once.
+    at=(now+timedelta(minutes=30)).strftime('%H%M%S')
+    store.upsert_vstp({"CIF_train_uid":"V00001","schedule_start_date":today,"schedule_end_date":today,"schedule_days_runs":"1111111","CIF_stp_indicator":"N",
+        "schedule_segment":[{"signalling_id":"1L99","schedule_location":[{"location":{"tiploc":{"tiploc_id":"NUNEAT"}},"scheduled_departure_time":at,"public_departure_time":at},{"location":{"tiploc":{"tiploc_id":"HNK"}},"scheduled_departure_time":at,"public_departure_time":at},{"location":{"tiploc":{"tiploc_id":"LESTER"}},"scheduled_arrival_time":at,"public_arrival_time":at}]}]})
+    assert {'C00001','C00002','V00001'} <= uids()

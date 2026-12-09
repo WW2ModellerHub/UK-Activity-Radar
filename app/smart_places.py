@@ -304,6 +304,10 @@ class SmartPlacesService:
         self._rain: list[dict] = []
         self._rail: list[dict] = []
         self._rail_board_cache: dict[tuple[str, int], tuple[float, dict]] = {}
+        # Trains calling at a station on a day, kept until a schedule calling
+        # there is written (see ScheduleStore.calls_version). These queries
+        # ran on every board request and were the server's top CPU use.
+        self._station_candidates: dict[tuple[str, str], tuple[tuple, float, frozenset]] = {}
         self._direct_cache: dict[tuple[str, str], dict] = {}
         self._route_cache: dict[tuple[str, str, str], dict] = {}
         self._load_small_caches()
@@ -828,6 +832,8 @@ class SmartPlacesService:
         rows=self.bus_places((lon-pad_lon,lat-pad_lat,lon+pad_lon,lat+pad_lat),2000)
         return sum(1 for r in rows if _distance_km(lat,lon,float(r['lat']),float(r['lon']))*1000<=metres)
 
+    STATION_CANDIDATES_SECONDS = 1800.0
+
     def _scheduled_station_calls(self, crs: str, limit: int=12) -> dict:
         now=datetime.now(london_tz())
         service_dates=(now.date()-timedelta(days=1),now.date(),now.date()+timedelta(days=1))
@@ -838,10 +844,15 @@ class SmartPlacesService:
                 return {"departures":[],"arrivals":[]}
             indexed=self.schedules.call_index_ready()
             candidates: dict[date,set[str]]={day:set() for day in service_dates}
+            version=self.schedules.calls_version(tiplocs[:6]) if hasattr(self.schedules,'calls_version') else None
             if indexed:
                 placeholders=','.join('?' for _ in tiplocs[:6])
                 for day in service_dates:
                     day_text=day.isoformat()
+                    held=self._station_candidates.get((crs,day_text)) if version is not None else None
+                    if held is not None and held[0]==version and held[1]>time.monotonic():
+                        candidates[day]=set(held[2])
+                        continue
                     candidates[day].update(str(row[0]).strip() for row in con.execute(
                         f"""SELECT DISTINCT s.train_uid
                             FROM schedule_calls c JOIN schedules s ON s.id=c.schedule_id
@@ -850,6 +861,10 @@ class SmartPlacesService:
                               AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)""",
                         (*tiplocs[:6],day_text,day_text),
                     ) if str(row[0] or '').strip())
+                    if version is not None:
+                        if len(self._station_candidates)>6000:
+                            self._station_candidates.clear()
+                        self._station_candidates[(crs,day_text)]=(version,time.monotonic()+self.STATION_CANDIDATES_SECONDS,frozenset(candidates[day]))
             else:
                 for day in service_dates:
                     day_text=day.isoformat()
