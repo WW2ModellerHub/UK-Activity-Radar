@@ -225,6 +225,53 @@ test('a slightly late report holds the train instead of reversing it along the t
   expect(result.resumed.lon).toBeGreaterThan(result.shown.lon);
 });
 
+test('a train drawn at the platform is not slid 2 km back by a later signal step (Hinckley)', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(() => {
+    const engine = window.UKActivityMotionEngine;
+    engine.reset();
+    const now = Date.now();
+    const path = [[52.53, -1.47], [52.53, -1.37]]; // ~6.8 km, Nuneaton to Hinckley
+    const first = {
+      id: 'train-hinckley', type: 'train', lat: 52.53, lon: -1.47, estimate_path: path, rail_event_type: 'Arrival',
+      estimate_started_at: new Date(now - 380000).toISOString(),
+      estimate_due_at: new Date(now + 20000).toISOString(),
+    };
+    const shown = engine.present(first, now, false);
+    // The signal step says it is only 70% along (2 km back).
+    const back = { ...first, estimate_started_at: new Date(now - 280000).toISOString(), estimate_due_at: new Date(now + 120000).toISOString() };
+    const held = engine.present(back, now + 500, false);
+    const stillHeld = engine.present(back, now + 60000, false);
+    return { shown, held, stillHeld };
+  });
+  expect(result.held.lon).toBeCloseTo(result.shown.lon, 6);
+  expect(result.stillHeld.lon).toBeGreaterThanOrEqual(result.shown.lon - 1e-9);
+});
+
+test('a train held ahead of its reports eases back once the wait is over', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(() => {
+    const engine = window.UKActivityMotionEngine;
+    engine.reset();
+    const now = Date.now();
+    const path = [[52.53, -1.47], [52.53, -1.37]];
+    const first = {
+      id: 'train-slow', type: 'train', lat: 52.53, lon: -1.47, estimate_path: path, rail_event_type: 'Arrival',
+      estimate_started_at: new Date(now - 380000).toISOString(),
+      estimate_due_at: new Date(now + 20000).toISOString(),
+    };
+    const shown = engine.present(first, now, false);
+    // Behind, and the leg is so long it stays behind for many minutes.
+    const back = { ...first, estimate_started_at: new Date(now - 1400000).toISOString(), estimate_due_at: new Date(now + 600000).toISOString() };
+    const held = engine.present(back, now + 500, false);
+    engine.present(back, now + 151000, false);
+    const settled = engine.present(back, now + 200000, false);
+    return { shown, held, settled };
+  });
+  expect(result.held.lon).toBeCloseTo(result.shown.lon, 6);
+  expect(result.settled.lon).toBeLessThan(result.shown.lon - 0.005);
+});
+
 test('aircraft are shown between their two latest reports, a report-gap behind, never ahead', async ({ page }) => {
   await openEngine(page);
   const result = await page.evaluate(() => {

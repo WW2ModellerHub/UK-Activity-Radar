@@ -1576,7 +1576,8 @@
     try{
       if(kinds.length&&!selectedId&&!selectedPlaceId&&currentWorkspace==='useful'&&!document.body.classList.contains('journey-route-focus')){
         const bounds=map.getBounds();
-        show=!activities.some(a=>kinds.some(([t])=>t===a.type)&&Number.isFinite(a.lat)&&bounds.contains([a.lat,a.lon]));
+        // Nothing loaded yet is not "nothing here".
+        show=activities.length>0&&!activities.some(a=>kinds.some(([t])=>t===a.type)&&Number.isFinite(a.lat)&&bounds.contains([a.lat,a.lon]));
       }
     }catch{show=false;}
     if(!show){box?.classList.add('hidden');return;}
@@ -3901,6 +3902,9 @@
 
   function renderMap(changedIds=null) {
     syncEmptyMapHint();
+    // Trains can arrive after the check ran (first load, a reconnect): take
+    // the notice down as soon as something is in view.
+    if($('nothing-in-view')&&!$('nothing-in-view').classList.contains('hidden'))syncNothingInView();
     scheduleEventLines();
     scheduleEventBrief();
     if(changedIds&&renderMapDelta(changedIds))return;
