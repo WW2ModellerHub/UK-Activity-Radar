@@ -222,8 +222,8 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
     assert "/static/app.css?v=16809" in index
     assert "/static/map-markers.css?v=16640" in index
-    assert "/static/app.js?v=16811" in index
-    assert "/static/motion-engine.js?v=16610" in index
+    assert "/static/app.js?v=16812" in index
+    assert "/static/motion-engine.js?v=16812" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16407" in index
     loader = (ROOT / "app" / "static" / "renderer-loader.js").read_text(encoding="utf-8")
@@ -236,10 +236,10 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     assert "NETWORK_FIRST_ASSETS" not in worker
     assert "/static/app.css?v=16809" in worker
     assert "/static/map-markers.css?v=16640" in worker
-    assert "/static/app.js?v=16811" in worker
-    assert "/static/motion-engine.js?v=16610" in worker
+    assert "/static/app.js?v=16812" in worker
+    assert "/static/motion-engine.js?v=16812" in worker
     assert "/static/live-object-renderer.js?v=16407" in worker
-    assert "uk-activity-radar-shell-v1.5.0-r281" in worker
+    assert "uk-activity-radar-shell-v1.5.0-r282" in worker
 
 
 def test_sparse_reporting_interval_does_not_grey_live_trains():
@@ -396,3 +396,14 @@ def test_on_phones_the_chip_rows_sit_on_a_backdrop_not_on_the_markers():
     assert ".map-panel:has(#sub-chips:not([hidden]))::before" in css
     block = css[css.index(".map-panel::before"):]
     assert "pointer-events: none" in block[:400] and "z-index: 790" in block[:400]
+
+
+def test_no_trains_in_view_notice_is_rechecked_when_trains_arrive() -> None:
+    """Hinckley: the notice stayed up over a train that loaded after the one check."""
+    app_js = (ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
+    render = app_js[app_js.index("function renderMap(changedIds=null)"):]
+    render = render[:render.index("syncAirports();")]
+    assert "syncNothingInView()" in render
+    check = app_js[app_js.index("function syncNothingInView()"):]
+    check = check[:check.index("if(!show)")]
+    assert "activities.length>0" in check

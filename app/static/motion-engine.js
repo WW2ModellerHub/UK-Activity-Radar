@@ -145,7 +145,11 @@
   // A new report that puts the train slightly *behind* where it is drawn is
   // normal timetable/reporting noise. Hold position until the estimate catches
   // up instead of visibly reversing along the track.
-  const TRAIN_HOLD_MAX_KM=1.5;
+  // Seen at Hinckley: the estimate reached the platform 90 s before the
+  // train, then a signal step put it 2 km back and it slid backwards. Hold
+  // for that too, but not for ever: after TRAIN_HOLD_MAX_MS it eases back.
+  const TRAIN_HOLD_MAX_KM=4;
+  const TRAIN_HOLD_MAX_MS=150000;
   // How far short of an unconfirmed stop a train waits (see trainTarget).
   const ARRIVAL_HOLD_KM=.2;
   // The drawn marker counts as "on" a new path within this distance.
@@ -198,14 +202,14 @@
   function beginTrainCorrection(state,target,now){
     const from=state.displayed;
     state.key=target.key;
-    delete state.fromFraction;delete state.holdFraction;delete state.from;
+    delete state.fromFraction;delete state.holdFraction;delete state.holdStarted;delete state.from;
     delete state.correctionStarted;delete state.correctionMs;
     if(!from)return;
     if(target.mode==='path'){
       const projected=nearestPathFraction(target.path,from.lat,from.lon);
       if(projected&&projected.distance<=TRAIN_ON_PATH_KM){
         const along=Math.abs(projected.fraction-target.fraction)*target.sample.total;
-        if(projected.fraction>target.fraction&&along<=TRAIN_HOLD_MAX_KM){state.holdFraction=projected.fraction;return;}
+        if(projected.fraction>target.fraction&&along<=TRAIN_HOLD_MAX_KM){state.holdFraction=projected.fraction;state.holdStarted=now;return;}
         if(along>TRAIN_PATH_GLIDE_MAX_KM)return;
         state.fromFraction=projected.fraction;state.correctionStarted=now;state.correctionMs=trainCatchUpMs(along);
         return;
@@ -245,8 +249,14 @@
       beginTrainCorrection(state,target,now);
     }
     let sample=target.sample;
+    if(target.mode==='path'&&Number.isFinite(state.holdFraction)&&now-(state.holdStarted||now)>TRAIN_HOLD_MAX_MS){
+      // Still behind after the wait: the report was right. Ease back along the track.
+      state.fromFraction=state.holdFraction;state.correctionStarted=now;
+      state.correctionMs=trainCatchUpMs((state.holdFraction-target.fraction)*target.sample.total);
+      delete state.holdFraction;delete state.holdStarted;
+    }
     if(target.mode==='path'&&Number.isFinite(state.holdFraction)){
-      if(target.fraction>=state.holdFraction)delete state.holdFraction;
+      if(target.fraction>=state.holdFraction){delete state.holdFraction;delete state.holdStarted;}
       else sample=samplePath(target.path,state.holdFraction)||sample;
     }else if(Number.isFinite(state.correctionStarted)){
       const progress=clamp((now-state.correctionStarted)/state.correctionMs),amount=gentle(progress);
