@@ -135,6 +135,12 @@ class ScheduleStore:
         # steady CPU cost of the rail worker. The answer only changes when
         # schedules are written, which clears this.
         self._headcode_rows: dict[tuple[str, str], tuple[list, float]] = {}
+        # Which reporting points gained calls since a caller last looked: a
+        # station board keeps the trains that call there until one of its
+        # TIPLOCs is written (VSTP) or the whole timetable is replaced.
+        self._tiploc_writes: dict[str, int] = {}
+        self._writes = 0
+        self._generation = 0
         self._init_db()
 
     ROUTE_MISS_SECONDS = 120.0
@@ -150,6 +156,7 @@ class ScheduleStore:
             self._stanox_tiplocs.clear()
             self._schedule_calls.clear()
             self._headcode_rows.clear()
+            self._generation += 1
             self._ready_until = 0.0
 
     def booked_platform(self, schedule_id: int, tiploc: str) -> str | None:
@@ -1354,6 +1361,10 @@ class ScheduleStore:
             return None
         return self._info_from_row(ranked[0][1], ranked[0][2])
 
+    def calls_version(self, tiplocs) -> tuple[int, int]:
+        """Changes when a schedule calling at any of ``tiplocs`` is added, or the timetable is replaced."""
+        return (self._generation, max((self._tiploc_writes.get(str(t).strip().upper(), 0) for t in tiplocs), default=0))
+
     def upsert_vstp(self, schedule: dict) -> None:
         touched: set[str] | None = None
         try:
@@ -1425,6 +1436,11 @@ class ScheduleStore:
                 ),
             )
             schedule_id=cursor.lastrowid
+            self._writes += 1
+            for loc in locations:
+                code = str(loc.get('tiploc_code') or '').strip().upper()
+                if code:
+                    self._tiploc_writes[code] = self._writes
             conn.executemany(
                 """INSERT INTO schedule_calls(schedule_id,tiploc,scheduled_arrival,scheduled_departure,public_arrival,public_departure,platform)
                    VALUES(?,?,?,?,?,?,?)""",
