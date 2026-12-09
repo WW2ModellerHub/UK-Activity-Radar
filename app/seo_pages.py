@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import datetime
 from html import escape
 from zoneinfo import ZoneInfo
@@ -167,6 +168,22 @@ def search_title(title: str) -> str:
     if len(title) > TITLE_ROOM and title.endswith(BRAND_SUFFIX):
         return title[: -len(BRAND_SUFFIX)]
     return title
+
+
+def _live_card(url: str) -> str:
+    """A live card's address, new each minute.
+
+    X keeps a link's card for days: posting /sky-now at 20:31 showed the
+    picture it had fetched at 21:26 another day. With the minute in the
+    picture's address (and in the link shared, see live_link), each post
+    gets the picture of its own moment.
+    """
+    return f"{url}?at={time.strftime('%Y%m%d%H%M', time.gmtime())}"
+
+
+def live_link(url: str) -> str:
+    """The link to share for a live page: the same page, an address of its own this minute."""
+    return _live_card(url)
 
 
 def _shell(*, title: str, description: str, canonical: str, body: str, json_ld: dict | None = None,
@@ -728,7 +745,7 @@ def rail_now_page(facts: dict, origin: str) -> str:
     canonical = origin + "/rail-now"
     return _shell(title="UK train delays right now: worst operator and biggest delay",
                   description=f"Live at {clock}: which UK train operator is running worst, the biggest delay and the worst stretch of line right now.",
-                  canonical=canonical, body=body, image=origin + "/rail-now/card.png",
+                  canonical=canonical, body=body, image=_live_card(origin + "/rail-now/card.png"),
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": "UK train delays right now", "url": canonical})
 
 
@@ -763,7 +780,7 @@ def sky_now_page(facts: dict, origin: str) -> str:
     canonical = origin + "/sky-now"
     return _shell(title="What's flying over the UK right now: live aircraft",
                   description=f"Live at {clock}: how many aircraft are over the UK, the most interesting one, military flights, the highest and the fastest.",
-                  canonical=canonical, body=body, image=origin + "/sky-now/card.png",
+                  canonical=canonical, body=body, image=_live_card(origin + "/sky-now/card.png"),
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": "What's flying over the UK right now", "url": canonical})
 
 
@@ -795,7 +812,7 @@ def now_page(board: dict, origin: str, image: bool = True) -> str:
 <h2>About this page</h2><p>{escape(topic["about"])}</p><p>More right now: {_now_links(board["path"])}.</p>"""
     canonical = origin + board["path"]
     return _shell(title=topic["title"], description=board["lede"][:300], canonical=canonical, body=body,
-                  image=origin + board["path"] + "/card.png" if image else None,
+                  image=_live_card(origin + board["path"] + "/card.png") if image else None,
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": topic["heading"], "url": canonical})
 
 
@@ -831,7 +848,7 @@ def cards_page(cards: list[dict], origin: str, *, heading: str = "Live share car
             present.append(section)
             label = dict(CARD_SECTIONS).get(section, section)
             items.append(f'<h2 class="card-section" id="{escape(section, quote=True)}">{escape(label)}</h2>')
-        link = origin + card["path"]
+        link = live_link(origin + card["path"])
         intent = f"https://x.com/intent/post?text={quote(card['post'])}&url={quote(link)}"
         # A fresh address each time, so no cache anywhere shows an older moment.
         picture = f"{card['path']}/card.png?fit=post&at={stamp}"

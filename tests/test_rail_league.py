@@ -1,3 +1,4 @@
+import re
 from app.rail_league import _x_length, league, place, post_text
 
 
@@ -64,7 +65,7 @@ def test_the_page_and_its_card_are_served(monkeypatch):
     page = client.get("/rail-now")
     assert page.status_code == 200 and "UK train delays right now" in page.text
     assert "CrossCountry" in page.text and "Smethwick Galton Bridge" in page.text
-    assert '/rail-now/card.png"' in page.text and 'name="robots" content="index' in page.text
+    assert re.search(r'/rail-now/card\.png\?at=\d{12}"', page.text) and 'name="robots" content="index' in page.text
     card = client.get("/rail-now/card.png")
     assert card.status_code == 200 and card.content.startswith(b"\x89PNG")
     body = client.get("/api/rail/league").json()
