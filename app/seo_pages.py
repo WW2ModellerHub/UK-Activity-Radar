@@ -861,14 +861,14 @@ def cards_page(cards: list[dict], origin: str, *, heading: str = "Live share car
 <textarea readonly rows="10" aria-label="Post for {escape(card['title'], quote=True)}">{escape(card["post"])} {escape(link)}</textarea>
 <p class="card-actions"><button type="button" class="button" data-share hidden>Share picture and words</button>
 <button type="button" class="button" data-copy>Copy words</button>
-<a class="button" href="{escape(intent, quote=True)}" target="_blank" rel="noopener">Post on X</a>
+<a class="button" href="{escape(intent, quote=True)}" target="_blank" rel="noopener" data-x>Post on X</a>
 <a class="button" href="{escape(picture, quote=True)}" download>Download picture</a></p>{more}</section>""")
     jumps = " · ".join(f'<a href="#{key}">{escape(label)}</a>' for key, label in CARD_SECTIONS if key in present)
     body = f"""<p class="eyebrow">For posting</p><h1>{escape(heading)}</h1>
 <p class="lede">{escape(lede or "Every card as it is right now, with its post written. On a phone, Share hands the app the picture and the words together; on a computer, download the picture and attach it to the post. Cards refresh every two minutes.")}</p>
 {_engineering_finder(q, when)}
 {f'<p class="card-jumps">Jump to: {jumps}</p>' if len(present) > 1 else ''}
-{extra}{''.join(items)}<script src="/static/cards.js?v=2" defer></script>"""
+{extra}{''.join(items)}<script src="/static/cards.js?v=3" defer></script>"""
     return _shell(title=f"{heading} | UK Activity Radar", description="Live share cards with posts written, for social media.",
                   canonical=origin + "/cards", body=body, index=False)
 

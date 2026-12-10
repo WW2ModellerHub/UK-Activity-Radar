@@ -21,14 +21,30 @@
     });
     if(!canShareFiles())return;
     const share=card.querySelector('[data-share]');
+    const x=card.querySelector('[data-x]');
     let file=null;
-    fetch(card.dataset.card,{cache:'no-store'}).then(r=>r.ok?r.blob():null).then(blob=>{
+    // Kept fresh while the page is open: the picture must be in hand before
+    // the tap, and must match this minute's words.
+    const load=()=>fetch(card.dataset.card.replace(/([?&]at=)\d+/,`$1${Date.now()}`),{cache:'no-store'}).then(r=>r.ok?r.blob():null).then(blob=>{
       if(!blob)return;
       file=new File([blob],`activity-radar${card.dataset.card.replace(/\/card\.png.*$/,'').replace(/[^\w-]+/g,'-')}.png`,{type:blob.type||'image/png'});
       share.hidden=false;
     }).catch(()=>{});
+    load();setInterval(load,60000);
     share.addEventListener('click',()=>{
       if(file)navigator.share({files:[file],text:words.value}).catch(()=>{});
+    });
+    // X's own post link carries words only, and shows a card only once X has
+    // read the page, so a post often went out as bare text. With the
+    // picture in hand, Post on X hands X the picture itself (pick X in the
+    // share sheet); without it, the plain link as before.
+    if(x)x.addEventListener('click',event=>{
+      if(!file)return;
+      event.preventDefault();
+      const fallback=x.href;
+      navigator.share({files:[file],text:words.value}).catch(error=>{
+        if(error?.name!=='AbortError')window.open(fallback,'_blank','noopener');
+      });
     });
   });
 })();
