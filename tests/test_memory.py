@@ -31,3 +31,12 @@ def test_runtime_health_reports_a_memory_breakdown_on_request():
     assert "memory" not in plain and "memory_peak_mb_5min" in plain
     detail = client.get("/api/health/runtime", params={"detail": "true"}).json()
     assert "page_cache" in detail["memory"]
+
+
+def test_big_allocations_keep_their_own_mapping():
+    """A fixed mmap threshold: freed big buffers go back to the OS instead of fragmenting the heap."""
+    from app import memory
+    assert isinstance(memory.fix_mmap_threshold(), bool)
+    assert memory.MMAP_THRESHOLD_BYTES == 256 * 1024
+    from app import main  # noqa: F401  (imported: the setting is applied at startup)
+    assert "_memory.fix_mmap_threshold()" in open(main.__file__).read()

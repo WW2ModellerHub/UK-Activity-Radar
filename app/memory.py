@@ -19,6 +19,14 @@ import ctypes
 import ctypes.util
 
 _M_ARENA_MAX = -8
+_M_MMAP_THRESHOLD = -3
+# Blocks this big or bigger get their own mapping and go straight back to the
+# OS when freed. glibc's default starts at 128 KB but climbs (up to 32 MB)
+# each time such a block is freed, after which big temporary buffers (query
+# results, JSON, page builds) land in the heap and leave it fragmented: the
+# live census showed 304 MB freed-but-kept against 240 MB in use. Setting
+# the threshold fixes it and stops the climb.
+MMAP_THRESHOLD_BYTES = 256 * 1024
 
 
 def _libc():
@@ -39,6 +47,17 @@ def limit_malloc_arenas(arenas: int = 2) -> bool:
         return False
     try:
         return bool(mallopt(_M_ARENA_MAX, int(arenas)))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def fix_mmap_threshold(size: int = MMAP_THRESHOLD_BYTES) -> bool:
+    """Stop glibc moving big allocations into the heap. Call at startup."""
+    mallopt = getattr(_LIBC, "mallopt", None)
+    if mallopt is None:
+        return False
+    try:
+        return bool(mallopt(_M_MMAP_THRESHOLD, int(size)))
     except (OSError, ValueError, TypeError):
         return False
 
