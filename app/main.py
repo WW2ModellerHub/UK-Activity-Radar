@@ -32,6 +32,7 @@ from . import memory as _memory
 # Before any worker thread exists: one malloc arena per busy thread made
 # resident memory balloon towards the 2 GB limit (see app/memory.py).
 _memory.limit_malloc_arenas(2)
+_memory.fix_mmap_threshold()
 
 from .collectors.demo import run_demo
 from .collectors.bods import BODSCollector
