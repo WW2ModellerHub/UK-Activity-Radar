@@ -1319,6 +1319,12 @@ async def lifespan(app: FastAPI):
             from .road_shapes import RoadShapes
             _timetables.road_shape = RoadShapes(DATA_DIR / "road_shapes.sqlite", settings.tomtom_traffic_api_key,
                                                 settings.tomtom_traffic_base_url).shape
+        if settings.bus_build_task and settings.render_api_key and settings.bus_build_token:
+            # Regions are built on Render Workflows, not on this server (remote_builds.py).
+            from .remote_builds import RemoteBusBuilds
+            global _remote_bus_builds
+            _remote_bus_builds = RemoteBusBuilds(settings.render_api_key, settings.bus_build_task)
+            _timetables.remote_build = _remote_bus_builds
         if bods_collector is not None:
             # Live buses get their route number, destination and via from the timetable.
             bods_collector.trip_label = _timetables.trip_label
@@ -2950,6 +2956,69 @@ def _legal_page(filename: str, request: Request) -> Response:
 @app.get("/terms", include_in_schema=False)
 def service_terms(request: Request):
     return _legal_page("terms.html", request)
+
+
+_remote_bus_builds = None
+
+
+@app.put("/internal/bus-timetables/{region}", include_in_schema=False)
+async def receive_bus_timetable(region: str, request: Request):
+    """A region built on Render Workflows (bus_workflow.py), uploaded over the private network.
+
+    Written to the temp disk (big) while its SHA-256 is checked, then put in
+    place of the old file (BusTimetableService.install_built).
+    """
+    import anyio
+    token = settings.bus_build_token
+    given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    if not token or not hmac.compare_digest(given.encode(), token.encode()):
+        raise HTTPException(status_code=404)
+    timetables = getattr(smart_places, "bus_timetables", None) if smart_places is not None else None
+    from .bus_timetable import REGION_URLS
+    if timetables is None or region not in REGION_URLS:
+        raise HTTPException(status_code=404)
+    expected = request.headers.get("x-content-sha256", "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise HTTPException(status_code=400, detail="X-Content-SHA256 is required")
+    import hashlib
+    import tempfile
+    incoming = Path(tempfile.gettempdir()) / f"{region}.{os.getpid()}.incoming.sqlite"
+    digest, size, buffer = hashlib.sha256(), 0, bytearray()
+
+    def write(handle, block: bytes) -> None:
+        digest.update(block)
+        handle.write(block)
+
+    try:
+        with incoming.open("wb") as handle:
+            async for chunk in request.stream():
+                buffer += chunk
+                size += len(chunk)
+                if len(buffer) >= 8 * 1024 * 1024:          # off the event loop, a few MB at a time
+                    block, buffer = bytes(buffer), bytearray()
+                    await anyio.to_thread.run_sync(write, handle, block)
+            if buffer:
+                await anyio.to_thread.run_sync(write, handle, bytes(buffer))
+        if digest.hexdigest() != expected:
+            raise HTTPException(status_code=422, detail="SHA-256 does not match; nothing installed")
+
+        def check_and_install() -> None:
+            import sqlite3
+            try:
+                with sqlite3.connect(f"file:{incoming}?mode=ro", uri=True) as con:
+                    tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            except sqlite3.DatabaseError:
+                tables = set()
+            if not {"stops", "trips", "stop_times", "meta"} <= tables:
+                raise HTTPException(status_code=422, detail="Not a built region; nothing installed")
+            timetables.install_built(region, incoming)
+
+        await anyio.to_thread.run_sync(check_and_install)
+    finally:
+        incoming.unlink(missing_ok=True)
+    if _remote_bus_builds is not None:
+        _remote_bus_builds.installed(region)
+    return {"region": region, "bytes": size, "installed": True}
 
 
 @app.get("/stats", include_in_schema=False)

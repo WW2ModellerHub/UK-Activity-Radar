@@ -1,0 +1,3 @@
+# The Render Workflows service (app/bus_workflow.py): the app, plus the Workflows SDK.
+-r ../requirements.txt
+render>=1.14.0
