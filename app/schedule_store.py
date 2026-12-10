@@ -134,7 +134,7 @@ class ScheduleStore:
         # movement it reports, three service days each time: the largest
         # steady CPU cost of the rail worker. The answer only changes when
         # schedules are written, which clears this.
-        self._headcode_rows: dict[tuple[str, str], tuple[list, float]] = {}
+        self._headcode_rows: dict[tuple[str, str], tuple[tuple[int, ...], float]] = {}
         # Which reporting points gained calls since a caller last looked: a
         # station board keeps the trains that call there until one of its
         # TIPLOCs is written (VSTP) or the whole timetable is replaced.
@@ -679,13 +679,25 @@ class ScheduleStore:
             held = self._headcode_rows.get(key)
             now = time.monotonic()
             if held is not None and held[1] > now:
-                return list(held[0])
+                return self._rows_by_id(held[0])
             rows = self._effective_rows_uncached(running_date, train_uids=None, headcode=code)
             if len(self._headcode_rows) > 20000:
                 self._headcode_rows.clear()
-            self._headcode_rows[key] = (rows, now + self.HEADCODE_ROWS_SECONDS)
+            # Only the row ids: whole rows carry each train's calling points
+            # and held 220 MB. Fetching a few rows by id is quick; the slow
+            # part was finding them.
+            self._headcode_rows[key] = (tuple(int(row["id"]) for row in rows), now + self.HEADCODE_ROWS_SECONDS)
             return list(rows)
         return self._effective_rows_uncached(running_date, train_uids=train_uids, headcode=code)
+
+    def _rows_by_id(self, ids: tuple[int, ...]) -> list[sqlite3.Row]:
+        """Schedule rows by id, in the order given (a row since removed is left out)."""
+        if not ids:
+            return []
+        with self._connect() as conn:
+            found = {int(row["id"]): row for row in conn.execute(
+                "SELECT * FROM schedules WHERE id IN (" + ",".join("?" for _ in ids) + ")", ids)}
+        return [found[i] for i in ids if i in found]
 
     def _effective_rows_uncached(
         self, running_date: date, *, train_uids: Iterable[str] | None, headcode: str,

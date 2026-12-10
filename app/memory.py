@@ -52,3 +52,100 @@ def trim() -> bool:
         return bool(malloc_trim(0))
     except (OSError, ValueError, TypeError):
         return False
+
+
+class _MallInfo2(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_size_t) for name in (
+        "arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks", "uordblks", "fordblks", "keepcost")]
+
+
+def _mb(value: float) -> float:
+    return round(value / 1048576, 1)
+
+
+def _smaps(path: str = "/proc/self/smaps") -> tuple[dict, list]:
+    """Totals from smaps_rollup, and the biggest named mappings by resident size."""
+    totals: dict[str, float] = {}
+    try:
+        for line in open(path + "_rollup", encoding="ascii", errors="replace"):
+            key, _, rest = line.partition(":")
+            parts = rest.split()
+            if len(parts) == 2 and parts[1] == "kB":
+                totals[key.strip()] = int(parts[0]) / 1024
+    except OSError:
+        pass
+    named: dict[str, float] = {}
+    try:
+        current = "[anonymous]"
+        for line in open(path, encoding="ascii", errors="replace"):
+            head = line.split()
+            if not head:
+                continue
+            if "-" in head[0] and ":" not in head[0]:
+                current = head[5] if len(head) > 5 else "[anonymous]"
+            elif head[0] == "Rss:":
+                named[current] = named.get(current, 0.0) + int(head[1]) / 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    top = sorted(named.items(), key=lambda item: -item[1])[:8]
+    return totals, [[name.rsplit("/", 1)[-1], round(mb, 1)] for name, mb in top]
+
+
+def _sqlite_library():
+    """The SQLite this process's sqlite3 module uses, when it is a shared library.
+
+    A copy loaded separately would report its own (zero) usage, so only the
+    library already mapped into the process is asked.
+    """
+    try:
+        for line in open("/proc/self/maps", encoding="ascii", errors="replace"):
+            path = line.split()[-1] if line.split() else ""
+            if "libsqlite3" in path and path.startswith("/"):
+                return ctypes.CDLL(path)
+    except OSError:
+        pass
+    return None
+
+
+def process_breakdown() -> dict:
+    """Where resident memory sits: Python's own heap, C malloc (SQLite and the
+    rest), malloc's freed-but-kept pages, and file mappings. Cheap enough for
+    the 15-minute census; the answer to "Python data is 700 MB, so what is
+    the other 900?"."""
+    import sys
+    out: dict = {}
+    totals, top = _smaps()
+    if totals:
+        rss = totals.get("Rss", 0.0)
+        anon = totals.get("Anonymous", 0.0)
+        out.update(rss_mb=round(rss, 1), anonymous_mb=round(anon, 1), file_backed_mb=round(rss - anon, 1),
+                   swap_mb=round(totals.get("Swap", 0.0), 1), biggest_mappings=top)
+    mallinfo2 = getattr(_LIBC, "mallinfo2", None)
+    if mallinfo2 is not None:
+        try:
+            mallinfo2.restype = _MallInfo2
+            info = mallinfo2()
+            out["malloc"] = {
+                "in_use_mb": _mb(info.uordblks),            # live C allocations (SQLite caches, Python's big objects)
+                "free_kept_mb": _mb(info.fordblks),         # freed, not yet handed back: fragmentation
+                "large_mmap_mb": _mb(info.hblkhd),          # big blocks mmapped on their own
+                "heap_mb": _mb(info.arena),
+            }
+        except (OSError, ValueError, TypeError):
+            pass
+    # Python's small-object allocator takes its arenas straight from mmap,
+    # outside malloc: anonymous memory not explained by malloc is mostly that.
+    out["python_blocks"] = sys.getallocatedblocks()
+    if "malloc" in out and "anonymous_mb" in out:
+        m = out["malloc"]
+        out["outside_malloc_mb"] = round(out["anonymous_mb"] - m["heap_mb"] - m["large_mmap_mb"], 1)
+    library = _sqlite_library()
+    if library is not None:
+        try:
+            used, high = library.sqlite3_memory_used, library.sqlite3_memory_highwater
+            used.restype = high.restype = ctypes.c_int64
+            high.argtypes = [ctypes.c_int]
+            out["sqlite"] = {"in_use_mb": _mb(used()), "peak_mb": _mb(high(0))}
+        except (AttributeError, OSError, ValueError, TypeError):
+            pass
+    return out

@@ -60,3 +60,15 @@ def test_a_big_single_object_is_broken_down_by_attribute():
     timetables = SimpleNamespace(_labels={i: [i, i + 1] for i in range(30000)}, _small=[1])
     result = deep_sizes({"smart_places": SimpleNamespace(bus_timetables=timetables)})
     assert result["inside"]["smart_places.bus_timetables"][0][0] == "_labels"
+
+
+def test_the_census_says_where_resident_memory_sits():
+    """Python data was 700 MB of a 1,650 MB process: the rest is named by kind."""
+    from app.memory import process_breakdown
+    out = process_breakdown()
+    assert out["python_blocks"] > 0
+    if "rss_mb" in out:                        # Linux
+        assert out["rss_mb"] >= out["anonymous_mb"] >= 0
+        assert out["biggest_mappings"] and all(len(item) == 2 for item in out["biggest_mappings"])
+    if "malloc" in out:                        # glibc
+        assert set(out["malloc"]) == {"in_use_mb", "free_kept_mb", "large_mmap_mb", "heap_mb"}
