@@ -526,7 +526,7 @@ class BusTimetableService:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         # A download or build cut short by a restart never reaches its
         # clean-up: half a GB of South East sat on a full disk for days.
-        for pattern in ("*.download.zip", "*.building.sqlite", "*.building.sqlite-journal"):
+        for pattern in ("*.download.zip", "*.building.sqlite", "*.building.sqlite-journal", "*.installing.sqlite"):
             for leftover in self.data_dir.glob(pattern):
                 leftover.unlink(missing_ok=True)
         self.state = state
@@ -749,6 +749,34 @@ class BusTimetableService:
 
     ROUTE_NAMES_REFRESH_SECONDS = 3600
     road_shape = None          # set by the app: [[lat, lon] stops] -> road line (RoadShapes.shape)
+    # Set by the app when Render Workflows is configured (remote_builds.RemoteBusBuilds):
+    # region, status -> True once the region was built elsewhere and installed here.
+    remote_build = None
+
+    def install_built(self, region: str, built: Path) -> None:
+        """Put a region file built elsewhere (bus_workflow.py) in place of the old one.
+
+        The old file goes first: the data disk has no room for both London
+        files at once (3.5 GB each). Its buses are missing from journeys only
+        for the few seconds of the copy.
+        """
+        if region not in REGION_URLS:
+            raise ValueError(f"unknown region {region!r}")
+        db = self._db(region)
+        with self._lock:
+            for path in (db, db.with_name(db.name + "-journal"), db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+                path.unlink(missing_ok=True)
+            self._ready_cache.pop(region, None)
+            staging = db.with_name(f"{region}.installing.sqlite")
+            shutil.move(str(built), staging)       # across disks this is a copy
+            os.replace(staging, db)
+            self._ready_cache.pop(region, None)
+            self._index_errors.pop(region, None)
+            self._no_room.pop(region, None)
+        self._labels.clear()
+        if hasattr(self, "_route_names"):
+            del self._route_names
+        self._status(region, f"BODS timetable ready • {region.replace('_', ' ')} • built off-server", mode="ready", connected=True)
 
     def route_name(self, route_id) -> str | None:
         """The route number people know ("X6") for a GTFS route id ("46243"), from every region held.
@@ -885,6 +913,12 @@ class BusTimetableService:
         tmp_zip = self.data_dir / f"{region}.download.zip"
         tmp_db = self.data_dir / f"{region}.building.sqlite"
         try:
+            if self.remote_build is not None:
+                try:
+                    if self.remote_build(region, lambda message: self._status(region, message)):
+                        return
+                except Exception as exc:          # never worse than building here
+                    self._index_errors[region] = f"Off-server build failed: {type(exc).__name__}"
             self._status(region, f"BODS timetable • downloading {region.replace('_',' ')} GTFS…")
             with self._session.get(REGION_URLS[region], stream=True, timeout=(20, 300)) as r:
                 r.raise_for_status()

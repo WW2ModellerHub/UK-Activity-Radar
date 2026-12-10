@@ -130,6 +130,12 @@ class Settings:
     # Opens /stats (the cookieless visit counts). A secret: set only in the
     # host's environment. Unset, /stats does not exist.
     stats_token: str = os.getenv("STATS_TOKEN", "").strip()
+    # Bus timetable builds on Render Workflows (app/remote_builds.py). All
+    # three set, or the web server builds them itself as before. The task is
+    # "<workflow slug>/build_bus_region"; the API key and token are secrets.
+    bus_build_task: str = os.getenv("BUS_BUILD_TASK", "").strip()
+    render_api_key: str = os.getenv("RENDER_API_KEY", "").strip()
+    bus_build_token: str = os.getenv("BUS_BUILD_TOKEN", "").strip()
     ga4_enabled: bool = _bool("GA4_ENABLED", False)
     ga4_measurement_id: str = os.getenv("GA4_MEASUREMENT_ID", "").strip().upper()
     # Google Tag Manager instead of (or as well as) a bare GA4 id. Public, not
