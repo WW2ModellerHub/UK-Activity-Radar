@@ -486,6 +486,10 @@ def test_a_headcode_is_looked_up_once_until_schedules_change(tmp_path, monkeypat
     again = store.effective_rows(day, headcode=" 1f10 ")
     assert [r["train_uid"] for r in first] == [r["train_uid"] for r in again] == ["A12345"]
     assert len(queries) == 1
+    # The cache keeps row ids, not whole rows with every calling point (it held 220 MB).
+    held = store._headcode_rows[("2026-11-05", "1F10")][0]
+    assert held == (first[0]["id"],) and all(type(i) is int for i in held)
+    assert [dict(r) for r in again] == [dict(r) for r in first]
     # A train_uids lookup is never served from the headcode cache.
     store.effective_rows(day, train_uids=["A12345"])
     assert len(queries) == 2

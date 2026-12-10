@@ -182,6 +182,14 @@ def deep_sizes(roots: dict, seconds: float = 20.0, max_objects: int = 2_500_000,
     }
 
 
+def _process() -> dict:
+    from .memory import process_breakdown
+    try:
+        return process_breakdown()
+    except Exception as exc:          # diagnostics never break the census
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 def census(roots: dict) -> dict:
     started = time.perf_counter()
     counts: Counter = Counter()
@@ -214,5 +222,6 @@ def census(roots: dict) -> dict:
         "objects": total,
         "by_type": top,                      # [type, count, shallow MB]
         "containers": _containers(roots),     # [where, entries]
+        "process": _process(),                # resident memory by kind: Python, malloc, SQLite, files
         "seconds": round(time.perf_counter() - started, 2),
     }
