@@ -46,7 +46,7 @@ def _took(minutes: int) -> str:
     return f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes} min"
 
 
-def _faq(fname: str, tname: str, trains: list[dict], fares: list[dict] | None = None) -> list[dict]:
+def _faq(fname: str, tname: str, trains: list[dict], fares: list[dict] | None = None, reliability: dict | None = None) -> list[dict]:
     """Questions people ask about a route, answered from today's timetable and the fares data."""
     fare_rows = []
     if fares:
@@ -70,9 +70,47 @@ def _faq(fname: str, tname: str, trains: list[dict], fares: list[dict] | None = 
     ]
     if operators:
         rows.append((f"Who runs trains from {fname} to {tname}?", f"{', '.join(operators)}."))
+    if reliability:
+        rows.append((f"Are trains from {fname} to {tname} on time?", reliability_text(fname, tname, reliability)))
     rows = fare_rows + rows
     return [{"@type": "FAQPage", "mainEntity": [
         {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in rows]}]
+
+
+def _in_ten(share: float) -> int:
+    return max(0, min(10, round(share * 10)))
+
+
+def _hours(hours: list[int]) -> str:
+    return " and ".join(f"{h:02d}:00–{(h + 1) % 24:02d}:00" for h in hours)
+
+
+def reliability_text(fname: str, tname: str, rel: dict | None) -> str:
+    """One plain sentence on how the route has run, for the FAQ answer."""
+    if not rel:
+        return ""
+    text = (f"Over the last {rel['days']} days, {round(rel['share'] * 100)}% of the {rel['runs']} direct train runs the radar saw "
+            f"were on time or under 5 minutes late")
+    text += f", and {rel['cancelled']} were cancelled." if rel["cancelled"] else ", with none cancelled."
+    if rel.get("worst_hours"):
+        text += f" Delays were most common on trains leaving {_hours(rel['worst_hours'])}."
+    return text
+
+
+def reliability_html(fname: str, tname: str, rel: dict | None) -> str:
+    if not rel:
+        return ""
+    pct = round(rel["share"] * 100)
+    late = rel["runs"] - rel["on_time"] - rel["cancelled"]
+    worst = (f"<li>Delays most common on trains leaving <strong>{escape(_hours(rel['worst_hours']))}</strong></li>"
+             if rel.get("worst_hours") else "")
+    return (f'<section class="route-reliability"><h2>How reliable is this route?</h2>'
+            f'<p class="lede"><strong>{_in_ten(rel["share"])} in 10</strong> direct trains from {escape(fname)} to {escape(tname)} '
+            f'were on time or under 5 minutes late over the last {rel["days"]} days.</p>'
+            f'<ul class="station-facts"><li>{pct}% on time ({rel["on_time"]} of {rel["runs"]} runs)</li>'
+            f'<li>{late} late by 5 min or more</li><li>{rel["cancelled"]} cancelled</li>{worst}</ul>'
+            f'<p class="source">Counted from the live running the radar recorded for each timetabled train on this route. '
+            f'Lateness is the latest the radar saw for that train on the day.</p></section>')
 
 
 def _lower_first(text: str) -> str:
@@ -125,7 +163,7 @@ def related_html(related) -> str:
 
 def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_affiliate_url: str = "",
                now: datetime | None = None, engineering_days: list[str] | None = None, fares: list[dict] | None = None,
-               related=(), notices: list[dict] | None = None) -> str:
+               related=(), notices: list[dict] | None = None, reliability: dict | None = None) -> str:
     timetable = (data or {}).get("trains") or []
     # Rail replacement buses are in the timetable too: never count them as trains.
     trains = [t for t in timetable if not t.get("bus")]
@@ -229,6 +267,7 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
 {bus_table}
 <p class="station-actions"><a class="button" href="/?place=rail-station:{escape(frm['crs'])}">Live departures from {escape(fname)}</a>{tickets}</p>
 {f'<h2>{"Booked direct trains today" if closed else "Every direct train today"}</h2>{table}' if table else ''}
+{reliability_html(fname, tname, reliability) if trains else ''}
 {fares_html(fname, tname, fares)}
 {f"<p>Run by {escape(', '.join(operators))}.</p>" if operators else ''}
 <p>Going the other way? See <a href="{escape(back)}">{escape(tname)} to {escape(fname)} trains</a>. Station pages: <a href="{escape(frm['path'])}">{escape(fname)}</a> and <a href="{escape(to['path'])}">{escape(tname)}</a>.</p>
@@ -239,14 +278,17 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
                if trains else "Direct trains")
     cheapest = min(fares, key=lambda f: f["pence"]) if fares else None        # Advance counts: "fares from"
     fare_text = f", fares from {_money(cheapest['pence'])}" if cheapest else ""
+    # What the timetable sites do not say: how the route has actually run.
+    on_time_text = (f" {_in_ten(reliability['share'])} in 10 on time this week."
+                    if reliability and trains and reliability.get("days", 0) <= 7 else "")
     return _shell(
         title=f"{fname} to {tname} trains: times{', fares' if fares else ''} and journey time | UK Activity Radar",
         description=(f"Rail replacement buses run instead of trains from {fname} to {tname} today: every bus time, and where they leave."
                      if (buses and not trains) or closed else
-                     f"{summary} from {fname} to {tname}{fare_text}: first and last train, every departure and arrival time, and live running."),
+                     f"{summary} from {fname} to {tname}{fare_text}.{on_time_text} First and last train, every departure and arrival time, and live running."),
         canonical=canonical, body=body,
         json_ld={"@context": "https://schema.org", "@graph": [
             {"@type": "WebPage", "name": f"{fname} to {tname} trains", "url": canonical},
-            *_faq(fname, tname, trains, fares),
+            *_faq(fname, tname, trains, fares, reliability if trains else None),
             _breadcrumbs(origin, canonical, [("Home", "/"), ("Stations", "/stations"), (fname, frm["path"]),
                                              (f"to {tname}", route_path(frm, to))])]})
