@@ -933,7 +933,14 @@ class LiveState:
                 self._drop_vehicle_unlocked(vehicle_id)
                 self._touch_unlocked()
 
-    def prune_stale(self, *, now: datetime | None = None) -> int:
+    # A row built from signalling alone ("td:<area>:<headcode>") is replaced
+    # by a new row in each signalling area a train enters, and the map stops
+    # showing one after 45 minutes. Kept for the trains' three hours, they
+    # doubled the live rows over the morning rush (24,000 to 50,000) and took
+    # the server past 2 GB.
+    TD_ONLY_RETENTION = timedelta(minutes=45)
+
+    def prune_stale(self, *, now: datetime | None = None, tight: bool = False) -> int:
         """Remove expired vehicle identities using source-appropriate retention.
 
         Normal map queries already hide stale rows. This maintenance path also
@@ -949,10 +956,15 @@ class LiveState:
             "vessel": timedelta(minutes=30),
             "train": timedelta(hours=3),
         }
+        if tight:
+            # Memory is short: keep only what the map can still show.
+            retention = {kind: min(keep, timedelta(minutes=45)) for kind, keep in retention.items()}
         removed = 0
         with self._lock:
             for activity_id, vehicle in list(self._vehicles.items()):
-                keep_for = retention.get(vehicle.type, timedelta(hours=3))
+                keep_for = retention.get(vehicle.type, timedelta(minutes=45) if tight else timedelta(hours=3))
+                if vehicle.type == "train" and not vehicle.train_uid and str(activity_id).startswith("td:"):
+                    keep_for = min(keep_for, self.TD_ONLY_RETENTION)
                 if vehicle.last_updated >= current - keep_for:
                     continue
                 self._drop_vehicle_unlocked(activity_id)

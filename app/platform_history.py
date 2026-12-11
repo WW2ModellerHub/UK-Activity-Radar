@@ -20,6 +20,7 @@ MIN_SHARE = 0.6
 LOOK_BACK = 20
 KEEP_DAYS = 120
 CACHE_SECONDS = 600
+CACHE_MAX = 20000
 
 
 class PlatformHistory:
@@ -71,6 +72,10 @@ class PlatformHistory:
                 platform, seen = Counter(row[0] for row in rows).most_common(1)[0]
                 if seen / len(rows) >= MIN_SHARE:
                     result = {"platform": platform, "seen": seen, "of": len(rows)}
+            if len(self._cache) >= CACHE_MAX:            # it grew to 95,000 entries by morning
+                self._cache = {k: v for k, v in self._cache.items() if now - v[0] < CACHE_SECONDS}
+                if len(self._cache) >= CACHE_MAX:
+                    self._cache.clear()
             self._cache[(uid, code)] = (now, result)
             return result
 
