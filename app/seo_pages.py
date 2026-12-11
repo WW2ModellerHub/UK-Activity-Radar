@@ -534,6 +534,7 @@ def station_page(
 {f'<h2>Operators at {escape(name)}</h2><ul class="links">{operator_links}</ul>' if operator_links else ''}
 {direct_section}
 {popular_html}
+{_embed_offer(origin, station)}
 {station_usage_html(crs, name)}
 <h2>About this page</h2><p>Departures from {escape(name)} ({escape(crs)}) for the next few hours, from the published timetable with live running from Network Rail where the train can be matched. Delays update every minute on the <a href="/?place=rail-station:{escape(crs)}">live map</a>, where you can also save the station, follow a train and get alerts when it is late, cancelled or changes platform. Read <a href="/guides/how-live-train-positions-work">how UK live train positions are estimated between railway reports</a>.</p>
 {f'<h2>Stations near {escape(name)}</h2><ul class="links">{nearby_links}</ul>' if nearby_links else ''}"""
@@ -549,6 +550,11 @@ def station_page(
             _breadcrumbs(origin, canonical, [("Home", "/"), ("Stations", "/stations"), (name, station["path"])]),
         ]},
     )
+
+
+def _embed_offer(origin: str, station: dict) -> str:
+    from .embed_pages import embed_section
+    return embed_section(origin, station)
 
 
 def _specials_html(name: str, specials: list[dict] | None) -> str:

@@ -1603,16 +1603,18 @@ async def count_page_visits(request: Request, call_next):
     """Count a person loading a page (no cookie, nothing kept about them: app/visits.py)."""
     response = await call_next(request)
     try:
-        from .visits import counted
+        from .visits import counted, embed_reload
         user_agent = request.headers.get("user-agent", "")
+        own_host = urlsplit(_site_origin()).hostname or ""
         if counted(request.method, request.url.path, response.status_code,
-                   response.headers.get("content-type", ""), user_agent):
+                   response.headers.get("content-type", ""), user_agent) and \
+                not embed_reload(request.url.path, request.headers.get("referer", ""), own_host):
             forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
             ip = request.headers.get("cf-connecting-ip") or forwarded or (request.client.host if request.client else "")
             _visits().record(path=request.url.path, ip=ip, user_agent=user_agent,
                              referer=request.headers.get("referer", ""),
                              country=request.headers.get("cf-ipcountry", ""),
-                             own_host=urlsplit(_site_origin()).hostname or "")
+                             own_host=own_host)
     except Exception:
         pass
     return response
@@ -1713,8 +1715,10 @@ def _render_public_html(filename: str, request: Request) -> Response:
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
+    framed = request.url.path.startswith("/embed/")      # the departures board other sites show
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
+    if not framed:
+        response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=(self)")
     response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
@@ -1733,7 +1737,8 @@ async def security_headers(request: Request, call_next):
             "Content-Security-Policy",
             f"default-src 'self'; script-src {script_sources}; style-src 'self' 'unsafe-inline'; "
             f"img-src 'self' data: https:; media-src 'self' https:; connect-src {connect_sources}; "
-            "font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+            "font-src 'self' data:; object-src 'none'; base-uri 'self'; "
+            + ("frame-ancestors *" if framed else "frame-ancestors 'none'"),
         )
     path = request.url.path
     if path.startswith("/api/"):
@@ -1741,7 +1746,7 @@ async def security_headers(request: Request, call_next):
         # a shared proxy. Tile routes set their own safe public cache policy.
         response.headers.setdefault("Cache-Control", "private, no-store")
         response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
-    elif path.startswith("/live/") or path.startswith("/billing/"):
+    elif path.startswith("/live/") or path.startswith("/billing/") or path.startswith("/embed/"):
         response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
     elif path.startswith("/static/"):
         if request.query_params.get("v"):
@@ -2910,7 +2915,7 @@ def _sitemap_paths(kind: str) -> list[str]:
     if kind == "pages":
         letters = sorted({row["name"][:1].upper() for row in stations if re.fullmatch(r"[A-Z]", row["name"][:1].upper())})
         return ["/", "/about", "/privacy", "/terms", "/data-licences", "/stations", "/operators", "/guides",
-                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today", "/engineering-today", "/engineering-weekend", "/did-you-know", "/timetable-change",
+                "/operators/league-table", "/rail-now", "/sky-now", "/uk-now", "/roads-now", "/floods-now", "/weather-now", "/steam-today", "/engineering-today", "/engineering-weekend", "/did-you-know", "/timetable-change", "/widgets",
                 "/railway-lines", *(line_path(line["name"]) for line in LINES),
                 "/airports", *(airport_path(a) for a in AIRPORTS),
                 "/towns", *(town_path(t[0]) for t in TOWNS),
@@ -5251,6 +5256,49 @@ def sky_league_page(request: Request):
     from .seo_pages import sky_now_page
     return Response(sky_now_page(_sky_now(), _site_origin(request)), media_type="text/html",
                     headers={"Cache-Control": "public, max-age=60"})
+
+
+@app.get("/embed/station/{name}", include_in_schema=False)
+def embed_station_board(name: str, request: Request, rows: int = 6, theme: str = "light"):
+    """A live departures board other websites show in an iframe (see embed_pages)."""
+    from .embed_pages import clamp_rows, clean_theme, embed_board, embed_path
+    from .seo_pages import crs_from_path
+    crs = crs_from_path(name)
+    station = next((row for row in _stations() if row["crs"] == crs), None) if crs else None
+    if station is None:
+        raise HTTPException(status_code=404, detail="Station not found")
+    rows, theme = clamp_rows(rows), clean_theme(theme)
+    if name != station["path"].rsplit("/", 1)[-1]:
+        return RedirectResponse(embed_path(station) + f"?rows={rows}&theme={theme}", status_code=301)
+    origin = _site_origin(request)
+
+    def build() -> str:
+        board = None
+        if smart_places is not None:
+            try:
+                board = smart_places.rail_board(crs, 12)
+            except Exception:
+                board = None
+        return embed_board(origin, station, board, rows=rows, theme=theme)
+
+    def light() -> str:                        # busy server: say so, try again in a minute
+        return embed_board(origin, station, None, rows=rows, theme=theme)
+    return _cached_page(f"embed:{crs}:{rows}:{theme}", 45, build, light)
+
+
+@app.get("/widgets", include_in_schema=False)
+def widgets_page(request: Request):
+    from .embed_pages import widgets_page_body
+    from .seo_pages import _shell
+    origin = _site_origin(request)
+
+    def build() -> str:
+        example = next((row for row in _stations() if row["crs"] == "LEI"), None) or next(iter(_stations()), None)
+        return _shell(title="Free live train departures board for your website | UK Activity Radar",
+                      description="Add a free live departures board for any GB station to your website: next trains, "
+                                  "platforms, delays and cancellations, updated every minute. Copy one line of code.",
+                      canonical=origin + "/widgets", body=widgets_page_body(origin, example))
+    return _cached_page("widgets", 3600, build)
 
 
 @app.get("/rail-now", include_in_schema=False)

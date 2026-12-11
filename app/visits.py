@@ -40,7 +40,7 @@ MAX_KEYS = 400          # per breakdown per day: a scan of random URLs cannot gr
 FLUSH_SECONDS = 60.0
 
 # /station/hinckley-hnk -> /station/*: the page kind, with the busiest exact pages kept too.
-_GROUPS = ("station", "train", "trains", "bus", "buses", "line", "lines", "operator", "operators",
+_GROUPS = ("embed", "station", "train", "trains", "bus", "buses", "line", "lines", "operator", "operators",
            "journey", "journeys", "live", "town", "towns", "airport", "airports", "guide", "guides",
            "fleet", "engineering-today", "engineering-weekend")
 
@@ -61,6 +61,15 @@ def counted(method: str, path: str, status: int, content_type: str, user_agent: 
     if path.startswith(SKIP_PREFIXES) or path in {"/robots.txt", "/sitemap.xml", "/favicon.ico"}:
         return False
     return bool(user_agent) and not BOTS.search(user_agent)
+
+
+def embed_reload(path: str, referer: str, own_host: str) -> bool:
+    """An embedded departures board reloading itself (every minute), not a new view.
+
+    Only the first load, from the site showing the board, counts: its
+    referrer is that site, so the visit report lists who embeds it.
+    """
+    return path.startswith("/embed/") and referrer_site(referer, own_host) is None
 
 
 def referrer_site(referer: str, own_host: str) -> str | None:
