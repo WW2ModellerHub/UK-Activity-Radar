@@ -16,6 +16,7 @@ from urllib.parse import quote, urlparse, urlunparse
 
 import requests
 
+from . import memory as _memory
 from .models import SourceStatus
 from .rail_service_notes import call_is_cancelled
 from .bus_timetable import BusTimetableService
@@ -1018,7 +1019,7 @@ class SmartPlacesService:
             # A day when buses replace every train still has a board to show.
             if payload['departures'] or payload['arrivals'] or engineering:
                 with self._lock:
-                    self._rail_board_cache[cache_key]=(time.monotonic(),payload)
+                    _memory.bound_cache(self._rail_board_cache,400,60,time.monotonic()); self._rail_board_cache[cache_key]=(time.monotonic(),payload)
                 return payload
 
         fallback_reason=(
@@ -1033,7 +1034,7 @@ class SmartPlacesService:
             "note":fallback_reason + " Refresh shortly; no personal-use or scraped fallback is used on the commercial site.",
         }
         with self._lock:
-            self._rail_board_cache[cache_key]=(time.monotonic(),payload)
+            _memory.bound_cache(self._rail_board_cache,400,60,time.monotonic()); self._rail_board_cache[cache_key]=(time.monotonic(),payload)
         return payload
 
     def train_vehicle_detail(self, vehicle) -> dict:

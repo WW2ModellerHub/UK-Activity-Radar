@@ -168,3 +168,21 @@ def process_breakdown() -> dict:
         except (AttributeError, OSError, ValueError, TypeError):
             pass
     return out
+
+
+def bound_cache(cache: dict, max_entries: int, max_age: float, now: float) -> None:
+    """Keep a ``{key: (stamp, value, ...)}`` cache from growing for ever.
+
+    Call before adding an entry (holding the cache's lock). Once it is over
+    ``max_entries``, entries older than ``max_age`` go; if that is not enough,
+    the oldest half. Several caches here checked an entry's age on read but
+    never removed old ones, and grew all day: one held every bus route line
+    anyone had looked at.
+    """
+    if len(cache) < max_entries:
+        return
+    for key in [k for k, v in cache.items() if now - v[0] >= max_age]:
+        cache.pop(key, None)
+    if len(cache) >= max_entries:
+        for key in sorted(cache, key=lambda k: cache[k][0])[: max(1, len(cache) // 2)]:
+            cache.pop(key, None)

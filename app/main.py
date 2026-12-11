@@ -904,6 +904,11 @@ def _memory_breakdown() -> dict:
     try:
         # A plain count: state.all() copied all ~21,000 vehicles every 10 s just to count them.
         out["live_rows"] = len(state._vehicles)
+        kinds: dict[str, int] = {}
+        for key, item in list(state._vehicles.items()):
+            kind = item.type + (" (signalling only)" if item.type == "train" and str(key).startswith("td:") and not item.train_uid else "")
+            kinds[kind] = kinds.get(kind, 0) + 1
+        out["live_rows_by_kind"] = dict(sorted(kinds.items(), key=lambda kv: -kv[1]))
     except Exception:
         pass
     try:
@@ -992,6 +997,10 @@ def _shed_memory(now: datetime | None = None) -> None:
         # Oldest half of the saved pages: they are rebuilt when next asked for.
         for key in sorted(_seo_page_cache, key=lambda k: _seo_page_cache[k][0])[: len(_seo_page_cache) // 2]:
             _seo_page_cache_bytes = max(0, _seo_page_cache_bytes - len(_seo_page_cache.pop(key)[1]))
+    try:
+        state.prune_stale(tight=True)
+    except Exception:
+        pass
     import gc
     gc.collect()
     _memory.trim()
@@ -1041,7 +1050,13 @@ def _take_deep_census(resident: float) -> None:
     """Which part of the app holds the memory, in MB: rare, time-boxed, only with headroom."""
     from .memory_census import deep_sizes
     if resident >= DEEP_CENSUS_BELOW_MB:
-        _runtime["memory_by_part"] = {"skipped": f"resident {resident:.0f} MB, needs under {DEEP_CENSUS_BELOW_MB}"}
+        # Keep the last full one: it is the evidence a restart needs.
+        last = _runtime.get("memory_by_part")
+        note = f"resident {resident:.0f} MB, needs under {DEEP_CENSUS_BELOW_MB}"
+        if isinstance(last, dict) and last.get("parts"):
+            last["latest_skipped"] = note
+        else:
+            _runtime["memory_by_part"] = {"skipped": note}
         return
     try:
         _runtime["memory_by_part"] = deep_sizes(dict(globals()))

@@ -22,12 +22,16 @@ import struct
 
 import requests
 
+from . import memory as _memory
 from .models import SourceStatus
 from .timeutils import london_tz
 
 USER_AGENT = "UKActivityRadar/1.4.0 BODS-GTFS"
 BODS_GTFS = "https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{region}/"
 BODS_CACHE_MAX_AGE_SECONDS = 36 * 3600
+# Bus journeys looked up (with their route lines): each entry can be tens of
+# KB, and it was never trimmed, so it grew all day with every bus viewed.
+JOURNEY_CACHE_MAX = 3000
 # A region with more dead space than this (pages freed inside the file that
 # only VACUUM gives back) is downloaded and built again instead: a fresh build
 # is compact and needs no room to sort or copy the old file.
@@ -1379,7 +1383,9 @@ class BusTimetableService:
         except sqlite3.Error:
             return None
         with self._lock:
-            self._journey_cache[key] = (datetime.now().timestamp(), ends)
+            now = datetime.now().timestamp()
+            _memory.bound_cache(self._journey_cache, JOURNEY_CACHE_MAX, 3600, now)
+            self._journey_cache[key] = (now, ends)
         return ends
 
     def journey_for_vehicle(self, vehicle, limit: int = 12) -> dict:
@@ -1566,7 +1572,9 @@ class BusTimetableService:
                         "stops": [], "note": "The operator has not supplied a journey identifier that matches the current regional timetable, so a next stop cannot be stated safely.",
                     }
                     with self._lock:
-                        self._journey_cache[cache_key] = (datetime.now().timestamp(), payload)
+                        now = datetime.now().timestamp()
+                        _memory.bound_cache(self._journey_cache, JOURNEY_CACHE_MAX, 3600, now)
+                        self._journey_cache[cache_key] = (now, payload)
                     return payload
             raw_stops = con.execute(
                 """SELECT st.stop_id,st.arrival_time,st.departure_time,st.stop_sequence,
@@ -1686,7 +1694,9 @@ class BusTimetableService:
                      "The operator uses a different live journey reference. This official timetable trip is the best route/time/position match; times remain scheduled, not live predictions."),
         }
         with self._lock:
-            self._journey_cache[cache_key] = (datetime.now().timestamp(), payload)
+            now = datetime.now().timestamp()
+            _memory.bound_cache(self._journey_cache, JOURNEY_CACHE_MAX, 3600, now)
+            self._journey_cache[cache_key] = (now, payload)
         return payload
 
 
