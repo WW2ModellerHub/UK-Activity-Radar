@@ -196,6 +196,42 @@ class HistoryStore:
                 "cancelled": sum(c for _, c in rows),
                 "average": round(sum(max(0, d) for d in delays) / len(delays), 1) if delays else None}
 
+    def route_reliability(self, uids_by_hour: dict[str, int], *, days: int = 7, min_runs: int = 15) -> dict | None:
+        """How the trains on one route have run over the last ``days`` (today not included).
+
+        ``uids_by_hour``: each timetabled train's UID and the hour it leaves.
+        Returns {"runs", "on_time", "cancelled", "days", "share", "worst_hours"}
+        or None with too few runs seen to say anything fair.
+        """
+        keys = {f"uid:{str(uid).strip().upper()}": hour for uid, hour in uids_by_hour.items() if str(uid or "").strip()}
+        if not keys:
+            return None
+        since = (date.today() - timedelta(days=days)).isoformat()
+        rows: list = []
+        listed = list(keys)
+        with self._lock:
+            for start in range(0, len(listed), 400):
+                batch = listed[start:start + 400]
+                rows += self._db.execute(
+                    f"SELECT train_key, day, last_delay, cancelled FROM train_days WHERE train_key IN ({','.join('?' * len(batch))})"
+                    " AND day>=? AND day<?", (*batch, since, today())).fetchall()
+        runs = [(keys[key], day, delay, cancelled) for key, day, delay, cancelled in rows
+                if cancelled or delay is not None]
+        if len(runs) < min_runs:
+            return None
+        on_time = sum(1 for _, _, delay, cancelled in runs if not cancelled and delay < LATE_MINUTES)
+        cancelled = sum(1 for _, _, _, c in runs if c)
+        share = on_time / len(runs)
+        by_hour: dict[int, list[int]] = {}
+        for hour, _, delay, c in runs:
+            by_hour.setdefault(hour, []).append(1 if c or delay >= LATE_MINUTES else 0)
+        # Hours clearly worse than the route as a whole, with enough runs to mean it.
+        worst = sorted(((sum(v) / len(v), hour) for hour, v in by_hour.items()
+                        if len(v) >= 5 and sum(v) / len(v) >= max(0.25, (1 - share) * 1.5)), reverse=True)
+        return {"runs": len(runs), "on_time": on_time, "cancelled": cancelled,
+                "days": len({day for _, day, _, _ in runs}), "share": round(share, 3),
+                "worst_hours": sorted(hour for _, hour in worst[:2])}
+
     def operator_days(self, operator: str, *, days: int = 30) -> list[dict]:
         since = (date.today() - timedelta(days=days)).isoformat()
         with self._lock:

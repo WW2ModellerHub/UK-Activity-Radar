@@ -2202,8 +2202,16 @@ def route_page_route(pair: str, request: Request):
                 data = {**data, "trains": with_cancellations(data["trains"], state.rail_notes.get, data.get("day") or "")}
             except Exception:
                 pass
+        reliability = None
+        if history_store is not None and data and data.get("trains"):
+            try:
+                hours = {t["train_uid"]: int(str(t["depart"])[:2]) for t in data["trains"]
+                         if t.get("train_uid") and not t.get("bus") and str(t.get("depart") or "")[:2].isdigit()}
+                reliability = history_store.route_reliability(hours)
+            except Exception:
+                reliability = None
         return route_page(origin, frm, to, data, settings.trainline_affiliate_url, engineering_days=works, fares=fares,
-                          related=_related_train_routes(frm, to), notices=notices)
+                          related=_related_train_routes(frm, to), notices=notices, reliability=reliability)
     # Short: live cancellations and notices change through the day.
     return _cached_page(f"route:{frm['crs']}:{to['crs']}", 180, build, heavy=True)
 
