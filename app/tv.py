@@ -471,7 +471,13 @@ def special_train_scenes(trains: list, specials: list, now: datetime) -> list[di
     """Specials on the move now, rarest first; on a day with none moving, the
     ones booked later, so the screen can still say what is coming."""
     booked = {s["uid"]: s for s in specials or []}
-    live = sorted((t for t in trains if _special_kind(t) and not getattr(t, "cancelled_at", None)),
+    def worth(t) -> bool:
+        # A 1Z or light engine not in today's list of charters has nothing to
+        # research it from, and often only raw timetable codes for a route.
+        booked_here = str(t.train_uid or "").strip() in booked
+        return (booked_here or _special_kind(t) in {"steam", "railtour-special", "heritage-move"}) and bool(
+            booked_here or (t.origin and t.destination))
+    live = sorted((t for t in trains if _special_kind(t) and not getattr(t, "cancelled_at", None) and worth(t)),
                   key=lambda t: -SPECIAL_KINDS[_special_kind(t)][1])
     found = [_special_train_scene(t, booked.get(str(t.train_uid or "").strip()), now) for t in live[:3]]
     if found or not specials:
