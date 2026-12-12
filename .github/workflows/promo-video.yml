@@ -1,0 +1,51 @@
+name: Build promo video
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Public site to capture
+        required: true
+        default: https://activityradar.uk
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Capture landscape scenes
+        env:
+          PROMO_BASE_URL: ${{ inputs.base_url }}
+          PROMO_OUTPUT_DIR: promo-output
+        run: node scripts/promo-video/capture.js
+      - name: Assemble landscape video
+        env:
+          PROMO_OUTPUT_DIR: promo-output
+        run: node scripts/promo-video/assemble.js
+      - name: Capture vertical scenes
+        env:
+          PROMO_BASE_URL: ${{ inputs.base_url }}
+          PROMO_OUTPUT_DIR: promo-output
+        run: node scripts/promo-video/capture.js --vertical
+      - name: Assemble vertical video
+        env:
+          PROMO_OUTPUT_DIR: promo-output
+        run: node scripts/promo-video/assemble.js --vertical
+      - name: Upload promo videos
+        uses: actions/upload-artifact@v4
+        with:
+          name: activity-radar-promo-videos
+          path: promo-output/*.mp4
+          retention-days: 14

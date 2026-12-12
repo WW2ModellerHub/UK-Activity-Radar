@@ -6,7 +6,9 @@
     "check:js": "node --check app/static/app.js && node --check app/static/movement-history.js && node --check app/static/motion-engine.js && node --check app/static/live-object-renderer.js && node --check app/static/service-worker.js",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
-    "test:hosted": "playwright test --config playwright.hosted.config.js"
+    "test:hosted": "playwright test --config playwright.hosted.config.js",
+    "promo:capture": "node scripts/promo-video/capture.js",
+    "promo:assemble": "node scripts/promo-video/assemble.js"
   },
   "devDependencies": {
     "@playwright/test": "1.55.1"
