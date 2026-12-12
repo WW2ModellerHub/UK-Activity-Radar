@@ -21,6 +21,7 @@ from datetime import datetime
 MAX_POSITIONS = 6000
 LATE = 5                  # minutes: "late" everywhere on the site
 NEWS = 50                 # a scene scoring this or more is news, not the tour
+SHOWN = 12                # scenes in each list sent to the screen (plus one of each kind)
 
 # Places the screen can visit: the big stations' cities. crs: the main station
 # whose next departures a train scene shows.
@@ -79,7 +80,9 @@ def passenger(headcode) -> bool:
 
 
 def _plural(n: int, word: str) -> str:
-    return f"{n:,} {word}{'' if n == 1 else 's'}"
+    if word == "aircraft":
+        return f"{n:,} aircraft"
+    return f"{n:,} {word}{'' if n == 1 else 'es' if word.endswith('s') else 's'}"
 
 
 def _nearest_place(lat, lon) -> str:
@@ -104,8 +107,12 @@ def _flag(item) -> str:
 
 
 def _plane_name(item) -> str:
+    """A name people know, never a bare type code: 'F2TH' means nothing on screen."""
     from .collectors.adsb_lol import _type_name
-    return item.aircraft_model or _type_name(item.aircraft_type_code) or item.aircraft_type_code or "Aircraft"
+    named = item.aircraft_model or _type_name(item.aircraft_type_code)
+    if named:
+        return named
+    return f"aircraft ({item.aircraft_type_code})" if item.aircraft_type_code else "aircraft"
 
 
 def _feet(item) -> str:
@@ -184,7 +191,7 @@ def _bus_scene(place: dict, buses: list) -> dict:
     return {
         "key": f"buses:{place['place']}", "kind": "buses", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
         "zoom": place["zoom"] + 0.4, "layers": "b", "kicker": f"Buses · {place['place']}",
-        "why": f"{_plural(len(near), 'bus')} on the road in {place['place']} right now".replace("buss", "buses"),
+        "why": f"{_plural(len(near), 'bus')} on the road in {place['place']} right now",
         "stats": [{"value": _n(len(near)), "label": "buses"}, {"value": _n(len(routes)), "label": "routes running"},
                   {"value": busiest[0] if busiest else "–", "label": f"busiest route ({busiest[1]} buses)" if busiest else "busiest route"}],
         "list_title": "Who runs them", "list": [{"main": name, "sub": "", "value": _n(count), "tone": ""} for name, count in operators],
@@ -200,7 +207,7 @@ def _plane_scene(item) -> dict:
     if flag == "e":
         why = f"Emergency squawk {item.emergency}: {name} {where}"
     elif flag == "m":
-        why = f"Military: {name} {where}"
+        why = f"Military {name} {where}" if name.startswith("aircraft") else f"Military: {name} {where}"
     else:
         why = f"Look up: {name} {where}"
     explanation = (getattr(item, "cool_explanation", None) or "").strip()
@@ -211,7 +218,7 @@ def _plane_scene(item) -> dict:
                   {"value": f"{round(item.speed)} kt" if getattr(item, "speed", None) else "–", "label": "speed"},
                   {"value": item.name or "–", "label": "callsign"}],
         "list_title": "About this aircraft",
-        "list": [r for r in ({"main": name, "sub": who, "value": "", "tone": ""},
+        "list": [r for r in ({"main": name[:1].upper() + name[1:], "sub": who, "value": "", "tone": ""},
                              {"main": explanation[:110], "sub": "", "value": "", "tone": ""} if explanation else None,
                              {"main": f"From {item.origin}" if item.origin else "", "sub": f"To {item.destination}" if item.destination else "",
                               "value": "", "tone": ""} if item.origin or item.destination else None) if r],
@@ -222,7 +229,7 @@ def _plane_scene(item) -> dict:
 def _airport_scene(airport: dict, aircraft: list) -> dict:
     near = _near(aircraft, airport["lat"], airport["lon"], airport["km"])
     low = sorted([a for a in near if a.altitude_ft and a.altitude_ft <= 8000], key=lambda a: a.altitude_ft)
-    rows = [{"main": f"{a.name or ''}  {_plane_name(a)}".strip(), "sub": a.operator or "",
+    rows = [{"main": f"{a.name or ''}  {_plane_name(a).removeprefix('aircraft ')}".strip(), "sub": a.operator or "",
              "value": _feet(a), "tone": ""} for a in low[:4]]
     return {
         "key": f"airport:{airport['place']}", "kind": "airport", "place": airport["place"], "lat": airport["lat"],
@@ -333,6 +340,16 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
             scene["score"] = min(NEWS - 1, scene["score"] + (n * 13 + turn * 17) % 37)
     found = [s for s in found if s["kind"] not in {"buses", "airport"} or s.get("count", 1) >= 5]
     found.sort(key=lambda s: -s["score"])
+    # Keep the screen varied: the best of every kind makes the list even on a
+    # busy day, after the news.
+    best_of_kind = {}
+    for scene in found:
+        best_of_kind.setdefault(scene["kind"], scene)
+    top = found[:SHOWN]
+    for scene in best_of_kind.values():
+        if scene not in top:
+            top.append(scene)
+    found = top
     if board is not None:
         for scene in [s for s in found if s["kind"] == "trains" and not s["list"]][:4]:
             _with_board(scene, board(scene["crs"]))
