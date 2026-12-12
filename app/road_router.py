@@ -212,21 +212,33 @@ class RoadRouter:
         threading.Thread(target=self._keep_fresh, name="road-graph", daemon=True).start()
 
     def _keep_fresh(self) -> None:
-        import requests
         while True:
-            try:
-                have = (self.folder / "etag.txt").read_text().strip() if (self.folder / "etag.txt").exists() else ""
-                if self.graph is None or not have:
-                    self._fetch()
-                else:
-                    latest = requests.head(self.url, allow_redirects=True, timeout=20).headers.get("ETag", "").strip()
-                    if latest and latest != have:
-                        self._fetch()
-            except Exception as exc:
-                self.error = f"{type(exc).__name__}: {exc}"
+            self.refresh()
             self._loading = False
             time.sleep(24 * 3600 if self.graph is not None else 600)
             self._loading = True
+
+    def refresh(self) -> None:
+        """Fetch the graph if there is none, or if the release has a newer one."""
+        try:
+            have = (self.folder / "etag.txt").read_text().strip() if (self.folder / "etag.txt").exists() else ""
+            if self.graph is None or not have:
+                self._fetch()
+            else:
+                latest = self._latest_etag()
+                if latest and latest != have:
+                    self._fetch()
+        except Exception as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+
+    def _latest_etag(self) -> str:
+        """The release file's ETag, from its first byte. Not a HEAD request:
+        GitHub sends downloads on to a link signed for GET only, which answers
+        HEAD with 401 and no ETag, so the weekly rebuild was never noticed."""
+        import requests
+        with requests.get(self.url, headers={"Range": "bytes=0-0"}, stream=True, timeout=20) as response:
+            response.raise_for_status()
+            return response.headers.get("ETag", "").strip()
 
     def _fetch(self) -> None:
         import requests

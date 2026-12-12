@@ -33,6 +33,18 @@ def test_operators_are_graded_and_listed_worst_first():
     assert rows[2]["cancelled"] == 2 and rows[2]["worst"][0]["cancelled"] is True
 
 
+def test_empty_coaches_and_engines_do_not_count_against_an_operator():
+    """LNER's '5G19' (empty coaches, 54 min late) was counted as a late passenger train."""
+    trains = [_train(i, "LNER", 0) for i in range(6)]
+    trains += [Vehicle(id=f"nr:ecs{i}", type="train", name=code, lat=52, lon=-1, source="Network Rail TRUST",
+                       operator="LNER", delay_minutes=54) for i, code in enumerate(["5G19", "0Z12", "6M45"])]
+    trains += [Vehicle(id="nr:x9", type="train", name="9S61", lat=52, lon=-1, source="Network Rail TRUST",
+                       operator="LNER", delay_minutes=30)]                       # 9: passengers, counts
+    lner = operator_status(trains)[0]
+    assert (lner["running"], lner["late"]) == (7, 1)
+    assert [row["name"] for row in lner["worst"]] == ["9S61"]
+
+
 def test_the_status_endpoint_serves_the_board(monkeypatch):
     state = LiveState()
     for i in range(6):

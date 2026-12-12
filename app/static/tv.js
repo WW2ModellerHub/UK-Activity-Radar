@@ -43,9 +43,9 @@
     ? 'Music: Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0'
     : `Music: ${music.slice(0, 140)}`;
   let aircraftCredit = 'Aircraft: ADSB.lol (ODbL)';
-  let tempCredit = false, roadCredit = '';
+  let tempCredit = false, roadCredit = '', mapCredit = '© OpenStreetMap © Mapbox';
   function credits(rain) {
-    $('credit').textContent = ['© OpenStreetMap © Mapbox', aircraftCredit, 'Trains: Network Rail',
+    $('credit').textContent = [mapCredit, aircraftCredit, 'Trains: Network Rail',
       rain ? 'Rain radar: EUMETNET OPERA, CC BY 4.0' : '', tempCredit ? 'Temperature: EUMETNET, CC BY 4.0' : '',
       roadCredit, musicCredit].filter(Boolean).join(' · ');
   }
@@ -68,11 +68,19 @@
   let rainLayer = null;
 
   fetch('/api/map/config').then((r) => r.json()).then((config) => {
+    // Each tile is drawn a pixel larger than its slot (tv.css): where rows
+    // meet on a half pixel, the page showed through as a white line.
     if (config && config.configured && config.tile_url) {
-      L.tileLayer(config.tile_url, { tileSize: Number(config.tile_size || 512), zoomOffset: Number(config.zoom_offset ?? -1),
-        maxZoom: 18, crossOrigin: true, keepBuffer: 4 }).addTo(map);
+      const size = Number(config.tile_size || 512);
+      document.documentElement.style.setProperty('--tv-tile', `${size}px`);
+      L.tileLayer(config.tile_url, { tileSize: size, zoomOffset: Number(config.zoom_offset ?? -1),
+        maxZoom: 18, crossOrigin: true, keepBuffer: 4, className: 'tv-tile' }).addTo(map);
     } else {
-      L.tileLayer('/api/map/tile/{z}/{x}/{y}.png?style=street-light', { maxZoom: 18 }).addTo(map);
+      document.documentElement.style.setProperty('--tv-tile', '256px');
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, keepBuffer: 4,
+        className: 'tv-tile' }).addTo(map);
+      mapCredit = '© OpenStreetMap contributors';
+      credits(Boolean(rainLayer));
     }
     if (config && config.aircraft_attribution) {
       const tmp = document.createElement('div');

@@ -717,7 +717,7 @@ def headlines(rail: dict, sky: dict, uk: dict) -> list[str]:
         lines.append(f"{rail.get('percent_on_time')}% of {_n(rail['running'])} trains on time across Great Britain")
     worst = rail.get("worst_operator")
     if worst:
-        lines.append(f"Hardest day on the rails: {worst['operator']}, {worst['percent_late']}% of trains late")
+        lines.append(f"Hardest going on the rails right now: {worst['operator']}, {worst['percent_late']}% of trains late")
     best = rail.get("best_operator")
     if best and best.get("running"):
         lines.append(f"Most punctual right now: {best['operator']}, {100 - best['percent_late']}% on time")

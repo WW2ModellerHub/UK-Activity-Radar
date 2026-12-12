@@ -208,3 +208,37 @@ def test_an_archive_with_a_nested_or_escaping_path_is_refused(tmp_path, monkeypa
     router._fetch()
     assert not router.configured and "Unexpected file" in router.error
     assert not (tmp_path / "evil.txt").exists()
+
+
+def test_a_newer_release_is_noticed_and_fetched(tmp_path, monkeypatch):
+    """The check for a newer weekly build asks for one byte with GET: GitHub's
+    signed download links answer HEAD with 401 and no ETag, so a HEAD check
+    never saw a new build and the server kept the old graph."""
+    import requests
+
+    router = RoadRouter(tmp_path / "served", "https://example.test/road-graph.tar.gz", download=False)
+    router.graph = object()                                   # a graph already open
+    (tmp_path / "served").mkdir()
+    (tmp_path / "served" / "etag.txt").write_text('"old"')
+    asked, fetched = [], []
+
+    class Reply:
+        headers = {"ETag": '"new"'}
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *exc: False
+        raise_for_status = lambda self: None
+
+    def get(url, **kwargs):
+        asked.append(kwargs.get("headers"))
+        return Reply()
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(requests, "head", lambda *a, **k: (_ for _ in ()).throw(AssertionError("HEAD is refused")))
+    monkeypatch.setattr(router, "_fetch", lambda: fetched.append(True))
+    router.refresh()
+    assert asked == [{"Range": "bytes=0-0"}] and fetched == [True]
+
+    fetched.clear()
+    (tmp_path / "served" / "etag.txt").write_text('"new"')   # already the latest
+    router.refresh()
+    assert fetched == []

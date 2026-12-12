@@ -16,6 +16,15 @@ MIN_TRAINS = 4
 PASSENGER_OPERATORS = {name.casefold(): name for name in ATOC_OPERATOR_NAMES.values()}
 PASSENGER_OPERATORS.update({"northern trains": "Northern", "lumo": "Lumo"})
 _RANK = {"severe": 0, "minor": 1, "good": 2, "unknown": 3}
+# A reporting number ("headcode") says what a train is: 1, 2 and 9 carry
+# passengers; 5 is empty coaches, 0 a light engine, 3 to 8 parcels and
+# freight. Only passenger trains count towards an operator's punctuality.
+_HEADCODE = re.compile(r"^(\d)[A-Z]\d{2}$")
+
+
+def carries_passengers(train) -> bool:
+    match = _HEADCODE.match(str(getattr(train, "name", "") or "").strip().upper())
+    return match is None or match.group(1) in "129"
 
 
 def _status(reporting: int, late: int, cancelled: int, average: float) -> tuple[str, str]:
@@ -36,7 +45,7 @@ def operator_status(trains) -> list[dict]:
     groups: dict[str, list] = {}
     for train in trains:
         name = PASSENGER_OPERATORS.get(str(getattr(train, "operator", "") or "").strip().casefold())
-        if name and not getattr(train, "terminated_at", None):
+        if name and not getattr(train, "terminated_at", None) and carries_passengers(train):
             groups.setdefault(name, []).append(train)
     rows = []
     for name, members in groups.items():
