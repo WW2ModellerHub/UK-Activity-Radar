@@ -5315,16 +5315,22 @@ _tv_cache: tuple[float, dict] = (-1e9, {})
 def tv_snapshot(request: Request):
     """Where the TV screen goes next and why, worked out at most twice a minute."""
     global _tv_cache
-    _enforce_public_budget(request, lookup_request_budget)
+    _enforce_public_budget(request, tile_request_budget)
     if time.monotonic() - _tv_cache[0] > 30:
         _tv_cache = (time.monotonic(), _tv_build())
     return _tv_cache[1]
 
 
+_tv_history = None
+
+
 def _tv_build() -> dict:
+    global _tv_history
     from zoneinfo import ZoneInfo
 
-    from .tv import headlines, scenes
+    from .tv import DayHistory, headlines, operator_bars, scenes, sky_widget, weather_widget
+    if _tv_history is None:
+        _tv_history = DayHistory(DATA_DIR / "tv-history.json")
     now = datetime.now(ZoneInfo("Europe/London"))
     rail, sky = _rail_now(), _sky_now()
     vehicles = state.all(max_age_minutes=20, include_vessels=False)
@@ -5338,9 +5344,14 @@ def _tv_build() -> dict:
             return smart_places.rail_board(crs, 8)
         except Exception:
             return None
+    events = state.all_events()
     found = scenes(trains=_live_trains(), aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
-                   events=state.all_events(), rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now)
+                   events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now)
+    _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0)
     return {"at": now.isoformat(timespec="seconds"), "scenes": found,
+            "widgets": {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
+                        "operators": operator_bars(_operator_status_rows()), "sky": sky_widget(sky),
+                        "weather": weather_widget(events, rain_radar.rain_near)},
             "headlines": headlines(rail, sky, _now("uk")),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
                          "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
@@ -5349,10 +5360,32 @@ def _tv_build() -> dict:
 _tv_positions: dict[tuple, tuple[float, list]] = {}
 
 
+@app.get("/api/tv/photo/{activity_id:path}")
+def tv_photo(request: Request, activity_id: str):
+    """An openly licensed Commons photo of this aircraft, or of its type, with
+    its credit. Not Planespotters: those may only be shown as linked thumbnails."""
+    _enforce_public_budget(request, lookup_request_budget)
+    item = state.get(activity_id)
+    if item is None or item.type != "aircraft":
+        return {"ok": False}
+    try:
+        found = media_lookup.lookup(item)
+    except Exception:
+        return {"ok": False}
+    if not found.get("ok") or not str(found.get("thumbnail_url") or "").startswith("https://"):
+        return {"ok": False}
+    who = re.sub(r"\s+", " ", str(found.get("artist") or "")).strip()[:60]
+    return {"ok": True, "url": found["thumbnail_url"], "type_photo": found.get("match_kind") == "type_reference",
+            "credit": " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)}
+
+
 @app.get("/api/tv/positions")
 def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta"):
-    """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy."""
-    _enforce_public_budget(request, lookup_request_budget)
+    """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy.
+
+    On the map-tile budget, not the lookup one: a screen asks every few
+    seconds, the answer is cached, and a refusal leaves the stream's map bare."""
+    _enforce_public_budget(request, tile_request_budget)
     from .tv import positions
     kinds = "".join(sorted(set(kinds) & {"t", "a", "b"})) or "ta"
     box = (math.floor(w * 2) / 2, math.floor(s * 2) / 2, math.ceil(e * 2) / 2, math.ceil(n * 2) / 2)

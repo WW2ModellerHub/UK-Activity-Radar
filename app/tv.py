@@ -96,6 +96,13 @@ def _nearest_place(lat, lon) -> str:
     return f"{round(distance / 5) * 5:.0f} km {way} of {best['place']}"
 
 
+def _anchor(lat, lon) -> dict | None:
+    """The nearest city when it is more than 25 km away: the map widens to
+    show it too, so a plane over the sea still has land beside it."""
+    best = min(PLACES, key=lambda p: _km(lat, lon, p["lat"], p["lon"]))
+    return {"lat": best["lat"], "lon": best["lon"], "place": best["place"]} if _km(lat, lon, best["lat"], best["lon"]) > 25 else None
+
+
 def _flag(item) -> str:
     """"e" emergency squawk, "m" military, "s" special, "" otherwise."""
     if str(getattr(item, "emergency", "") or "").lower() not in {"", "none"}:
@@ -150,6 +157,24 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta")
 
 
 # --- scenes ---------------------------------------------------------------
+
+def _local_trains(trains: list, lat: float, lon: float, km: float) -> dict:
+    """On time and late among the trains near a place, and the worst few."""
+    from .rail_league import place as tidy
+    near = [t for t in _near(trains, lat, lon, km) if not getattr(t, "cancelled_at", None)]
+    known = [t for t in near if isinstance(t.delay_minutes, (int, float))]
+    late = sorted((t for t in known if t.delay_minutes >= LATE and passenger(t.headcode)), key=lambda t: -t.delay_minutes)
+    on_time = round(100 * (len(known) - sum(1 for t in known if t.delay_minutes >= LATE)) / len(known)) if known else None
+    return {"count": len(near), "on_time": on_time, "late": len(late), "rows": [
+        {"main": f"{t.headcode or ''} to {tidy(t.destination) or 'unknown'}".strip(), "sub": t.operator or "",
+         "value": f"+{round(t.delay_minutes)} min", "tone": "bad" if t.delay_minutes >= 15 else "late"} for t in late[:3]]}
+
+
+def _on_time_stat(local: dict) -> dict:
+    value = local["on_time"]
+    return {"value": f"{value}%" if value is not None else "–", "label": f"of {local['count']} trains on time",
+            "tone": "good" if (value or 0) >= 85 else "late" if (value or 0) >= 70 else "bad"}
+
 
 def _train_scene(place: dict, trains: list) -> dict:
     near = [t for t in _near(trains, place["lat"], place["lon"], place["km"]) if not getattr(t, "cancelled_at", None)]
@@ -213,6 +238,7 @@ def _plane_scene(item) -> dict:
     explanation = (getattr(item, "cool_explanation", None) or "").strip()
     return {
         "key": f"plane:{item.id}", "kind": "planes", "place": where.removeprefix("over "), "lat": item.lat, "lon": item.lon, "zoom": 9.4,
+        "anchor": _anchor(item.lat, item.lon), "photo": item.id,
         "layers": "a", "kicker": "In the sky", "why": why, "follow": item.id,
         "stats": [{"value": _feet(item) or "–", "label": "altitude"},
                   {"value": f"{round(item.speed)} kt" if getattr(item, "speed", None) else "–", "label": "speed"},
@@ -241,7 +267,7 @@ def _airport_scene(airport: dict, aircraft: list) -> dict:
     }
 
 
-def _flood_scene(floods: list) -> dict | None:
+def _flood_scene(floods: list, trains: list = ()) -> dict | None:
     from .uk_now import _FLOOD_LEVELS
     ranked = sorted((f for f in floods if str(f.severity) in _FLOOD_LEVELS), key=lambda f: int(f.severity))
     if not ranked:
@@ -250,15 +276,16 @@ def _flood_scene(floods: list) -> dict | None:
     near = [f for f in ranked if _km(f.lat, f.lon, worst.lat, worst.lon) <= 40]
     level = _FLOOD_LEVELS[str(worst.severity)]
     details = worst.details or {}
+    local = _local_trains(list(trains), worst.lat, worst.lon, 30)
     return {
         "key": f"flood:{worst.id}", "kind": "floods", "place": details.get("county") or _nearest_place(worst.lat, worst.lon).removeprefix("over "),
         "lat": worst.lat, "lon": worst.lon, "zoom": 10.4, "layers": "t", "kicker": "Floods",
         "why": f"{level}: {worst.name}",
         "stats": [{"value": _n(len(near)), "label": "warnings within 40 km", "tone": "bad" if str(worst.severity) != "3" else "late"},
                   {"value": _n(len(ranked)), "label": "in force in England"},
-                  {"value": details.get("river") or "–", "label": "river"}],
+                  _on_time_stat(local) if local["count"] else {"value": details.get("river") or "–", "label": "river"}],
         "list_title": "Nearby", "list": [{"main": f.name, "sub": _FLOOD_LEVELS[str(f.severity)], "value": "",
-                                          "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:4]],
+                                          "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:3]] + local["rows"][:2],
         "marks": [{"lat": f.lat, "lon": f.lon, "label": "", "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:30]],
         "score": {"1": 95, "2": 55, "3": 25}[str(worst.severity)] + min(15, len(near)),
     }
@@ -283,7 +310,7 @@ def _weather_scene(warnings: list) -> dict | None:
     }
 
 
-def _rain_scene(rain_near) -> dict | None:
+def _rain_scene(rain_near, trains: list = ()) -> dict | None:
     """The place with the heaviest rain right now, from the radar."""
     if rain_near is None:
         return None
@@ -297,13 +324,15 @@ def _rain_scene(rain_near) -> dict | None:
     found.sort(key=lambda f: (-f[0], -f[1]))
     rate, share, place = found[0]
     words = "Heavy rain" if rate >= 8 else "Rain"
+    local = _local_trains(list(trains), place["lat"], place["lon"], 40)
     return {
         "key": f"rain:{place['place']}", "kind": "rain", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
         "zoom": 8.6, "layers": "t", "rain": True, "kicker": f"Weather · {place['place']}",
         "why": f"{words} over {place['place']}: up to {rate:g} mm an hour",
         "stats": [{"value": f"{rate:g}", "label": "mm/h at its heaviest", "tone": "bad" if rate >= 8 else "late"},
-                  {"value": f"{round(share * 100)}%", "label": "of the area wet"}],
-        "list_title": "Also wet now", "list": [{"main": p["place"], "sub": "", "value": f"{r:g} mm/h", "tone": ""} for r, _, p in found[1:5]],
+                  _on_time_stat(local), {"value": _n(local["late"]), "label": "trains late", "tone": "late" if local["late"] else "good"}],
+        "list_title": "Late trains in the rain" if local["rows"] else "Also wet now",
+        "list": local["rows"] or [{"main": p["place"], "sub": "", "value": f"{r:g} mm/h", "tone": ""} for r, _, p in found[1:5]],
         "score": 30 + min(40, int(rate * 3)),
     }
 
@@ -331,8 +360,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += [_plane_scene(a) for a in special[:4]]
     found += [_airport_scene(a, aircraft) for a in AIRPORTS]
     found += [_bus_scene(p, buses) for p in PLACES[:8]]
-    found += [s for s in (_flood_scene([e for e in events if e.type == "flood"]),
-                          _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near)) if s]
+    found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
+                          _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near, trains)) if s]
     # The tour: quiet places rotate with the clock so each hour looks different.
     turn = now.hour * 7 + now.minute // 10
     for n, scene in enumerate(found):
@@ -390,3 +419,88 @@ def headlines(rail: dict, sky: dict, uk: dict) -> list[str]:
         if row.get("label") in {"ROADS", "FLOODS", "WEATHER"} and row.get("headline"):
             lines.append(row["headline"][:1].upper() + row["headline"][1:])
     return lines or ["Live trains, planes and buses across the UK"]
+
+
+# --- widgets: always on screen, down the left ------------------------------
+
+def operator_bars(rows: list[dict], limit: int = 6) -> list[dict]:
+    """Train companies with enough trains to judge, worst first."""
+    found = []
+    for row in rows:
+        running = int(row.get("running") or 0)
+        if running < 10:
+            continue
+        late, cancelled = int(row.get("late") or 0), int(row.get("cancelled") or 0)
+        found.append({"operator": row["operator"], "running": running,
+                      "on_time": round(100 * max(0, running - late - cancelled) / running)})
+    return sorted(found, key=lambda r: (r["on_time"], -r["running"]))[:limit]
+
+
+def sky_widget(sky: dict) -> dict:
+    def model(plane):
+        return (plane or {}).get("model_name") or (plane or {}).get("model") or ""
+    highest, fastest, airline = sky.get("highest"), sky.get("fastest"), sky.get("busiest_airline")
+    return {
+        "up": sky.get("up") or 0, "military": sky.get("military") or 0, "rescue": sky.get("rescue") or 0,
+        "rows": [r for r in (
+            {"label": "Highest", "value": f"{_n(highest['altitude_ft'])} ft", "detail": model(highest)} if highest else None,
+            {"label": "Fastest", "value": f"{_n(fastest['speed_kt'])} kt", "detail": model(fastest)} if fastest else None,
+            {"label": "Busiest airline", "value": _n(airline["count"]), "detail": airline["operator"]} if airline else None,
+        ) if r],
+    }
+
+
+def weather_widget(events: list, rain_near=None) -> dict:
+    from .uk_now import _COLOURS
+    floods = Counter(str(e.severity) for e in events if e.type == "flood")
+    colours = Counter(str(e.severity).title() for e in events if e.type == "weather" and str(e.severity).title() in _COLOURS)
+    wet = []
+    if rain_near is not None:
+        for place in PLACES:
+            rain = rain_near(place["lat"], place["lon"], 15)
+            if rain and rain["max_mm_h"] >= 0.5:
+                wet.append((rain["max_mm_h"], place["place"]))
+    wet.sort(reverse=True)
+    return {
+        "flood_warnings": floods["1"] + floods["2"], "flood_alerts": floods["3"],
+        "weather_warnings": sum(colours.values()),
+        "worst_colour": next((c for c in _COLOURS if colours[c]), None),
+        "raining": len(wet), "cities": len(PLACES), "wettest": {"place": wet[0][1], "mm_h": wet[0][0]} if wet else None,
+    }
+
+
+class DayHistory:
+    """GB punctuality through the day: a sample every five minutes for 24
+    hours, kept in a small file so a restart does not blank the chart."""
+
+    EVERY_SECONDS = 300
+    KEEP = 24 * 12
+
+    def __init__(self, path=None) -> None:
+        self.path = path
+        self.samples: list[dict] = []
+        if path is not None:
+            try:
+                import json
+                self.samples = json.loads(path.read_text(encoding="utf-8"))[-self.KEEP:]
+            except (OSError, ValueError):
+                self.samples = []
+
+    def add(self, now: datetime, on_time, trains: int, aircraft: int) -> None:
+        if on_time is None or not trains:
+            return
+        if self.samples:
+            last = datetime.fromisoformat(self.samples[-1]["t"])
+            if (now - last).total_seconds() < self.EVERY_SECONDS:
+                return
+        self.samples = [*self.samples, {"t": now.isoformat(timespec="minutes"), "on_time": on_time,
+                                        "trains": trains, "aircraft": aircraft}][-self.KEEP:]
+        if self.path is not None:
+            try:
+                import json
+                self.path.write_text(json.dumps(self.samples), encoding="utf-8")
+            except OSError:
+                pass
+
+    def recent(self, now: datetime, hours: int = 24) -> list[dict]:
+        return [s for s in self.samples if (now - datetime.fromisoformat(s["t"])).total_seconds() <= hours * 3600]

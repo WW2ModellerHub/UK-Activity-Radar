@@ -134,6 +134,7 @@
   }
   requestAnimationFrame(glide);
 
+  let retry = null;
   async function loadPositions() {
     const b = map.getBounds().pad(0.1);
     const q = new URLSearchParams({
@@ -142,11 +143,16 @@
     });
     try {
       const r = await fetch(`/api/tv/positions?${q}`, { cache: 'no-store' });
-      if (!r.ok) return;
+      if (!r.ok) throw new Error(String(r.status));
       const rows = (await r.json()).rows || [];
       drawDots(rows);
       drawPlanes(rows);
-    } catch (_) { /* the next round tries again */ }
+    } catch (_) {
+      // A refused or lost request would leave the map bare until the next
+      // round: try again soon instead.
+      clearTimeout(retry);
+      retry = setTimeout(loadPositions, 2000);
+    }
   }
   setInterval(loadPositions, POSITIONS_SECONDS * 1000);
 
@@ -164,9 +170,9 @@
 
   function legend(kinds) {
     const items = [];
-    if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late']);
+    if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'No live time yet']);
     if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
-    if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military']);
+    if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
     $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
   }
 
@@ -205,6 +211,33 @@
     }
   }
 
+  // The clear map sits between the widgets (left) and the scene card (right),
+  // about 100 px left of the screen's middle: aim there, not at the middle.
+  const CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
+  function framing(s) {
+    let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
+    if (s.anchor) {
+      const bounds = L.latLngBounds([target, [s.anchor.lat, s.anchor.lon]]);
+      zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR));
+      target = bounds.getCenter();
+    }
+    const shifted = map.unproject(map.project(target, zoom).add([CLEAR_SHIFT, 0]), zoom);
+    return [shifted, zoom];
+  }
+
+  function photo(s) {
+    const figure = $('photo');
+    figure.hidden = true;
+    if (s.kind !== 'planes' || !s.photo) return;
+    fetch(`/api/tv/photo/${encodeURIComponent(s.photo)}`).then((r) => r.json()).then((p) => {
+      if (!p.ok || scene !== s) return;
+      const img = $('photo-img');
+      img.onload = () => { if (scene === s) figure.hidden = false; };
+      img.src = p.url;
+      $('photo-credit').textContent = (p.type_photo ? 'Same type of aircraft · ' : '') + p.credit;
+    }).catch(() => {});
+  }
+
   function nextScene() {
     const s = pick();
     if (!s) { sceneTimer = setTimeout(nextScene, 3000); return; }
@@ -212,10 +245,8 @@
     scene = s;
     $('scene').classList.add('out');
     setTimeout(() => {
+      // The old dots stay until the new ones arrive: never a bare map.
       layers = s.layers || 'ta';
-      dotLayer.clearLayers();
-      for (const p of planes.values()) planeLayer.removeLayer(p.marker);
-      planes = new Map();
       markLayer.clearLayers();
       let shown = false;
       const show = () => {
@@ -226,6 +257,7 @@
         showRain(Boolean(s.rain));
         loadPositions();
         fillCard(s);
+        photo(s);
         $('scene').classList.remove('out');
         sceneStart = performance.now();
         sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
@@ -233,7 +265,8 @@
       };
       map.once('moveend', show);
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
-      map.flyTo([s.lat, s.lon], s.zoom, { duration: 3.5 });
+      const [centre, zoom] = framing(s);
+      map.flyTo(centre, zoom, { duration: 3.5 });
     }, 700);
   }
   function progress(t) {
@@ -258,6 +291,39 @@
   }
   setInterval(nextHeadline, HEADLINE_SECONDS * 1000);
 
+  function widgets() {
+    const w = feed && feed.widgets;
+    if (!w) return;
+    const p = w.punctuality || {};
+    $('w-on-time').textContent = p.now ?? '–';
+    const hist = p.history || [];
+    if (hist.length >= 2) {
+      const lo = Math.max(0, Math.min(...hist.map((h) => h.on_time)) - 5), hi = 100;
+      const pts = hist.map((h, i) => [i / (hist.length - 1) * 380, 82 - (h.on_time - lo) / (hi - lo) * 76]);
+      const line = pts.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' ');
+      $('w-chart').innerHTML = `<polygon points="0,86 ${line} 380,86" fill="rgba(18,155,85,.12)"/><polyline points="${line}" fill="none" stroke="#129b55" stroke-width="3" stroke-linejoin="round"/>`;
+      $('w-from').textContent = clockFmt.format(new Date(hist[0].t));
+    } else {
+      $('w-chart').innerHTML = '<text x="0" y="50" fill="#5d6b80" font-size="15" font-weight="600">The chart fills in through the day</text>';
+      $('w-from').textContent = '';
+    }
+    $('w-operators').innerHTML = (w.operators || []).map((o) => {
+      const c = o.on_time >= 85 ? '#129b55' : o.on_time >= 70 ? '#d98a00' : '#d7372f';
+      return `<div class="bar"><span>${esc(o.operator)}</span><div class="track"><div class="fill" style="width:${o.on_time}%;background:${c}"></div></div><b>${o.on_time}%</b></div>`;
+    }).join('');
+    const sky = w.sky || {};
+    $('w-up').textContent = (sky.up || 0).toLocaleString('en-GB');
+    $('w-mil').textContent = sky.military ? `${sky.military} military` : '';
+    $('w-sky').innerHTML = (sky.rows || []).map((r) => `<div class="r"><span>${esc(r.label)}<small>${esc(r.detail)}</small></span><b>${esc(r.value)}</b></div>`).join('');
+    const wx = w.weather || {};
+    const rows = [
+      ['Flood warnings', wx.flood_warnings ? `${wx.flood_warnings} in force` : 'None', wx.flood_alerts ? `${wx.flood_alerts} flood alerts too` : ''],
+      ['Met Office warnings', wx.weather_warnings ? `${wx.weather_warnings} ${String(wx.worst_colour || '').toLowerCase()}`.trim() : 'None', ''],
+      ['Raining now', `${wx.raining || 0} of ${wx.cities || 20} cities`, wx.wettest ? `Wettest: ${wx.wettest.place}, ${wx.wettest.mm_h} mm/h` : ''],
+    ];
+    $('w-weather').innerHTML = rows.map(([k, v, d]) => `<div class="r"><span>${esc(k)}${d ? `<small>${esc(d)}</small>` : ''}</span><b>${esc(v)}</b></div>`).join('');
+  }
+
   async function loadFeed() {
     try {
       const r = await fetch('/api/tv', { cache: 'no-store' });
@@ -265,6 +331,7 @@
       const first = !feed;
       feed = await r.json();
       national();
+      widgets();
       if (first) { nextHeadline(); nextScene(); }
     } catch (_) { /* keep the last picture on screen */ }
   }

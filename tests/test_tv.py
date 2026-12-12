@@ -76,8 +76,12 @@ def test_floods_and_weather_warnings_bring_the_map_to_them():
 def test_heavy_rain_from_the_radar_is_a_reason_to_go():
     def rain_near(lat, lon, km):
         return {"max_mm_h": 9.0, "share": 0.4} if abs(lat - 55.86) < 0.01 else {"max_mm_h": 0.0, "share": 0.0}
-    rain = next(s for s in _build(rain_near=rain_near) if s["kind"] == "rain")
+    glasgow = next(p for p in PLACES if p["place"] == "Glasgow")
+    rain = next(s for s in _build(rain_near=rain_near, trains=_late_trains_at(glasgow, 2)) if s["kind"] == "rain")
     assert rain["why"] == "Heavy rain over Glasgow: up to 9 mm an hour" and rain["news"]
+    # The trains there: how late they are in the rain.
+    assert rain["stats"][1] == {"value": "0%", "label": "of 2 trains on time", "tone": "bad"} and rain["stats"][2]["value"] == "2"
+    assert rain["list_title"] == "Late trains in the rain" and rain["list"][0]["value"] == "+25 min"
 
 
 def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
@@ -165,6 +169,8 @@ def test_the_routes(monkeypatch):
     monkeypatch.setattr(main, "_now", lambda topic: UK)
     monkeypatch.setattr(main, "_live_trains", lambda: _late_trains_at(LEEDS, 4))
     monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
+    from app.tv import DayHistory
+    monkeypatch.setattr(main, "_tv_history", DayHistory(None))
     monkeypatch.setattr(main.rain_radar, "rain_near", lambda *a, **k: None)   # CI can reach the real radar
     monkeypatch.setattr(main.state, "all", lambda **kw: [])
     monkeypatch.setattr(main.state, "all_events", lambda **kw: [])
@@ -173,6 +179,7 @@ def test_the_routes(monkeypatch):
     assert "noindex" in page.headers["x-robots-tag"]
     data = client.get("/api/tv").json()
     assert data["scenes"][0]["key"] == "trains:Leeds" and data["national"]["trains"] == 2400 and data["headlines"]
+    assert set(data["widgets"]) == {"punctuality", "operators", "sky", "weather"}
     found = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "tbx"})
     assert found.status_code == 200 and found.json() == {"box": [-1.0, 51.0, 0.5, 52.0], "rows": []}
     assert client.get("/api/tv/positions", params={"w": 20, "s": 51, "e": 21, "n": 52}).status_code == 400
@@ -182,3 +189,50 @@ def test_the_screen_can_be_captured_but_not_framed(monkeypatch):
     client = _client(monkeypatch)
     monkeypatch.setattr(main, "settings", replace(main.settings, public_deployment=True))
     assert "frame-ancestors 'none'" in client.get("/tv").headers["content-security-policy"]
+
+
+def test_widgets_for_the_left_of_the_screen(tmp_path):
+    from app.tv import DayHistory, operator_bars, sky_widget, weather_widget
+    bars = operator_bars([{"operator": "Northern", "running": 300, "late": 80, "cancelled": 4},
+                          {"operator": "c2c", "running": 50, "late": 1, "cancelled": 0},
+                          {"operator": "Tiny", "running": 3, "late": 3}])
+    assert bars == [{"operator": "Northern", "running": 300, "on_time": 72}, {"operator": "c2c", "running": 50, "on_time": 98}]
+    sky = sky_widget({"up": 500, "military": 4, "highest": {"model_name": "Gulfstream G650", "altitude_ft": 49000},
+                      "busiest_airline": {"operator": "easyJet", "count": 61}})
+    assert sky["rows"] == [{"label": "Highest", "value": "49,000 ft", "detail": "Gulfstream G650"},
+                           {"label": "Busiest airline", "value": "61", "detail": "easyJet"}]
+    events = [SimpleNamespace(type="flood", severity="2"), SimpleNamespace(type="flood", severity="3"),
+              SimpleNamespace(type="weather", severity="Amber")]
+    wx = weather_widget(events, lambda lat, lon, km: {"max_mm_h": 3.0 if lat > 55.8 else 0.0, "share": 0.1})
+    assert (wx["flood_warnings"], wx["flood_alerts"], wx["weather_warnings"], wx["worst_colour"]) == (1, 1, 1, "Amber")
+    assert wx["raining"] == 3 and wx["wettest"]["mm_h"] == 3.0          # Glasgow, Edinburgh, Aberdeen
+    # Punctuality through the day: one sample per five minutes, kept on disk.
+    path = tmp_path / "tv-history.json"
+    history = DayHistory(path)
+    history.add(datetime(2026, 12, 12, 9, 0), 88, 1200, 400)
+    history.add(datetime(2026, 12, 12, 9, 2), 70, 1200, 400)           # too soon: skipped
+    history.add(datetime(2026, 12, 12, 9, 5), 85, 1250, 410)
+    history.add(datetime(2026, 12, 12, 9, 10), None, 0, 0)             # no feed: skipped
+    assert [s["on_time"] for s in DayHistory(path).recent(datetime(2026, 12, 12, 10, 0))] == [88, 85]
+    assert DayHistory(path).recent(datetime(2026, 12, 13, 9, 3)) == [{"t": "2026-12-12T09:05", "on_time": 85, "trains": 1250, "aircraft": 410}]
+
+
+def test_a_plane_at_sea_keeps_land_in_view_and_asks_for_its_photo():
+    near = _vehicle(id="aircraft:abc", type="aircraft", lat=52.48, lon=-1.95, cool_subtype="military-transport", aircraft_model="C-17")
+    off = _vehicle(id="aircraft:def", type="aircraft", lat=50.2, lon=-4.3, cool_subtype="military-transport", aircraft_model="C-17")
+    found = {s["key"]: s for s in _build(aircraft=[near, off])}
+    assert found["plane:aircraft:abc"]["anchor"] is None and found["plane:aircraft:abc"]["photo"] == "aircraft:abc"
+    assert found["plane:aircraft:def"]["anchor"]["place"] == "Exeter"
+
+
+def test_the_photo_is_an_openly_licensed_commons_picture(monkeypatch):
+    client = _client(monkeypatch)
+    plane = _vehicle(id="aircraft:abc", type="aircraft")
+    monkeypatch.setattr(main.state, "get", lambda key: plane if key == "aircraft:abc" else None)
+    monkeypatch.setattr(main.media_lookup, "lookup", lambda item: {
+        "ok": True, "thumbnail_url": "https://upload.wikimedia.org/x.jpg", "artist": "Jane  Smith", "license": "CC BY-SA 4.0",
+        "match_kind": "type_reference"})
+    assert client.get("/api/tv/photo/aircraft:abc").json() == {
+        "ok": True, "url": "https://upload.wikimedia.org/x.jpg", "type_photo": True,
+        "credit": "Photo: Jane Smith · CC BY-SA 4.0 · Wikimedia Commons"}
+    assert client.get("/api/tv/photo/aircraft:zzz").json() == {"ok": False}
