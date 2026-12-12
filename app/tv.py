@@ -722,7 +722,7 @@ def headlines(rail: dict, sky: dict, uk: dict) -> list[str]:
     if best and best.get("running"):
         lines.append(f"Most punctual right now: {best['operator']}, {100 - best['percent_late']}% on time")
     stretch = rail.get("worst_stretch")
-    if stretch:
+    if stretch and stretch.get("from") and stretch.get("to"):
         lines.append(f"Slowest stretch of line: {stretch['from']} to {stretch['to']}")
     if sky.get("up"):
         lines.append(f"{_n(sky['up'])} aircraft over the UK" + (f", {sky['military']} of them military" if sky.get("military") else ""))

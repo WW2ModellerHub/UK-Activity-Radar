@@ -63,7 +63,9 @@ def league(operators: list[dict], hotspots: list[dict]) -> dict:
               if isinstance(t.get("delay_minutes"), (int, float)) and 0 < t["delay_minutes"] <= MAX_BELIEVABLE_DELAY]
     biggest = max(trains, key=lambda t: t["delay_minutes"], default=None)
 
-    stretch = max(hotspots or [], key=lambda h: (h.get("late") or 0, h.get("average_delay") or 0), default=None)
+    # A stretch needs both ends named: "Peterborough to" says nothing.
+    named = [h for h in hotspots or [] if place(h.get("from")) and place(h.get("to")) and place(h.get("from")) != place(h.get("to"))]
+    stretch = max(named, key=lambda h: (h.get("late") or 0, h.get("average_delay") or 0), default=None)
     most_cancelled = max((r for r in operators if (r.get("cancelled") or 0) >= MIN_CANCELLED_TO_MENTION),
                          key=lambda r: r["cancelled"], default=None)
     return {
