@@ -52,7 +52,8 @@ def test_the_build_writes_a_joined_up_graph(tmp_path):
     g = router.graph
     assert g.meta["nodes"] == 25 and g.meta["licence"].startswith("Road data © OpenStreetMap")
     assert len(set(g.node_comp[i] for i in range(g.n))) == 1
-    assert "M99" in g.names and not any("Private" in n for n in g.names)
+    names = {g.name(seg) for seg in range(len(g.seg_name))}
+    assert "M99" in names and not any("Private" in n for n in names)
 
 
 def test_a_route_follows_the_roads_and_says_where_to_turn(tmp_path):
@@ -130,3 +131,14 @@ def test_the_speed_comes_from_the_limit_or_the_road():
     assert builder.usable({"highway": "service", "service": "parking_aisle"}) is None
     assert builder.usable({"highway": "track"}) is None
     assert builder.usable({"highway": "residential", "motor_vehicle": "yes", "access": "no"}) == "residential"
+
+
+def test_the_planner_hands_live_closures_to_the_router(monkeypatch):
+    from app import main
+    from app.models import Event
+    shut = Event(id="nh:1", type="incident", name="M6 closed", lat=52.4, lon=-1.5, road="M6", direction="Northbound",
+                 source="National Highways", details={"road_closed": True})
+    lane = Event(id="nh:2", type="incident", name="M1 lane", lat=52.5, lon=-1.2, road="M1",
+                 source="National Highways", details={"lanes_closed": 1})
+    monkeypatch.setattr(main.state, "all_events", lambda **kw: [shut, lane])
+    assert main._road_closures() == [{"lat": 52.4, "lon": -1.5, "road": "M6", "direction": "Northbound"}]
