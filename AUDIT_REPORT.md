@@ -79,3 +79,14 @@ The next test increment should add a backend recorded-feed replay harness for Ne
 5. Full backend recorded-feed replay and route/lifespan integration coverage.
 6. Incremental router/service/frontend module extraction.
 7. Continue calibrating and enriching the Cool Engine foundation delivered in v1.3.0.
+
+## 2026-12-05 — Buffer integration follow-up
+
+`app/social_buffer.py` now checks the configured X channel, searches Buffer before a first submission, rejects incomplete duplicate lookups, reads back created posts, and preserves ambiguous write reservations without automatic replay. Shared channel/text reservations prevent identical submissions across promotional/discovery paths and different item IDs; legacy promotional and reconstructable current-day discovery rows seed the shared ledger. The daily cap and reservation are serialized, archive/day-cap dates use Europe/London, and SQLite connections close explicitly. These changes address gaps in merged PRs #276–#278; they do not establish live deployment or public delivery.
+
+Remaining priorities:
+
+- **High — Operational identity and delivery.** The observed Render `channel not found` error requires authenticated channel/credential reconciliation. Verify the ActivityRadar handle, draft ID/content/status and any deployment separately. MCP OAuth does not configure the server API key; `scheduled` is not `sent`.
+- **High — Photo rights and provenance.** The worker is text-only. `HistoryStore.sightings_on` lacks exact vehicle identity and photo evidence. Before enabling assets, add strict licence/creator/source validation, visible attribution, reference-photo labelling, Buffer upload/readiness verification and durable provenance. Existing `app/media.py` filtering alone is insufficient for unattended social reuse.
+- **Medium — Deduplication scope.** Shared channel/exact-text reservations do not recognize rewritten content or one event spanning archive days with different dated links. Add durable event identity before expanding unattended publishing. Independent MCP clients do not share the SQLite ledger, so avoid concurrent creation of the same content through MCP and the worker.
+- **Medium — Delivery recovery.** Preserve `social_posts.sqlite` on the persistent disk. Add read-only reconciliation/monitoring for uncertain and queued discovery posts; never resolve an ambiguous creation by blindly submitting again.

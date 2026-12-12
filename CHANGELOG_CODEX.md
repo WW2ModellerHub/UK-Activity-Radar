@@ -2529,3 +2529,12 @@ See `AUDIT_REPORT.md` for the prioritized remaining risks. The highest prioritie
   Apache and conventional-helicopter silhouettes.
 - Kept the four workspace destinations visible in the collapsed phone bar so
   location actions reveal the map without making My Radar unreachable.
+
+## 2026-12-05 — Buffer submission reliability
+
+- Reviewed merged PRs #276–#278 and hardened their text-only rail/promotion worker with channel preflight, remote duplicate checks before first submission, and post readback verification.
+- Removed automatic replay of ambiguous writes, including legacy retry reservations; reconciliation records the existing post's actual status. Missing lookup data fails closed.
+- Added shared channel/text reservations across promotional and discovery paths, seeded legacy reservations, serialized the daily cap, and closed SQLite connections explicitly. Archive lookup and daily caps now use Europe/London dates.
+- Retained bounded GraphQL/mutation diagnostics without exposing credentials.
+- Added regression coverage for submission and duplicate-prevention failures, plus safe configuration placeholders and operational guidance in `BUFFER_SOCIAL.md`.
+- Documented the separation between interactive MCP OAuth and the Render API key, the difference between queued and published posts, and remaining photo/provenance work. Live account, draft and deployment verification are separate operational checks; this entry does not claim their completion.
