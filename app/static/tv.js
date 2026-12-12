@@ -41,9 +41,11 @@
     ? 'Music: Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0'
     : `Music: ${music.slice(0, 140)}`;
   let aircraftCredit = 'Aircraft: ADSB.lol (ODbL)';
+  let tempCredit = false;
   function credits(rain) {
     $('credit').textContent = ['© OpenStreetMap © Mapbox', aircraftCredit, 'Trains: Network Rail',
-      rain ? 'Rain radar: EUMETNET OPERA, CC BY 4.0' : '', musicCredit].filter(Boolean).join(' · ');
+      rain ? 'Rain radar: EUMETNET OPERA, CC BY 4.0' : '', tempCredit ? 'Temperature: EUMETNET, CC BY 4.0' : '',
+      musicCredit].filter(Boolean).join(' · ');
   }
   credits(false);
 
@@ -214,6 +216,8 @@
     $('fact-text').textContent = s.fact || '';
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
     $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
+    tempCredit = Boolean(s.temp);
+    credits(Boolean(s.rain));
   }
 
   function marks(s) {
