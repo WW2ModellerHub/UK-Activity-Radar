@@ -110,7 +110,9 @@ def test_a_busy_day_still_shows_every_kind_and_names_not_codes():
     trains = [t for place in PLACES for t in _late_trains_at(place, 4)]
     buses = [_vehicle(id=f"b{i}", type="bus", lat=53.48, lon=-2.24, operator="Stagecoach", route="86") for i in range(12)]
     jet = _vehicle(id="jet", type="aircraft", lat=50.3, lon=-3.5, cool_subtype="military-transport", aircraft_type_code="ZZZ9")
-    found = _build(trains=trains, buses=buses, aircraft=[jet])
+    at_sea = _vehicle(id="sea", type="aircraft", lat=48.9, lon=-6.5, cool_subtype="military-transport", aircraft_model="C-17")
+    found = _build(trains=trains, buses=buses, aircraft=[jet, at_sea])
+    assert "plane:sea" not in {s["key"] for s in found}
     assert {"trains", "buses", "planes", "overview"} <= {s["kind"] for s in found}
     plane = next(s for s in found if s["kind"] == "planes")
     assert plane["why"].startswith("Military aircraft (ZZZ9) ") and plane["list"][0]["main"] == "Aircraft (ZZZ9)"
@@ -163,13 +165,16 @@ def test_the_routes(monkeypatch):
     monkeypatch.setattr(main, "_now", lambda topic: UK)
     monkeypatch.setattr(main, "_live_trains", lambda: _late_trains_at(LEEDS, 4))
     monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
+    monkeypatch.setattr(main.rain_radar, "rain_near", lambda *a, **k: None)   # CI can reach the real radar
+    monkeypatch.setattr(main.state, "all", lambda **kw: [])
+    monkeypatch.setattr(main.state, "all_events", lambda **kw: [])
     page = client.get("/tv")
     assert page.status_code == 200 and 'src="/static/tv.js' in page.text and "<script>" not in page.text
     assert "noindex" in page.headers["x-robots-tag"]
     data = client.get("/api/tv").json()
     assert data["scenes"][0]["key"] == "trains:Leeds" and data["national"]["trains"] == 2400 and data["headlines"]
     found = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "tbx"})
-    assert found.status_code == 200 and found.json()["box"] == [-1.0, 51.0, 0.5, 52.0]
+    assert found.status_code == 200 and found.json() == {"box": [-1.0, 51.0, 0.5, 52.0], "rows": []}
     assert client.get("/api/tv/positions", params={"w": 20, "s": 51, "e": 21, "n": 52}).status_code == 400
 
 
