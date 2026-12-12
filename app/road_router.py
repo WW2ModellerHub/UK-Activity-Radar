@@ -436,7 +436,7 @@ class RoadRouter:
             "available": True,
             "provider": "Activity Radar road router",
             "attribution": ATTRIBUTION,
-            "message": (f"Found {len(itineraries)} route option(s). Times use typical speeds"
+            "message": ("Times use typical speeds"
                         + (" with rush-hour traffic" if rush_hour(when) else "") + "; live closures are avoided.")
             if itineraries else "No driving route found between those places.",
             "itineraries": itineraries,

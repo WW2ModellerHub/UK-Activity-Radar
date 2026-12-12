@@ -1209,7 +1209,7 @@ test('places are looked up when each box is left, so Find does not wait for them
   await page.locator('#journey-origin').click();                      // and leaving To
   await expect.poll(() => looked.filter(q => ['Milton Keynes', 'London'].includes(q)).length).toBe(2);
   await page.locator('#journey-submit').click();
-  await expect(page.locator('#journey-results')).toContainText('Milton Keynes → London');
+  await expect(page.locator('#journey-results .journey-option')).toContainText('1 hr 6 min');
   expect(looked.filter(q => ['Milton Keynes', 'London'].includes(q))).toEqual(['Milton Keynes', 'London']);   // not again
 });
 
@@ -1292,11 +1292,10 @@ test('driving planner resolves places and renders a traffic-aware car route', as
   await page.locator('#journey-destination').fill('London');
   await page.locator('#journey-submit').click();
   await expect(page.locator('#journey-results .journey-issue-summary')).toContainText('1 incident on this route');
-  await expect(page.locator('#journey-results')).toContainText('Drive');
-  await expect(page.locator('#journey-results')).toContainText('Milton Keynes → London');
-  await expect(page.locator('#journey-results')).toContainText('1 hr 6 min');
+  await expect(page.locator('#journey-results')).toContainText('Milton Keynes → Milton Keynes Central • London → London Euston');
+  await expect(page.locator('#journey-results')).toContainText('1 hr 6 min • 88.3 km');
   await expect(page.locator('#journey-results')).toContainText('M1 lane closure');
-  await expect(page.locator('#journey-results')).toContainText('Traffic adds 3 min');
+  await expect(page.locator('#journey-results')).toContainText('Busy roads add 3 min');
   await page.locator('.journey-show-map').click();
   await expect(page.locator('#journey-dialog')).not.toBeVisible();
   await expect(page.locator('#map')).toHaveAttribute('data-journey-route-points','3');
@@ -2648,6 +2647,29 @@ test('spotter alerts switch on from Discover with the place and distance', async
   await page.locator('#spotter-toggle').click();
   await expect(page.locator('#spotter-state')).toHaveText('OFF');
   expect(posted[2].preferences.spotter).toBeNull();
+});
+
+test('a drive reads as a drive: time, distance and main roads, routes before the watch box', async ({ page }) => {
+  await page.locator('[data-job="journey"]').click();
+  await page.locator('#journey-origin').fill('Milton Keynes');
+  await page.locator('#journey-destination').fill('London');
+  await page.locator('#journey-submit').click();
+  const results = page.locator('#journey-results');
+  await expect(results.locator('.journey-result-head strong')).toHaveText('1 route');
+  await expect(results.locator('.journey-note')).toContainText('Times use typical speeds');
+  const card = results.locator('.journey-option').first();
+  await expect(card.locator('.journey-option-head strong')).toHaveText('1 hr 6 min • 88.3 km');
+  await expect(card).toContainText('via M1');
+  await expect(card).toContainText('Busy roads add 3 min');
+  await expect(card).not.toContainText('Direct');
+  await expect(card.locator('.journey-legs')).toHaveCount(0);              // the one drive leg is the heading
+  // Train sorting, "fewest changes" and the operator line are not for drives.
+  await expect(results.locator('.journey-sort')).toHaveCount(0);
+  await expect(results.locator('.journey-comparison')).toHaveCount(0);
+  await expect(results.locator('.journey-truth')).toHaveCount(0);
+  // The route first; the offer to watch it after.
+  const order = await results.evaluate(box => [...box.children].map(child => child.className));
+  expect(order.findIndex(name => name.includes('journey-options'))).toBeLessThan(order.findIndex(name => name.includes('journey-watch')));
 });
 
 test('a drive can be watched, so the phone warns before leaving', async ({ page }) => {

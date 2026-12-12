@@ -7995,7 +7995,30 @@
     if(!value)return '';
     const parsed=new Date(value);
     if(Number.isNaN(parsed.getTime()))return providerClock(value);
-    return parsed.toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+    const today=parsed.toDateString()===new Date().toDateString();
+    return parsed.toLocaleString('en-GB',today?{hour:'2-digit',minute:'2-digit'}:{weekday:'short',hour:'2-digit',minute:'2-digit'});
+  }
+
+  // A drive: every leg is by car (the road router's routes).
+  function isDriveRow(row){return !(Array.isArray(row?.legs)?row.legs:[]).some(leg=>String(leg?.mode||'').toUpperCase()!=='CAR');}
+
+  // The main roads a drive uses, in order: "via A64" or "via M1 and A46".
+  function driveViaText(instructions){
+    const total=instructions.reduce((sum,step)=>sum+(Number(step?.distance_meters)||0),0);
+    if(!total)return '';
+    const byRoad=new Map();
+    instructions.forEach((step,order)=>{
+      const road=Array.isArray(step?.road_numbers)&&step.road_numbers[0]; if(!road)return;
+      const row=byRoad.get(road)||{road,order,metres:0}; row.metres+=Number(step.distance_meters)||0; byRoad.set(road,row);
+    });
+    const main=[...byRoad.values()].filter(row=>row.metres>=total*0.15).sort((a,b)=>b.metres-a.metres).slice(0,2).sort((a,b)=>a.order-b.order);
+    return main.length?`via ${main.map(row=>row.road).join(' and ')}`:'';
+  }
+
+  function distanceText(metres){
+    const value=Number(metres);
+    if(!Number.isFinite(value)||value<=0)return '';
+    return value>=1000?`${(value/1000).toFixed(value>=100000?0:1)} km`:`${Math.round(value)} m`;
   }
 
   function modeLabel(mode) {
@@ -8028,20 +8051,24 @@
   function renderOtpItinerary(option,index) {
     const duration=durationText(option?.duration_seconds);
     const transfers=Number(option?.transfers);
-    const changeText=Number.isFinite(transfers) ? (transfers===0?'Direct':`${transfers} change${transfers===1?'':'s'}`) : '';
+    const drive=isDriveRow(option);
+    const changeText=drive ? distanceText(option?.distance_meters) : Number.isFinite(transfers) ? (transfers===0?'Direct':`${transfers} change${transfers===1?'':'s'}`) : '';
     const depart=journeyTime(option?.depart_at), arrive=journeyTime(option?.arrive_at);
     const walking=Number(option?.walk_distance_m);
     const trafficDelay=Number(option?.traffic_delay_seconds);
     const instructions=Array.isArray(option?.instructions)?option.instructions:[];
-    const legs=(Array.isArray(option?.legs)?option.legs:[]).map(renderJourneyLeg).join('');
+    // A drive is one leg, already said in the card's heading.
+    const legs=drive?'':(Array.isArray(option?.legs)?option.legs:[]).map(renderJourneyLeg).join('');
     const issues=Array.isArray(option?.route_issues)?option.route_issues:[];
     const geometry=Array.isArray(option?.geometry)?option.geometry:[];
-    const traffic=Number.isFinite(trafficDelay)&&trafficDelay>0 ? `Traffic adds ${durationText(trafficDelay)}` : (geometry.length>1?'No reported traffic delay':null);
+    // Only said when there is something to say: busy-time roads add this much.
+    const traffic=Number.isFinite(trafficDelay)&&trafficDelay>=60 ? `Busy roads add ${durationText(trafficDelay)}` : null;
+    const via=drive?driveViaText(instructions):'';
     const issueRows=issues.slice(0,5).map(issue=>`<li><span>${issue.type==='incident'?icons.incident:icons.road}</span><div><strong>${esc(issue.name || issue.reason || 'Road issue')}</strong><small>${esc([issue.road,issue.status,Number.isFinite(Number(issue.distance_km))?`${Number(issue.distance_km).toFixed(1)} km from route`:null].filter(Boolean).join(' • '))}</small></div></li>`).join('');
     const directionRows=instructions.slice(0,30).map(step=>`<li><span>${esc(step.message)}</span>${step.road?`<small>${esc(step.road)}</small>`:''}</li>`).join('');
     const directions=directionRows?`<details class="journey-directions"><summary>Driving directions (${instructions.length})</summary><ol>${directionRows}</ol></details>`:'';
     const walkText=Number.isFinite(walking)&&walking>0?`${walking>=1000?(walking/1000).toFixed(1)+' km':Math.round(walking)+' m'} walking`:null;
-    const facts=[traffic,walkText].filter(Boolean).map(value=>`<span>${esc(value)}</span>`).join('');
+    const facts=[via,traffic,walkText].filter(Boolean).map(value=>`<span>${esc(value)}</span>`).join('');
     const steps=legs?`<ol class="journey-legs">${legs}</ol>`:'';
     return `<article class="journey-option" data-journey-option="${index}" tabindex="0"><div class="journey-option-head"><div><small>${index===0?'BEST MATCH':`OPTION ${index+1}`}</small><strong>${esc([duration,changeText].filter(Boolean).join(' • ') || 'Journey option')}</strong></div><b>${esc([depart,arrive].filter(Boolean).join(' → '))}</b></div>${facts?`<div class="journey-summary-facts">${facts}</div>`:''}${steps}${issueRows?`<details class="journey-issues journey-steps"><summary>Issues near this route</summary><ul>${issueRows}</ul></details>`:''}${directions}</article>`;
   }
@@ -8454,8 +8481,13 @@
     // The heading says what was found; anything to know about it is a note under it.
     const found=itineraries.length || railJourneys.length;
     const note=[payload?.note, railJourneys.length&&payload?.message?payload.message:null].filter(Boolean)[0];
-    const comparison=journeyComparisonHtml(visibleItineraries.length?visibleItineraries:visibleRailJourneys);
-    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`))}</strong></div><span>${esc(journeyWhenText())}</span></div>${journeySortControls()}${comparison}${note?`<p class="journey-note">${esc(note)}</p>`:''}${resolution}<div class="journey-map-wrap hidden"><div id="journey-map" class="journey-map" aria-label="Route map"></div><button type="button" class="journey-show-map" data-journey-option="0">${iconSvg('route')}<span>Full screen</span></button></div><div class="journey-options">${results}</div><p class="journey-truth">Check with the operator before travelling.</p>`;
+    const driving=itineraries.length>0&&itineraries.every(isDriveRow);
+    const heading=driving?`${found} route${found===1?'':'s'}`:railJourneys.length?`${found} journey option${found===1?'':'s'}`:(payload?.message || `${found} journey option${found===1?'':'s'}`);
+    const driveNote=driving?String(payload?.message||'').replace(/^Found \d+ route option\(s\)\.\s*/,''):'';
+    const shownNote=driving?(payload?.note||driveNote):note;
+    // Sorting and "fewest changes" are for trains and buses: one or two drives need neither.
+    const comparison=driving?'':journeyComparisonHtml(visibleItineraries.length?visibleItineraries:visibleRailJourneys);
+    box.innerHTML=`${issueBanner}<div class="journey-result-head"><div><strong>${esc(heading)}</strong></div><span>${esc(journeyWhenText())}</span></div>${driving?'':journeySortControls()}${comparison}${shownNote?`<p class="journey-note">${esc(shownNote)}</p>`:''}${resolution}<div class="journey-map-wrap hidden"><div id="journey-map" class="journey-map" aria-label="Route map"></div><button type="button" class="journey-show-map" data-journey-option="0">${iconSvg('route')}<span>Full screen</span></button></div><div class="journey-options${driving?' is-drives':''}">${results}</div>${driving?'':'<p class="journey-truth">Check with the operator before travelling.</p>'}`;
     box.querySelectorAll('[data-journey-sort]').forEach(button=>button.addEventListener('click',()=>{journeySort=button.dataset.journeySort||'best';renderJourneyResults(payload,resolvedOrigin,resolvedDestination);}));
     box.querySelectorAll('.journey-show-map').forEach(button=>button.addEventListener('click',()=>showJourneyRoute(button.dataset.journeyOption)));
     box.querySelectorAll('.journey-option[data-journey-option]').forEach(bindJourneyCard);
@@ -8526,8 +8558,9 @@
     wrap.innerHTML=watching
       ? `<span><strong>Watching ${esc(watching.name)}</strong><small>Weekdays. You’ll be told in the 45 minutes before ${esc(journeyWatchClock(watching.leave_minutes))} if something serious is on it.</small></span><button type="button" class="mini-button" data-journey-watch="off">Stop</button>`
       : `${alertsNeedHomeScreen()?HOME_SCREEN_HINT:''}<span><strong>Warn me before I leave</strong><small>A phone alert on weekdays if a crash, closure or long delay is on this drive.</small></span><label>Leave at <input type="time" id="journey-watch-time" value="07:30"></label><button type="button" class="primary-button" data-journey-watch="on">Watch this drive</button>`;
-    const anchor=box.querySelector('.journey-issue-summary');
-    if(anchor)anchor.after(wrap);else box.prepend(wrap);
+    // After the routes: people come for the route, then may want it watched.
+    const anchor=box.querySelector('.journey-options');
+    if(anchor)anchor.after(wrap);else box.append(wrap);
     wrap.querySelector('[data-journey-watch]').addEventListener('click',async event=>{
       if(event.currentTarget.dataset.journeyWatch==='off'){
         const ok=await savePushPreferences({...currentPushPreferences(),journey:null});
