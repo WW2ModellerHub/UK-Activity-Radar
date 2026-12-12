@@ -151,3 +151,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .stat .spark { display: block; width: 100%; height: 40px; margin-top: 8px; }
 #w-punctuality > * { transition: opacity .4s; }
 #w-punctuality.swap > *:not(h4) { opacity: 0; }
+
+/* Map tiles a pixel larger than their slot, so rows that meet on a half
+   pixel overlap instead of leaving a white line across the screen. Normal
+   blending: Leaflet's own "plus-lighter" would light up every overlap. */
+.tv-tile img.leaflet-tile { mix-blend-mode: normal; width: calc(var(--tv-tile, 512px) + 1px) !important; height: calc(var(--tv-tile, 512px) + 1px) !important; }
