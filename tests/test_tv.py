@@ -263,7 +263,7 @@ def test_the_photo_is_an_openly_licensed_commons_picture(monkeypatch):
 
 def test_a_steam_train_on_the_move_is_researched_from_the_timetable():
     steam = _vehicle(id="st", lat=54.0, lon=-2.8, headcode="1Z86", train_uid="C12345", cool_subtype="steam", cool_score=100,
-                     cool_explanation="Steam locomotive.", origin="CARNFORTH", destination="CARLISLE", delay_minutes=7,
+                     cool_explanation="Steam locomotive.", origin="CRNFRTH", destination="CARLILE", delay_minutes=7,
                      next_location="LANCASTER", operator="West Coast Railways")
     booked = {"uid": "C12345", "headcode": "1Z86", "operator": "West Coast Railways", "kind": "railtour", "origin": "Carnforth",
               "destination": "Carlisle", "departs": "17:30", "arrives": "21:10",

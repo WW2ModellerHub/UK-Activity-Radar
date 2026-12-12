@@ -507,7 +507,9 @@ def _special_train_scene(item, booked: dict | None, now: datetime) -> dict:
     from .rail_specials import describe
     subtype = _special_kind(item)
     kicker, score = SPECIAL_KINDS[subtype]
-    origin, destination = tidy(item.origin or (booked or {}).get("origin") or ""), tidy(item.destination or (booked or {}).get("destination") or "")
+    # The timetable's names first: a live report can carry raw codes ("BRSTLTM").
+    origin = (booked or {}).get("origin") or tidy(item.origin or "")
+    destination = (booked or {}).get("destination") or tidy(item.destination or "")
     route = f"{origin} to {destination}" if origin and destination else destination or origin or "on the main line"
     operator = (booked or {}).get("operator") or item.operator or ""
     late, tone = _lateness(item.delay_minutes)
