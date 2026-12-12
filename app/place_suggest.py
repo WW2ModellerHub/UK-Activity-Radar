@@ -7,8 +7,8 @@ more for each end. Suggestions come from what answers quickly:
 - railway stations, from memory;
 - towns, villages and suburbs, from postcodes.io (OS Open Names);
 - postcodes, full or partial, from postcodes.io;
-- streets and addresses, from TomTom, only for text that looks like one and
-  within a daily allowance (each keystroke is not worth a paid lookup).
+- streets and venues (hospitals, stadiums, supermarkets…), from our own
+  OpenStreetMap index (app/osm_places.py): on the server, no allowance.
 
 Answers are kept for a day, so the same letters typed again cost nothing.
 """
@@ -34,7 +34,6 @@ STREET_WORDS = re.compile(
 SETTLEMENT_RANK = {"City": 16, "Town": 13, "Suburban Area": 7, "Village": 6, "Other Settlement": 3, "Hamlet": 2}
 CACHE_SECONDS = 24 * 3600
 CACHE_SIZE = 4000
-TOMTOM_PER_DAY = 1500
 LOOKUP_TIMEOUT = 2.0
 
 
@@ -55,19 +54,16 @@ def _score(name: str, query: str) -> int:
 
 
 class PlaceSuggest:
-    def __init__(self, stations: Callable[[], list[dict]], tomtom_api_key: str = "",
-                 tomtom_base_url: str = "https://api.tomtom.com", session: requests.Session | None = None) -> None:
+    def __init__(self, stations: Callable[[], list[dict]], places: Callable[[], object] | None = None,
+                 session: requests.Session | None = None) -> None:
         self._stations = stations
-        self._tomtom_key = (tomtom_api_key or "").strip()
-        self._tomtom_url = (tomtom_base_url or "https://api.tomtom.com").rstrip("/")
+        self._places = places or (lambda: None)     # () -> OsmPlaces or None while it loads
         self._session = session or requests.Session()
         self._session.headers.setdefault("User-Agent", "UKActivityRadar/1.0 place suggestions")
         self._lock = threading.Lock()
         self._cache: OrderedDict[str, tuple[float, list[dict]]] = OrderedDict()
         self._pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="place-suggest")
-        self._tomtom_day = ""
-        self._tomtom_used = 0
-        self.stats = {"asked": 0, "cached": 0, "postcodes_io": 0, "tomtom": 0, "errors": 0}
+        self.stats = {"asked": 0, "cached": 0, "postcodes_io": 0, "streets": 0, "errors": 0}
 
     # ---- the answer -----------------------------------------------------------
     def suggest(self, query: str, limit: int = 7) -> list[dict]:
@@ -100,7 +96,7 @@ class PlaceSuggest:
             lookups.append(lambda: self._postcodes_starting(upper, part.group(1)))
         else:
             lookups.append(lambda: self._towns(query))
-            if len(query) >= 4 and (re.search(r"\d", query) or STREET_WORDS.search(query) or "," in query):
+            if len(query) >= 3:
                 lookups.append(lambda: self._streets(query))
         rows: list[dict] = [] if full or (part and re.search(r"\d", upper)) else self._station_rows(query)
         futures = [self._pool.submit(fn) for fn in lookups]
@@ -196,34 +192,19 @@ class PlaceSuggest:
         return {"name": row.get("postcode") or "", "detail": " · ".join(x for x in ("Postcode", street, town) if x),
                 "kind": "postcode", "lat": float(row["latitude"]), "lon": float(row["longitude"]), "_score": score}
 
-    def _tomtom_allowed(self) -> bool:
-        if not self._tomtom_key:
-            return False
-        today = time.strftime("%Y-%m-%d")
-        with self._lock:
-            if today != self._tomtom_day:
-                self._tomtom_day, self._tomtom_used = today, 0
-            if self._tomtom_used >= TOMTOM_PER_DAY:
-                return False
-            self._tomtom_used += 1
-            self.stats["tomtom"] += 1
-        return True
-
     def _streets(self, query: str) -> list[dict]:
-        if not self._tomtom_allowed():
+        places = self._places()
+        if places is None:
             return []
-        payload = self._get(f"{self._tomtom_url}/search/2/search/{quote(query, safe='')}.json", key=self._tomtom_key,
-                            countrySet="GB", limit=5, typeahead="true", language="en-GB", idxSet="Str,Addr,PAD,POI")
+        with self._lock:
+            self.stats["streets"] += 1
+        # Text that reads like an address ("12 Mill Lane", "Castle St, Hinckley")
+        # puts streets ahead of towns; otherwise they follow towns and stations.
+        addressy = bool(re.search(r"\d", query) or STREET_WORDS.search(query) or "," in query)
         out = []
-        for row in (payload or {}).get("results") or []:
-            pos, address = row.get("position") or {}, row.get("address") or {}
-            if pos.get("lat") is None:
-                continue
-            poi = (row.get("poi") or {}).get("name")
-            street = " ".join(x for x in (address.get("streetNumber"), address.get("streetName")) if x)
-            name = poi or street or address.get("freeformAddress") or query
-            town = address.get("municipality") or address.get("localName") or ""
-            out.append({"name": f"{name}, {town}" if town and town not in name else name,
-                        "detail": " · ".join(x for x in ("Place" if poi else "Street", address.get("postalCode")) if x),
-                        "kind": "street", "lat": float(pos["lat"]), "lon": float(pos["lon"]), "_score": 20})
+        for row in places.streets(query, limit=5):
+            name = f"{row['name']}, {row['town']}" if row["town"] and row["town"] not in row["name"] else row["name"]
+            score = (70 if addressy else 20) + (10 if row["kind"] else 0)
+            out.append({"name": name, "detail": row["kind"] or "Street", "kind": "place" if row["kind"] else "street",
+                        "lat": row["lat"], "lon": row["lon"], "_score": score})
         return out

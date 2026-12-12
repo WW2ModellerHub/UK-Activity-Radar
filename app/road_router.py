@@ -165,7 +165,7 @@ class RoadGraph:
 
 class RoadRouter:
     """Driving routes on our own road graph, in the same shape the journey
-    planner already shows (the TomTom planner's)."""
+    planner already shows."""
 
     def __init__(self, folder: Path | str, url: str = RELEASE_URL, *, download: bool = True) -> None:
         self.folder = Path(folder)
@@ -244,7 +244,10 @@ class RoadRouter:
                         handle.write(chunk)
             with tarfile.open(archive) as tar:
                 for member in tar.getmembers():         # flat files only, nothing outside the folder
-                    if not member.isfile() or "/" in member.name.strip("./") or member.name.startswith(".."):
+                    name = member.name.removeprefix("./")
+                    if member.isdir() and name in {"", "."}:
+                        continue                        # the archive's own folder ("tar -C road-graph .")
+                    if not member.isfile() or not name or "/" in name or name.startswith(".."):
                         raise ValueError(f"Unexpected file in road graph: {member.name}")
                 tar.extractall(part, filter="data")
             archive.unlink()

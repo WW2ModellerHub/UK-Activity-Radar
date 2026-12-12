@@ -1655,7 +1655,7 @@ class BusTimetableService:
                 route_shape = _thin_shape(self.road_shape([[row["lat"], row["lon"]] for row in timeline]) or [])
             except Exception:
                 route_shape = []
-            shape_source = "Roads between its stops (TomTom)"
+            shape_source = "Roads between its stops (OpenStreetMap)"
         # A few operator feeds publish a shape in the opposite direction to
         # the trip's stop sequence.  Keep the geometry aligned with the
         # matched journey; otherwise the live bus can appear to travel the

@@ -63,7 +63,7 @@ from .network_environment import blocked_proxy_variables
 from .models import SourceStatus
 from .engagement import build_today_payload, safe_share_payload
 from .commute_alerts import (
-    MAX_PLACE_ROAD_ALERTS_PER_DAY, CommuteAlertStore, alert_for_activity, journey_alerts, road_key_prefix, journey_bboxes, journey_due, leave_alert,
+    MAX_PLACE_ROAD_ALERTS_PER_DAY, CommuteAlertStore, alert_for_activity, journey_alerts, road_key_prefix, journey_due, leave_alert,
     normalise_saved_trains, saved_train_alerts, specials_morning_alert, spotter_alert,
     saved_train_status, within_alert_hours,
 )
@@ -72,7 +72,6 @@ from .media import WikimediaLookup
 from .planespotters import PlanespottersPhotoLookup
 from .search import ActivitySearch
 from .product import ProductAnalytics, product_plans
-from .traffic_flow import TrafficFlowService
 from .smart_places import SmartPlacesService
 from .cameras import TrafficCameraService
 from .discoveries import (
@@ -90,7 +89,6 @@ from .rail_lines import RailLineLayer
 from .flight_routes import FlightRouteLookup
 from .rail_sections import delay_hotspots, line_at
 from .rdm import RailDataMarketplace
-from .traffic_incidents import TrafficIncidentService
 from .billing import (
     PLUS_FEATURES,
     AccessContext,
@@ -175,8 +173,6 @@ rnli_collector: RNLILaunchCollector | None = None
 adsb_sar_collector: ADSBLolSARCollector | None = None
 london_fire_collector: LondonFireCollector | None = None
 met_office_collector: MetOfficeWarningCollector | None = None
-traffic_flow_service: TrafficFlowService | None = None
-traffic_incident_service: TrafficIncidentService | None = None
 smart_places: SmartPlacesService | None = None
 from .rail_planner import RailPlanner, WALK_KM_PER_MINUTE  # noqa: E402
 from . import bus_interest as _bus_interest
@@ -217,7 +213,9 @@ rail_line_layer = RailLineLayer(Path(__file__).parent / "assets" / "rail_track_g
 world_collectors: list = []
 media_lookup = WikimediaLookup(settings.wikimedia_api_url, enabled=settings.wikimedia_enabled)
 planespotters_photos = PlanespottersPhotoLookup()
-activity_search = ActivitySearch(state, settings.nominatim_url, enabled=settings.nominatim_enabled, tomtom_api_key=settings.tomtom_traffic_api_key, tomtom_base_url=settings.tomtom_traffic_base_url)
+# Streets, venues and towns from our OpenStreetMap index, which arrives with the road graph.
+activity_search = ActivitySearch(state, settings.nominatim_url, enabled=settings.nominatim_enabled,
+                                 places=lambda: road_journey_planner.places)
 product_analytics = ProductAnalytics(PRODUCT_DB, enabled=settings.product_analytics_enabled)
 traffic_cameras = TrafficCameraService(settings.tfl_api_base, settings.tfl_app_key)
 viewer_counts: dict[str, int] = {}
@@ -459,7 +457,7 @@ def _readiness_payload() -> dict:
     bad_core_health = {"error", "stale", "offline", "setup"}
     launch_checks = {
         "commercial_profile": bool(settings.public_deployment and settings.commercial_mode),
-        "tomtom_base_map": bool(settings.tomtom_traffic_api_key),
+        "base_map": bool(settings.mapbox_public_token),
         "network_rail": (not settings.network_rail_enabled_flag) or settings.credentials_present,
         "bods": (not settings.bods_enabled) or bool(settings.bods_api_key),
         "national_highways": (not settings.national_highways_enabled) or bool(settings.national_highways_api_key),
@@ -782,7 +780,6 @@ async def _rain_radar_loop() -> None:
         await asyncio.sleep(RAIN_RADAR_POLL_SECONDS)
 
 
-_journey_checked: dict[str, float] = {}
 
 
 async def _commute_alert_loop() -> None:
@@ -812,16 +809,6 @@ async def _commute_alert_loop() -> None:
             journey = saved.preferences.get("journey")
             drive_alerts: list[dict] = []
             if journey_due(journey):
-                # Live incidents are only fetched where someone is looking;
-                # fetch along this route at most every ten minutes.
-                last = _journey_checked.get(saved.endpoint_hash, -1e9)
-                if traffic_incident_service is not None and traffic_incident_service.ready and time.monotonic() - last > 600:
-                    _journey_checked[saved.endpoint_hash] = time.monotonic()
-                    for box in journey_bboxes(journey):
-                        try:
-                            await asyncio.to_thread(traffic_incident_service.ensure, box)
-                        except Exception:
-                            pass
                 drive_alerts = journey_alerts(state.all_events(), journey)
             leave_alerts = [
                 leave_alert(plan, _saved_train_status(plan["train_id"]))
@@ -914,13 +901,6 @@ def _memory_breakdown() -> dict:
     out: dict = {}
     with _seo_cache_lock:
         out["page_cache"] = {"pages": len(_seo_page_cache), "mb": round(_seo_page_cache_bytes / 1048576, 1)}
-    service = traffic_flow_service
-    if service is not None:
-        for name in ("_cache", "_map_cache", "_incident_cache"):
-            cache = getattr(service, name, None)
-            if isinstance(cache, dict):
-                size = sum(len(getattr(tile, "content", b"") or b"") for tile in list(cache.values()))
-                out[f"traffic{name}"] = {"tiles": len(cache), "mb": round(size / 1048576, 1)}
     try:
         # A plain count: state.all() copied all ~21,000 vehicles every 10 s just to count them.
         out["live_rows"] = len(state._vehicles)
@@ -1186,7 +1166,7 @@ net_meter.install()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global trust_collector, td_collector, vstp_collector, rail_feed_hub, darwin_collector, allocation_collector, bods_collector, bods_sx_collector, roads_collector, vms_collector, speed_collector, features_collector, floods_collector, ais_collector, rnli_collector, adsb_sar_collector, london_fire_collector, met_office_collector, traffic_flow_service, world_collectors, smart_places, street_manager_store, billing_store, billing_service, commute_alert_store
+    global trust_collector, td_collector, vstp_collector, rail_feed_hub, darwin_collector, allocation_collector, bods_collector, bods_sx_collector, roads_collector, vms_collector, speed_collector, features_collector, floods_collector, ais_collector, rnli_collector, adsb_sar_collector, london_fire_collector, met_office_collector, world_collectors, smart_places, street_manager_store, billing_store, billing_service, commute_alert_store
     tasks: list[asyncio.Task] = []
     # Always on, so a slow spell can be explained after it happens.
     from .cpu_profile import sampler as cpu_sampler
@@ -1350,11 +1330,9 @@ async def lifespan(app: FastAPI):
         from .bus_timetable import routes_serving as _routes_serving
         _timetables = smart_places.bus_timetables
         activity_search.bus_routes_serving = lambda route, place, near: _routes_serving(_timetables, route, place, near)
-        if settings.tomtom_traffic_api_key:
-            # Routes with no published drawing follow the roads between their stops.
-            from .road_shapes import RoadShapes
-            _timetables.road_shape = RoadShapes(DATA_DIR / "road_shapes.sqlite", settings.tomtom_traffic_api_key,
-                                                settings.tomtom_traffic_base_url).shape
+        # Routes with no published drawing follow the roads between their stops (our own router).
+        from .road_shapes import RoadShapes
+        _timetables.road_shape = RoadShapes(DATA_DIR / "road_shapes.sqlite", road_journey_planner).shape
         if settings.bus_build_task and settings.render_api_key and settings.bus_build_token:
             # Regions are built on Render Workflows, not on this server (remote_builds.py).
             from .remote_builds import RemoteBusBuilds
@@ -1373,6 +1351,7 @@ async def lifespan(app: FastAPI):
                 DATA_DIR / "bus_towns.json",
                 lambda lat, lon: _places.rail_places((lon - 0.03, lat - 0.02, lon + 0.03, lat + 0.02), 20),
                 activity_search.reverse_town,
+                daily_budget=1_000_000,          # our own index: no allowance to keep to
             )
 
             def _destination_town(vehicle, stop=None):
@@ -1437,16 +1416,8 @@ async def lifespan(app: FastAPI):
             message="Street Manager open-data callback disabled in .env",
         ))
 
-    traffic_flow_service = TrafficFlowService(settings, state)
     if "PYTEST_CURRENT_TEST" not in os.environ:   # our driving router's roads: download in the background
         road_journey_planner.start()
-    traffic_flow_service.set_initial_status()
-    global traffic_incident_service
-    traffic_incident_service = TrafficIncidentService(
-        settings, state, daily_limit=max(100, int(os.getenv("TOMTOM_INCIDENT_DAILY_LIMIT", "2000"))),
-    )
-    if traffic_flow_service.ready:
-        tasks.append(asyncio.create_task(asyncio.to_thread(traffic_flow_service.self_test)))
 
     if settings.ea_floods_enabled:
         floods_collector = EnvironmentAgencyFloodCollector(settings, state, DATA_DIR)
@@ -3613,11 +3584,8 @@ def health():
         "road_event_count": counts.get("road", 0) + counts.get("incident", 0),
         "street_manager_enabled": settings.street_manager_enabled,
         "street_manager_callback_path": "/api/integrations/street-manager" if settings.street_manager_enabled else None,
-        "traffic_flow_enabled": settings.traffic_flow_enabled,
-        "traffic_flow_api_key_present": bool(settings.tomtom_traffic_api_key),
-        "traffic_flow_ready": settings.traffic_flow_ready,
-        "base_map_provider": "Mapbox" if settings.mapbox_public_token else "TomTom fallback",
-        "base_map_ready": bool(settings.mapbox_public_token or (traffic_flow_service and traffic_flow_service.map_ready)),
+        "base_map_provider": "Mapbox" if settings.mapbox_public_token else "OpenStreetMap fallback",
+        "base_map_ready": True,
         "commercial_profile": bool(settings.public_deployment and settings.commercial_mode),
         "ea_floods_enabled": settings.ea_floods_enabled,
         "flood_event_count": counts.get("flood", 0),
@@ -3833,10 +3801,7 @@ def nearest_rail_place(request: Request, lat: float, lon: float):
         raise HTTPException(status_code=503, detail="Smart places are not ready")
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise HTTPException(status_code=400, detail="Invalid coordinates")
-    place=smart_places.nearest_rail_station(
-        lat, lon, tomtom_api_key=settings.tomtom_traffic_api_key,
-        tomtom_base_url=settings.tomtom_traffic_base_url,
-    )
+    place=smart_places.nearest_rail_station(lat, lon)
     if not place:
         raise HTTPException(status_code=404, detail="No rail-station geography is ready near this map point yet")
     return {"place":place}
@@ -4057,12 +4022,14 @@ def journey_status():
         "available": road_journey_planner.configured,
         "modes": ["car", "train", "bus", "transit"],
         "message": "Driving routes are available" if road_journey_planner.configured else "Driving routes are loading",
+        # Loading, built when, places index, last error: so a stuck download shows.
+        "road_graph": {**road_journey_planner.status(), "places": road_journey_planner.places is not None},
     }
 
 
 @app.post("/api/journeys/plan")
 def plan_journey(request: Request, plan: JourneyPlanIn):
-    """Plan a traffic-aware driving journey without inventing transit routes."""
+    """Plan a driving journey without inventing transit routes."""
     _enforce_public_budget(request, lookup_request_budget)
     _require_plus(request, "journey_planner", taste=True)
     result = _plan_journey(plan)
@@ -4548,9 +4515,9 @@ async def street_manager_webhook(request: Request):
 
 @app.get("/api/traffic/status")
 def traffic_status():
-    if traffic_flow_service is None:
-        return {"enabled": False, "configured": False, "provider": "TomTom Traffic Flow"}
-    return traffic_flow_service.status_payload()
+    """Live traffic speeds came from TomTom, whose free terms do not allow a
+    public site; there is no open source of them. Kept for cached pages."""
+    return {"enabled": False, "configured": False, "provider": None}
 
 
 # Where "Book" buttons go. An affiliate link from the environment when one is
@@ -4624,89 +4591,8 @@ def map_config():
     Mapbox public tokens are designed for client-side use. The production token
     should be URL-restricted to the deployed domain in the Mapbox dashboard.
     """
-    # A visitor may have opened the site before the production token was added.
-    # Prevent that old fallback configuration from pinning them to TomTom.
     return JSONResponse(_map_browser_config(), headers={"Cache-Control": "no-store"})
 
-
-@app.get("/api/map/tile/{z}/{x}/{y}.png")
-def map_tile(request: Request, z: int, x: int, y: int, style: str = "street-light"):
-    """Legacy TomTom base-map fallback retained during the Mapbox migration."""
-    _enforce_public_budget(request, tile_request_budget)
-    if traffic_flow_service is None or not traffic_flow_service.map_ready:
-        raise HTTPException(status_code=503, detail="The production base map is not configured")
-    try:
-        tile = traffic_flow_service.get_map_tile(z, x, y, style)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Map provider unavailable: {type(exc).__name__}") from exc
-    return Response(
-        content=tile.content,
-        media_type=tile.content_type,
-        headers={"Cache-Control": tile.cache_control},
-    )
-
-
-@app.get("/api/traffic/tile/{z}/{x}/{y}.png")
-def traffic_tile(request: Request, z: int, x: int, y: int, style: str = "relative0"):
-    _enforce_public_budget(request, tile_request_budget)
-    _require_plus(request, "traffic_pro", taste=True)
-    if traffic_flow_service is None or not traffic_flow_service.ready:
-        raise HTTPException(status_code=503, detail="Live traffic flow is not configured. Run configure_traffic.bat.")
-    try:
-        tile = traffic_flow_service.get_tile(z, x, y, style)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Traffic provider unavailable: {type(exc).__name__}") from exc
-    return Response(
-        content=tile.content,
-        media_type=tile.content_type,
-        headers={"Cache-Control": f"public, max-age={min(settings.traffic_flow_cache_seconds, 60)}"},
-    )
-
-
-@app.get("/api/traffic/incidents/tile/{z}/{x}/{y}.png")
-def traffic_incident_tile(request: Request, z: int, x: int, y: int):
-    _enforce_public_budget(request, tile_request_budget)
-    # Current incident awareness is a core safety layer. Radar+ continues to
-    # unlock flow speeds, delay inspection and the combined traffic view.
-    if traffic_flow_service is None or not traffic_flow_service.ready:
-        raise HTTPException(status_code=503, detail="Live traffic incidents are not configured. Run configure_traffic.bat.")
-    try:
-        tile = traffic_flow_service.get_incident_tile(z, x, y)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Traffic incident provider unavailable: {type(exc).__name__}") from exc
-    return Response(
-        content=tile.content,
-        media_type=tile.content_type,
-        headers={"Cache-Control": f"public, max-age={min(settings.traffic_flow_cache_seconds, 60)}"},
-    )
-
-
-@app.get("/api/traffic/segment")
-def traffic_segment(request: Request, lat: float, lon: float, zoom: int = 10):
-    _enforce_public_budget(request, lookup_request_budget)
-    _require_plus(request, "traffic_pro", taste=True)
-    if traffic_flow_service is None or not traffic_flow_service.ready:
-        raise HTTPException(status_code=503, detail="Live traffic flow is not configured. Run configure_traffic.bat.")
-    try:
-        return traffic_flow_service.get_segment(lat, lon, zoom)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Traffic segment provider unavailable: {type(exc).__name__}") from exc
 
 _place_suggest = None
 
@@ -4740,7 +4626,7 @@ def _place_suggester():
     global _place_suggest
     if _place_suggest is None:
         from .place_suggest import PlaceSuggest
-        _place_suggest = PlaceSuggest(_stations, settings.tomtom_traffic_api_key, settings.tomtom_traffic_base_url)
+        _place_suggest = PlaceSuggest(_stations, lambda: road_journey_planner.places)
     return _place_suggest
 
 
@@ -5858,8 +5744,6 @@ def activity_bus(request: Request, activity_id: str, limit: int = 30):
         ends = detail.get("ends") if isinstance(detail.get("ends"), dict) else None
         if ends:
             # Both ends with their towns: "Lutterworth Bus Station → St Margaret's Bus Station, Leicester".
-            with activity_search._lock:
-                activity_search._town_budget = 2
             from .bus_timetable import generic_stop_name
             first, last = dict(ends.get("first") or {}), dict(ends.get("last") or {})
             # The timetable says only "Coach Station": the live feed's
@@ -5918,33 +5802,6 @@ def bus_shapes(ids: str = ""):
         if len(line) >= 2:
             shapes[activity_id] = line
     return JSONResponse({"shapes": shapes}, headers={"Cache-Control": "no-store"})
-
-
-_incident_refresh_running = False
-
-
-def _refresh_incidents_for(viewport: dict) -> None:
-    """Fetch live incidents for the area on screen when the layer is on."""
-    global _incident_refresh_running
-    service = traffic_incident_service
-    types = viewport.get("types")
-    if service is None or not service.ready or _incident_refresh_running:
-        return
-    if types is not None and not ({"incident", "road"} & set(types)):
-        return
-    bbox = viewport.get("bbox")
-    if not bbox:
-        return
-    _incident_refresh_running = True
-
-    def run() -> None:
-        global _incident_refresh_running
-        try:
-            service.ensure(bbox)
-        finally:
-            _incident_refresh_running = False
-
-    threading.Thread(target=run, name="traffic-incidents", daemon=True).start()
 
 
 def _saved_train_status(train_id: str) -> dict:
@@ -6383,7 +6240,6 @@ async def websocket_updates(websocket: WebSocket):
                             }
                     viewport_revision += 1
                     viewport_changed.set()
-                    _refresh_incidents_for(viewport)
                 except (TypeError, ValueError):
                     pass
         except (WebSocketDisconnect, RuntimeError):

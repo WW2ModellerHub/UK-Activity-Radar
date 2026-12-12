@@ -2,8 +2,8 @@
 
 Bus feeds and BODS timetables name stops without their town ("Bus Station",
 "Co-operative"). The town is taken from the nearest railway station within
-1.5 km ("Hinckley (Leics)" -> "Hinckley"), which costs nothing, else from
-TomTom's reverse geocoder within a daily allowance. Answers are kept on disk.
+1.5 km ("Hinckley (Leics)" -> "Hinckley"), else from our OpenStreetMap towns
+index (app/osm_places.py). Answers are kept on disk.
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ class BusTowns:
     def __init__(self, path: Path | None, stations_near, reverse=None, daily_budget: int = 800) -> None:
         self._path = path
         self._stations_near = stations_near      # (lat, lon) -> [{"name", "lat", "lon"}]
-        self._reverse = reverse                  # (lat, lon) -> town or None (paid look-up)
+        self._reverse = reverse                  # (lat, lon) -> town or None
         self._daily_budget = daily_budget
         self._spent, self._day = 0, time.strftime("%Y-%m-%d")
         self._lock = threading.Lock()

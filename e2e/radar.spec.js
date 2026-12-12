@@ -452,13 +452,11 @@ test('duplicate controls are removed and Clear map turns every overlay off', asy
   await page.locator('[data-layer-toggle="train"]').click();
   await page.locator('.useful-details summary').click();
   await page.locator('#place-mode').selectOption('all');
-  await page.locator('#traffic-quick').click();
   await expect(page.locator('.marker-bubble')).toHaveCount(2);
   await expect(page.locator('.place-marker')).toHaveCount(2);
   await page.locator('#clear-map').click();
   await expect(page.locator('.marker-bubble')).toHaveCount(0);
   await expect(page.locator('.place-marker')).toHaveCount(0);
-  await expect(page.locator('#traffic-quick')).toHaveAttribute('aria-pressed','false');
   await expect(page.locator('#place-mode')).toHaveValue('off');
 });
 
@@ -1652,12 +1650,11 @@ test('a live bus on the stop board counts down and says where it is now', async 
   await expect(rows.nth(1)).toContainText('At the stop');
 });
 
-test('TomTom flow toggle exposes active map state', async ({ page }) => {
-  await page.locator('#traffic-quick').click();
-  await expect(page.locator('#traffic-quick')).toHaveAttribute('aria-pressed','true');
-  await expect(page.locator('#traffic-style')).toHaveValue('combined');
-  await expect(page.locator('#map')).toHaveAttribute('data-traffic', 'combined');
-  await expect(page.locator('#traffic-legend')).not.toHaveClass(/hidden/);
+test('no live traffic speeds are offered now TomTom is off', async ({ page }) => {
+  // TomTom's free terms are for evaluation only and there is no open source of live speeds.
+  for (const id of ['#traffic-quick', '#traffic-style', '#traffic-legend']) await expect(page.locator(id)).toHaveCount(0);
+  await expect(page.locator('[data-sub-action="traffic"]')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('TomTom');
 });
 
 test('Roads asks the server for roadworks and live incidents in view, not a picture overlay', async ({ page }) => {
@@ -3103,10 +3100,9 @@ test('Google Tag Manager loads only after analytics are allowed, and never for a
   expect(layer).toContain('gtm.js');
 });
 
-test('with Roads on, Traffic cameras and Live traffic are in the Filter drawer', async ({ page }) => {
+test('with Roads on, Traffic cameras are in the Filter drawer', async ({ page }) => {
   await page.locator('[data-layer-chip="road"]').click();
   await page.locator('#aircraft-drawer-tab').click();
-  await expect(page.locator('#aircraft-drawer .drawer-more [data-sub-action="traffic"]')).toBeVisible();
   const chip = page.locator('#aircraft-drawer .drawer-more [data-sub-action="webcams"]');
   await expect(chip).toBeVisible();
   await chip.click();
@@ -3115,25 +3111,24 @@ test('with Roads on, Traffic cameras and Live traffic are in the Filter drawer',
 });
 
 test('free visitors see which features are Radar+ before they tap; subscribers do not', async ({ page }) => {
-  await expect(page.locator('#traffic-quick')).not.toHaveClass(/needs-plus/);   // fixture visitor has Radar+
+  await expect(page.locator('#live-webcams')).not.toHaveClass(/needs-plus/);   // fixture visitor has Radar+
   await page.route('**/api/billing/status', route => route.fulfill({ json:{ enabled:true, plan:'free', plus:false, features:[], price_display:'£3.99/month', trial_days:7 } }));
   await page.reload();
   await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout:5000 });
-  for (const id of ['#traffic-quick', '#live-webcams', '#journey-planner', '#track-activity']) await expect(page.locator(id)).toHaveClass(/needs-plus/);
-  const label = await page.locator('#traffic-quick strong').evaluate(el => getComputedStyle(el, '::after').content);
+  for (const id of ['#live-webcams', '#journey-planner', '#track-activity']) await expect(page.locator(id)).toHaveClass(/needs-plus/);
+  const label = await page.locator('#live-webcams strong').evaluate(el => getComputedStyle(el, '::after').content);
   expect(label).toBe('"Radar+"');
   await expect(page.locator('#station-boards')).not.toHaveClass(/needs-plus/);
 });
 
 test('a free visitor gets one journey plan today, then is asked, after the answer', async ({ page }) => {
   await page.route('**/api/billing/status', route => route.fulfill({ json:{ enabled:true, plan:'free', plus:false, features:[], price_display:'£3.99/month', trial_days:7,
-    tastes:{ journey_planner:{ uses:1 }, traffic_pro:{ minutes:15, started:false }, live_cameras:{ minutes:0, started:true } } } }));
+    tastes:{ journey_planner:{ uses:1 }, live_cameras:{ minutes:15, started:false } } } }));
   await page.reload();
   await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout:5000 });
   // "Try free" where a taste is left, "Radar+" where today's is used.
   await expect(page.locator('#journey-planner')).toHaveClass(/can-taste/);
-  await expect(page.locator('#live-webcams')).not.toHaveClass(/can-taste/);
-  expect(await page.locator('#traffic-quick strong').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"Try free"');
+  expect(await page.locator('#live-webcams strong').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"Try free"');
   await page.route('**/api/journeys/plan', route => route.fulfill({ json:{ status:'unavailable', available:false, itineraries:[], message:'Driving routes are temporarily unavailable.', taste:{ feature:'journey_planner', uses:0 } } }));
   await page.locator('#journey-planner').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();                      // not the Radar+ prompt

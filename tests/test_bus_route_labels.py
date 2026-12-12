@@ -112,31 +112,25 @@ def test_searching_a_route_and_a_town_finds_the_timetabled_route_even_with_no_bu
 
 
 
-class _Reply:
-    def __init__(self, town):
-        self.town = town
+class _Towns:
+    """The OpenStreetMap towns index, as far as route labels use it."""
 
-    def raise_for_status(self):
-        pass
-
-    def json(self):
-        return {"addresses": [{"address": {"municipality": self.town}}]}
+    def __init__(self, town_at):
+        self.town_at, self.calls = town_at, []
 
 
 def test_route_ends_are_named_after_their_post_town_when_the_timetable_leaves_it_out():
-    search = ActivitySearch(LiveState(), "", enabled=False, tomtom_api_key="k")
     calls = []
 
-    def get(url, params=None, timeout=None):
-        calls.append(url)
-        return _Reply("Lutterworth" if "52.45" in url else "Hinckley")
-    search._session.get = get
+    def town_at(lat, lon):
+        calls.append((lat, lon))
+        return "Lutterworth" if lat < 52.5 else "Hinckley"
+    search = ActivitySearch(LiveState(), "", enabled=False, places=lambda: _Towns(town_at))
     first = {"name": "George Street Car Park", "lat": 52.455, "lon": -1.2, "town": None}
     last = {"name": "The Crescent Bus Station", "lat": 52.54, "lon": -1.37, "town": "The Crescent Bus Station"}
     assert search.route_ends_label(first, last) == "George Street Car Park, Lutterworth → The Crescent Bus Station, Hinckley"
-    search.route_ends_label(first, last)
-    assert len(calls) == 2                                           # each place looked up once
-    offline = ActivitySearch(LiveState(), "", enabled=False)        # no key: the headsign's town
+    assert len(calls) == 2
+    offline = ActivitySearch(LiveState(), "", enabled=False)        # index still loading: the headsign's town
     assert offline.stop_label({"name": "St Margaret's Bus Station", "lat": 52.6, "lon": -1.1, "town": "Leicester"}) == "St Margaret's Bus Station, Leicester"
 
 
@@ -242,8 +236,7 @@ def test_a_bus_near_a_region_boundary_finds_its_journey_in_the_next_region(tmp_p
 
 
 def test_a_generic_end_stop_reads_town_first():
-    search = ActivitySearch(LiveState(), "", enabled=False, tomtom_api_key="k")
-    search._session.get = lambda url, params=None, timeout=None: _Reply("Nuneaton")
+    search = ActivitySearch(LiveState(), "", enabled=False, places=lambda: _Towns(lambda lat, lon: "Nuneaton"))
     assert search.stop_label({"name": "Bus Station", "lat": 52.52, "lon": -1.46}) == "Nuneaton Bus Station"
 
 

@@ -142,3 +142,69 @@ def test_the_planner_hands_live_closures_to_the_router(monkeypatch):
                  source="National Highways", details={"lanes_closed": 1})
     monkeypatch.setattr(main.state, "all_events", lambda **kw: [shut, lane])
     assert main._road_closures() == [{"lat": 52.4, "lon": -1.5, "road": "M6", "direction": "Northbound"}]
+
+
+def test_the_published_archive_downloads_and_opens(tmp_path, monkeypatch):
+    """The workflow packs with "tar -C road-graph .", so the archive starts
+    with a "." folder entry: that must not be taken for a bad file."""
+    import io
+    import tarfile
+
+    import requests
+
+    graph = _map(tmp_path)
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+        tar.add(graph, arcname=".")
+    packed.seek(0)
+    with tarfile.open(fileobj=packed) as check:
+        assert check.getnames()[0] == "."                    # like the real release
+
+    class Reply:
+        headers = {"ETag": '"v1"'}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, size):
+            yield packed.getvalue()
+
+    monkeypatch.setattr(requests, "get", lambda url, **kwargs: Reply())
+    router = RoadRouter(tmp_path / "served", "https://example.test/road-graph.tar.gz", download=False)
+    router._fetch()
+    assert router.error is None and router.configured
+    assert (tmp_path / "served" / "etag.txt").read_text() == '"v1"'
+    assert router.route((52.0, -1.5), (52.027, -1.4424))
+
+
+def test_an_archive_with_a_nested_or_escaping_path_is_refused(tmp_path, monkeypatch):
+    import io
+    import tarfile
+
+    import requests
+
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+        data = b"x"
+        info = tarfile.TarInfo("../evil.txt")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+
+    class Reply:
+        headers = {}
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *exc: False
+        raise_for_status = lambda self: None
+        iter_content = lambda self, size: iter([packed.getvalue()])
+
+    monkeypatch.setattr(requests, "get", lambda url, **kwargs: Reply())
+    router = RoadRouter(tmp_path / "served", "https://example.test/x.tar.gz", download=False)
+    router._fetch()
+    assert not router.configured and "Unexpected file" in router.error
+    assert not (tmp_path / "evil.txt").exists()

@@ -26,7 +26,7 @@ MIN_FOR_BUSIEST_AREA = 2
 MAX_BELIEVABLE_DELAY = 600
 MAX_BELIEVABLE_QUEUE_M = 60_000
 # Not road problems: matrix-sign messages, speed-limit signs, fire calls.
-# TomTom incidents are fetched only for the parts of the map people are
+# Incidents once fetched from TomTom ("tomtom:") covered only the parts of the map people were
 # looking at, so they would make the national count jump about.
 _NOT_ROAD_PROBLEMS = ("nh-vms:", "nh-sma:", "nh-rlf:", "lfb:", "tomtom:")
 _FLOOD_LEVELS = {"1": "Severe flood warning", "2": "Flood warning", "3": "Flood alert"}

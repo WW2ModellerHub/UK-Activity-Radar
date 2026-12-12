@@ -66,6 +66,7 @@ def test_streets_are_found_by_what_has_been_typed(tmp_path):
     only = osm.streets("12 Castle Street, small")
     assert [(r["name"], r["town"]) for r in only] == [("Castle Street", "Smallby")]
     assert [r["name"] for r in osm.streets("mill lane")] == ["Mill Lane"]
+    assert [(r["name"], r["town"]) for r in osm.streets("castle street smallby")] == [("Castle Street", "Smallby")]
     assert osm.streets("ca") == [] and osm.streets("nowhere road") == []
     assert osm.streets("M99") == []                           # a road number is not a street name
 

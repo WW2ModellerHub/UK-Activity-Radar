@@ -38,9 +38,20 @@ PLACES = {"result": [
 ]}
 
 
-def suggester(routes=None, key=""):
+def suggester(routes=None, osm=None):
     session = FakeSession(routes or {"https://api.postcodes.io/places": PLACES})
-    return PlaceSuggest(lambda: STATIONS, key, session=session), session
+    return PlaceSuggest(lambda: STATIONS, lambda: osm, session=session), session
+
+
+class FakeOsm:
+    """The OpenStreetMap streets index (app/osm_places.py), as far as suggestions use it."""
+
+    def __init__(self, rows):
+        self.rows, self.asked = rows, []
+
+    def streets(self, query, limit=5):
+        self.asked.append(query)
+        return [r for r in self.rows if query.casefold().startswith(r["name"].casefold()[:6])][:limit]
 
 
 def test_a_town_and_its_station_are_suggested_from_the_first_letters():
@@ -86,18 +97,16 @@ def test_a_full_postcode_is_looked_up_and_a_partial_one_lists_postcodes():
     assert not any(row["kind"] == "station" for row in district)
 
 
-def test_streets_use_tomtom_only_for_address_like_text_and_within_a_daily_allowance(monkeypatch):
-    tomtom = {"results": [{"position": {"lat": 52.54, "lon": -1.37},
-                           "address": {"streetName": "Castle Street", "municipality": "Hinckley", "postalCode": "LE10 1DA"}}]}
-    places, session = suggester({"https://api.postcodes.io/places": {"result": []}, "https://api.tomtom.com": tomtom}, key="k")
+def test_streets_and_venues_come_from_our_own_index_with_no_request():
+    osm = FakeOsm([{"name": "Castle Street", "town": "Hinckley", "kind": "", "lat": 52.54, "lon": -1.37},
+                   {"name": "Leicester Royal Infirmary", "town": "Leicester", "kind": "Hospital", "lat": 52.63, "lon": -1.13}])
+    places, session = suggester({"https://api.postcodes.io/places": {"result": []}}, osm=osm)
     rows = places.suggest("castle street hinckley")
-    assert rows[0]["name"] == "Castle Street, Hinckley" and rows[0]["kind"] == "street"
-    places.suggest("leicester")                   # a town: no paid lookup
-    assert sum(1 for url, _ in session.calls if "tomtom" in url) == 1
-    import app.place_suggest as module
-    monkeypatch.setattr(module, "TOMTOM_PER_DAY", 1)
-    assert places.suggest("mill lane hinckley") == []
-    assert sum(1 for url, _ in session.calls if "tomtom" in url) == 1
+    assert (rows[0]["name"], rows[0]["kind"], rows[0]["detail"]) == ("Castle Street, Hinckley", "street", "Street")
+    hospital = places.suggest("leicester royal")
+    assert ("Leicester Royal Infirmary", "Hospital") in [(r["name"], r["detail"]) for r in hospital]
+    assert all("postcodes.io" in url for url, _ in session.calls)       # nothing else leaves the server
+    assert PlaceSuggest(lambda: STATIONS, session=FakeSession({}))._streets("castle street") == []   # index still loading
 
 
 def test_a_failing_source_leaves_the_others():

@@ -63,7 +63,6 @@ Render references: [Blueprints](https://render.com/docs/blueprint-spec),
 | `RAILDATA_TD_KAFKA_PASSWORD` | RDM Train Describer Kafka password |
 | `BODS_API_KEY` | DfT Bus Open Data Service |
 | `NATIONAL_HIGHWAYS_API_KEY` | National Highways road feed |
-| `TOMTOM_TRAFFIC_API_KEY` | TomTom maps, traffic and search |
 
 The commercial Blueprint deliberately disables sources without a sufficiently
 clear commercial-display basis. Do not re-enable one merely because a free key
@@ -126,9 +125,9 @@ requested. Never pre-prompt or enable alerts by default.
 ## Optional routing and Street Manager
 
 `OTP_GRAPHQL_URL` may point to a separately operated OpenTripPlanner 2 service.
-Driving, walking and cycling use the existing TomTom key through the server-side
-Routing API when `TOMTOM_ROUTING_ENABLED=true`; public transport still requires
-the independently hosted OpenTripPlanner graph.
+Driving uses our own router on an OpenStreetMap road graph, rebuilt weekly by
+the "Build road graph" GitHub workflow and downloaded by the server; public
+transport still requires the independently hosted OpenTripPlanner graph.
 That router needs its own suitably licensed OSM and GTFS/NeTEx graph and may need
 substantially more memory than this map service.
 
