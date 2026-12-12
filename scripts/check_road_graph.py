@@ -46,7 +46,35 @@ def main(folder: str) -> int:
         failed += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {a} -> {b}: {km:.0f} km, {minutes:.0f} min, {len(plan['itineraries'])} option(s), "
               f"via {' '.join(dict.fromkeys(roads))[:120]} ({took:.1f}s)")
+    failed += check_places(router)
     return 1 if failed else 0
+
+
+# (point, the town it is in) and (typed, a town the answer should be in)
+TOWNS = [((53.7997, -1.5492), "Leeds"), ((52.5390, -1.3720), "Hinckley"), ((51.5014, -0.1419), "London"),
+         ((55.8609, -4.2514), "Glasgow")]
+STREETS = [("downing street", "London"), ("castle street, hinckley", "Hinckley"),
+           ("leicester royal infirmary", "Leicester"), ("wembley stadium", ("London", "Wembley"))]
+
+
+def check_places(router) -> int:
+    places = router.places
+    if places is None:
+        print("FAIL towns and streets index did not open")
+        return 1
+    failed = 0
+    for (lat, lon), town in TOWNS:
+        got = places.town_at(lat, lon)
+        ok = got == town
+        failed += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} town at {lat},{lon}: {got} (expected {town})")
+    for typed, town in STREETS:
+        rows = places.streets(typed)
+        ok = any(r["town"] in ((town,) if isinstance(town, str) else town) for r in rows)
+        failed += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} {typed!r}: " + "; ".join(f"{r['name']}, {r['town']} ({r['kind'] or 'street'})" for r in rows[:4]))
+    print(f"places {places.places.lat.size:,}, streets and venues {places.count:,}")
+    return failed
 
 
 if __name__ == "__main__":

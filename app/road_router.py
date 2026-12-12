@@ -171,6 +171,7 @@ class RoadRouter:
         self.folder = Path(folder)
         self.url = url
         self.graph: RoadGraph | None = None
+        self.places = None              # towns and streets (app/osm_places.py), when the build has them
         self.error: str | None = None
         self._lock = threading.Lock()
         self._loading = False
@@ -194,6 +195,12 @@ class RoadRouter:
             self.error = None
         except Exception as exc:                       # a half-written folder: fetch again
             self.graph, self.error = None, f"{type(exc).__name__}: {exc}"
+            return
+        try:
+            from .osm_places import OsmPlaces
+            self.places = OsmPlaces(self.folder) if OsmPlaces.present(self.folder) else None
+        except Exception:                              # routes still work without the towns index
+            self.places = None
 
     def start(self) -> None:
         """Download the graph if it is missing, then look for the weekly
