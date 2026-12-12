@@ -221,12 +221,26 @@
     $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}">${esc(r.value)}</b>` : ''}</div>`).join('');
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
     cardChart(s);
+    fitCard();
     $('fact').hidden = !s.fact;
     $('fact-text').textContent = s.fact || '';
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
     $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
     tempCredit = Boolean(s.temp);
     credits(Boolean(s.rain));
+  }
+
+  // The card must end above the bottom bar: drop list rows, then shrink the
+  // photo, then the fact, until it fits. Run again when a photo arrives.
+  const CARD_MAX = 1080 - 150 - 128;
+  function fitCard() {
+    const card = $('scene');
+    card.classList.remove('tight');
+    const rows = () => $('list').querySelectorAll('.row');
+    while (card.scrollHeight > CARD_MAX && rows().length > 1) rows()[rows().length - 1].remove();
+    if (card.scrollHeight > CARD_MAX) card.classList.add('tight');
+    if (card.scrollHeight > CARD_MAX && rows().length) rows()[0].remove();
+    if (card.scrollHeight > CARD_MAX) $('fact').hidden = true;
   }
 
   // A data card's graph: GB trains on time through the day, drawn big.
@@ -284,7 +298,7 @@
     fetch(`/api/tv/photo/${encodeURIComponent(s.photo)}`).then((r) => r.json()).then((p) => {
       if (!p.ok || scene !== s) return;
       const img = $('photo-img');
-      img.onload = () => { if (scene === s) figure.hidden = false; };
+      img.onload = () => { if (scene === s) { figure.hidden = false; fitCard(); } };
       img.src = p.url;
       $('photo-credit').textContent = (p.type_photo ? 'Same type of aircraft · ' : '') + p.credit;
     }).catch(() => {});
@@ -309,6 +323,7 @@
         showRain(Boolean(s.rain));
         planesPlaced = false;
         dotsVisible(true);
+        $('next').classList.remove('on');
         loadPositions();
         fillCard(s);
         photo(s);
@@ -323,7 +338,16 @@
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);
       dotsVisible(false);
-      map.flyTo(centre, zoom, { duration: 3.5 });
+      // Where the map is heading, while it flies.
+      $('next').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
+      $('next-kind').textContent = s.kicker.split(' · ')[0];
+      $('next-place').textContent = s.place;
+      $('next').classList.add('on');
+      // A short hop is quick, across the country takes longer: never a long
+      // slow drift to somewhere next door.
+      const km = map.distance(map.getCenter(), centre) / 1000;
+      const duration = Math.min(4, Math.max(1.8, 1.4 + km / 300 + Math.abs(map.getZoom() - zoom) * 0.12));
+      map.flyTo(centre, zoom, { duration, easeLinearity: 0.2 });
     }, 700);
   }
   function progress(t) {
