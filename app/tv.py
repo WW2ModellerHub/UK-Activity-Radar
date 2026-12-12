@@ -103,6 +103,19 @@ def _anchor(lat, lon) -> dict | None:
     return {"lat": best["lat"], "lon": best["lon"], "place": best["place"]} if _km(lat, lon, best["lat"], best["lon"]) > 25 else None
 
 
+def _worth_a_scene(item) -> bool:
+    """Flying, with a height, a speed and a name people know. A glider parked
+    at an airfield (2 knots, no height) or a bare hex code is no story."""
+    from .collectors.adsb_lol import _type_name
+    altitude, speed = getattr(item, "altitude_ft", None), getattr(item, "speed", None)
+    if str(getattr(item, "emergency", "") or "").lower() not in {"", "none"}:
+        return bool(altitude)
+    named = item.aircraft_model or _type_name(item.aircraft_type_code)
+    callsign = str(item.name or "")
+    return (bool(altitude) and altitude > 300 and bool(speed) and speed >= 60 and bool(named)
+            and not callsign.lower().startswith(("special aircraft", "aircraft ")))
+
+
 def _flag(item) -> str:
     """"e" emergency squawk, "m" military, "s" special, "" otherwise."""
     if str(getattr(item, "emergency", "") or "").lower() not in {"", "none"}:
@@ -231,6 +244,8 @@ def _plane_scene(item) -> dict:
     who = item.operator if item.operator and "unknown" not in item.operator.lower() else ""
     if flag == "e":
         why = f"Emergency squawk {item.emergency}: {name} {where}"
+    elif item.type == "sar" or "coastguard" in f"{item.name} {item.operator}".lower():
+        why = f"Search and rescue: {name} {where}"
     elif flag == "m":
         why = f"Military {name} {where}" if name.startswith("aircraft") else f"Military: {name} {where}"
     else:
@@ -356,7 +371,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     for place in PLACES:
         found.append(_train_scene(place, trains))
     # Out at sea the map would show nothing but water: only aircraft near a city.
-    special = sorted((a for a in aircraft if _flag(a) and min(_km(a.lat, a.lon, p["lat"], p["lon"]) for p in PLACES) <= 100), key=lambda a: ("emsx".index(_flag(a) or "x"), -(a.cool_score or 0)))
+    special = sorted((a for a in aircraft if _flag(a) and _worth_a_scene(a)
+                      and min(_km(a.lat, a.lon, p["lat"], p["lon"]) for p in PLACES) <= 100), key=lambda a: ("emsx".index(_flag(a) or "x"), -(a.cool_score or 0)))
     found += [_plane_scene(a) for a in special[:4]]
     found += [_airport_scene(a, aircraft) for a in AIRPORTS]
     found += [_bus_scene(p, buses) for p in PLACES[:8]]

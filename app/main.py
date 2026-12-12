@@ -5366,7 +5366,7 @@ def tv_photo(request: Request, activity_id: str):
     its credit. Not Planespotters: those may only be shown as linked thumbnails."""
     _enforce_public_budget(request, lookup_request_budget)
     item = state.get(activity_id)
-    if item is None or item.type != "aircraft":
+    if item is None or item.type not in {"aircraft", "sar"}:
         return {"ok": False}
     try:
         found = media_lookup.lookup(item)

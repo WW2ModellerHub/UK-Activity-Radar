@@ -134,6 +134,25 @@
   }
   requestAnimationFrame(glide);
 
+  // A train scene's numbers count the trains the viewer can actually see:
+  // the clear map between the widgets and the card, not a circle round the city.
+  function onScreen(rows) {
+    if (!scene || scene.kind !== 'trains') return;
+    const size = map.getSize();
+    const clear = L.latLngBounds(map.containerPointToLatLng([size.x * 470 / 1920, size.y * 140 / 1080]),
+      map.containerPointToLatLng([size.x * 1270 / 1920, size.y * 960 / 1080]));
+    const seen = rows.filter((r) => r[0] === 't' && clear.contains([r[1], r[2]]));
+    const known = seen.filter((r) => typeof r[3] === 'number');
+    const late = known.filter((r) => r[3] >= 5).length;
+    const pct = known.length ? Math.round(100 * (known.length - late) / known.length) : null;
+    const stats = [
+      { value: seen.length.toLocaleString('en-GB'), label: 'trains on screen' },
+      { value: pct === null ? '–' : `${pct}%`, label: 'on time', tone: pct === null ? '' : pct >= 85 ? 'good' : pct >= 70 ? 'late' : 'bad' },
+      { value: late.toLocaleString('en-GB'), label: '5+ min late', tone: late ? 'late' : 'good' },
+    ];
+    $('stats').innerHTML = stats.map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
+  }
+
   let retry = null;
   async function loadPositions() {
     const b = map.getBounds().pad(0.1);
@@ -147,6 +166,7 @@
       const rows = (await r.json()).rows || [];
       drawDots(rows);
       drawPlanes(rows);
+      onScreen(rows);
     } catch (_) {
       // A refused or lost request would leave the map bare until the next
       // round: try again soon instead.
@@ -193,7 +213,7 @@
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
     $('kicker').textContent = s.kicker;
     $('why').textContent = s.why;
-    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
+    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
     $('list-title').textContent = (s.list || []).length ? s.list_title : '';
     $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}">${esc(r.value)}</b>` : ''}</div>`).join('');
   }
