@@ -5370,10 +5370,14 @@ def _tv_build() -> dict:
     except Exception:
         facts = []
     operators = operator_bars(_operator_status_rows())
+    try:                                          # London's TfL cameras, for the traffic scenes
+        cameras = traffic_cameras.for_bounds(west=-0.55, south=51.28, east=0.3, north=51.7, limit=500).get("cameras") or []
+    except Exception:
+        cameras = []
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
                    specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
-                   airports=_tv_airports.widget(now))
+                   airports=_tv_airports.widget(now), cameras=cameras)
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
         if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
@@ -5394,6 +5398,42 @@ def _tv_build() -> dict:
 
 
 _tv_positions: dict[tuple, tuple[float, list]] = {}
+
+
+_tv_traffic_tiles: "OrderedDict[tuple, tuple[float, bytes, str]]" = OrderedDict()
+
+
+@app.get("/api/tv/traffic/{z}/{x}/{y}.png")
+def tv_traffic_tile(request: Request, z: int, x: int, y: int):
+    """TomTom's live speed colours for the TV screen's road scenes: only
+    over Great Britain, only the zooms the screen uses, held five minutes so
+    the screen's repeat visits do not spend the provider allowance."""
+    import math as _math
+    _enforce_public_budget(request, tile_request_budget)
+    if not 9 <= z <= 16:
+        raise HTTPException(status_code=400, detail="Zoom not used by the TV screen")
+    n = 2 ** z
+    lon = x / n * 360 - 180
+    lat = _math.degrees(_math.atan(_math.sinh(_math.pi * (1 - 2 * y / n))))
+    if not (-8.8 <= lon <= 2.0 and 49.8 <= lat <= 61.0):
+        raise HTTPException(status_code=404, detail="Outside Great Britain")
+    if traffic_flow_service is None or not traffic_flow_service.ready:
+        raise HTTPException(status_code=503, detail="Live traffic is not configured")
+    key, now = (z, x, y), time.monotonic()
+    hit = _tv_traffic_tiles.get(key)
+    if hit and now - hit[0] < 300:
+        content, media = hit[1], hit[2]
+    else:
+        try:
+            tile = traffic_flow_service.get_tile(z, x, y, "relative0")
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Traffic unavailable: {type(exc).__name__}") from exc
+        content, media = tile.content, tile.content_type
+        _tv_traffic_tiles[key] = (now, content, media)
+        _tv_traffic_tiles.move_to_end(key)
+        while len(_tv_traffic_tiles) > 400:
+            _tv_traffic_tiles.popitem(last=False)
+    return Response(content=content, media_type=media, headers={"Cache-Control": "public, max-age=300"})
 
 
 @app.get("/api/tv/photo/{activity_id:path}")
