@@ -15,6 +15,7 @@ minute (cached in main.py).
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -144,6 +145,20 @@ def _feet(item) -> str:
 
 # --- positions ------------------------------------------------------------
 
+def _label(name) -> str:
+    """A plane's map label, whole words only: 'HM Coastguard G-MCGY' is
+    'Coastguard', never 'HM Coastgu'."""
+    text = re.sub(r"^HM\s+", "", str(name or "").strip())
+    if len(text) <= 16:
+        return text
+    words, out = text.split(), ""
+    for word in words:
+        if len(f"{out} {word}".strip()) > 16:
+            break
+        out = f"{out} {word}".strip()
+    return out or text[:16]
+
+
 def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta") -> list[list]:
     """Vehicles inside ``bbox`` (west, south, east, north), compact rows:
 
@@ -163,7 +178,7 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta")
         elif item.type in {"aircraft", "sar"} and "a" in kinds:
             alt = getattr(item, "altitude_ft", None)
             out.append(["a", round(item.lat, 4), round(item.lon, 4), round(item.heading or item.bearing or 0), _flag(item),
-                        (item.name or "")[:10], round(alt) if alt else None])
+                        _label(item.name), round(alt) if alt else None])
         elif item.type == "bus" and "b" in kinds:
             out.append(["b", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, (item.route or "")[:6]])
         if len(out) >= MAX_POSITIONS:
@@ -345,7 +360,7 @@ def _rain_scene(rain_near, trains: list = ()) -> dict | None:
     local = _local_trains(list(trains), place["lat"], place["lon"], 40)
     return {
         "key": f"rain:{place['place']}", "kind": "rain", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
-        "zoom": 8.6, "layers": "t", "rain": True, "kicker": f"Weather · {place['place']}",
+        "zoom": 7.6, "layers": "t", "rain": True, "kicker": f"Weather · {place['place']}",
         "why": f"{words} over {place['place']}: up to {rate:g} mm an hour",
         "stats": [{"value": f"{rate:g}", "label": "mm/h at its heaviest", "tone": "bad" if rate >= 8 else "late"},
                   _on_time_stat(local), {"value": _n(local["late"]), "label": "trains late", "tone": "late" if local["late"] else "good"}],

@@ -120,3 +120,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .scene.is-fact h2 { font-size: 34px; line-height: 1.25; }
 .clock .local { display: block; font-size: 16px; color: #34425a; margin-top: 2px; }
 .clock .local:empty { display: none; }
+.dots { float: right; display: flex; gap: 6px; margin-top: 3px; }
+.dots i { width: 9px; height: 9px; border-radius: 50%; background: #d3dae3; transition: background .4s; }
+.dots i.on { background: var(--ink); }
