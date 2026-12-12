@@ -28,8 +28,18 @@ jobs:
       - name: Install the OpenStreetMap reader
         run: pip install "osmium>=4,<5" "numpy>=1.26"
       - name: Download Great Britain from Geofabrik
+        timeout-minutes: 40
         run: |
-          curl -fsSL --retry 4 -o gb.osm.pbf https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
+          # A stalled download (under 1 MB/s for a minute) is dropped and tried
+          # again, resuming where it stopped, instead of hanging the job.
+          url=https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
+          ok=""
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL -C - --speed-limit 1000000 --speed-time 60 -o gb.osm.pbf "$url"; then ok=1; break; fi
+            echo "Download attempt $attempt stalled or failed; trying again"
+            sleep 20
+          done
+          [ -n "$ok" ] || { echo "Download failed"; exit 1; }
           ls -lh gb.osm.pbf
       - name: Build the graph
         run: |
