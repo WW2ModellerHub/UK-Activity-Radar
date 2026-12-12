@@ -53,6 +53,13 @@
   const map = L.map('map', { zoomControl: false, attributionControl: false, preferCanvas: true, zoomSnap: 0.1,
     inertia: false, keyboard: false }).setView([54.3, -2.6], 6);
   const renderer = L.canvas({ padding: 0.4 });
+  // While the map flies between scenes the dot canvas is stretched with the
+  // zoom (huge, blurry dots): fade it out for the flight, back once landed
+  // and redrawn at the new size.
+  function dotsVisible(on) {
+    const canvas = renderer._container;
+    if (canvas) { canvas.style.transition = 'opacity .35s'; canvas.style.opacity = on ? '1' : '0'; }
+  }
   const dotLayer = L.layerGroup().addTo(map);
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
@@ -278,6 +285,7 @@
         marks(s);
         showRain(Boolean(s.rain));
         planesPlaced = false;
+        dotsVisible(true);
         loadPositions();
         fillCard(s);
         photo(s);
@@ -289,6 +297,7 @@
       map.once('moveend', show);
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);
+      dotsVisible(false);
       map.flyTo(centre, zoom, { duration: 3.5 });
     }, 700);
   }
