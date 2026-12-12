@@ -5,6 +5,7 @@
    Options in the address:
      ?music=macleod   credit Kevin MacLeod (incompetech.com), CC BY 4.0
      ?music=<words>   any other music credit to show
+     ?sound=on        a short chime when something breaks (a stream's audio)
 */
 (function () {
   'use strict';
@@ -17,7 +18,9 @@
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
     roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
+    race: { colour: '#9333ea' },
   };
+  const SOUND = /^(1|on|yes)$/i.test(new URLSearchParams(location.search).get('sound') || '');
 
   // --- the stage keeps its 16:9 shape at any window size
   function fit() {
@@ -206,8 +209,9 @@
 
   function legend(kinds) {
     const items = [];
-    if (kinds === 'roads') kinds = '';             // a road scene: what the rings on the map mean
-    if (!kinds) items.push(['#d7372f', 'Closed, crash or long delay'], ['#d98a00', 'Lanes shut or works']);
+    if (kinds === 'race') { items.push(['#129b55', 'Train route'], ['#e0301e', 'Car route']); kinds = ''; }
+    else if (kinds === 'roads') kinds = '';        // a road scene: what the rings on the map mean
+    if (!kinds && !items.length) items.push(['#d7372f', 'Closed, crash or long delay'], ['#d98a00', 'Lanes shut or works']);
     if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'Delay not known yet']);
     if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
@@ -221,9 +225,18 @@
   // numbers, a "did you know"), then another place. Never the same kind twice
   // running (no plane after plane); news first within each turn.
   let lastCard = true, lastKind = '', sinceRoad = 2;
+  // Breaking moments: something rare that the screen has not shown yet goes
+  // straight on, ahead of the tour (and interrupts it when the feed brings it).
+  const seenBreaking = new Map();
+  const unseenBreaking = () => ((feed && feed.scenes) || []).find((s) => s.breaking && !seenBreaking.has(s.key));
   function pick() {
     const list = (feed && feed.scenes) || [];
     if (!list.length) return null;
+    const urgent = unseenBreaking();
+    if (urgent) {
+      lastCard = Boolean(urgent.card); lastKind = urgent.kind; sinceRoad += 1;
+      return urgent;
+    }
     const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind);
     // Traffic is always in the mix: a road scene at least every fourth turn.
     const roads = sinceRoad >= 3 ? fresh.filter((s) => s.road) : [];
@@ -236,8 +249,16 @@
     return chosen;
   }
 
+  const QR_TEXT = { planes: 'Follow this plane', special: 'Follow this train', race: 'Plan this trip',
+    trains: 'See these trains live', late: 'See these trains live', buses: 'See these buses live', airport: 'Watch it live' };
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
+    $('breaking').hidden = !s.breaking;
+    $('breaking-text').textContent = s.breaking ? `Happening now · ${s.breaking}` : '';
+    $('scene').classList.toggle('is-breaking', Boolean(s.breaking));
+    const link = typeof s.link === 'string' && s.link.startsWith('/') ? s.link : '/';
+    $('qr-img').src = `/api/tv/qr.svg?path=${encodeURIComponent(link)}`;
+    $('qr-text').textContent = QR_TEXT[s.kind] || 'Open the live map';
     $('kicker').textContent = s.kicker;
     $('why').textContent = s.why;
     $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
@@ -337,6 +358,11 @@
       L.circleMarker([m.lat, m.lon], { radius: 16, color: m.tone === 'bad' ? '#d7372f' : '#d98a00', weight: 3,
         fillOpacity: 0.18, interactive: false }).addTo(markLayer);
     }
+    for (const line of s.lines || []) {
+      if ((line.points || []).length > 1) {
+        L.polyline(line.points, { color: line.colour, weight: 6, opacity: 0.85, interactive: false }).addTo(markLayer);
+      }
+    }
     if (s.kind === 'planes' || (s.kind === 'special' && s.follow)) {
       ring = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="focus-ring"></div>', iconSize: [90, 90], iconAnchor: [45, 45] }),
         interactive: false }).addTo(markLayer);
@@ -377,9 +403,31 @@
     }).catch(() => {});
   }
 
+  // A two-note chime for a breaking moment, with ?sound=on.
+  let audio = null;
+  function chime() {
+    if (!SOUND) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+      const t = audio.currentTime;
+      [[880, 0], [1320, 0.18]].forEach(([freq, delay]) => {
+        const osc = audio.createOscillator(), gain = audio.createGain();
+        osc.type = 'sine'; osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, t + delay);
+        gain.gain.exponentialRampToValueAtTime(0.25, t + delay + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.5);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(t + delay); osc.stop(t + delay + 0.55);
+      });
+    } catch (_) { /* no sound on this machine */ }
+  }
+
+  let switching = false;
   function nextScene() {
+    switching = true;
     const s = pick();
-    if (!s) { sceneTimer = setTimeout(nextScene, 3000); return; }
+    if (!s) { switching = false; sceneTimer = setTimeout(nextScene, 3000); return; }
     recent = [...recent, s.key].slice(-14);
     scene = s;
     $('scene').classList.add('out');
@@ -391,7 +439,10 @@
       const show = () => {
         if (shown) return;
         shown = true;
-        legend(s.road && !s.card ? 'roads' : layers);
+        legend(s.kind === 'race' ? 'race' : s.road && !s.card ? 'roads' : layers);
+        if (s.breaking && !seenBreaking.has(s.key)) chime();
+        if (s.breaking) seenBreaking.set(s.key, Date.now());
+        switching = false;
         marks(s);
         showRain(Boolean(s.rain));
         planesPlaced = false;
@@ -518,6 +569,11 @@
       national();
       widgets();
       if (first) { nextHeadline(); nextScene(); }
+      else if (!switching && unseenBreaking() && !(scene && scene.breaking)) {
+        clearTimeout(sceneTimer);                  // something rare just happened: show it now
+        nextScene();
+      }
+      for (const [key, at] of seenBreaking) if (Date.now() - at > 3 * 3600 * 1000) seenBreaking.delete(key);
     } catch (_) { /* keep the last picture on screen */ }
   }
   loadFeed();
