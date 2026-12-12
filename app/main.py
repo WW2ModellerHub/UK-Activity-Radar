@@ -4022,6 +4022,8 @@ def journey_status():
         "available": road_journey_planner.configured,
         "modes": ["car", "train", "bus", "transit"],
         "message": "Driving routes are available" if road_journey_planner.configured else "Driving routes are loading",
+        # Loading, built when, places index, last error: so a stuck download shows.
+        "road_graph": {**road_journey_planner.status(), "places": road_journey_planner.places is not None},
     }
 
 
