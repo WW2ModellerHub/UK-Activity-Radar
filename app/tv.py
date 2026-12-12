@@ -686,9 +686,23 @@ def _with_board(scene: dict, board) -> None:
     from .seo_pages import _clock, _status, tidy_name
     rows = []
     for row in [r for r in board.get("departures") or [] if int(r.get("minutes") or 0) >= 0][:4]:
+        # The time is the point of a board: the right-hand column is always a
+        # clock, expected when the train is live, booked otherwise.
         status, tone = _status(row)
-        rows.append({"main": f"{_clock(row.get('scheduled'))}  {tidy_name(row.get('destination') or '')}",
-                     "sub": row.get("operator_name") or "", "value": status, "tone": tone})
+        booked = _clock(row.get("scheduled"))
+        expected = _clock(row.get("expected")) if row.get("expected") else ""
+        delay = row.get("delay_minutes")
+        if status == "Cancelled":
+            value, note = booked, "Cancelled"
+        elif isinstance(delay, (int, float)) and delay >= 1:
+            value, note = expected or booked, f"{round(delay)} min late"
+        elif isinstance(delay, (int, float)):
+            value, note = booked, "On time"
+        else:
+            value, note, tone = booked, "", ""
+        sub = " · ".join(x for x in (f"Platform {row['platform']}" if row.get("platform") else "", note,
+                                      row.get("operator_name") or "") if x)
+        rows.append({"main": tidy_name(row.get("destination") or ""), "sub": sub, "value": value, "tone": tone})
     if rows:
         scene["list"], scene["list_title"] = rows, f"Next trains from {scene.get('station') or scene['place']}"
 
