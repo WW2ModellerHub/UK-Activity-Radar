@@ -323,7 +323,6 @@
         showRain(Boolean(s.rain));
         planesPlaced = false;
         dotsVisible(true);
-        $('next').classList.remove('on');
         loadPositions();
         fillCard(s);
         photo(s);
@@ -338,11 +337,6 @@
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);
       dotsVisible(false);
-      // Where the map is heading, while it flies.
-      $('next').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
-      $('next-kind').textContent = s.kicker.split(' · ')[0];
-      $('next-place').textContent = s.place;
-      $('next').classList.add('on');
       // A short hop is quick, across the country takes longer: never a long
       // slow drift to somewhere next door.
       const km = map.distance(map.getCenter(), centre) / 1000;
