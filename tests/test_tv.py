@@ -477,7 +477,7 @@ def test_traffic_scenes_cover_incidents_cities_cameras_and_the_league():
                 "image_url": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/1.jpg"}]
     found = {s["key"]: s for s in traffic_scenes(events, cameras, now)}
     closed = found["roads:a"]
-    assert closed["traffic"] and closed["road"] and closed["layers"] == "x"
+    assert closed["road"] and "traffic" not in closed and closed["layers"] == "x"
     assert closed["kicker"] == "Road closed" and closed["stats"][0]["value"] == "M6"
     assert closed["stats"][1] == {"value": "40 min", "label": "delay", "tone": "bad"}
     assert "roads:b" not in found                                   # the same jam, under 5 km away
@@ -489,13 +489,15 @@ def test_traffic_scenes_cover_incidents_cities_cameras_and_the_league():
     assert league["card"] and league["bars"][0]["label"] == "M6" and league["bars"][0]["text"] == "2" and "the M6, 2 problems" in league["why"]
 
 
-def test_no_road_trouble_still_shows_city_traffic_but_no_league():
+def test_quiet_cities_are_not_shown_without_trouble():
     from datetime import datetime
     from zoneinfo import ZoneInfo
     from app.tv_traffic import traffic_scenes
-    found = traffic_scenes([], [], datetime(2026, 12, 13, 13, 0, tzinfo=ZoneInfo("Europe/London")))
-    assert [s["kind"] for s in found] == ["jams", "jams"]
-    assert found[0]["kicker"] == "On the roads" and found[0]["key"] != found[1]["key"]
+    assert traffic_scenes([], [], datetime(2026, 12, 13, 13, 0, tzinfo=ZoneInfo("Europe/London"))) == []
+    quiet = traffic_scenes([_road("x", 53.48, -2.24, "A57", lanes_closed=1)], [],
+                           datetime(2026, 12, 13, 13, 0, tzinfo=ZoneInfo("Europe/London")))
+    assert [s["key"] for s in quiet if s["kind"] == "jams"] == ["jams:Manchester"]
+    assert quiet[-1]["kicker"] == "On the roads"
 
 
 def test_road_scenes_are_always_kept_in_the_list():
@@ -504,19 +506,7 @@ def test_road_scenes_are_always_kept_in_the_list():
     from zoneinfo import ZoneInfo
     now = datetime(2026, 12, 13, 13, 0, tzinfo=ZoneInfo("Europe/London"))
     found = scenes(trains=[], aircraft=[], buses=[], events=[], rail={}, sky={}, now=now)
-    assert sum(1 for s in found if s.get("road")) == 2
+    found = scenes(trains=[], aircraft=[], buses=[], events=[_road("x", 53.48, -2.24, "A57", lanes_closed=1)],
+                   rail={}, sky={}, now=now)
+    assert sum(1 for s in found if s.get("road")) == 2                 # the lane closure and Manchester
 
-
-def test_tv_traffic_tiles_only_over_britain_and_held_five_minutes(monkeypatch):
-    from types import SimpleNamespace
-    client = _client(monkeypatch)
-    calls = []
-    fake = SimpleNamespace(ready=True, get_tile=lambda z, x, y, style: calls.append((z, x, y, style))
-                           or SimpleNamespace(content=b"png", content_type="image/png"))
-    monkeypatch.setattr(main, "traffic_flow_service", fake)
-    main._tv_traffic_tiles.clear()
-    assert client.get("/api/tv/traffic/12/2047/1361.png").content == b"png"          # London
-    assert client.get("/api/tv/traffic/12/2047/1361.png").status_code == 200
-    assert calls == [(12, 2047, 1361, "relative0")]                                   # the second came from the cache
-    assert client.get("/api/tv/traffic/12/2400/1361.png").status_code == 404          # over the Netherlands
-    assert client.get("/api/tv/traffic/5/15/10.png").status_code == 400

@@ -1,8 +1,10 @@
 """Traffic scenes for the TV screen: closures and crashes, live London
 cameras, city traffic and the roads league.
 
-The map under these scenes carries TomTom's live speed colours (``traffic``);
-no train or plane dots (``layers`` "x") so the roads can be read.
+The map under these scenes shows the trouble as rings, red for closures and
+crashes, amber for lanes shut and works; no train or plane dots (``layers``
+"x") so the roads can be read. No live speed colours: TomTom's free terms
+are for internal evaluation only.
 """
 
 from __future__ import annotations
@@ -121,7 +123,7 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
     camera = _camera_near(cameras, event.lat, event.lon, 1.0)
     scene = {
         "key": f"roads:{event.id}", "kind": "roads", "place": _place(event.lat, event.lon),
-        "lat": event.lat, "lon": event.lon, "zoom": 12.6, "layers": "x", "traffic": True, "road": True,
+        "lat": event.lat, "lon": event.lon, "zoom": 12.6, "layers": "x", "road": True,
         "kicker": plain["what"], "why": _headline(event, plain),
         "stats": [{"value": event.road or "–", "label": (details.get("direction") or event.direction or "road").lower()},
                   {"value": impact, "label": label, "tone": _tone(plain) if impact != "–" else ""},
@@ -142,7 +144,7 @@ def _city_scene(city: dict, problems: list, now: datetime) -> dict:
     rush = rush_hour(now)
     return {
         "key": f"jams:{city['place']}", "kind": "jams", "place": city["place"], "lat": city["lat"], "lon": city["lon"],
-        "zoom": city["zoom"], "layers": "x", "traffic": True, "road": True,
+        "zoom": city["zoom"], "layers": "x", "road": True,
         "kicker": "Rush hour" if rush else "On the roads",
         "why": f"{'Rush hour' if rush else 'Traffic'} in {city['place']} right now",
         "stats": [{"value": str(len(near)), "label": "problems within 20 km", "tone": "late" if near else "good"},
@@ -172,7 +174,7 @@ def _camera_scene(cameras: list, problems: list, turn: int) -> dict | None:
     near = [(e, p) for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 3]
     return {
         "key": f"camera:{camera.get('id')}", "kind": "camera", "place": "London", "lat": camera["lat"], "lon": camera["lon"],
-        "zoom": 15.2, "layers": "x", "traffic": True, "road": True, "camera": _camera(camera),
+        "zoom": 15.2, "layers": "x", "road": True, "camera": _camera(camera),
         "kicker": "Live camera", "why": f"London traffic camera: {camera.get('name') or 'a London junction'}",
         "stats": [{"value": str(len(near)), "label": "problems within 3 km", "tone": "late" if near else "good"},
                   {"value": trouble["what"] if trouble else "Clear", "label": "nearest trouble" if trouble else "no reported trouble",
@@ -215,8 +217,11 @@ def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
             continue
         found.append(_incident_scene(event, plain, problems, cameras))
     turn = now.hour * 6 + now.minute // 10
-    for n in range(2):
-        found.append(_city_scene(TRAFFIC_CITIES[(turn * 2 + n) % len(TRAFFIC_CITIES)], problems, now))
+    # Two cities in turn, the ones with trouble to show: with no speed colours
+    # a quiet city is only an empty map.
+    busy = [c for c in TRAFFIC_CITIES if any(_km(e.lat, e.lon, c["lat"], c["lon"]) <= 20 for e, _ in problems)]
+    for n in range(min(2, len(busy))):
+        found.append(_city_scene(busy[(turn * 2 + n) % len(busy)], problems, now))
     if (camera := _camera_scene(cameras, problems, turn)):
         found.append(camera)
     if (league := _league(problems)):
