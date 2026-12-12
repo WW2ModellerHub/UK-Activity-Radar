@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=3">
+<link rel="stylesheet" href="/static/tv.css?v=4">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -17,7 +17,7 @@
     <div><b>UK Activity Radar</b><small>LIVE · trains, planes, buses &amp; weather</small></div>
   </div>
 
-  <div class="clock card"><b id="clock">--:--</b><small id="date"></small></div>
+  <div class="clock card"><b id="clock">--:--</b><small id="date"></small><small id="local" class="local"></small></div>
 
   <aside class="widgets">
     <section class="widget card" id="w-punctuality">
@@ -26,7 +26,9 @@
       <svg id="w-chart" viewBox="0 0 380 86" preserveAspectRatio="none"></svg>
       <div class="axis"><span id="w-from"></span><span>now</span></div>
     </section>
-    <section class="widget card">
+    <div class="pages">
+    <div class="page">
+    <section class="widget card grow">
       <h4>Train companies right now</h4>
       <div id="w-operators" class="bars"></div>
     </section>
@@ -39,6 +41,22 @@
       <h4>Weather and floods</h4>
       <div id="w-weather" class="mini"></div>
     </section>
+    </div>
+    <div class="page off">
+    <section class="widget card">
+      <h4>Latest trains now</h4>
+      <div id="w-delays" class="mini"></div>
+    </section>
+    <section class="widget card grow">
+      <h4>Busiest stations · trains heading in now</h4>
+      <div id="w-stations" class="bars"></div>
+    </section>
+    <section class="widget card">
+      <h4>Airports · <span id="w-airports-since">last hour</span></h4>
+      <div id="w-airports" class="mini"></div>
+    </section>
+    </div>
+    </div>
   </aside>
 
   <section id="scene" class="scene card out">
@@ -48,6 +66,8 @@
     <div class="stats" id="stats"></div>
     <h3 id="list-title"></h3>
     <div class="list" id="list"></div>
+    <div class="fact" id="fact" hidden><b>Did you know?</b><span id="fact-text"></span></div>
+    <p class="source" id="source"></p>
     <div class="progress"><i id="progress"></i></div>
   </section>
 
@@ -61,6 +81,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=3"></script>
+<script src="/static/tv.js?v=4"></script>
 </body>
 </html>

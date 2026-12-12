@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
+
+from .tv_facts import TYPE_FACTS, place_fact
 
 MAX_POSITIONS = 6000
 LATE = 5                  # minutes: "late" everywhere on the site
@@ -263,6 +265,7 @@ def _plane_scene(item) -> dict:
                              {"main": explanation[:110], "sub": "", "value": "", "tone": ""} if explanation else None,
                              {"main": f"From {item.origin}" if item.origin else "", "sub": f"To {item.destination}" if item.destination else "",
                               "value": "", "tone": ""} if item.origin or item.destination else None) if r],
+        "fact": TYPE_FACTS.get(str(item.aircraft_type_code or "").upper(), ""),
         "score": {"e": 90, "m": 60, "s": 45}[flag] + min(20, (item.cool_score or 0) // 5),
     }
 
@@ -364,7 +367,7 @@ def _overview(rail: dict, sky: dict) -> dict:
 
 
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
-           rain_near=None, board=None, now: datetime) -> list[dict]:
+           rain_near=None, board=None, now: datetime, specials: list = (), facts: list = ()) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
@@ -376,6 +379,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += [_plane_scene(a) for a in special[:4]]
     found += [_airport_scene(a, aircraft) for a in AIRPORTS]
     found += [_bus_scene(p, buses) for p in PLACES[:8]]
+    found += special_train_scenes(trains, specials, now)
+    found += fact_scenes(facts, now)
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
                           _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near, trains)) if s]
     # The tour: quiet places rotate with the clock so each hour looks different.
@@ -385,6 +390,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
         if not scene["news"]:                              # a fair shuffle, the same for every viewer
             scene["score"] = min(NEWS - 1, scene["score"] + (n * 13 + turn * 17) % 37)
     found = [s for s in found if s["kind"] not in {"buses", "airport"} or s.get("count", 1) >= 5]
+    for scene in found:
+        scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
     found.sort(key=lambda s: -s["score"])
     # Keep the screen varied: the best of every kind makes the list even on a
     # busy day, after the news.
@@ -400,6 +407,133 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
         for scene in [s for s in found if s["kind"] == "trains" and not s["list"]][:4]:
             _with_board(scene, board(scene["crs"]))
     return found
+
+
+# --- special trains: steam, railtours and charters -------------------------
+
+SPECIAL_KINDS = {"steam": ("Steam train", 90), "railtour-special": ("Railtour", 75), "heritage-move": ("Heritage train", 60),
+                 "special-passenger": ("Special train", 55), "locomotive-move": ("Locomotive on the move", 52)}
+
+
+def _special_kind(item) -> str | None:
+    subtype = getattr(item, "cool_subtype", None)
+    if subtype not in SPECIAL_KINDS:
+        return None
+    # A timetable operator's 1Z extra (scored low by the classifier) is no find.
+    if subtype in {"special-passenger", "locomotive-move"} and (getattr(item, "cool_score", 0) or 0) < 60:
+        return None
+    return subtype
+
+
+def _lateness(minutes) -> tuple[str, str]:
+    if not isinstance(minutes, (int, float)):
+        return "–", ""
+    if minutes < 1:
+        return "On time", "good"
+    return f"{round(minutes)} min late", "bad" if minutes >= 15 else "late" if minutes >= LATE else "good"
+
+
+def _special_train_scene(item, booked: dict | None, now: datetime) -> dict:
+    from .rail_league import place as tidy
+    from .rail_specials import describe
+    subtype = _special_kind(item)
+    kicker, score = SPECIAL_KINDS[subtype]
+    origin, destination = tidy(item.origin or (booked or {}).get("origin") or ""), tidy(item.destination or (booked or {}).get("destination") or "")
+    route = f"{origin} to {destination}" if origin and destination else destination or origin or "on the main line"
+    operator = (booked or {}).get("operator") or item.operator or ""
+    late, tone = _lateness(item.delay_minutes)
+    research = []
+    explanation = (getattr(item, "cool_explanation", None) or "").strip()
+    if explanation:
+        research.append({"main": explanation[:110], "sub": "", "value": "", "tone": ""})
+    if booked:
+        research.append({"main": describe(booked, steam_live=subtype == "steam"),
+                         "sub": f"Booked {booked['departs']} from {booked['origin']}, due {booked['destination']} {booked['arrives']}",
+                         "value": "", "tone": ""})
+        clock = now.strftime("%H:%M")
+        for stop in [s for s in booked.get("stops") or [] if s["time"] >= clock][:3]:
+            research.append({"main": stop["name"], "sub": "Booked to call", "value": stop["time"], "tone": ""})
+    return {
+        "key": f"special:{item.id}", "kind": "special", "place": _nearest_place(item.lat, item.lon).removeprefix("over "),
+        "lat": item.lat, "lon": item.lon, "zoom": 11.2, "layers": "t", "follow": item.id,
+        "kicker": kicker, "why": f"{kicker}: {item.headcode or ''} {route}".replace("  ", " "),
+        "stats": [{"value": item.headcode or "–", "label": "headcode"},
+                  {"value": late, "label": "running", "tone": tone},
+                  {"value": tidy(item.next_location or "") or "–", "label": "next"}],
+        "list_title": f"About this train{' · ' + operator if operator else ''}", "list": research[:4],
+        "fact": "A 1Z headcode marks a special passenger train, such as a railtour or charter, outside the normal timetable."
+                if str(item.headcode or "").upper().startswith("1Z") else "",
+        "score": score,
+    }
+
+
+def special_train_scenes(trains: list, specials: list, now: datetime) -> list[dict]:
+    """Specials on the move now, rarest first; on a day with none moving, the
+    ones booked later, so the screen can still say what is coming."""
+    booked = {s["uid"]: s for s in specials or []}
+    live = sorted((t for t in trains if _special_kind(t) and not getattr(t, "cancelled_at", None)),
+                  key=lambda t: -SPECIAL_KINDS[_special_kind(t)][1])
+    found = [_special_train_scene(t, booked.get(str(t.train_uid or "").strip()), now) for t in live[:3]]
+    if found or not specials:
+        return found
+    clock = now.strftime("%H:%M")
+    coming = [s for s in specials if s["departs"] >= clock and s["kind"] in {"railtour", "special"}]
+    if not coming:
+        return []
+    first = coming[0]
+    start = next((c for c in first.get("calls") or [] if isinstance(c.get("lat"), (int, float))), None)
+    if start is None:
+        return []
+    from .rail_specials import describe
+    return [{
+        "key": "specials:today", "kind": "special", "place": first["origin"], "lat": start["lat"], "lon": start["lon"],
+        "zoom": 10.0, "layers": "t", "kicker": "Specials today",
+        "why": (f"{len(coming)} railtours and specials still to run today" if len(coming) > 1
+                else f"A {first['kind']} still to run today: {first['origin']} to {first['destination']}"),
+        "stats": [{"value": first["departs"], "label": "next leaves"}, {"value": first["headcode"], "label": "headcode"},
+                  {"value": _n(len(coming)), "label": "still to run"}],
+        "list_title": "Coming up", "list": [{"main": f"{s['departs']}  {s['origin']} to {s['destination']}", "sub": describe(s),
+                                             "value": s["headcode"], "tone": ""} for s in coming[:4]],
+        "score": 30,
+    }]
+
+
+# --- did you know -----------------------------------------------------------
+
+def fact_scenes(live: list, now: datetime) -> list[dict]:
+    """One hand-checked place fact (a different one each ten minutes) and one
+    fact from today's live numbers."""
+    turn = now.hour * 6 + now.minute // 10
+    fact = place_fact(turn + now.timetuple().tm_yday * 7)
+    found = [{
+        "key": f"fact:{fact['key']}", "kind": "fact", "place": fact["place"], "lat": fact["lat"], "lon": fact["lon"],
+        "zoom": fact["zoom"], "layers": "ta", "kicker": "Did you know?", "why": fact["text"], "stats": [],
+        "list_title": "", "list": [], "source": fact["source"], "score": 25,
+    }]
+    if live:
+        pick = live[turn % len(live)]
+        found.append({
+            "key": f"fact:{pick['key']}", "kind": "fact", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
+            "layers": "ta", "kicker": "Did you know?", "why": pick.get("lede") or pick.get("big_label") or "",
+            "stats": [{"value": pick.get("big") or "", "label": pick.get("big_label") or ""}] if pick.get("big") else [],
+            "list_title": "", "list": [], "source": pick.get("source") or "", "score": 25,
+        })
+    return [f for f in found if f["why"]]
+
+
+def sun_line(lat: float, lon: float, now: datetime) -> str:
+    """'Sunset 15:51' while it is light, 'Sunrise 07:56' while it is dark."""
+    from .city_weather import sun_times
+    times = sun_times(lat, lon, now.date())
+    if times is None or now.tzinfo is None:
+        return ""
+    rise, sets = (t.astimezone(now.tzinfo) for t in times)
+    if now < rise:
+        return f"Sunrise {rise:%H:%M}"
+    if now < sets:
+        return f"Sunset {sets:%H:%M}"
+    following = sun_times(lat, lon, (now + timedelta(days=1)).date())
+    return f"Sunrise {following[0].astimezone(now.tzinfo):%H:%M}" if following else ""
 
 
 def _with_board(scene: dict, board) -> None:
@@ -520,3 +654,51 @@ class DayHistory:
 
     def recent(self, now: datetime, hours: int = 24) -> list[dict]:
         return [s for s in self.samples if (now - datetime.fromisoformat(s["t"])).total_seconds() <= hours * 3600]
+
+
+def delays_widget(trains: list, limit: int = 3) -> list[dict]:
+    """The latest passenger trains in Britain right now."""
+    from .rail_league import place as tidy
+    late = sorted((t for t in trains if isinstance(t.delay_minutes, (int, float)) and t.delay_minutes >= 15
+                   and passenger(t.headcode) and not getattr(t, "cancelled_at", None)), key=lambda t: -t.delay_minutes)
+    return [{"minutes": round(t.delay_minutes), "train": f"{t.headcode or ''} to {tidy(t.destination) or 'unknown'}".strip(),
+             "operator": t.operator or ""} for t in late[:limit]]
+
+
+def stations_widget(trains: list, limit: int = 5) -> list[dict]:
+    """Stations with the most passenger trains heading for them right now."""
+    from .rail_league import place as tidy
+    heading = Counter(tidy(t.next_location) for t in trains if t.next_location and passenger(t.headcode)
+                      and not getattr(t, "cancelled_at", None))
+    return [{"station": name, "trains": n} for name, n in heading.most_common(limit) if name]
+
+
+class AirportTraffic:
+    """Arrivals and departures seen at the big airports in the last hour:
+    aircraft low (under 4,000 ft) within 12 km, climbing or descending. The
+    count starts when the screen does, so it says since when."""
+
+    WINDOW = 3600
+
+    def __init__(self) -> None:
+        self.seen: dict[str, tuple[float, str, str]] = {}
+        self.started: datetime | None = None
+
+    def observe(self, aircraft: list, now: datetime, clock: float) -> None:
+        self.started = self.started or now
+        for a in aircraft:
+            alt, rate = getattr(a, "altitude_ft", None), getattr(a, "vertical_rate_fpm", None)
+            if not alt or alt > 4000 or not isinstance(rate, (int, float)) or abs(rate) < 300:
+                continue
+            airport = next((p["place"] for p in AIRPORTS if _km(a.lat, a.lon, p["lat"], p["lon"]) <= 12), None)
+            if airport and a.id not in self.seen:
+                self.seen[a.id] = (clock, airport, "dep" if rate > 0 else "arr")
+        self.seen = {k: v for k, v in self.seen.items() if clock - v[0] <= self.WINDOW}
+
+    def widget(self, now: datetime) -> dict:
+        counts = {p["place"]: {"airport": p["place"].removesuffix(" Airport"), "arr": 0, "dep": 0} for p in AIRPORTS}
+        for _, airport, way in self.seen.values():
+            counts[airport][way] += 1
+        rows = sorted(counts.values(), key=lambda r: -(r["arr"] + r["dep"]))[:4]
+        full = self.started is not None and (now - self.started).total_seconds() >= self.WINDOW
+        return {"rows": rows, "since": "" if full or self.started is None else self.started.strftime("%H:%M")}

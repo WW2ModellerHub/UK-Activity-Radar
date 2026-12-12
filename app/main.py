@@ -5322,15 +5322,23 @@ def tv_snapshot(request: Request):
 
 
 _tv_history = None
+_tv_airports = None
+_tv_weather = None
 
 
 def _tv_build() -> dict:
-    global _tv_history
+    global _tv_history, _tv_airports, _tv_weather
     from zoneinfo import ZoneInfo
 
-    from .tv import DayHistory, headlines, operator_bars, scenes, sky_widget, weather_widget
+    from .city_weather import CityWeather
+    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, operator_bars, scenes, sky_widget,
+                     stations_widget, weather_widget)
     if _tv_history is None:
         _tv_history = DayHistory(DATA_DIR / "tv-history.json")
+    if _tv_airports is None:
+        _tv_airports = AirportTraffic()
+    if _tv_weather is None:
+        _tv_weather = CityWeather(PLACES)
     now = datetime.now(ZoneInfo("Europe/London"))
     rail, sky = _rail_now(), _sky_now()
     vehicles = state.all(max_age_minutes=20, include_vessels=False)
@@ -5345,13 +5353,30 @@ def _tv_build() -> dict:
         except Exception:
             return None
     events = state.all_events()
-    found = scenes(trains=_live_trains(), aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
-                   events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now)
+    trains = _live_trains()
+    try:
+        specials = _specials_today()
+    except Exception:
+        specials = []
+    try:
+        facts = _did_you_know()
+    except Exception:
+        facts = []
+    found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
+                   events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
+                   specials=specials, facts=[f for f in facts if f.get("lede")])
+    for scene in found:                          # the temperature where the map is, when a station near it reports
+        city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
+        if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
+            scene["temp"] = f"{city['place']} {temp['temp_c']}°C"
     _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0)
+    _tv_airports.observe(aircraft, now, time.monotonic())
     return {"at": now.isoformat(timespec="seconds"), "scenes": found,
             "widgets": {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
                         "operators": operator_bars(_operator_status_rows()), "sky": sky_widget(sky),
-                        "weather": weather_widget(events, rain_radar.rain_near)},
+                        "weather": weather_widget(events, rain_radar.rain_near),
+                        "delays": delays_widget(trains), "stations": stations_widget(trains),
+                        "airports": _tv_airports.widget(now)},
             "headlines": headlines(rail, sky, _now("uk")),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
                          "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
@@ -5396,6 +5421,9 @@ def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds
     if hit is None or time.monotonic() - hit[0] > 8:
         items = state.all(max_age_minutes=20, bbox=box, include_trains="t" in kinds, include_buses="b" in kinds,
                           include_vessels=False, bus_limit=4000)
+        # A plane's last report more than two minutes old is not where it is now.
+        fresh = datetime.now(timezone.utc) - timedelta(seconds=120)
+        items = [i for i in items if i.type not in {"aircraft", "sar"} or i.last_updated is None or i.last_updated >= fresh]
         hit = (time.monotonic(), positions(items, box, kinds))
         _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
         _tv_positions[key] = hit

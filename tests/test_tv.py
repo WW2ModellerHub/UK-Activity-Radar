@@ -25,7 +25,7 @@ def _vehicle(**kw):
     base = dict(id="v", type="train", lat=52.5, lon=-1.5, delay_minutes=None, headcode=None, name=None, cancelled_at=None,
                 heading=None, bearing=None, cool_subtype=None, cool_score=0, emergency=None, altitude_ft=None, speed=None,
                 operator=None, route=None, destination=None, origin=None, aircraft_model=None, aircraft_type_code=None,
-                cool_explanation=None)
+                cool_explanation=None, next_location=None, train_uid=None, vertical_rate_fpm=None, last_updated=None)
     return SimpleNamespace(**(base | kw))
 
 
@@ -181,8 +181,16 @@ def test_the_routes(monkeypatch):
     monkeypatch.setattr(main, "_now", lambda topic: UK)
     monkeypatch.setattr(main, "_live_trains", lambda: _late_trains_at(LEEDS, 4))
     monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
-    from app.tv import DayHistory
+    from app.city_weather import CityWeather
+    from app.tv import AirportTraffic, DayHistory
     monkeypatch.setattr(main, "_tv_history", DayHistory(None))
+    monkeypatch.setattr(main, "_tv_airports", AirportTraffic())
+    weather = CityWeather(PLACES, fetch=lambda lat, lon: {})
+    weather._at = 1e18                                                        # never fetches in a test
+    weather.temps = {"Leeds": {"temp_c": 6, "km": 4}}
+    monkeypatch.setattr(main, "_tv_weather", weather)
+    monkeypatch.setattr(main, "_specials_today", lambda: [])
+    monkeypatch.setattr(main, "_did_you_know", lambda: [])
     monkeypatch.setattr(main.rain_radar, "rain_near", lambda *a, **k: None)   # CI can reach the real radar
     monkeypatch.setattr(main.state, "all", lambda **kw: [])
     monkeypatch.setattr(main.state, "all_events", lambda **kw: [])
@@ -191,7 +199,8 @@ def test_the_routes(monkeypatch):
     assert "noindex" in page.headers["x-robots-tag"]
     data = client.get("/api/tv").json()
     assert data["scenes"][0]["key"] == "trains:Leeds" and data["national"]["trains"] == 2400 and data["headlines"]
-    assert set(data["widgets"]) == {"punctuality", "operators", "sky", "weather"}
+    assert set(data["widgets"]) == {"punctuality", "operators", "sky", "weather", "delays", "stations", "airports"}
+    assert data["scenes"][0]["temp"] == "Leeds 6°C" and data["scenes"][0]["sun"].startswith(("Sunrise", "Sunset"))
     found = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "tbx"})
     assert found.status_code == 200 and found.json() == {"box": [-1.0, 51.0, 0.5, 52.0], "rows": []}
     assert client.get("/api/tv/positions", params={"w": 20, "s": 51, "e": 21, "n": 52}).status_code == 400
@@ -250,3 +259,107 @@ def test_the_photo_is_an_openly_licensed_commons_picture(monkeypatch):
         "ok": True, "url": "https://upload.wikimedia.org/x.jpg", "type_photo": True,
         "credit": "Photo: Jane Smith · CC BY-SA 4.0 · Wikimedia Commons"}
     assert client.get("/api/tv/photo/aircraft:zzz").json() == {"ok": False}
+
+
+def test_a_steam_train_on_the_move_is_researched_from_the_timetable():
+    steam = _vehicle(id="st", lat=54.0, lon=-2.8, headcode="1Z86", train_uid="C12345", cool_subtype="steam", cool_score=100,
+                     cool_explanation="Steam locomotive.", origin="CARNFORTH", destination="CARLISLE", delay_minutes=7,
+                     next_location="LANCASTER", operator="West Coast Railways")
+    booked = {"uid": "C12345", "headcode": "1Z86", "operator": "West Coast Railways", "kind": "railtour", "origin": "Carnforth",
+              "destination": "Carlisle", "departs": "17:30", "arrives": "21:10",
+              "stops": [{"name": "Carnforth", "time": "17:30"}, {"name": "Lancaster", "time": "18:20"}, {"name": "Carlisle", "time": "21:10"}]}
+    extra = _vehicle(id="ex", headcode="1Z10", cool_subtype="special-passenger", cool_score=30)     # a timetable operator's extra
+    found = [s for s in _build(trains=[steam, extra], specials=[booked]) if s["kind"] == "special"]
+    assert len(found) == 1
+    top = found[0]
+    assert top["news"] and top["why"] == "Steam train: 1Z86 Carnforth to Carlisle" and top["follow"] == "st"
+    assert [x["value"] for x in top["stats"]] == ["1Z86", "7 min late", "Lancaster"]
+    assert top["list"][0]["main"] == "Steam locomotive." and top["list"][1]["main"] == "Steam railtour by West Coast Railways"
+    assert [r["main"] for r in top["list"][2:]] == ["Lancaster", "Carlisle"]            # only stops still to come
+    assert "1Z headcode" in top["fact"]
+
+
+def test_with_no_special_moving_the_screen_says_what_is_coming():
+    booked = {"uid": "C1", "headcode": "1Z40", "operator": "Locomotive Services", "kind": "railtour", "origin": "Crewe",
+              "destination": "Holyhead", "departs": "19:00", "arrives": "23:00", "stops": [],
+              "calls": [{"name": "Crewe", "lat": 53.09, "lon": -2.43, "time": "19:00"}]}
+    early = {**booked, "uid": "C0", "departs": "08:00"}
+    found = [s for s in _build(specials=[early, booked]) if s["kind"] == "special"]
+    assert len(found) == 1 and found[0]["key"] == "specials:today"
+    assert found[0]["why"] == "A railtour still to run today: Crewe to Holyhead" and found[0]["lat"] == 53.09
+
+
+def test_did_you_know_cards_from_the_list_and_from_live_numbers():
+    from app.tv_facts import PLACE_FACTS, TYPE_FACTS
+    assert len({f["key"] for f in PLACE_FACTS}) == len(PLACE_FACTS) >= 25
+    assert all(f["source"] and 49.8 <= f["lat"] <= 60.9 and -8.7 <= f["lon"] <= 1.9 and f["text"].endswith(".") for f in PLACE_FACTS)
+    assert all(code.isupper() and text.endswith(".") for code, text in TYPE_FACTS.items())
+    live = {"key": "trains-now", "big": "2,400", "big_label": "trains running right now", "source": "Network Rail",
+            "lede": "There are 2,400 trains running right now."}
+    facts = [s for s in _build(facts=[live]) if s["kind"] == "fact"]
+    assert {s["source"] for s in facts} >= {"Network Rail"} and len(facts) == 2
+    mine = next(s for s in facts if s["key"] == "fact:trains-now")
+    assert mine["why"] == "There are 2,400 trains running right now." and mine["stats"][0]["value"] == "2,400"
+    a380 = _vehicle(id="big", type="aircraft", lat=51.5, lon=-0.4, aircraft_type_code="A388", aircraft_model="Airbus A380",
+                    cool_score=70, name="BAW12", altitude_ft=5000, speed=200)
+    plane = next(s for s in _build(aircraft=[a380]) if s["kind"] == "planes")
+    assert "largest passenger airliner" in plane["fact"]
+
+
+def test_sunrise_and_sunset_where_the_map_is():
+    from zoneinfo import ZoneInfo
+
+    from app.tv import sun_line
+    uk = ZoneInfo("Europe/London")
+    assert sun_line(51.5, -0.12, datetime(2026, 12, 12, 12, 0, tzinfo=uk)) == "Sunset 15:51"
+    assert sun_line(51.5, -0.12, datetime(2026, 12, 12, 6, 0, tzinfo=uk)) == "Sunrise 07:56"
+    assert sun_line(51.5, -0.12, datetime(2026, 12, 12, 20, 0, tzinfo=uk)) == "Sunrise 07:57"
+    assert sun_line(51.5, -0.12, NOW) == ""                                    # no time zone, no guess
+
+
+def test_temperatures_from_the_nearest_reporting_station():
+    from app.city_weather import CityWeather, nearest_temperature
+
+    def cov(x, y, temps):
+        return {"domain": {"axes": {"x": {"values": [x]}, "y": {"values": [y]}}},
+                "ranges": {"air_temperature:2.0:point:PT0S": {"values": temps}}}
+    body = {"type": "CoverageCollection", "coverages": [cov(-0.45, 51.48, [7.4, 8.2]), cov(-0.12, 51.5, [-32766.0]),
+                                                         cov(0.2, 51.6, [5.0])]}
+    assert nearest_temperature(body, 51.5, -0.12) == {"temp_c": 8, "km": 23}   # the missing reading is skipped
+    assert nearest_temperature({"detail": "Requested data not found."}, 51.5, -0.12) is None
+    weather = CityWeather([{"place": "London", "lat": 51.5, "lon": -0.12}, {"place": "Nowhere", "lat": 55, "lon": -4}],
+                          fetch=lambda lat, lon: body if lat < 52 else {})
+    weather.refresh()
+    assert weather.temps == {"London": {"temp_c": 8, "km": 23}}
+
+
+def test_widgets_for_delays_stations_and_airports():
+    from app.tv import AirportTraffic, delays_widget, stations_widget
+    trains = [*_late_trains_at(LEEDS, 2, minutes=40), _vehicle(id="f", headcode="6M12", delay_minutes=90),
+              *[_vehicle(id=f"n{i}", headcode="2B10", next_location="LEEDS") for i in range(3)],
+              _vehicle(id="y", headcode="1Y10", next_location="YORK")]
+    assert delays_widget(trains) == [{"minutes": 40, "train": "1A00 to London Kings Cross", "operator": "LNER"},
+                                     {"minutes": 40, "train": "1A01 to London Kings Cross", "operator": "LNER"}]
+    assert stations_widget(trains) == [{"station": "Leeds", "trains": 3}, {"station": "York", "trains": 1}]
+    traffic = AirportTraffic()
+    landing = _vehicle(id="a1", type="aircraft", lat=51.47, lon=-0.40, altitude_ft=1500, vertical_rate_fpm=-700)
+    leaving = _vehicle(id="a2", type="aircraft", lat=51.46, lon=-0.50, altitude_ft=2500, vertical_rate_fpm=1800)
+    cruising = _vehicle(id="a3", type="aircraft", lat=51.47, lon=-0.45, altitude_ft=30000, vertical_rate_fpm=0)
+    traffic.observe([landing, leaving, cruising], NOW, 0)
+    traffic.observe([landing], NOW, 30)                                        # the same plane is counted once
+    first = traffic.widget(NOW)
+    assert first["rows"][0] == {"airport": "Heathrow", "arr": 1, "dep": 1} and first["since"] == "18:05"
+    traffic.observe([], NOW, 4000)
+    assert traffic.widget(NOW)["rows"][0] == {"airport": "Heathrow", "arr": 0, "dep": 0}
+
+
+def test_the_map_leaves_out_planes_whose_last_report_is_old(monkeypatch):
+    from datetime import timedelta
+    client = _client(monkeypatch)
+    now = datetime.now(timezone.utc)
+    fresh = _vehicle(id="f", type="aircraft", lat=51.5, lon=-0.3, name="FRESH1", last_updated=now)
+    stale = _vehicle(id="s", type="aircraft", lat=51.5, lon=-0.2, name="STALE1", last_updated=now - timedelta(minutes=10))
+    monkeypatch.setattr(main.state, "all", lambda **kw: [fresh, stale])
+    monkeypatch.setattr(main, "_tv_positions", {})
+    rows = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "a"}).json()["rows"]
+    assert [r[5] for r in rows] == ["FRESH1"]
