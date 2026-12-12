@@ -396,8 +396,9 @@
         sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
         sceneTimer = setTimeout(nextScene, sceneLength);
       };
-      // Not every card needs a zoom: a fact about the whole country stays put.
-      if (s.stay) { show(); return; }
+      // A fact about the whole country needs no zoom when the map already
+      // shows the country; after a close-up (one town) it zooms back out.
+      if (s.stay && map.getZoom() <= 7.5) { show(); return; }
       map.once('moveend', show);
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);
