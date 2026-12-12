@@ -835,6 +835,7 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .journey-empty span, .journey-unavailable span { color: var(--muted); font-size: 14px; }
 .journey-options { display: grid; gap: 10px; max-height: min(58vh, 620px); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 8px 0; scrollbar-gutter: stable; }
 .journey-options::before { content: "Scroll for later departures"; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .03em; }
+.journey-options.is-drives::before { content: none; }       /* drives have no later departures */
 .journey-option { padding: 16px; border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 12px; background: var(--surface); }
 .journey-option:first-child { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 3px 14px rgba(18,22,26,.06); }
 .journey-option-head, .journey-result-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
