@@ -96,3 +96,11 @@ def test_the_card_never_leads_with_a_bare_type_code():
     from app.share_card import sky_rows
     facts = league([_air("aircraft:x", "VJT229", code="ZZZZ", alt=41000)])
     assert ("HIGHEST", "VJT229", "41,000 ft", "good") in sky_rows(facts)
+
+
+def test_a_speed_the_aircraft_cannot_do_is_not_the_fastest():
+    sky = [_air("aircraft:a", "BAW1", model="Airbus A350-900", speed=560),
+           _air("aircraft:c", "GBXYZ", code="C152", alt=2000, speed=951),          # a Cessna 152 at 951 knots: a bad reading
+           _air("aircraft:x", "EZY9", model="Airbus A320", speed=900),             # no airliner does 900 over the ground
+           _air("aircraft:t", "RAZOR1", model="Eurofighter Typhoon", subtype="combat-aircraft", speed=620)]
+    assert league(sky)["fastest"]["name"] == "RAZOR1"

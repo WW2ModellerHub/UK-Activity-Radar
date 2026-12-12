@@ -365,3 +365,10 @@ def test_the_map_leaves_out_planes_whose_last_report_is_old(monkeypatch):
     monkeypatch.setattr(main, "_tv_positions", {})
     rows = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "a"}).json()["rows"]
     assert [r[5] for r in rows] == ["FRESH1"]
+
+
+def test_plane_labels_are_whole_words():
+    from app.tv import _label
+    assert _label("HM Coastguard G-MCGY") == "Coastguard"
+    assert _label("BAW123") == "BAW123" and _label("") == ""
+    assert _label("Royal Air Force Voyager") == "Royal Air Force"

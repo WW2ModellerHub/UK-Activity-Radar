@@ -24,6 +24,23 @@ MILITARY_SUBTYPES = frozenset({
 # A reading past these is a feed error far more often than an aircraft.
 MAX_BELIEVABLE_ALTITUDE_FT = 66_000
 MAX_BELIEVABLE_SPEED_KT = 1_200
+# A light aircraft does not fly at 951 knots: a speed past what the kind of
+# aircraft can do is a bad reading, not the fastest plane in the sky.
+SLOW_CATEGORIES = {"Light aircraft", "Helicopter / rotorcraft", "Glider", "Balloon / airship", "Ultralight aircraft",
+                   "Skydiving aircraft", "Uncrewed aircraft"}
+SLOW_TYPES = ("C15", "C17", "C18", "C20", "C21", "PA", "DA2", "DA4", "SR2", "P28", "BE3", "TB", "R44", "R22", "EC", "AS3")
+MAX_AIRLINER_SPEED_KT = 750         # an airliner in a strong jet stream, over the ground
+
+
+def _top_speed(item) -> float:
+    category, code = getattr(item, "aircraft_category", None), str(getattr(item, "aircraft_type_code", None) or "").upper()
+    if category in SLOW_CATEGORIES or code.startswith(SLOW_TYPES):
+        return 300
+    if category == "High-performance aircraft" or str(item.cool_subtype or "") in MILITARY_SUBTYPES:
+        return MAX_BELIEVABLE_SPEED_KT
+    return MAX_AIRLINER_SPEED_KT
+
+
 # An airline needs a few aircraft up before it is "the busiest".
 MIN_FOR_BUSIEST = 3
 POST_ROOM = 280 - 24          # X counts a link as 23 characters, plus a space
@@ -66,7 +83,7 @@ def league(items) -> dict:
     star = max(stars, key=lambda i: (i.cool_score or 0, i.altitude_ft or 0), default=None)
     heights = [i for i in planes if i.altitude_ft and 0 < i.altitude_ft <= MAX_BELIEVABLE_ALTITUDE_FT]
     highest = max(heights, key=lambda i: i.altitude_ft, default=None)
-    speeds = [i for i in planes if i.speed and (i.speed_unit or "kt") == "kt" and 0 < i.speed <= MAX_BELIEVABLE_SPEED_KT]
+    speeds = [i for i in planes if i.speed and (i.speed_unit or "kt") == "kt" and 0 < i.speed <= _top_speed(i)]
     fastest = max(speeds, key=lambda i: i.speed, default=None)
     airlines = Counter(i.operator for i in planes if i.operator and not _NOT_AN_OPERATOR.search(i.operator))
     busiest = airlines.most_common(1)[0] if airlines else None

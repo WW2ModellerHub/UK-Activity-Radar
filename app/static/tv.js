@@ -363,7 +363,8 @@
   setInterval(() => {
     page = 1 - page;
     document.querySelectorAll('.page').forEach((el, i) => el.classList.toggle('off', i !== page));
-  }, 20000);
+    document.querySelectorAll('#w-dots i').forEach((el, i) => el.classList.toggle('on', i === page));
+  }, 15000);
 
   async function loadFeed() {
     try {
