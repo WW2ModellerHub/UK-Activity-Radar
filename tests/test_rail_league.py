@@ -86,3 +86,11 @@ def test_the_league_picture_for_a_post_is_16_by_9(monkeypatch):
     client = TestClient(main.app)
     assert Image.open(BytesIO(client.get("/rail-now/card.png").content)).size == (1200, 630)   # link previews
     assert Image.open(BytesIO(client.get("/rail-now/card.png?fit=post").content)).size == (1200, 675)
+
+
+def test_a_stretch_with_one_end_missing_is_not_the_worst_stretch():
+    from app.rail_league import league
+    hotspots = [{"from": "PBRO", "to": "", "late": 30, "average_delay": 20},
+                {"from": "Wellingborough", "to": "Derby", "late": 5, "average_delay": 9}]
+    stretch = league([], hotspots)["worst_stretch"]
+    assert stretch["from"] == "Wellingborough" and stretch["to"] == "Derby"
