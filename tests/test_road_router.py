@@ -52,7 +52,8 @@ def test_the_build_writes_a_joined_up_graph(tmp_path):
     g = router.graph
     assert g.meta["nodes"] == 25 and g.meta["licence"].startswith("Road data © OpenStreetMap")
     assert len(set(g.node_comp[i] for i in range(g.n))) == 1
-    assert "M99" in g.names and not any("Private" in n for n in g.names)
+    names = {g.name(seg) for seg in range(len(g.seg_name))}
+    assert "M99" in names and not any("Private" in n for n in names)
 
 
 def test_a_route_follows_the_roads_and_says_where_to_turn(tmp_path):

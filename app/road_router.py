@@ -77,24 +77,39 @@ def _turn(change: float) -> str:
     return "Make a U-turn"
 
 
+_SEARCHES = threading.BoundedSemaphore(2)
+_ROW = 4000  # grid cells per row of latitude: longitudes -20..+20 at 0.01°
+
+
 class RoadGraph:
     """The memory-mapped arrays of one built graph."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = Path(folder)
         self.meta = json.loads((self.folder / "meta.json").read_text(encoding="utf-8"))
-        self.names = json.loads((self.folder / "names.json").read_text(encoding="utf-8"))
+        # Road names as one UTF-8 blob plus offsets: a Python list of 400k
+        # strings would hold ~30 MB, the blob about a third of that.
+        names = [n.encode("utf-8") for n in json.loads((self.folder / "names.json").read_text(encoding="utf-8"))]
+        self._name_off = np.zeros(len(names) + 1, np.int64)
+        if names:
+            np.cumsum(np.fromiter((len(n) for n in names), np.int64, len(names)), out=self._name_off[1:])
+        self._name_blob = b"".join(names)
+        del names
         self._maps = []
         for file in self.meta["files"]:
             setattr(self, file.split(".")[0], self._view(self.folder / file, _FORMATS[file.rsplit(".", 1)[1]]))
         self.n = int(self.meta["nodes"])
         self.fastest = float(self.meta.get("fastest_kmh", 113)) / 3.6
-        # A grid of junctions for snapping a point to the road: cell keys sorted once.
+        # A grid of junctions for snapping a point to the road: 32-bit cell keys,
+        # worked out in chunks and sorted once, to keep the server's memory low.
         lat = np.frombuffer(self.node_lat, dtype=np.float32) if self.n else np.zeros(0, np.float32)
         lon = np.frombuffer(self.node_lon, dtype=np.float32) if self.n else np.zeros(0, np.float32)
-        keys = self._key(lat, lon)
+        keys = np.empty(len(lat), np.int32)
+        for i in range(0, len(lat), 1_000_000):
+            keys[i:i + 1_000_000] = self._key(lat[i:i + 1_000_000], lon[i:i + 1_000_000])
         self._order = np.argsort(keys, kind="stable").astype(np.int32)
         self._keys = keys[self._order]
+        del keys
 
     def _view(self, path: Path, fmt: str):
         size = path.stat().st_size
@@ -108,8 +123,8 @@ class RoadGraph:
 
     @staticmethod
     def _key(lat, lon):
-        return (np.floor(np.asarray(lat, np.float64) * 100).astype(np.int64) * 100000
-                + np.floor((np.asarray(lon, np.float64) + 20) * 100).astype(np.int64))
+        return (np.floor(np.asarray(lat, np.float64) * 100).astype(np.int32) * _ROW
+                + np.floor((np.asarray(lon, np.float64) + 20) * 100).astype(np.int32))
 
     def near(self, lat: float, lon: float, km: float = SNAP_KM) -> list[tuple[float, int]]:
         """Junctions within ``km``, nearest first: (km, node)."""
@@ -117,9 +132,9 @@ class RoadGraph:
         base_lat, base_lon = math.floor(lat * 100), math.floor((lon + 20) * 100)
         found = []
         for dy in range(-cells, cells + 1):
-            row = (base_lat + dy) * 100000
-            lo = np.searchsorted(self._keys, row + base_lon - cells)
-            hi = np.searchsorted(self._keys, row + base_lon + cells, side="right")
+            row = (base_lat + dy) * _ROW
+            lo = np.searchsorted(self._keys, np.int32(row + base_lon - cells))
+            hi = np.searchsorted(self._keys, np.int32(row + base_lon + cells), side="right")
             for node in self._order[lo:hi].tolist():
                 d = _km(lat, lon, self.node_lat[node], self.node_lon[node])
                 if d <= km:
@@ -128,7 +143,10 @@ class RoadGraph:
         return found
 
     def name(self, seg: int) -> str:
-        return self.names[self.seg_name[seg]] if 0 <= self.seg_name[seg] < len(self.names) else ""
+        i = self.seg_name[seg]
+        if not 0 <= i < len(self._name_off) - 1:
+            return ""
+        return self._name_blob[self._name_off[i]:self._name_off[i + 1]].decode("utf-8")
 
     def shape(self, code: int) -> list[tuple[float, float]]:
         """The points along one directed edge, start to end."""
@@ -330,6 +348,11 @@ class RoadRouter:
 
     def route(self, origin, destination, *, closures=(), avoid=None) -> dict | None:
         """The quickest route between two (lat, lon) points, or None."""
+        # A long search holds ~100 MB while it runs: at most two at once.
+        with _SEARCHES:
+            return self._route(origin, destination, closures=closures, avoid=avoid)
+
+    def _route(self, origin, destination, *, closures=(), avoid=None) -> dict | None:
         g = self.graph
         if g is None:
             raise RuntimeError("The road map is still loading")
