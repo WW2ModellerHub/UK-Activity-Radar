@@ -5301,6 +5301,49 @@ def widgets_page(request: Request):
     return _cached_page("widgets", 3600, build)
 
 
+@app.get("/tv", include_in_schema=False)
+def tv_page():
+    """A 1920x1080 screen made to be streamed live (see app/tv.py)."""
+    return FileResponse(STATIC_DIR / "tv.html", media_type="text/html",
+                        headers={"Cache-Control": "public, max-age=300", "X-Robots-Tag": "noindex"})
+
+
+_tv_cache: tuple[float, dict] = (-1e9, {})
+
+
+@app.get("/api/tv")
+def tv_snapshot(request: Request):
+    global _tv_cache
+    _enforce_public_budget(request, lookup_request_budget)
+    if time.monotonic() - _tv_cache[0] > 30:
+        from zoneinfo import ZoneInfo
+
+        from .tv import snapshot
+        _tv_cache = (time.monotonic(), snapshot(_rail_now(), _sky_now(), _now("uk"), _operator_status_rows(),
+                                                datetime.now(ZoneInfo("Europe/London"))))
+    return _tv_cache[1]
+
+
+_tv_positions: dict[tuple, tuple[float, list]] = {}
+
+
+@app.get("/api/tv/positions")
+def tv_positions(request: Request, w: float, s: float, e: float, n: float):
+    """Trains and aircraft in the TV map's view, rounded so viewers share a copy."""
+    _enforce_public_budget(request, lookup_request_budget)
+    from .tv import positions
+    box = (math.floor(w * 2) / 2, math.floor(s * 2) / 2, math.ceil(e * 2) / 2, math.ceil(n * 2) / 2)
+    if not (-12 <= box[0] < box[2] <= 6 and 48 <= box[1] < box[3] <= 62):
+        raise HTTPException(status_code=400, detail="Outside the UK")
+    hit = _tv_positions.get(box)
+    if hit is None or time.monotonic() - hit[0] > 8:
+        items = state.all(max_age_minutes=20, bbox=box, include_buses=False, include_vessels=False)
+        hit = (time.monotonic(), positions(items, box))
+        _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
+        _tv_positions[box] = hit
+    return {"box": box, "rows": hit[1]}
+
+
 @app.get("/rail-now", include_in_schema=False)
 def rail_league_page(request: Request):
     """UK train delays right now, as a page worth linking to."""

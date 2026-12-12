@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>UK Activity Radar Live</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/tv.css?v=1">
+</head>
+<body>
+<div id="stage" class="stage">
+  <header class="top">
+    <div class="brand">
+      <span class="live"><i></i>LIVE</span>
+      <h1>UK Activity Radar <span>· trains, planes and disruption, right now</span></h1>
+    </div>
+    <div class="clock"><b id="clock">--:--:--</b><small id="date"></small></div>
+  </header>
+
+  <main class="body">
+    <section class="mapbox">
+      <div id="map" class="map"></div>
+      <div class="legend">
+        <span><i class="dot ok"></i>Train on time</span>
+        <span><i class="dot late"></i>5–14 min late</span>
+        <span><i class="dot bad"></i>15+ min late</span>
+        <span><i class="dot air"></i>Aircraft</span>
+        <span><i class="dot mil"></i>Military</span>
+      </div>
+      <div class="area" id="area">
+        <small>NOW WATCHING</small>
+        <h2 id="area-name">Great Britain</h2>
+        <div class="area-stats">
+          <div><b id="area-trains">–</b><span>trains</span></div>
+          <div><b id="area-ontime">–</b><span>on time</span></div>
+          <div><b id="area-air">–</b><span>aircraft</span></div>
+          <div><b id="area-worst">–</b><span>worst delay</span></div>
+        </div>
+      </div>
+      <div class="credit" id="credit">© OpenStreetMap © Mapbox · Aircraft: ADSB.lol (ODbL)</div>
+    </section>
+
+    <aside class="side">
+      <div class="tiles">
+        <div class="tile" id="tile-trains"><b>–</b><span class="label">trains running</span><small></small></div>
+        <div class="tile" id="tile-on_time"><b>–</b><span class="label">on time</span><small></small></div>
+        <div class="tile" id="tile-sky"><b>–</b><span class="label">aircraft in the sky</span><small></small></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3 id="panel-title">&nbsp;</h3><div class="dots" id="dots"></div></div>
+        <div class="panel-body" id="panel-body"></div>
+      </div>
+      <div class="cta"><b>Every train, plane and station board, live</b><span>Free at <strong>activityradar.uk</strong> · on your phone too</span></div>
+    </aside>
+  </main>
+
+  <footer class="ticker">
+    <div class="ticker-label">LATEST</div>
+    <div class="ticker-track"><div class="ticker-run" id="ticker"></div></div>
+    <div class="site">activityradar.uk</div>
+  </footer>
+</div>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/tv.js?v=1"></script>
+</body>
+</html>
