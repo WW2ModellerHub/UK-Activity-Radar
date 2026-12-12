@@ -62,7 +62,8 @@ def test_the_town_a_point_is_in(tmp_path):
 def test_streets_are_found_by_what_has_been_typed(tmp_path):
     osm = _build(tmp_path)
     found = osm.streets("castle st")
-    assert {(r["name"], r["town"]) for r in found} == {("Castle Street", "Bigton"), ("Castle Street", "Smallby")}
+    # Both, the city's first: of many streets with one name, the bigger place's leads.
+    assert [(r["name"], r["town"]) for r in found] == [("Castle Street", "Bigton"), ("Castle Street", "Smallby")]
     only = osm.streets("12 Castle Street, small")
     assert [(r["name"], r["town"]) for r in only] == [("Castle Street", "Smallby")]
     assert [r["name"] for r in osm.streets("mill lane")] == ["Mill Lane"]

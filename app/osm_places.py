@@ -144,6 +144,11 @@ class OsmPlaces:
         finally:
             handle.close()
         self.count = max(0, len(self._offsets) - 1)
+        # How big each town is (its reach, km): of many "Downing Street"s, London's first.
+        self._town_size: dict[str, float] = {}
+        for name, reach in zip(self.places.names, self.places.reach.tolist()):
+            if reach > self._town_size.get(name, 0.0):
+                self._town_size[name] = reach
 
     @staticmethod
     def present(folder: Path | str) -> bool:
@@ -207,8 +212,9 @@ class OsmPlaces:
             if town_key and not search_key(row["town"]).startswith(town_key):
                 continue
             exact = search_key(row["name"]) == key
-            # Venues and whole-name matches first, then streets in bigger places.
-            row["_rank"] = (0 if exact else 1, 0 if row["kind"] else 1, len(row["name"]))
+            # Whole-name matches first, then those in bigger places, venues before streets.
+            row["_rank"] = (0 if exact else 1, -round(self._town_size.get(row["town"], 0.0), 1),
+                            0 if row["kind"] else 1, len(row["name"]))
             rows.append(row)
         rows.sort(key=lambda r: r["_rank"])
         seen, out = set(), []
