@@ -22,6 +22,12 @@ Files (counts in ``meta.json``):
   seg_geo.i8, geo_lat.f4, geo_lon.f4   shape: points between a and b, both ends excluded
   names.json                      road names and numbers ("A64 · York Road")
 
+With them, for the towns and streets index (``app/osm_places.py``):
+  place_lat.f4, place_lon.f4, place_kind.u1, place_names.json
+                                  named cities, towns, villages and hamlets
+  streets.txt, streets_off.i8     named streets with their town, and notable
+                                  venues, sorted for a typed-prefix search
+
 Road data © OpenStreetMap contributors, ODbL.
 """
 
@@ -36,6 +42,9 @@ from array import array
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.osm_places import KINDS, VENUES, PlaceGrid, reach_km, search_key, venue_kind, write_streets  # noqa: E402
 
 # Roads a car may use, the class the router prunes by (0 is the trunk
 # network, 4 the local streets) and a typical speed in km/h where the map
@@ -154,6 +163,45 @@ class Ways:
         self.ids, self.lat, self.lon = array("q"), array("d"), array("d")
         self.start = array("q", [0])
         self.highway, self.direction, self.kmh, self.name = [], array("b"), array("f"), []
+        self.street = []                            # the name tag alone ("York Road"), for the streets index
+        # Named places and venues: (name, kind index, lat, lon, reach km) and (name, what, lat, lon).
+        self.places, self.venues = [], []
+
+    def add_node(self, node) -> None:
+        tags = node.tags
+        name = (tags.get("name") or "").strip()
+        if not name:
+            return
+        place = tags.get("place")
+        try:
+            lat, lon = node.location.lat, node.location.lon
+        except Exception:
+            return
+        if place in KINDS:
+            kind = KINDS.index(place)
+            self.places.append((name, kind, lat, lon, reach_km(kind, tags.get("population"))))
+        what = venue_kind(tags)
+        if what:
+            self.venues.append((name, what, lat, lon))
+
+    def add_venue_way(self, way) -> None:
+        """A venue drawn as an outline (most hospitals, stadiums, parks): its middle."""
+        tags = way.tags
+        name = (tags.get("name") or "").strip()
+        what = venue_kind(tags) if name else None
+        if not what:
+            return
+        lat = lon = 0.0
+        count = 0
+        for node in way.nodes:
+            try:
+                lat += node.lat
+                lon += node.lon
+                count += 1
+            except Exception:
+                continue
+        if count:
+            self.venues.append((name, what, lat / count, lon / count))
 
     def add(self, way) -> None:
         tags = way.tags
@@ -178,6 +226,7 @@ class Ways:
         self.kmh.append(drive_kmh(highway, tags))
         ref, name = (tags.get("ref") or "").split(";")[0].strip(), (tags.get("name") or "").strip()
         self.name.append(" · ".join(x for x in (ref, name) if x))
+        self.street.append(name)
 
 
 def read(pbf: str) -> Ways:
@@ -186,10 +235,18 @@ def read(pbf: str) -> Ways:
     ways = Ways()
 
     class Handler(osmium.SimpleHandler):
+        def node(self, n):
+            if n.tags:
+                ways.add_node(n)
+
         def way(self, w):
             ways.add(w)
+            ways.add_venue_way(w)
 
-    Handler().apply_file(pbf, locations=True, idx="flex_mem")
+    # Only objects with these keys reach Python (locations are still filled
+    # in for every way): a callback per node of Britain would take an age.
+    keys = {"highway", "place"} | {key for key, _ in VENUES}
+    Handler().apply_file(pbf, locations=True, idx="flex_mem", filters=[osmium.filter.KeyFilter(*sorted(keys))])
     return ways
 
 
@@ -281,8 +338,55 @@ def build(ways: Ways, out: Path) -> dict:
     meta = {"version": 1, "nodes": n, "segments": len(seg_a), "edges": int(len(code)), "shape_points": len(geo_lat),
             "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "fastest_kmh": FASTEST_KMH,
             "files": sorted(arrays), "licence": "Road data © OpenStreetMap contributors, ODbL"}
+    meta.update(build_places(ways, lat_all, lon_all, start, out))
     (out / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return meta
+
+
+def build_places(ways: Ways, lat_all, lon_all, start, out: Path) -> dict:
+    """The towns and streets index: places, then every named street once per
+    town it runs through, then the venues."""
+    places = sorted(ways.places, key=lambda p: (p[1], p[0]))
+    names = [p[0] for p in places]
+    lat = np.array([p[2] for p in places], np.float32)
+    lon = np.array([p[3] for p in places], np.float32)
+    kind = np.array([p[1] for p in places], np.uint8)
+    reach = np.array([p[4] for p in places], np.float32)
+    reach.astype("<f4").tofile(out / "place_reach.f4")
+    lat.astype("<f4").tofile(out / "place_lat.f4")
+    lon.astype("<f4").tofile(out / "place_lon.f4")
+    kind.tofile(out / "place_kind.u1")
+    (out / "place_names.json").write_text(json.dumps(names, ensure_ascii=False), encoding="utf-8")
+    grid = PlaceGrid(lat, lon, kind, names, reach)
+
+    def town(la: float, lo: float) -> str:
+        i = grid.nearest(la, lo)
+        return names[i] if i >= 0 else ""
+
+    rows, seen = [], set()
+    for w, street in enumerate(ways.street):
+        if not street:
+            continue
+        mid = (int(start[w]) + int(start[w + 1])) // 2
+        la, lo = float(lat_all[mid]), float(lon_all[mid])
+        place = town(la, lo)
+        label = (street.casefold(), place)
+        if label in seen:
+            continue
+        seen.add(label)
+        rows.append((search_key(street), street, place, "", la, lo))
+    for name, what, la, lo in ways.venues:
+        place = town(la, lo)
+        key = search_key(name)
+        rows.append((key, name, place, what, la, lo))
+        # "Leicester Royal Infirmary" is also found by "royal infirmary".
+        words = key.split(" ")
+        for k in range(1, min(len(words), 4)):
+            if len(words[k]) >= 3:
+                rows.append((" ".join(words[k:]), name, place, what, la, lo))
+    count = write_streets(rows, out)
+    return {"places": len(names), "streets": count, "extras": ["place_lat.f4", "place_lon.f4", "place_kind.u1", "place_reach.f4",
+                                                               "place_names.json", "streets.txt", "streets_off.i8"]}
 
 
 def components(n: int, src: np.ndarray, dst: np.ndarray) -> np.ndarray:
