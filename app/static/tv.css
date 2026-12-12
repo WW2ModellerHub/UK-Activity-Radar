@@ -37,8 +37,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .kicker { display: inline-block; background: var(--kind); color: #fff; font-weight: 800; font-size: 17px; letter-spacing: .08em;
   text-transform: uppercase; padding: 6px 12px; border-radius: 8px; }
 .scene h2 { font-size: 38px; line-height: 1.15; letter-spacing: -.02em; margin: 14px 0 22px; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
-.stat { background: #f3f6f9; border-radius: 12px; padding: 14px 16px; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.stat { background: #f3f6f9; border-radius: 12px; padding: 14px 16px; min-width: 0; }
+.stat b.long { font-size: 24px; line-height: 1.5; }
 .stat b { display: block; font-size: 36px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.05;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat span { color: var(--muted); font-size: 15px; font-weight: 600; }
@@ -52,7 +53,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .progress { position: absolute; left: 32px; right: 32px; bottom: 16px; height: 5px; background: #e8edf2; border-radius: 3px; overflow: hidden; }
 .progress i { display: block; height: 100%; width: 0; background: var(--kind); }
 
-.legend { left: 32px; bottom: 120px; display: flex; gap: 18px; padding: 12px 18px; font-size: 17px; font-weight: 600; color: #34425a; }
+.legend { left: 476px; top: 32px; display: flex; gap: 18px; padding: 12px 18px; font-size: 17px; font-weight: 600; color: #34425a; }
 .legend span { display: inline-flex; align-items: center; gap: 8px; }
 .legend i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
 
@@ -74,3 +75,31 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .plane-label small { color: var(--muted); font-weight: 600; margin-left: 5px; }
 .focus-ring { width: 90px; height: 90px; border: 4px solid var(--mil); border-radius: 50%; animation: focus 1.8s infinite; }
 @keyframes focus { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+
+/* Widgets down the left */
+.widgets { position: absolute; z-index: 600; left: 32px; top: 144px; bottom: 116px; width: 420px;
+  display: grid; grid-template-rows: auto 1fr auto auto; gap: 12px; }
+.widget { position: static; padding: 14px 18px; overflow: hidden; }
+.widget h4 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; }
+.widget .big { display: flex; align-items: baseline; gap: 8px; }
+.widget .big b { font-size: 40px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+.widget .big span { color: var(--muted); font-weight: 600; font-size: 16px; }
+.widget .big em { margin-left: auto; font-style: normal; font-weight: 700; font-size: 15px; color: var(--mil); }
+#w-chart { width: 100%; height: 86px; display: block; margin-top: 6px; }
+.axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; font-weight: 600; }
+.bars .bar { display: grid; grid-template-columns: 1fr 120px 44px; gap: 10px; align-items: center; font-size: 16px; padding: 4px 0; }
+.bars .bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.bars .track { height: 10px; background: #e8edf2; border-radius: 5px; overflow: hidden; }
+.bars .fill { height: 100%; border-radius: 5px; }
+.bars b { text-align: right; font-variant-numeric: tabular-nums; font-size: 16px; }
+.mini .r { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 16px; }
+.mini .r:first-child { border-top: 0; }
+.mini .r span { color: #34425a; font-weight: 600; }
+.mini .r small { display: block; color: var(--muted); font-size: 13px; font-weight: 500; }
+.mini .r b { font-variant-numeric: tabular-nums; }
+
+/* The aircraft's photo in the scene card */
+.photo { margin: -28px -32px 18px; border-radius: 18px 18px 0 0; overflow: hidden; position: relative; background: #e8edf2; }
+.photo img { display: block; width: 100%; height: 250px; object-fit: cover; }
+.photo figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 14px 6px; font-size: 12px; color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .65)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

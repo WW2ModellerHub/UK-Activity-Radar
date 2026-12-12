@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=2">
+<link rel="stylesheet" href="/static/tv.css?v=3">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -19,7 +19,30 @@
 
   <div class="clock card"><b id="clock">--:--</b><small id="date"></small></div>
 
+  <aside class="widgets">
+    <section class="widget card" id="w-punctuality">
+      <h4>GB trains on time</h4>
+      <div class="big"><b id="w-on-time">–</b><span>% now</span></div>
+      <svg id="w-chart" viewBox="0 0 380 86" preserveAspectRatio="none"></svg>
+      <div class="axis"><span id="w-from"></span><span>now</span></div>
+    </section>
+    <section class="widget card">
+      <h4>Train companies right now</h4>
+      <div id="w-operators" class="bars"></div>
+    </section>
+    <section class="widget card">
+      <h4>In the sky</h4>
+      <div class="big"><b id="w-up">–</b><span>aircraft up</span><em id="w-mil"></em></div>
+      <div id="w-sky" class="mini"></div>
+    </section>
+    <section class="widget card">
+      <h4>Weather and floods</h4>
+      <div id="w-weather" class="mini"></div>
+    </section>
+  </aside>
+
   <section id="scene" class="scene card out">
+    <figure class="photo" id="photo" hidden><img id="photo-img" alt=""><figcaption id="photo-credit"></figcaption></figure>
     <div class="kicker" id="kicker">&nbsp;</div>
     <h2 id="why">&nbsp;</h2>
     <div class="stats" id="stats"></div>
@@ -38,6 +61,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=2"></script>
+<script src="/static/tv.js?v=3"></script>
 </body>
 </html>
