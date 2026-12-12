@@ -282,6 +282,8 @@ def _plane_scene(item) -> dict:
                               "value": "", "tone": ""} if item.origin or item.destination else None) if r],
         "fact": TYPE_FACTS.get(str(item.aircraft_type_code or "").upper(), ""),
         "score": {"e": 90, "m": 60, "s": 45}[flag] + min(20, (item.cool_score or 0) // 5),
+        **({"breaking": {"e": "Emergency squawk", "m": "Military aircraft"}[flag]} if flag in "em" and flag else {}),
+        "link": f"/live/{item.id}",
     }
 
 
@@ -321,6 +323,7 @@ def _flood_scene(floods: list, trains: list = ()) -> dict | None:
                                           "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:3]] + local["rows"][:2],
         "marks": [{"lat": f.lat, "lon": f.lon, "label": "", "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:30]],
         "score": {"1": 95, "2": 55, "3": 25}[str(worst.severity)] + min(15, len(near)),
+        **({"breaking": "Severe flood warning"} if str(worst.severity) == "1" else {}),
     }
 
 
@@ -340,6 +343,7 @@ def _weather_scene(warnings: list) -> dict | None:
             {"value": colour, "label": "most serious", "tone": "bad" if colour != "Yellow" else "late"}],
         "list_title": "What the Met Office says", "list": [{"main": (worst.subtitle or "")[:160], "sub": "", "value": "", "tone": ""}],
         "score": {"Red": 100, "Amber": 70, "Yellow": 35}[colour],
+        **({"breaking": f"{colour} weather warning"} if colour in {"Red", "Amber"} else {}),
     }
 
 
@@ -488,7 +492,7 @@ def _overview(rail: dict, sky: dict) -> dict:
 
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
            rain_near=None, board=None, now: datetime, specials: list = (), facts: list = (),
-           operators: list = (), airports: dict | None = None, cameras: list = ()) -> list[dict]:
+           operators: list = (), airports: dict | None = None, cameras: list = (), races: list = ()) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
@@ -508,6 +512,9 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += traffic_scenes(events, list(cameras), now)
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
                           _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near, trains)) if s]
+    found += list(races)
+    for scene in found:
+        scene.setdefault("link", scene_link(scene))
     # The tour: quiet places rotate with the clock so each hour looks different.
     turn = now.hour * 7 + now.minute // 10
     for n, scene in enumerate(found):
@@ -536,6 +543,22 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
         for scene in [s for s in found if s["kind"] in {"trains", "fact"} and s.get("crs") and not s["list"]][:4]:
             _with_board(scene, board(scene["crs"]))
     return found
+
+
+# Which map layer the site opens with, for the link a scene's QR code gives.
+_LINK_LAYERS = {"trains": "train", "late": "train", "special": "train", "rain": "weather", "weather": "weather",
+                "floods": "flood", "planes": "aircraft", "sky": "aircraft", "airport": "aircraft", "buses": "bus",
+                "roads": "road", "jams": "road", "camera": "road"}
+
+
+def scene_link(scene: dict) -> str:
+    """Where a phone goes from the QR code on screen: the same place on the
+    live map with the same layer on; a card about the whole country, the map."""
+    layer = _LINK_LAYERS.get(scene.get("kind", ""))
+    if not layer or scene.get("card") or scene.get("stay"):
+        return "/"
+    zoom = max(6, min(14, round(float(scene.get("zoom") or 10))))
+    return f"/?lat={float(scene['lat']):.3f}&lon={float(scene['lon']):.3f}&zoom={zoom}&layer={layer}"
 
 
 # --- special trains: steam, railtours and charters -------------------------
@@ -595,6 +618,9 @@ def _special_train_scene(item, booked: dict | None, now: datetime) -> dict:
         "fact": "A 1Z headcode marks a special passenger train, such as a railtour or charter, outside the normal timetable."
                 if str(item.headcode or "").upper().startswith("1Z") else "",
         "score": score,
+        **({"breaking": {"steam": "Steam train on the move", "railtour-special": "Railtour on the move"}[subtype]}
+           if subtype in {"steam", "railtour-special"} else {}),
+        "link": f"/live/{item.id}",
     }
 
 

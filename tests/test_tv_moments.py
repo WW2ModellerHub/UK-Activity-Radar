@@ -1,0 +1,137 @@
+"""The TV's breaking moments, QR links and train-vs-car races."""
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+from app import main
+from app.tv_race import PAIRS, RaceBoard, race, race_scene, via_text
+from tests.test_seo_pages import _client
+from tests.test_tv import LEEDS, _build, _late_trains_at, _vehicle
+
+NOW = datetime(2026, 12, 12, 18, 5, tzinfo=timezone.utc)
+
+
+# --- breaking moments --------------------------------------------------------
+
+def test_rare_things_are_breaking_and_everyday_ones_are_not():
+    jet = _vehicle(id="jet", type="aircraft", lat=53.0, lon=-0.5, cool_subtype="military-tanker", cool_score=70,
+                   aircraft_model="Airbus Voyager", name="TARTN51", altitude_ft=24000, speed=420)
+    squawk = _vehicle(id="sq", type="aircraft", lat=51.4, lon=-0.3, emergency="7700", aircraft_model="Boeing 737",
+                      name="EZY12", altitude_ft=9000, speed=250)
+    rare = _vehicle(id="rare", type="aircraft", lat=51.5, lon=-0.2, cool_score=70, aircraft_model="Airbus A380",
+                    name="UAE1", altitude_ft=30000, speed=480)
+    severe = SimpleNamespace(id="f1", type="flood", severity="1", name="River Severn at Shrewsbury", lat=52.71, lon=-2.75,
+                             details={})
+    amber = SimpleNamespace(id="w1", type="weather", severity="Amber", name="Amber • Wind", subtitle="Gusts", lat=55.0, lon=-4.0)
+    found = {s["key"]: s for s in _build(aircraft=[jet, squawk, rare], events=[severe, amber])}
+    assert found["plane:sq"]["breaking"] == "Emergency squawk"
+    assert found["plane:jet"]["breaking"] == "Military aircraft"
+    assert found["flood:f1"]["breaking"] == "Severe flood warning"
+    assert found["weather:w1"]["breaking"] == "Amber weather warning"
+    assert "breaking" not in found["plane:rare"]                     # rare, but not news
+    assert not any(s.get("breaking") for k, s in found.items() if k.startswith(("trains:", "data:", "fact:")))
+
+
+def test_a_yellow_warning_or_a_flood_alert_is_not_breaking():
+    alert = SimpleNamespace(id="f3", type="flood", severity="3", name="Upper Severn", lat=52.6, lon=-2.9, details={})
+    yellow = SimpleNamespace(id="w2", type="weather", severity="Yellow", name="Yellow • Rain", subtitle="", lat=55.0, lon=-4.0)
+    found = _build(events=[alert, yellow])
+    assert not any(s.get("breaking") for s in found)
+
+
+def test_steam_on_the_move_is_breaking():
+    steam = _vehicle(id="st", lat=54.0, lon=-2.8, headcode="1Z86", cool_subtype="steam", cool_score=100,
+                     origin="Carnforth", destination="Carlisle", delay_minutes=0)
+    top = next(s for s in _build(trains=[steam]) if s["kind"] == "special")
+    assert top["breaking"] == "Steam train on the move" and top["link"] == "/live/st"
+
+
+# --- QR links ----------------------------------------------------------------
+
+def test_every_scene_links_to_the_same_thing_live_on_the_site():
+    jet = _vehicle(id="aircraft:43c6f1", type="aircraft", lat=53.0, lon=-0.5, cool_subtype="military-tanker", cool_score=70,
+                   aircraft_model="Airbus Voyager", name="TARTN51", altitude_ft=24000, speed=420)
+    found = _build(aircraft=[jet], trains=_late_trains_at(LEEDS, 6))
+    links = {s["key"]: s["link"] for s in found}
+    assert links["plane:aircraft:43c6f1"] == "/live/aircraft:43c6f1"
+    leeds = links["trains:Leeds"]
+    assert leeds.startswith("/?lat=53.795&lon=-1.548&zoom=") and leeds.endswith("&layer=train")
+    assert all(link.startswith("/") for link in links.values())
+    assert all(s["link"] == "/" for s in found if s.get("card"))   # a card about all of Britain: the map
+
+
+def test_the_qr_code_is_an_svg_for_our_own_site_only(monkeypatch):
+    client = _client(monkeypatch)
+    ok = client.get("/api/tv/qr.svg", params={"path": "/live/aircraft:43c6f1"})
+    assert ok.status_code == 200 and ok.headers["content-type"].startswith("image/svg+xml")
+    assert b"viewBox" in ok.content and b"<path" in ok.content
+    for bad in ("https://example.com/", "javascript:alert(1)", "/a b", "/" + "x" * 300):
+        assert client.get("/api/tv/qr.svg", params={"path": bad}).status_code == 400
+
+
+# --- train vs car ------------------------------------------------------------
+
+def _train(leaves_in, minutes, delay=0, changes=0, cancelled=False):
+    leaves = NOW + timedelta(minutes=leaves_in)
+    return {"changes": changes, "legs": [{
+        "mode": "train", "departs": leaves.isoformat(), "arrives": (leaves + timedelta(minutes=minutes)).isoformat(),
+        "delay_minutes": delay, "operator": "Avanti West Coast", "cancelled": cancelled,
+        "path": [[51.53, -0.13], [52.5, -1.9], [53.48, -2.23]]}]}
+
+
+def _drive(minutes):
+    return {"itineraries": [{"duration_seconds": minutes * 60, "distance_meters": 320000, "traffic_delay_seconds": 0,
+                             "geometry": [{"lat": 51.53, "lon": -0.13}, {"lat": 53.48, "lon": -2.23}],
+                             "instructions": [{"road_numbers": ["M6"], "distance_meters": 200000},
+                                              {"road_numbers": ["M1"], "distance_meters": 100000},
+                                              {"road_numbers": [], "distance_meters": 20000}]}]}
+
+
+def test_the_train_wins_when_it_gets_there_first_late_running_and_all():
+    result = race(PAIRS[0], lambda a, b: {"journeys": [_train(12, 128, delay=6)]}, lambda *a: _drive(231), NOW)
+    scene = race_scene(result, NOW)
+    assert scene["kicker"] == "Train vs car" and scene["kind"] == "race"
+    assert scene["why"] == "Leave London now for Manchester: Train by 1 hr 25 min"
+    # Leaves at 18:17 + 6 late = 18:23; arrives 20:25 + 6 late = 20:31 (UK time is UTC in December).
+    assert [s["value"] for s in scene["stats"]] == ["20:31", "21:56", "Train by 1 hr 25 min"]
+    assert scene["list"][0]["main"] == "Train: the 18:23 from London" and "running 6 min late" in scene["list"][0]["sub"]
+    assert scene["list"][1]["main"] == "Car: leave now, 320 km via M6 and M1"
+    assert scene["anchor"]["place"] == "Manchester" and len(scene["lines"]) == 2
+    assert scene["link"] == "/?from=London&to=Manchester&mode=train"
+
+
+def test_the_car_wins_when_the_next_train_is_a_long_wait():
+    result = race(PAIRS[5], lambda a, b: {"journeys": [_train(80, 55)]}, lambda *a: _drive(60), NOW)
+    assert race_scene(result, NOW)["why"] == "Leave Leeds now for Manchester: Car by 1 hr 15 min"
+
+
+def test_no_race_at_night_or_without_a_train_that_runs():
+    assert race(PAIRS[0], lambda a, b: {"journeys": [_train(300, 128)]}, lambda *a: _drive(231), NOW) is None
+    assert race(PAIRS[0], lambda a, b: {"journeys": [_train(10, 128, cancelled=True)]}, lambda *a: _drive(231), NOW) is None
+    assert race(PAIRS[0], lambda a, b: {"journeys": []}, lambda *a: _drive(231), NOW) is None
+    assert race(PAIRS[0], lambda a, b: {"journeys": [_train(10, 128)]}, lambda *a: {"itineraries": []}, NOW) is None
+
+
+def test_the_board_plans_one_pair_at_a_time_and_forgets_old_races():
+    board = RaceBoard()
+    asked = []
+
+    def train_plan(a, b):
+        asked.append((a, b))
+        return {"journeys": [_train(5, 60)]}
+    board.step(train_plan, lambda *a: _drive(90), NOW)
+    board.step(train_plan, lambda *a: _drive(90), NOW)
+    assert asked == [("EUS", "MAN"), ("KGX", "LDS")]
+    assert len(board.scenes(NOW + timedelta(minutes=5))) == 2
+    assert board.scenes(NOW + timedelta(minutes=40)) == []           # no longer "right now"
+
+
+def test_via_names_the_main_roads_in_order():
+    assert via_text(_drive(1)["itineraries"][0]["instructions"]) == "via M6 and M1"
+    assert via_text([{"road_numbers": [], "distance_meters": 500}]) == ""
+
+
+def test_races_reach_the_screen_with_the_other_scenes():
+    result = race(PAIRS[0], lambda a, b: {"journeys": [_train(12, 128)]}, lambda *a: _drive(231), NOW)
+    found = _build(races=[race_scene(result, NOW)])
+    assert any(s["kind"] == "race" for s in found)
+

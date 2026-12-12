@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import gc
 from collections import OrderedDict, deque
 import hashlib
@@ -1418,6 +1419,7 @@ async def lifespan(app: FastAPI):
 
     if "PYTEST_CURRENT_TEST" not in os.environ:   # our driving router's roads: download in the background
         road_journey_planner.start()
+        threading.Thread(target=_tv_race_loop, name="tv-races", daemon=True).start()
 
     if settings.ea_floods_enabled:
         floods_collector = EnvironmentAgencyFloodCollector(settings, state, DATA_DIR)
@@ -5242,6 +5244,56 @@ def _with_stations(facts: list[dict]) -> list[dict]:
 _tv_history = None
 _tv_airports = None
 _tv_weather = None
+_tv_races = None
+RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minutes
+
+
+def _tv_race_loop() -> None:
+    """Plan the TV's train-vs-car races in the background, one pair at a time,
+    taking the planner's one slot so it never runs beside a journey page."""
+    global _tv_races
+    from .tv_race import RaceBoard
+    _tv_races = RaceBoard()
+
+    def train_plan(a, b):
+        return rail_planner.plan({a: 0.0}, {b: 0.0}, None, options=3)
+
+    def car_plan(lat1, lon1, lat2, lon2, a, b):
+        return road_journey_planner.plan(lat1, lon1, lat2, lon2, "car", from_name=a, to_name=b)
+    while True:
+        time.sleep(RACE_EVERY_SECONDS)
+        if not road_journey_planner.configured or not _planner_build_slots.acquire(timeout=30):
+            continue
+        try:
+            _tv_races.step(train_plan, car_plan)
+        except Exception as exc:                # kept for /api/tv's "race_error"; the next pair still runs
+            _tv_races.error = f"{type(exc).__name__}: {exc}"[:200]
+        finally:
+            _planner_build_slots.release()
+
+
+_TV_QR_PATH = re.compile(r"^/[A-Za-z0-9/:?&=._%-]{0,200}$")
+
+
+@app.get("/api/tv/qr.svg", include_in_schema=False)
+def tv_qr(request: Request, path: str = "/"):
+    """A QR code for the TV screen: a phone scans it to open this scene live.
+    Only our own site's paths, so the screen cannot be made to point elsewhere."""
+    _enforce_public_budget(request, tile_request_budget)
+    if not _TV_QR_PATH.match(path):
+        raise HTTPException(status_code=400, detail="Not a page on this site")
+    return Response(_tv_qr_svg(path), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@functools.lru_cache(maxsize=256)
+def _tv_qr_svg(path: str) -> bytes:
+    import io
+
+    import segno
+    base = settings.public_base_url or "https://activityradar.uk"
+    out = io.BytesIO()
+    segno.make(base + path, error="m").save(out, kind="svg", scale=1, border=1, omitsize=True, dark="#0f1a2a", light="#ffffff", xmldecl=False)
+    return out.getvalue()
 
 
 def _tv_build() -> dict:
@@ -5288,7 +5340,8 @@ def _tv_build() -> dict:
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
                    specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
-                   airports=_tv_airports.widget(now), cameras=cameras)
+                   airports=_tv_airports.widget(now), cameras=cameras,
+                   races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [])
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
         if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
