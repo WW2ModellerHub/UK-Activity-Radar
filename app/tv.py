@@ -78,15 +78,24 @@ def _operators(rows: list[dict]) -> list[dict]:
     return sorted(found, key=lambda r: (r["on_time"], -r["running"]))[:9]
 
 
+def passenger(headcode) -> bool:
+    """Class 1, 2 and 9 headcodes carry passengers; 5 is an empty train, most
+    others freight or engineering, which viewers are not waiting for."""
+    return str(headcode or "")[:1] in {"1", "2", "9"}
+
+
 def _delayed(rows: list[dict]) -> list[dict]:
-    """The most delayed trains running now, across every operator."""
+    """The most delayed passenger trains running now, across every operator."""
+    from .rail_league import MAX_BELIEVABLE_DELAY, place
     trains = []
     for row in rows:
         for train in row.get("worst") or []:
-            if train.get("cancelled") or not train.get("delay_minutes"):
+            if train.get("cancelled") or not train.get("delay_minutes") or not passenger(train.get("name")):
+                continue
+            if train["delay_minutes"] > MAX_BELIEVABLE_DELAY:
                 continue
             trains.append({"train": train.get("name") or "", "operator": row["operator"],
-                           "destination": train.get("destination") or "", "minutes": int(train["delay_minutes"])})
+                           "destination": place(train.get("destination")), "minutes": int(train["delay_minutes"])})
     return sorted(trains, key=lambda t: -t["minutes"])[:7]
 
 
@@ -121,10 +130,10 @@ def ticker(rail: dict, sky: dict, uk: dict, delayed: list[dict]) -> list[str]:
     if worst:
         lines.append(f"{worst['operator']} is having the hardest time: {worst['percent_late']}% of its trains late, "
                      f"{worst['average_delay']} minutes on average.")
-    biggest = rail.get("biggest_delay")
+    biggest = delayed[0] if delayed else None
     if biggest:
-        lines.append(f"Biggest delay: {biggest.get('operator')} {biggest.get('train') or ''} to {biggest.get('destination')}, "
-                     f"{biggest['minutes']} minutes late.".replace("  ", " "))
+        to = f" to {biggest['destination']}" if biggest.get("destination") else ""
+        lines.append(f"Biggest delay: {biggest['operator']} {biggest['train']}{to}, {biggest['minutes']} minutes late.")
     stretch = rail.get("worst_stretch")
     if stretch:
         lines.append(f"Slowest stretch of line: {stretch['from']} to {stretch['to']}, trains {stretch['average_delay']} minutes late on average.")

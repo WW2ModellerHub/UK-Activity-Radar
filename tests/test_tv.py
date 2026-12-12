@@ -27,6 +27,9 @@ OPERATORS = [
      "worst": [{"name": "2B11", "destination": "Leeds", "delay_minutes": 31}, {"name": "2C00", "cancelled": True}]},
     {"operator": "Avanti West Coast", "running": 40, "late": 5, "cancelled": 0, "average_delay": 6,
      "worst": [{"name": "1A23", "destination": "London Euston", "delay_minutes": 74}]},
+    {"operator": "Great Western Railway", "running": 30, "late": 2, "cancelled": 0,
+     "worst": [{"name": "5C65", "destination": "LAIRA T.& R.S.M.D.", "delay_minutes": 78},
+               {"name": "1C74", "destination": "PLYMOUTH", "delay_minutes": 47}]},
     {"operator": "Tiny Railway", "running": 3, "late": 3, "cancelled": 0, "worst": []},
 ]
 
@@ -36,17 +39,19 @@ def test_the_snapshot_says_what_the_screen_shows():
     assert data["tiles"]["trains"]["big"] == "2,400" and "87% on time" in data["tiles"]["trains"]["detail"]
     assert data["tiles"]["sky"]["big"] == "640" and "7 military" in data["tiles"]["sky"]["detail"]
     # Worst first; a company with too few trains to judge is left out.
-    assert [o["operator"] for o in data["operators"]] == ["Northern", "Avanti West Coast"]
+    assert [o["operator"] for o in data["operators"]] == ["Northern", "Avanti West Coast", "Great Western Railway"]
     assert data["operators"][0]["on_time"] == 72
     # Biggest delay first; a cancelled train is not "delayed".
-    assert [t["train"] for t in data["delayed"]] == ["1A23", "2B11"]
+    # An empty train going to the depot is not news; names are tidied.
+    assert [t["train"] for t in data["delayed"]] == ["1A23", "1C74", "2B11"]
+    assert data["delayed"][1]["destination"] == "Plymouth"
     assert data["sky_rows"][0] == {"label": "Star of the sky", "text": "Airbus A400M Atlas", "detail": "Oxfordshire"}
     assert [r["label"] for r in data["disruption"]] == ["ROADS", "FLOODS"]
     assert data["areas"] is AREAS and len(AREAS) >= 8
 
 
 def test_the_ticker_is_plain_sentences():
-    lines = ticker(RAIL, SKY, UK, [])
+    lines = ticker(RAIL, SKY, UK, [{"train": "1A23", "operator": "Avanti West Coast", "destination": "London Euston", "minutes": 74}])
     assert lines[0] == "87% of 2,400 trains are on time or under 5 minutes late."
     assert "Biggest delay: Avanti West Coast 1A23 to London Euston, 74 minutes late." in lines
     assert "Look up: an Airbus A400M Atlas over Oxfordshire." in lines
