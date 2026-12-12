@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=8">
+<link rel="stylesheet" href="/static/tv.css?v=9">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -21,8 +21,8 @@
 
   <aside class="widgets">
     <section class="widget card" id="w-punctuality">
-      <h4>GB trains on time<span class="dots" id="w-dots"><i class="on"></i><i></i></span></h4>
-      <div class="big"><b id="w-on-time">–</b><span>% now</span></div>
+      <h4><span id="w-top-title">GB trains on time</span><span class="dots" id="w-dots"><i class="on"></i><i></i></span></h4>
+      <div class="big"><b id="w-on-time">–</b><span id="w-top-unit">% now</span></div>
       <svg id="w-chart" viewBox="0 0 380 86" preserveAspectRatio="none"></svg>
       <div class="axis"><span id="w-from"></span><span>now</span></div>
     </section>
@@ -82,6 +82,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=11"></script>
+<script src="/static/tv.js?v=12"></script>
 </body>
 </html>

@@ -411,21 +411,74 @@ def national_scenes(trains: list, aircraft: list, rain_near, operators: list) ->
         worst, best = operators[0], max(operators, key=lambda o: o["on_time"])
         found.append({**GB, "key": "data:operators", "kind": "data", "layers": "t", "stay": True, "kicker": "The numbers",
                       "why": f"Train companies right now: {best['operator']} leads with {best['on_time']}% on time",
-                      "stats": [], "list_title": "Trains on time, by company",
-                      "list": [{"main": o["operator"], "sub": f"{_n(o['running'])} trains running", "value": f"{o['on_time']}%",
-                                "tone": "good" if o["on_time"] >= 85 else "late" if o["on_time"] >= 70 else "bad"}
-                               for o in sorted(operators, key=lambda o: -o["on_time"])[:5]],
+                      "stats": [], "list_title": "Trains on time, by company", "list": [],
+                      "bars": [{"label": o["operator"], "value": o["on_time"], "text": f"{o['on_time']}%", "tone": _tone(o["on_time"])}
+                               for o in sorted(operators, key=lambda o: -o["on_time"])[:8]],
                       "score": 20 if worst is not best else 0})
     found.append({**GB, "key": "data:today", "kind": "data", "layers": "t", "stay": True, "kicker": "The numbers",
                   "why": "How Britain's trains have run today", "chart": "punctuality",
                   "stats": [], "list_title": "", "list": [], "score": 20})
+    for scene in found:
+        scene["card"] = True
+    return found
+
+
+def _tone(on_time) -> str:
+    return "good" if on_time >= 85 else "late" if on_time >= 70 else "bad"
+
+
+def chart_scenes(trains: list, rail: dict, operators: list, airports: dict | None) -> list[dict]:
+    """Graph cards: a ring of on time, late and cancelled; the cities ranked;
+    the busiest airports; Britain's numbers with their trend through the day
+    (drawn from the day's history on the screen); the sky through the day."""
+    found = []
+    running, late, cancelled = int(rail.get("running") or 0), int(rail.get("late") or 0), int(rail.get("cancelled") or 0)
+    if running >= 50:
+        on_time = max(0, running - late - cancelled)
+        found.append({**GB, "key": "data:ring", "kind": "data", "layers": "t", "stay": True, "kicker": "The numbers",
+                      "why": f"{round(100 * on_time / running)}% of Britain's trains are on time right now", "chart": "ring",
+                      "ring": {"on_time": on_time, "late": late, "cancelled": cancelled},
+                      "stats": [{"value": _n(on_time), "label": "on time", "tone": "good"},
+                                {"value": _n(late), "label": "late", "tone": "late"},
+                                {"value": _n(cancelled), "label": "cancelled", "tone": "bad"}],
+                      "list_title": "", "list": [], "score": 20})
+    cities = []
+    for place in PLACES:
+        local = _local_trains(trains, place["lat"], place["lon"], place["km"])
+        if local["on_time"] is not None and local["count"] >= 10:
+            cities.append((local["on_time"], place["place"], local["count"]))
+    if len(cities) >= 6:
+        cities.sort(key=lambda c: (-c[0], c[1]))
+        found.append({**GB, "key": "data:cities", "kind": "data", "layers": "t", "stay": True, "kicker": "City league",
+                      "why": f"Best city for trains right now: {cities[0][1]}, {cities[0][0]}% on time",
+                      "stats": [], "list_title": "Trains on time around each city", "list": [],
+                      "bars": [{"label": name, "value": pct, "text": f"{pct}%", "tone": _tone(pct)} for pct, name, _ in cities[:10]],
+                      "score": 22})
+    rows = [r for r in (airports or {}).get("rows") or [] if r["arr"] + r["dep"]]
+    if sum(r["arr"] + r["dep"] for r in rows) >= 10:
+        since = (airports or {}).get("since")
+        top = max(r["arr"] + r["dep"] for r in rows)
+        found.append({**GB, "key": "data:airports", "kind": "data", "layers": "a", "stay": True, "kicker": "Airports",
+                      "why": f"Busiest airport {'since ' + since if since else 'in the last hour'}: {rows[0]['airport']}",
+                      "stats": [], "list_title": "Arrivals and departures seen" + (f" since {since}" if since else " in the last hour"),
+                      "list": [], "bars": [{"label": r["airport"], "value": round(100 * (r["arr"] + r["dep"]) / top),
+                                            "text": f"{r['arr']} in · {r['dep']} out", "tone": "plane"} for r in rows],
+                      "score": 20})
+    found.append({**GB, "key": "data:now", "kind": "data", "layers": "ta", "stay": True, "kicker": "Britain right now",
+                  "why": "Britain right now, and how today has gone", "chart": "sparks",
+                  "stats": [], "list_title": "", "list": [], "score": 21})
+    found.append({**GB, "key": "data:sky-today", "kind": "data", "layers": "a", "stay": True, "kicker": "The numbers",
+                  "why": "Aircraft over the UK through the day", "chart": "aircraft",
+                  "stats": [], "list_title": "", "list": [], "score": 20})
+    for scene in found:
+        scene["card"] = True
     return found
 
 
 def _overview(rail: dict, sky: dict) -> dict:
     return {
         "key": "overview", "kind": "overview", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
-        "layers": "ta", "rain": True, "kicker": "Right now", "why": "Every train and plane across Great Britain",
+        "layers": "ta", "rain": True, "card": True, "kicker": "Right now", "why": "Every train and plane across Great Britain",
         "stats": [{"value": _n(rail.get("running") or 0), "label": "trains running"},
                   {"value": f"{rail.get('percent_on_time') or 0}%", "label": "on time"},
                   {"value": _n(sky.get("up") or 0), "label": "aircraft up"}],
@@ -435,11 +488,12 @@ def _overview(rail: dict, sky: dict) -> dict:
 
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
            rain_near=None, board=None, now: datetime, specials: list = (), facts: list = (),
-           operators: list = ()) -> list[dict]:
+           operators: list = (), airports: dict | None = None) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
     found += national_scenes(trains, aircraft, rain_near, operators)
+    found += chart_scenes(trains, rail, operators, airports)
     for place in PLACES:
         found.append(_train_scene(place, trains))
     # Out at sea the map would show nothing but water: only aircraft near a city.
@@ -471,6 +525,9 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     for scene in best_of_kind.values():
         if scene not in top:
             top.append(scene)
+    # Cards (graphs, numbers, facts) are what the screen shows between zooms:
+    # keep every one, not only the best of their kind.
+    top += [s for s in found if s.get("card") and s not in top]
     found = top
     if board is not None:
         for scene in [s for s in found if s["kind"] in {"trains", "fact"} and s.get("crs") and not s["list"]][:4]:
@@ -592,7 +649,8 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
     # needs a zoom.
     at_station = [f for f in live if f.get("lat") is not None]
     national = [f for f in live if f.get("lat") is None]
-    for pick in [group[turn % len(group)] for group in (at_station, national) if group]:
+    picks = at_station[turn % max(1, len(at_station)):] + at_station[:turn % max(1, len(at_station))]
+    for pick in picks[:3] + ([national[turn % len(national)]] if national else []):
         at = pick.get("lat") is not None
         found.append({
             "key": f"fact:{pick['key']}", "kind": "fact", "place": pick.get("station") or "Great Britain",
@@ -602,6 +660,8 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
             "stats": [{"value": pick.get("big") or "", "label": pick.get("big_label") or ""}] if pick.get("big") else [],
             "list_title": "", "list": [], "source": pick.get("source") or "", "score": 25,
         })
+    for fact in found:
+        fact["card"] = True
     return [f for f in found if f["why"]]
 
 

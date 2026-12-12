@@ -404,7 +404,33 @@ def test_zoomed_out_scenes_for_the_whole_of_britain():
     found |= {s["key"]: s for s in national_scenes([], [], None, operators)}     # the busy list keeps one of each kind
     data = found["data:operators"]
     assert data["stay"] and data["why"] == "Train companies right now: c2c leads with 98% on time"
-    assert [r["main"] for r in data["list"]] == ["c2c", "Northern"]
+    assert [(b["label"], b["text"], b["tone"]) for b in data["bars"]] == [("c2c", "98%", "good"), ("Northern", "72%", "late")]
     assert found["data:today"]["chart"] == "punctuality" and found["data:today"]["stay"]
     quiet = {s["key"] for s in _build()}
     assert not quiet & {"national:late", "national:sky", "national:rain", "data:operators"}     # nothing to show, no scene
+
+
+def test_graph_cards_ring_city_league_airports_and_trends():
+    from app.tv import chart_scenes
+    trains = [t for place in PLACES[:7] for t in _late_trains_at(place, 12, minutes=0)]
+    trains += _late_trains_at(LEEDS, 6, minutes=20)                         # Leeds has a bad day
+    airports = {"rows": [{"airport": "Heathrow", "arr": 9, "dep": 7}, {"airport": "Gatwick", "arr": 4, "dep": 4},
+                         {"airport": "Stansted", "arr": 0, "dep": 0}], "since": "13:24"}
+    found = {s["key"]: s for s in chart_scenes(trains, RAIL, [], airports)}
+    ring = found["data:ring"]
+    assert ring["ring"] == {"on_time": 2088, "late": 300, "cancelled": 12} and ring["why"].startswith("87% of Britain")
+    cities = found["data:cities"]["bars"]
+    assert cities[-1]["label"] == "Leeds" and cities[-1]["text"] == "67%" and cities[0]["text"] == "100%"
+    air = found["data:airports"]
+    assert [b["label"] for b in air["bars"]] == ["Heathrow", "Gatwick"] and air["bars"][0]["value"] == 100
+    assert air["why"] == "Busiest airport since 13:24: Heathrow"
+    assert found["data:now"]["chart"] == "sparks" and found["data:sky-today"]["chart"] == "aircraft"
+    assert all(s["card"] and s["stay"] for s in found.values())
+    assert {s["key"] for s in chart_scenes([], {}, [], None)} == {"data:now", "data:sky-today"}
+
+
+def test_every_card_reaches_the_screen_between_the_zooms():
+    found = _build(trains=_late_trains_at(LEEDS, 30), facts=[{"key": "trains-now", "big": "1", "big_label": "x",
+                                                               "lede": "A fact.", "source": "Network Rail"}])
+    keys = {s["key"] for s in found}
+    assert {"data:now", "data:sky-today", "data:ring", "fact:trains-now"} <= keys

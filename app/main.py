@@ -5372,7 +5372,8 @@ def _tv_build() -> dict:
     operators = operator_bars(_operator_status_rows())
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
-                   specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators)
+                   specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
+                   airports=_tv_airports.widget(now))
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
         if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
