@@ -488,7 +488,7 @@ def _overview(rail: dict, sky: dict) -> dict:
 
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
            rain_near=None, board=None, now: datetime, specials: list = (), facts: list = (),
-           operators: list = (), airports: dict | None = None) -> list[dict]:
+           operators: list = (), airports: dict | None = None, cameras: list = ()) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
@@ -504,6 +504,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += [_bus_scene(p, buses) for p in PLACES[:8]]
     found += special_train_scenes(trains, specials, now)
     found += fact_scenes(facts, now)
+    from .tv_traffic import traffic_scenes
+    found += traffic_scenes(events, list(cameras), now)
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
                           _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near, trains)) if s]
     # The tour: quiet places rotate with the clock so each hour looks different.
@@ -527,7 +529,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
             top.append(scene)
     # Cards (graphs, numbers, facts) are what the screen shows between zooms:
     # keep every one, not only the best of their kind.
-    top += [s for s in found if s.get("card") and s not in top]
+    # Traffic is always in the mix, so every road scene stays too.
+    top += [s for s in found if (s.get("card") or s.get("road")) and s not in top]
     found = top
     if board is not None:
         for scene in [s for s in found if s["kind"] in {"trains", "fact"} and s.get("crs") and not s["list"]][:4]:

@@ -16,6 +16,7 @@
     airport: { colour: '#1a56db' }, floods: { colour: '#d7372f' }, weather: { colour: '#d98a00' },
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
+    roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
   };
 
   // --- the stage keeps its 16:9 shape at any window size
@@ -42,11 +43,11 @@
     ? 'Music: Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0'
     : `Music: ${music.slice(0, 140)}`;
   let aircraftCredit = 'Aircraft: ADSB.lol (ODbL)';
-  let tempCredit = false;
+  let tempCredit = false, roadCredit = '';
   function credits(rain) {
     $('credit').textContent = ['© OpenStreetMap © Mapbox', aircraftCredit, 'Trains: Network Rail',
       rain ? 'Rain radar: EUMETNET OPERA, CC BY 4.0' : '', tempCredit ? 'Temperature: EUMETNET, CC BY 4.0' : '',
-      musicCredit].filter(Boolean).join(' · ');
+      roadCredit, musicCredit].filter(Boolean).join(' · ');
   }
   credits(false);
 
@@ -65,6 +66,13 @@
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
   let rainLayer = null;
+  // TomTom's live speed colours, on the road scenes only.
+  const trafficLayer = L.tileLayer('/api/tv/traffic/{z}/{x}/{y}.png', { minZoom: 9, maxZoom: 18, maxNativeZoom: 16,
+    opacity: 0.9, keepBuffer: 2 });
+  function showTraffic(on) {
+    if (on && !map.hasLayer(trafficLayer)) trafficLayer.addTo(map);
+    if (!on && map.hasLayer(trafficLayer)) map.removeLayer(trafficLayer);
+  }
 
   fetch('/api/map/config').then((r) => r.json()).then((config) => {
     if (config && config.configured && config.tile_url) {
@@ -158,6 +166,10 @@
 
   let retry = null;
   async function loadPositions() {
+    if (layers === 'x') {          // a road scene: the speed colours alone
+      dotLayer.clearLayers(); planeLayer.clearLayers(); planes = new Map();
+      return;
+    }
     const b = map.getBounds().pad(0.1);
     const q = new URLSearchParams({
       w: Math.max(-11.9, b.getWest()).toFixed(2), s: Math.max(48.1, b.getSouth()).toFixed(2),
@@ -193,6 +205,8 @@
 
   function legend(kinds) {
     const items = [];
+    if (kinds === 'traffic') kinds = '';           // a road scene: the speed colours only
+    if (!kinds) items.push(['#2fb34a', 'Moving freely'], ['#f5a623', 'Slow'], ['#e0301e', 'Queueing'], ['#8c1d18', 'Stopped or closed']);
     if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'Delay not known yet']);
     if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
@@ -205,13 +219,17 @@
   // The screen takes turns: a place zoomed in, then a card (a graph, the
   // numbers, a "did you know"), then another place. Never the same kind twice
   // running (no plane after plane); news first within each turn.
-  let lastCard = true, lastKind = '';
+  let lastCard = true, lastKind = '', sinceRoad = 2;
   function pick() {
     const list = (feed && feed.scenes) || [];
     if (!list.length) return null;
     const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind);
-    const chosen = fresh.find((s) => Boolean(s.card) !== lastCard) || fresh[0]
+    // Traffic is always in the mix: a road scene at least every fourth turn.
+    const roads = sinceRoad >= 3 ? fresh.filter((s) => s.road) : [];
+    const chosen = roads.find((s) => Boolean(s.card) !== lastCard) || roads[0]
+      || fresh.find((s) => Boolean(s.card) !== lastCard) || fresh[0]
       || list.find((s) => !recent.slice(-4).includes(s.key) && s.kind !== lastKind) || list[0];
+    sinceRoad = chosen.road ? 0 : sinceRoad + 1;
     lastCard = Boolean(chosen.card);
     lastKind = chosen.kind;
     return chosen;
@@ -232,6 +250,8 @@
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
     $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
     tempCredit = Boolean(s.temp);
+    roadCredit = !s.road ? '' : ['Traffic: © TomTom', s.source || 'Roads: National Highways',
+      s.camera ? `Camera: ${s.camera.credit}` : ''].filter(Boolean).join(' · ');
     credits(Boolean(s.rain));
   }
 
@@ -339,6 +359,13 @@
   function photo(s) {
     const figure = $('photo');
     figure.hidden = true;
+    if (s.camera) {               // a live TfL camera: the picture itself, refreshed every few minutes
+      const img = $('photo-img');
+      img.onload = () => { if (scene === s) { figure.hidden = false; fitCard(); } };
+      img.src = `${s.camera.url}?t=${Math.floor(Date.now() / 120000)}`;
+      $('photo-credit').textContent = `${s.camera.name ? s.camera.name + ' · ' : ''}Live · ${s.camera.credit}`;
+      return;
+    }
     if (s.kind !== 'planes' || !s.photo) return;
     fetch(`/api/tv/photo/${encodeURIComponent(s.photo)}`).then((r) => r.json()).then((p) => {
       if (!p.ok || scene !== s) return;
@@ -363,7 +390,8 @@
       const show = () => {
         if (shown) return;
         shown = true;
-        legend(layers);
+        legend(s.traffic ? 'traffic' : layers);
+        showTraffic(Boolean(s.traffic));
         marks(s);
         showRain(Boolean(s.rain));
         planesPlaced = false;

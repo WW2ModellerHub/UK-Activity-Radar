@@ -1,0 +1,224 @@
+"""Traffic scenes for the TV screen: closures and crashes, live London
+cameras, city traffic and the roads league.
+
+The map under these scenes carries TomTom's live speed colours (``traffic``);
+no train or plane dots (``layers`` "x") so the roads can be read.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from .road_impact import describe
+
+# Cities whose roads the screen visits in turn, at a zoom where the speed
+# colours on the main roads read from across a room.
+TRAFFIC_CITIES = [
+    {"place": "London", "lat": 51.505, "lon": -0.11, "zoom": 11.4},
+    {"place": "Manchester", "lat": 53.475, "lon": -2.25, "zoom": 11.4},
+    {"place": "Birmingham", "lat": 52.48, "lon": -1.89, "zoom": 11.4},
+    {"place": "Leeds", "lat": 53.80, "lon": -1.55, "zoom": 11.6},
+    {"place": "Glasgow", "lat": 55.86, "lon": -4.26, "zoom": 11.6},
+    {"place": "Bristol", "lat": 51.455, "lon": -2.59, "zoom": 11.8},
+    {"place": "Newcastle", "lat": 54.975, "lon": -1.61, "zoom": 11.8},
+    {"place": "Liverpool", "lat": 53.41, "lon": -2.97, "zoom": 11.8},
+    {"place": "Edinburgh", "lat": 55.95, "lon": -3.19, "zoom": 11.8},
+    {"place": "Cardiff", "lat": 51.48, "lon": -3.18, "zoom": 12.0},
+    {"place": "Nottingham", "lat": 52.95, "lon": -1.15, "zoom": 12.0},
+    {"place": "Sheffield", "lat": 53.38, "lon": -1.47, "zoom": 12.0},
+]
+
+# London junctions people know by name: the camera scene prefers these.
+FAMOUS = re.compile(r"hyde park c|marble arch|trafalgar|elephant|vauxhall|tower br|blackwall|hammersmith|"
+                    r"piccadilly|park lane|westminster br|london br|euston|kings cross|old street|aldgate|"
+                    r"embankment|cromwell|holloway|brent cross|blackfriars", re.I)
+
+TFL_CREDIT = "Powered by TfL Open Data"
+
+
+def _km(lat1, lon1, lat2, lon2) -> float:
+    from .tv import _km as km
+    return km(lat1, lon1, lat2, lon2)
+
+
+def _place(lat, lon) -> str:
+    from .tv import _nearest_place
+    return _nearest_place(lat, lon).removeprefix("over ")
+
+
+def rush_hour(now: datetime) -> bool:
+    minutes = now.hour * 60 + now.minute
+    return now.weekday() < 5 and (7 * 60 <= minutes <= 9 * 60 + 30 or 16 * 60 <= minutes <= 18 * 60 + 30)
+
+
+def road_problems(events: list, now: datetime) -> list[tuple]:
+    """(event, plain description) for road trouble happening now, worst first."""
+    found = []
+    for event in events:
+        if event.type not in {"road", "incident"} or (event.details or {}).get("bus_disruption"):
+            continue
+        if "VMS" in (event.source or "") or "Speed" in (event.source or "") or "Features" in (event.source or ""):
+            continue
+        try:
+            plain = describe(event, now)
+        except Exception:
+            continue
+        if plain["active"] and plain["worth_showing"]:
+            found.append((event, plain))
+    motorway = lambda e: bool(re.match(r"^(M\d|A\d+\(M\))", e.road or ""))
+    found.sort(key=lambda r: (-r[1]["rank"], not motorway(r[0]), r[0].id))
+    return found
+
+
+def _where(plain: dict) -> str:
+    where = plain.get("where") or ""
+    return "" if where.lower() in plain["title"].lower() else where
+
+
+def _tone(plain: dict) -> str:
+    return "bad" if plain["level"] == "severe" else "late"
+
+
+def _camera_near(cameras: list, lat: float, lon: float, km: float) -> dict | None:
+    near = sorted(((_km(lat, lon, c["lat"], c["lon"]), c) for c in cameras if c.get("available", True) and c.get("image_url")),
+                  key=lambda r: r[0])
+    return near[0][1] if near and near[0][0] <= km else None
+
+
+def _camera(camera: dict) -> dict:
+    return {"url": camera["image_url"], "name": camera.get("name") or "", "credit": TFL_CREDIT}
+
+
+def _headline(event, plain: dict) -> str:
+    """Where it is, said once: "M6 northbound J3 to J3A", not "Road closed · M6: M6 ..."."""
+    where = plain.get("where") or ""
+    road = event.road or ""
+    if where and road and where.lower().startswith(road.lower()) and where.lower() != road.lower():
+        return where
+    if where and where.lower() != road.lower():
+        return f"{road}: {where}" if road and road.lower() not in where.lower() else where
+    return f"{plain['what']} on the {road}" if road else plain["what"]
+
+
+def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
+    details = event.details or {}
+    nearby = [(e, p) for e, p in problems if e is not event and _km(e.lat, e.lon, event.lat, event.lon) <= 25]
+    impact = (f"{details['delay_minutes']} min" if details.get("delay_minutes")
+              else f"{details['queue_metres'] / 1000:.1f} km" if details.get("queue_metres")
+              else f"{details['lanes_closed']} lane{'s' if details['lanes_closed'] != 1 else ''}"
+              if isinstance(details.get("lanes_closed"), int) and details["lanes_closed"] > 0 else "Closed"
+              if plain["what"] == "Road closed" else "–")
+    label = ("delay" if details.get("delay_minutes") else "queue" if details.get("queue_metres")
+             else "closed" if impact != "–" else "delay not given")
+    rows = []
+    if plain.get("why"):
+        rows.append({"main": plain["why"], "sub": "Cause", "value": "", "tone": ""})
+    if plain.get("note"):
+        rows.append({"main": str(plain["note"])[:120], "sub": event.source or "", "value": "", "tone": ""})
+    rows += [{"main": p["title"], "sub": _where(p), "value": p["when"] if len(p["when"]) <= 12 else "",
+              "tone": _tone(p)} for _, p in nearby[:3]]
+    camera = _camera_near(cameras, event.lat, event.lon, 1.0)
+    scene = {
+        "key": f"roads:{event.id}", "kind": "roads", "place": _place(event.lat, event.lon),
+        "lat": event.lat, "lon": event.lon, "zoom": 12.6, "layers": "x", "traffic": True, "road": True,
+        "kicker": plain["what"], "why": _headline(event, plain),
+        "stats": [{"value": event.road or "–", "label": (details.get("direction") or event.direction or "road").lower()},
+                  {"value": impact, "label": label, "tone": _tone(plain) if impact != "–" else ""},
+                  {"value": plain["when"], "label": "status", "tone": ""}],
+        "list_title": "What we know", "list": rows[:4],
+        "marks": [{"lat": event.lat, "lon": event.lon, "label": "", "tone": _tone(plain)}]
+        + [{"lat": e.lat, "lon": e.lon, "label": "", "tone": _tone(p)} for e, p in nearby[:20]],
+        "source": event.source or "", "score": min(72, 30 + plain["rank"] * 9),
+    }
+    if camera:
+        scene["camera"] = _camera(camera)
+    return scene
+
+
+def _city_scene(city: dict, problems: list, now: datetime) -> dict:
+    near = [(e, p) for e, p in problems if _km(e.lat, e.lon, city["lat"], city["lon"]) <= 20]
+    closed = sum(1 for _, p in near if p["what"] in {"Road closed", "Slip road closed"})
+    rush = rush_hour(now)
+    return {
+        "key": f"jams:{city['place']}", "kind": "jams", "place": city["place"], "lat": city["lat"], "lon": city["lon"],
+        "zoom": city["zoom"], "layers": "x", "traffic": True, "road": True,
+        "kicker": "Rush hour" if rush else "On the roads",
+        "why": f"{'Rush hour' if rush else 'Traffic'} in {city['place']} right now",
+        "stats": [{"value": str(len(near)), "label": "problems within 20 km", "tone": "late" if near else "good"},
+                  {"value": str(closed), "label": "roads closed", "tone": "bad" if closed else "good"}],
+        "list_title": "Worst on the roads nearby" if near else "",
+        "list": [{"main": p["title"], "sub": _where(p), "value": "", "tone": _tone(p)} for _, p in near[:3]],
+        "marks": [{"lat": e.lat, "lon": e.lon, "label": "", "tone": _tone(p)} for e, p in near[:20]],
+        "score": 30 if rush else 18,
+    }
+
+
+def _camera_scene(cameras: list, problems: list, turn: int) -> dict | None:
+    usable = [c for c in cameras if c.get("available", True) and c.get("image_url") and c.get("lat") and c.get("lon")]
+    if not usable:
+        return None
+    # Near the worst trouble in London first, else a junction people know,
+    # a different one as the day goes on.
+    london = [(e, p) for e, p in problems if _km(e.lat, e.lon, 51.505, -0.11) <= 25]
+    camera = next((c for e, _ in london if (c := _camera_near(usable, e.lat, e.lon, 0.8))), None)
+    trouble = None
+    if camera:
+        trouble = next(p for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 0.8)
+    else:
+        famous = sorted((c for c in usable if FAMOUS.search(c.get("name") or "")), key=lambda c: c.get("id", ""))
+        pool = famous or sorted(usable, key=lambda c: c.get("id", ""))
+        camera = pool[turn % len(pool)]
+    near = [(e, p) for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 3]
+    return {
+        "key": f"camera:{camera.get('id')}", "kind": "camera", "place": "London", "lat": camera["lat"], "lon": camera["lon"],
+        "zoom": 15.2, "layers": "x", "traffic": True, "road": True, "camera": _camera(camera),
+        "kicker": "Live camera", "why": f"London traffic camera: {camera.get('name') or 'a London junction'}",
+        "stats": [{"value": str(len(near)), "label": "problems within 3 km", "tone": "late" if near else "good"},
+                  {"value": trouble["what"] if trouble else "Clear", "label": "nearest trouble" if trouble else "no reported trouble",
+                   "tone": _tone(trouble) if trouble else "good"}],
+        "list_title": "Nearby" if near else "",
+        "list": [{"main": p["title"], "sub": _where(p), "value": "", "tone": _tone(p)} for _, p in near[:2]],
+        "score": 40 if trouble else 24,
+    }
+
+
+def _league(problems: list) -> dict | None:
+    from .tv import GB
+    by_road: dict[str, list] = {}
+    for event, plain in problems:
+        if event.road and re.match(r"^[AM]\d", event.road):
+            by_road.setdefault(event.road, []).append(plain)
+    ranked = sorted(by_road.items(), key=lambda r: (-len(r[1]), r[0]))[:8]
+    # A league needs a leader: four roads at least, one with two problems or more.
+    if len(ranked) < 4 or len(ranked[0][1]) < 2:
+        return None
+    top = len(ranked[0][1])
+    closed = lambda rows: any(p["what"] in {"Road closed", "Slip road closed", "Crash"} for p in rows)
+    return {**GB, "key": "data:roads", "kind": "data", "layers": "x", "stay": True, "card": True, "road": True,
+            "kicker": "Roads league", "why": f"Most trouble on the roads right now: the {ranked[0][0]}, {top} problems reported",
+            "stats": [], "list_title": "Crashes, closures and works on each road", "list": [],
+            "bars": [{"label": road, "value": round(100 * len(rows) / top), "text": str(len(rows)),
+                      "tone": "bad" if closed(rows) else "late"} for road, rows in ranked],
+            "source": "National Highways and local councils", "score": 22}
+
+
+def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
+    """Every traffic scene worth a turn: the worst incidents, two cities'
+    traffic (taking turns through the day), a London camera, the league."""
+    problems = road_problems(events, now)
+    found = []
+    for event, plain in problems:
+        if plain["rank"] < 3 or len(found) >= 3:
+            continue
+        if any(_km(event.lat, event.lon, s["lat"], s["lon"]) < 5 for s in found):
+            continue
+        found.append(_incident_scene(event, plain, problems, cameras))
+    turn = now.hour * 6 + now.minute // 10
+    for n in range(2):
+        found.append(_city_scene(TRAFFIC_CITIES[(turn * 2 + n) % len(TRAFFIC_CITIES)], problems, now))
+    if (camera := _camera_scene(cameras, problems, turn)):
+        found.append(camera)
+    if (league := _league(problems)):
+        found.append(league)
+    return found
