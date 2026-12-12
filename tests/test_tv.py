@@ -372,3 +372,39 @@ def test_plane_labels_are_whole_words():
     assert _label("HM Coastguard G-MCGY") == "Coastguard"
     assert _label("BAW123") == "BAW123" and _label("") == ""
     assert _label("Royal Air Force Voyager") == "Royal Air Force"
+
+
+def test_a_station_fact_goes_to_the_station_and_a_national_one_stays_put():
+    busiest = {"key": "busiest-station", "big": "94.8 million", "big_label": "entries and exits a year", "source": "ORR",
+               "lede": "London Waterloo is Britain's busiest station.", "crs": "WAT", "lat": 51.503, "lon": -0.113,
+               "station": "London Waterloo"}
+    trains_now = {"key": "trains-now", "big": "2,400", "big_label": "trains running right now", "source": "Network Rail",
+                  "lede": "There are 2,400 trains running right now."}
+    boards = []
+    board = lambda crs: boards.append(crs) or {"departures": [{"scheduled": "18:10", "destination": "Woking", "minutes": 5,
+                                                              "operator_name": "South Western Railway"}]}
+    found = {s["key"]: s for s in _build(facts=[busiest, trains_now], board=board) if s["kind"] == "fact"}
+    station, country = found["fact:busiest-station"], found["fact:trains-now"]
+    assert (station["lat"], station["zoom"], station["layers"], station["stay"]) == (51.503, 13.4, "t", False)
+    assert station["list_title"] == "Next trains from London Waterloo" and "WAT" in boards
+    assert country["stay"] and country["list"] == []
+
+
+def test_zoomed_out_scenes_for_the_whole_of_britain():
+    jets = [_vehicle(id=f"j{i}", type="aircraft", lat=53.0, lon=-1.0, cool_subtype="combat-aircraft", cool_score=90,
+                     aircraft_model="Eurofighter Typhoon", name=f"RAF{i}", altitude_ft=20000, speed=400) for i in range(2)]
+    operators = [{"operator": "Northern", "running": 300, "on_time": 72}, {"operator": "c2c", "running": 50, "on_time": 98}]
+    found = {s["key"]: s for s in _build(trains=_late_trains_at(LEEDS, 3, minutes=40), aircraft=jets, operators=operators,
+                                         rain_near=lambda lat, lon, km: {"max_mm_h": 3.2 if lat > 55 else 0.0, "share": 0.4})}
+    late, sky, rain = found["national:late"], found["national:sky"], found["national:rain"]
+    assert late["zoom"] == 6.0 and late["list"][0] == {"main": "1A00 to London Kings Cross", "sub": "LNER", "value": "+40 min", "tone": "bad"}
+    assert sky["why"] == "2 interesting aircraft over the UK right now" and sky["list"][0]["main"] == "Eurofighter Typhoon"
+    assert rain["rain"] and rain["list"][0]["value"] == "3.2 mm/h" and rain["why"].startswith("Raining in ")
+    from app.tv import national_scenes
+    found |= {s["key"]: s for s in national_scenes([], [], None, operators)}     # the busy list keeps one of each kind
+    data = found["data:operators"]
+    assert data["stay"] and data["why"] == "Train companies right now: c2c leads with 98% on time"
+    assert [r["main"] for r in data["list"]] == ["c2c", "Northern"]
+    assert found["data:today"]["chart"] == "punctuality" and found["data:today"]["stay"]
+    quiet = {s["key"] for s in _build()}
+    assert not quiet & {"national:late", "national:sky", "national:rain", "data:operators"}     # nothing to show, no scene

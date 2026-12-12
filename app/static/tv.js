@@ -15,6 +15,7 @@
     trains: { colour: '#129b55' }, buses: { colour: '#7c3aed' }, planes: { colour: '#c026d3' },
     airport: { colour: '#1a56db' }, floods: { colour: '#d7372f' }, weather: { colour: '#d98a00' },
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
+    late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
   };
 
   // --- the stage keeps its 16:9 shape at any window size
@@ -192,7 +193,7 @@
 
   function legend(kinds) {
     const items = [];
-    if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'No live time yet']);
+    if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'Delay not known yet']);
     if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
     $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
@@ -219,12 +220,34 @@
     $('list-title').textContent = (s.list || []).length ? s.list_title : '';
     $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}">${esc(r.value)}</b>` : ''}</div>`).join('');
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
+    cardChart(s);
     $('fact').hidden = !s.fact;
     $('fact-text').textContent = s.fact || '';
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
     $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
     tempCredit = Boolean(s.temp);
     credits(Boolean(s.rain));
+  }
+
+  // A data card's graph: GB trains on time through the day, drawn big.
+  function cardChart(s) {
+    const box = $('card-chart');
+    const hist = (feed && feed.widgets && feed.widgets.punctuality && feed.widgets.punctuality.history) || [];
+    const off = s.chart !== 'punctuality' || hist.length < 2;
+    box.toggleAttribute('hidden', off);           // an <svg> has no .hidden property
+    if (off) return;
+    const values = hist.map((h) => h.on_time);
+    const lo = Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5), hi = 100;
+    const x = (i) => 40 + i / (hist.length - 1) * 490, y = (v) => 210 - (v - lo) / (hi - lo) * 190;
+    const line = hist.map((h, i) => `${x(i).toFixed(1)},${y(h.on_time).toFixed(1)}`).join(' ');
+    const grid = [lo, Math.round((lo + hi) / 2), hi].map((v) => `<line x1="40" x2="530" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/><text x="0" y="${y(v) + 5}" font-size="15" fill="#5d6b80">${v}%</text>`).join('');
+    const best = values.indexOf(Math.max(...values)), worst = values.indexOf(Math.min(...values));
+    const at = (i) => clockFmt.format(new Date(hist[i].t));
+    box.innerHTML = `${grid}<polygon points="40,210 ${line} 530,210" fill="rgba(18,155,85,.12)"/>
+      <polyline points="${line}" fill="none" stroke="#129b55" stroke-width="4" stroke-linejoin="round"/>
+      <text x="40" y="236" font-size="15" fill="#5d6b80">${at(0)}</text><text x="530" y="236" font-size="15" fill="#5d6b80" text-anchor="end">now</text>`;
+    $('stats').innerHTML = [[`${values[values.length - 1]}%`, 'on time now'], [`${values[best]}%`, `best, ${at(best)}`],
+      [`${values[worst]}%`, `worst, ${at(worst)}`]].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
   }
 
   function marks(s) {
@@ -294,6 +317,8 @@
         sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
         sceneTimer = setTimeout(nextScene, sceneLength);
       };
+      // Not every card needs a zoom: a fact about the whole country stays put.
+      if (s.stay) { show(); return; }
       map.once('moveend', show);
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);

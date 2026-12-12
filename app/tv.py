@@ -370,6 +370,58 @@ def _rain_scene(rain_near, trains: list = ()) -> dict | None:
     }
 
 
+# --- the whole of Britain: zoomed out, no single place --------------------
+
+GB = {"place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0}
+
+
+def national_scenes(trains: list, aircraft: list, rain_near, operators: list) -> list[dict]:
+    """Zoomed-out scenes: the latest trains, the interesting aircraft and the
+    rain across the country, and two data cards (train companies, the day's
+    punctuality graph). Each only when it has something to show."""
+    found = []
+    late = delays_widget(trains, limit=5)
+    if late:
+        found.append({**GB, "key": "national:late", "kind": "late", "layers": "t", "kicker": "Across Britain",
+                      "why": f"The latest trains in Britain right now: {late[0]['train']}, {late[0]['minutes']} minutes late",
+                      "stats": [], "list_title": "Latest trains now",
+                      "list": [{"main": d["train"], "sub": d["operator"], "value": f"+{d['minutes']} min",
+                                "tone": "bad"} for d in late], "score": 22})
+    cool = sorted((a for a in aircraft if _flag(a) and _worth_a_scene(a)),
+                  key=lambda a: ("emsx".index(_flag(a) or "x"), -(a.cool_score or 0)))
+    if len(cool) >= 2:
+        label = {"e": "Emergency", "m": "Military", "s": "Rare or special"}
+        found.append({**GB, "key": "national:sky", "kind": "sky", "layers": "a", "kicker": "In the sky now",
+                      "why": f"{len(cool)} interesting aircraft over the UK right now",
+                      "stats": [], "list_title": "Worth a look",
+                      "list": [{"main": _plane_name(a)[:1].upper() + _plane_name(a)[1:], "sub": f"{label[_flag(a)]} · {_nearest_place(a.lat, a.lon)}",
+                                "value": _feet(a), "tone": "bad" if _flag(a) == "e" else ""} for a in cool[:5]], "score": 24})
+    if rain_near is not None:
+        wet = sorted(((r["max_mm_h"], p["place"]) for p in PLACES if (r := rain_near(p["lat"], p["lon"], 15)) and r["max_mm_h"] >= 0.5),
+                     reverse=True)
+        if wet:
+            found.append({**GB, "zoom": 5.8, "key": "national:rain", "kind": "rain", "layers": "t", "rain": True,
+                          "kicker": "Weather across Britain",
+                          "why": f"Raining in {len(wet)} of {len(PLACES)} big cities right now",
+                          "stats": [], "list_title": "Wettest now",
+                          "list": [{"main": place, "sub": "", "value": f"{mm:.1f} mm/h",
+                                    "tone": "bad" if mm >= 4 else "late" if mm >= 1 else ""} for mm, place in wet[:5]],
+                          "score": 22})
+    if operators:
+        worst, best = operators[0], max(operators, key=lambda o: o["on_time"])
+        found.append({**GB, "key": "data:operators", "kind": "data", "layers": "t", "stay": True, "kicker": "The numbers",
+                      "why": f"Train companies right now: {best['operator']} leads with {best['on_time']}% on time",
+                      "stats": [], "list_title": "Trains on time, by company",
+                      "list": [{"main": o["operator"], "sub": f"{_n(o['running'])} trains running", "value": f"{o['on_time']}%",
+                                "tone": "good" if o["on_time"] >= 85 else "late" if o["on_time"] >= 70 else "bad"}
+                               for o in sorted(operators, key=lambda o: -o["on_time"])[:5]],
+                      "score": 20 if worst is not best else 0})
+    found.append({**GB, "key": "data:today", "kind": "data", "layers": "t", "stay": True, "kicker": "The numbers",
+                  "why": "How Britain's trains have run today", "chart": "punctuality",
+                  "stats": [], "list_title": "", "list": [], "score": 20})
+    return found
+
+
 def _overview(rail: dict, sky: dict) -> dict:
     return {
         "key": "overview", "kind": "overview", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
@@ -382,10 +434,12 @@ def _overview(rail: dict, sky: dict) -> dict:
 
 
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
-           rain_near=None, board=None, now: datetime, specials: list = (), facts: list = ()) -> list[dict]:
+           rain_near=None, board=None, now: datetime, specials: list = (), facts: list = (),
+           operators: list = ()) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
+    found += national_scenes(trains, aircraft, rain_near, operators)
     for place in PLACES:
         found.append(_train_scene(place, trains))
     # Out at sea the map would show nothing but water: only aircraft near a city.
@@ -419,7 +473,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
             top.append(scene)
     found = top
     if board is not None:
-        for scene in [s for s in found if s["kind"] == "trains" and not s["list"]][:4]:
+        for scene in [s for s in found if s["kind"] in {"trains", "fact"} and s.get("crs") and not s["list"]][:4]:
             _with_board(scene, board(scene["crs"]))
     return found
 
@@ -531,11 +585,18 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
         "zoom": fact["zoom"], "layers": "ta", "kicker": "Did you know?", "why": fact["text"], "stats": [],
         "list_title": "", "list": [], "source": fact["source"], "score": 25,
     }]
-    if live:
-        pick = live[turn % len(live)]
+    # A fact about a station goes to the station and shows its next trains;
+    # one about the whole country leaves the map where it is: not every card
+    # needs a zoom.
+    at_station = [f for f in live if f.get("lat") is not None]
+    national = [f for f in live if f.get("lat") is None]
+    for pick in [group[turn % len(group)] for group in (at_station, national) if group]:
+        at = pick.get("lat") is not None
         found.append({
-            "key": f"fact:{pick['key']}", "kind": "fact", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
-            "layers": "ta", "kicker": "Did you know?", "why": pick.get("lede") or pick.get("big_label") or "",
+            "key": f"fact:{pick['key']}", "kind": "fact", "place": pick.get("station") or "Great Britain",
+            "lat": pick["lat"] if at else 54.3, "lon": pick["lon"] if at else -2.6, "zoom": 13.4 if at else 6.0,
+            "layers": "t" if at else "ta", "stay": not at, "crs": pick.get("crs"), "station": pick.get("station"),
+            "kicker": "Did you know?", "why": pick.get("lede") or pick.get("big_label") or "",
             "stats": [{"value": pick.get("big") or "", "label": pick.get("big_label") or ""}] if pick.get("big") else [],
             "list_title": "", "list": [], "source": pick.get("source") or "", "score": 25,
         })

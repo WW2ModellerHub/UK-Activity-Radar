@@ -5321,6 +5321,13 @@ def tv_snapshot(request: Request):
     return _tv_cache[1]
 
 
+def _with_stations(facts: list[dict]) -> list[dict]:
+    """Station facts with where the station is, so the screen can go there."""
+    where = {row["crs"]: row for row in _stations()} if any(f.get("crs") for f in facts) else {}
+    return [{**f, "lat": where[f["crs"]]["lat"], "lon": where[f["crs"]]["lon"], "station": where[f["crs"]]["name"]}
+            if f.get("crs") in where else f for f in facts]
+
+
 _tv_history = None
 _tv_airports = None
 _tv_weather = None
@@ -5362,18 +5369,21 @@ def _tv_build() -> dict:
         facts = _did_you_know()
     except Exception:
         facts = []
+    operators = operator_bars(_operator_status_rows())
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
-                   specials=specials, facts=[f for f in facts if f.get("lede")])
+                   specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators)
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
         if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
             scene["temp"] = f"{city['place']} {temp['temp_c']}°C"
     _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0)
+    if len(_tv_history.recent(now)) < 6:                    # a graph needs half an hour of the day first
+        found = [s for s in found if s["key"] != "data:today"]
     _tv_airports.observe(aircraft, now, time.monotonic())
     return {"at": now.isoformat(timespec="seconds"), "scenes": found,
             "widgets": {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
-                        "operators": operator_bars(_operator_status_rows()), "sky": sky_widget(sky),
+                        "operators": operators, "sky": sky_widget(sky),
                         "weather": weather_widget(events, rain_radar.rain_near),
                         "delays": delays_widget(trains), "stations": stations_widget(trains),
                         "airports": _tv_airports.widget(now)},

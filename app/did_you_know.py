@@ -67,17 +67,18 @@ def station_facts(usage: dict, today: date) -> list[dict]:
     count = int(usage.get("ranked") or len(used))
 
     # The busiest.
-    n, _, top = used[0]
+    n, top_crs, top = used[0]
     facts.append(_fact(
         "busiest-station", big=_people(n), big_label="entries and exits a year", small=f"{_name(top['name'])} · {year}",
         rows=[_row(f"{i}. {_people(v)}", _name(r["name"]), r["region"], "good") for i, (v, _, r) in enumerate(used[:4], 1)],
         head=f"{_name(top['name'])} is Britain's busiest station: {_people(n)} entries and exits in {year}",
         parts=[f"That's about {_people(n / 365)} a day", "Next: " + ", ".join(f"{_name(r['name'])} ({_people(v)})" for v, _, r in used[1:3])],
         title=f"{_name(top['name'])} is Britain's busiest station", source=ORR))
+    facts[-1]["crs"] = top_crs
 
     # The quietest.
     quiet = list(reversed(used[-4:]))
-    n, _, low = quiet[0]
+    n, low_crs, low = quiet[0]
     per_week = n / 52
     facts.append(_fact(
         "quietest-station", big=f"{n:,}", big_label="passengers a year", small=f"{_name(low['name'])} · {year}",
@@ -86,13 +87,14 @@ def station_facts(usage: dict, today: date) -> list[dict]:
         parts=[f"That's {'fewer than ' + str(int(per_week) + 1) if per_week < 10 else 'about ' + str(round(per_week))} a week",
                "Next quietest: " + ", ".join(f"{_name(r['name'])} ({v:,})" for v, _, r in quiet[1:3])],
         title=f"{_name(low['name'])} is Britain's quietest station", source=ORR))
+    facts[-1]["crs"] = low_crs
 
     # Growth and fall since before the pandemic, among stations with a million passengers then.
     before = "2019-20"
     changes = sorted(((r[0] / r[2]["usage"][before], r) for r in used if (r[2]["usage"].get(before) or 0) >= 1_000_000),
                      key=lambda c: -c[0])
     if len(changes) >= 8:
-        ratio, (n, _, row) = changes[0]
+        ratio, (n, row_crs, row) = changes[0]
         facts.append(_fact(
             "fastest-growing", big=f"+{round((ratio - 1) * 100):,}%", big_label=f"since {before}", small=_name(row["name"]),
             rows=[_row(f"+{round((c - 1) * 100):,}%", _name(r['name']), f"{_people(r['usage'][before])} → {_people(v)}", "good")
@@ -101,7 +103,8 @@ def station_facts(usage: dict, today: date) -> list[dict]:
                  f"{_people(n)} in {year}",
             parts=["Also growing fast: " + ", ".join(f"{_name(r['name'])} (+{round((c - 1) * 100)}%)" for c, (_, _, r) in changes[1:3])],
             title=f"{_name(row['name'])} is Britain's fastest-growing big station", source=ORR))
-        ratio, (n, _, row) = changes[-1]
+        facts[-1]["crs"] = row_crs
+        ratio, (n, row_crs, row) = changes[-1]
         falls = list(reversed(changes[-4:]))
         facts.append(_fact(
             "biggest-fall", big=f"−{round((1 - ratio) * 100)}%", big_label=f"since {before}", small=_name(row["name"]),
@@ -111,6 +114,7 @@ def station_facts(usage: dict, today: date) -> list[dict]:
                  f"{_people(row['usage'][before])} then, {_people(n)} in {year}",
             parts=["Also down: " + ", ".join(f"{_name(r['name'])} (−{round((1 - c) * 100)}%)" for c, (_, _, r) in falls[1:3])],
             title=f"{_name(row['name'])} has lost the most passengers since {before}", source=ORR))
+        facts[-1]["crs"] = row_crs
 
     # Changing trains.
     swaps = sorted(((r[2].get("interchanges") or 0, r) for r in used), key=lambda c: -c[0])
