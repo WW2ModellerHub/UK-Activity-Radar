@@ -83,8 +83,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .widgets { position: absolute; z-index: 600; left: 32px; top: 144px; bottom: 116px; width: 420px;
   display: grid; grid-template-rows: auto 1fr; gap: 12px; }
 .pages { position: relative; }
-.page { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; transition: opacity .8s; }
-.page.off { opacity: 0; }
+.page { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; transition: opacity .45s .45s; }
+.page.off { opacity: 0; transition: opacity .45s; }             /* the old page is gone before the new one shows */
 .page .grow { flex: 1; }
 .widget { position: static; padding: 14px 18px; overflow: hidden; }
 .widget h4 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; }
@@ -123,3 +123,5 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .dots { float: right; display: flex; gap: 6px; margin-top: 3px; }
 .dots i { width: 9px; height: 9px; border-radius: 50%; background: #d3dae3; transition: background .4s; }
 .dots i.on { background: var(--ink); }
+.card-chart { display: block; width: 100%; height: 260px; margin: 4px 0 6px; font-family: inherit; font-weight: 600; }
+.card-chart[hidden] { display: none; }
