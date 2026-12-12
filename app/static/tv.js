@@ -66,13 +66,6 @@
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
   let rainLayer = null;
-  // TomTom's live speed colours, on the road scenes only.
-  const trafficLayer = L.tileLayer('/api/tv/traffic/{z}/{x}/{y}.png', { minZoom: 9, maxZoom: 18, maxNativeZoom: 16,
-    opacity: 0.9, keepBuffer: 2 });
-  function showTraffic(on) {
-    if (on && !map.hasLayer(trafficLayer)) trafficLayer.addTo(map);
-    if (!on && map.hasLayer(trafficLayer)) map.removeLayer(trafficLayer);
-  }
 
   fetch('/api/map/config').then((r) => r.json()).then((config) => {
     if (config && config.configured && config.tile_url) {
@@ -205,8 +198,8 @@
 
   function legend(kinds) {
     const items = [];
-    if (kinds === 'traffic') kinds = '';           // a road scene: the speed colours only
-    if (!kinds) items.push(['#2fb34a', 'Moving freely'], ['#f5a623', 'Slow'], ['#e0301e', 'Queueing'], ['#8c1d18', 'Stopped or closed']);
+    if (kinds === 'roads') kinds = '';             // a road scene: what the rings on the map mean
+    if (!kinds) items.push(['#d7372f', 'Closed, crash or long delay'], ['#d98a00', 'Lanes shut or works']);
     if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'Delay not known yet']);
     if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
@@ -250,7 +243,7 @@
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
     $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
     tempCredit = Boolean(s.temp);
-    roadCredit = !s.road ? '' : ['Traffic: © TomTom', s.source || 'Roads: National Highways',
+    roadCredit = !s.road ? '' : [s.source ? `Roads: ${s.source}` : '',
       s.camera ? `Camera: ${s.camera.credit}` : ''].filter(Boolean).join(' · ');
     credits(Boolean(s.rain));
   }
@@ -390,8 +383,7 @@
       const show = () => {
         if (shown) return;
         shown = true;
-        legend(s.traffic ? 'traffic' : layers);
-        showTraffic(Boolean(s.traffic));
+        legend(s.road && !s.card ? 'roads' : layers);
         marks(s);
         showRain(Boolean(s.rain));
         planesPlaced = false;
