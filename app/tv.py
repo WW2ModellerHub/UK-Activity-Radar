@@ -1,81 +1,75 @@
-"""The live TV screen (/tv): a 1920x1080 page made to be streamed 24/7.
+"""The live TV screen (/tv): a full-screen map made to be streamed 24/7.
 
-Two feeds, both cheap and cached in main.py:
+The screen goes where something is happening and says why: a cluster of late
+trains, a military jet, a flood warning, heavy rain. On a quiet day it tours
+the big cities. Each stop is a *scene*:
 
-* ``snapshot``: the headline numbers, the rotating panels and the news line
-  along the bottom, from facts the site already works out (rail league,
-  sky league, the UK overview) plus the per-operator status rows;
-* ``positions``: trains and aircraft inside the map's current view, as
-  compact rows, so one browser can draw them without the full live socket.
+    {"key", "kind", "place", "lat", "lon", "zoom", "layers", "kicker", "why",
+     "stats": [{"value", "label", "tone"}], "list_title", "list": [{"main", "sub", "value", "tone"}],
+     "rain": bool, "marks": [{"lat", "lon", "label", "tone"}], "score"}
+
+``scenes`` ranks them; ``positions`` feeds the map the vehicles in view.
+Everything is worked out from data already held in memory, at most once a
+minute (cached in main.py).
 """
 from __future__ import annotations
 
+import math
+from collections import Counter
 from datetime import datetime
 
-# The areas the map moves between, about 40 seconds each: name, centre, zoom.
-AREAS = [
-    {"name": "London", "lat": 51.51, "lon": -0.12, "zoom": 9.6},
-    {"name": "Birmingham and the West Midlands", "lat": 52.48, "lon": -1.90, "zoom": 9.3},
-    {"name": "Manchester and Liverpool", "lat": 53.44, "lon": -2.60, "zoom": 9.0},
-    {"name": "Leeds, Sheffield and York", "lat": 53.70, "lon": -1.40, "zoom": 8.9},
-    {"name": "Glasgow and Edinburgh", "lat": 55.90, "lon": -3.70, "zoom": 8.8},
-    {"name": "Newcastle and the North East", "lat": 54.90, "lon": -1.60, "zoom": 9.2},
-    {"name": "Bristol and South Wales", "lat": 51.50, "lon": -3.00, "zoom": 8.9},
-    {"name": "The East Midlands", "lat": 52.80, "lon": -1.30, "zoom": 9.2},
-    {"name": "Heathrow and Gatwick skies", "lat": 51.33, "lon": -0.30, "zoom": 9.0},
-    {"name": "All of Great Britain", "lat": 54.40, "lon": -3.20, "zoom": 5.6},
-]
-
 MAX_POSITIONS = 6000
+LATE = 5                  # minutes: "late" everywhere on the site
+NEWS = 50                 # a scene scoring this or more is news, not the tour
+
+# Places the screen can visit: the big stations' cities. crs: the main station
+# whose next departures a train scene shows.
+PLACES = [
+    {"place": "London", "lat": 51.515, "lon": -0.12, "zoom": 10.2, "km": 22, "crs": "WAT", "station": "London Waterloo"},
+    {"place": "Birmingham", "lat": 52.478, "lon": -1.90, "zoom": 10.6, "km": 16, "crs": "BHM"},
+    {"place": "Manchester", "lat": 53.477, "lon": -2.235, "zoom": 10.6, "km": 16, "crs": "MAN"},
+    {"place": "Leeds", "lat": 53.795, "lon": -1.548, "zoom": 10.6, "km": 16, "crs": "LDS"},
+    {"place": "Glasgow", "lat": 55.86, "lon": -4.25, "zoom": 10.6, "km": 16, "crs": "GLC"},
+    {"place": "Edinburgh", "lat": 55.952, "lon": -3.19, "zoom": 10.8, "km": 14, "crs": "EDB"},
+    {"place": "Liverpool", "lat": 53.407, "lon": -2.978, "zoom": 10.8, "km": 14, "crs": "LIV"},
+    {"place": "Newcastle", "lat": 54.968, "lon": -1.617, "zoom": 10.8, "km": 14, "crs": "NCL"},
+    {"place": "Bristol", "lat": 51.449, "lon": -2.581, "zoom": 10.8, "km": 14, "crs": "BRI"},
+    {"place": "Cardiff", "lat": 51.476, "lon": -3.179, "zoom": 10.8, "km": 14, "crs": "CDF"},
+    {"place": "Sheffield", "lat": 53.378, "lon": -1.462, "zoom": 10.8, "km": 14, "crs": "SHF"},
+    {"place": "Nottingham", "lat": 52.947, "lon": -1.146, "zoom": 10.8, "km": 14, "crs": "NOT"},
+    {"place": "Reading", "lat": 51.459, "lon": -0.972, "zoom": 10.8, "km": 14, "crs": "RDG"},
+    {"place": "York", "lat": 53.958, "lon": -1.093, "zoom": 10.8, "km": 14, "crs": "YRK"},
+    {"place": "Southampton", "lat": 50.907, "lon": -1.414, "zoom": 10.8, "km": 14, "crs": "SOU"},
+    {"place": "Brighton", "lat": 50.829, "lon": -0.141, "zoom": 10.8, "km": 14, "crs": "BTN"},
+    {"place": "Leicester", "lat": 52.632, "lon": -1.125, "zoom": 10.8, "km": 14, "crs": "LEI"},
+    {"place": "Exeter", "lat": 50.729, "lon": -3.543, "zoom": 10.8, "km": 14, "crs": "EXD"},
+    {"place": "Norwich", "lat": 52.627, "lon": 1.307, "zoom": 10.8, "km": 14, "crs": "NRW"},
+    {"place": "Aberdeen", "lat": 57.144, "lon": -2.099, "zoom": 10.8, "km": 14, "crs": "ABD"},
+]
+AIRPORTS = [
+    {"place": "Heathrow", "lat": 51.470, "lon": -0.454, "zoom": 10.4, "km": 30},
+    {"place": "Gatwick", "lat": 51.153, "lon": -0.182, "zoom": 10.4, "km": 28},
+    {"place": "Manchester Airport", "lat": 53.354, "lon": -2.275, "zoom": 10.4, "km": 28},
+    {"place": "Stansted", "lat": 51.885, "lon": 0.235, "zoom": 10.4, "km": 26},
+    {"place": "Edinburgh Airport", "lat": 55.950, "lon": -3.372, "zoom": 10.4, "km": 26},
+    {"place": "Birmingham Airport", "lat": 52.454, "lon": -1.748, "zoom": 10.4, "km": 26},
+]
+_MILITARY = ("military", "combat-aircraft", "bomber", "airborne-surveillance", "intelligence-aircraft", "maritime-patrol")
 
 
 def _n(value) -> str:
     return f"{int(value):,}"
 
 
-def _late(delay) -> bool:
-    return isinstance(delay, (int, float)) and delay >= 5
+def _km(lat1, lon1, lat2, lon2) -> float:
+    x = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
+    return 6371 * math.hypot(x, math.radians(lat2 - lat1))
 
 
-def positions(items, bbox: tuple[float, float, float, float]) -> list[list]:
-    """Trains and aircraft inside ``bbox`` (west, south, east, north).
-
-    Rows: ``["t", lat, lon, delay or None, headcode]`` for a train and
-    ``["a", lat, lon, heading, flag]`` for an aircraft, where flag is
-    "m" (military), "e" (emergency), "s" (special) or "".
-    """
-    west, south, east, north = bbox
-    out: list[list] = []
-    for item in items:
-        if not (south <= item.lat <= north and west <= item.lon <= east):
-            continue
-        if item.type == "train":
-            if getattr(item, "cancelled_at", None):
-                continue
-            out.append(["t", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, item.headcode or item.name or ""])
-        elif item.type == "aircraft":
-            subtype = str(getattr(item, "cool_subtype", "") or "")
-            flag = ("e" if getattr(item, "emergency", None) and str(item.emergency).lower() not in {"none", ""}
-                    else "m" if subtype.startswith("military") or subtype in {"combat-aircraft", "bomber"}
-                    else "s" if (getattr(item, "cool_score", 0) or 0) >= 60 else "")
-            out.append(["a", round(item.lat, 4), round(item.lon, 4), round(item.heading or item.bearing or 0), flag])
-        if len(out) >= MAX_POSITIONS:
-            break
-    return out
-
-
-def _operators(rows: list[dict]) -> list[dict]:
-    """Operators with enough trains reporting, worst first, for the bar panel."""
-    found = []
-    for row in rows:
-        running = int(row.get("running") or 0)
-        if running < 8:
-            continue
-        late, cancelled = int(row.get("late") or 0), int(row.get("cancelled") or 0)
-        found.append({"operator": row["operator"], "running": running,
-                      "on_time": round(100 * max(0, running - late - cancelled) / running),
-                      "average_delay": row.get("average_delay") or 0})
-    return sorted(found, key=lambda r: (r["on_time"], -r["running"]))[:9]
+def _near(items, lat, lon, km):
+    # A cheap box test first: most of 20,000 vehicles are nowhere near.
+    dlat, dlon = km / 111, km / (111 * math.cos(math.radians(lat)))
+    return [i for i in items if abs(i.lat - lat) <= dlat and abs(i.lon - lon) <= dlon and _km(i.lat, i.lon, lat, lon) <= km]
 
 
 def passenger(headcode) -> bool:
@@ -84,96 +78,297 @@ def passenger(headcode) -> bool:
     return str(headcode or "")[:1] in {"1", "2", "9"}
 
 
-def _delayed(rows: list[dict]) -> list[dict]:
-    """The most delayed passenger trains running now, across every operator."""
-    from .rail_league import MAX_BELIEVABLE_DELAY, place
-    trains = []
-    for row in rows:
-        for train in row.get("worst") or []:
-            if train.get("cancelled") or not train.get("delay_minutes") or not passenger(train.get("name")):
-                continue
-            if train["delay_minutes"] > MAX_BELIEVABLE_DELAY:
-                continue
-            trains.append({"train": train.get("name") or "", "operator": row["operator"],
-                           "destination": place(train.get("destination")), "minutes": int(train["delay_minutes"])})
-    return sorted(trains, key=lambda t: -t["minutes"])[:7]
+def _plural(n: int, word: str) -> str:
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
-def _sky_rows(sky: dict) -> list[dict]:
+def _nearest_place(lat, lon) -> str:
+    """'over Leeds' or '40 km east of Nottingham'."""
+    best = min(PLACES, key=lambda p: _km(lat, lon, p["lat"], p["lon"]))
+    distance = _km(lat, lon, best["lat"], best["lon"])
+    if distance < 20:
+        return f"over {best['place']}"
+    angle = math.degrees(math.atan2((lon - best["lon"]) * math.cos(math.radians(lat)), lat - best["lat"])) % 360
+    way = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][round(angle / 45) % 8]
+    return f"{round(distance / 5) * 5:.0f} km {way} of {best['place']}"
+
+
+def _flag(item) -> str:
+    """"e" emergency squawk, "m" military, "s" special, "" otherwise."""
+    if str(getattr(item, "emergency", "") or "").lower() not in {"", "none"}:
+        return "e"
+    subtype = str(getattr(item, "cool_subtype", "") or "")
+    if subtype.startswith(_MILITARY):
+        return "m"
+    return "s" if (getattr(item, "cool_score", 0) or 0) >= 60 else ""
+
+
+def _plane_name(item) -> str:
+    from .collectors.adsb_lol import _type_name
+    return item.aircraft_model or _type_name(item.aircraft_type_code) or item.aircraft_type_code or "Aircraft"
+
+
+def _feet(item) -> str:
+    alt = getattr(item, "altitude_ft", None)
+    return f"{_n(round(alt, -2))} ft" if alt else ""
+
+
+# --- positions ------------------------------------------------------------
+
+def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta") -> list[list]:
+    """Vehicles inside ``bbox`` (west, south, east, north), compact rows:
+
+    * train ``["t", lat, lon, delay or None, headcode]``
+    * aircraft ``["a", lat, lon, heading, flag, callsign, altitude ft or None]``
+    * bus ``["b", lat, lon, delay or None, route]``
+    """
+    west, south, east, north = bbox
+    out: list[list] = []
+    for item in items:
+        if not (south <= item.lat <= north and west <= item.lon <= east):
+            continue
+        if item.type == "train" and "t" in kinds:
+            if getattr(item, "cancelled_at", None):
+                continue
+            out.append(["t", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, item.headcode or item.name or ""])
+        elif item.type in {"aircraft", "sar"} and "a" in kinds:
+            alt = getattr(item, "altitude_ft", None)
+            out.append(["a", round(item.lat, 4), round(item.lon, 4), round(item.heading or item.bearing or 0), _flag(item),
+                        (item.name or "")[:10], round(alt) if alt else None])
+        elif item.type == "bus" and "b" in kinds:
+            out.append(["b", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, (item.route or "")[:6]])
+        if len(out) >= MAX_POSITIONS:
+            break
+    return out
+
+
+# --- scenes ---------------------------------------------------------------
+
+def _train_scene(place: dict, trains: list) -> dict:
+    near = [t for t in _near(trains, place["lat"], place["lon"], place["km"]) if not getattr(t, "cancelled_at", None)]
+    known = [t for t in near if isinstance(t.delay_minutes, (int, float))]
+    late = [t for t in known if t.delay_minutes >= LATE and passenger(t.headcode)]
+    very = [t for t in late if t.delay_minutes >= 15]
+    on_time = round(100 * (len(known) - sum(1 for t in known if t.delay_minutes >= LATE)) / len(known)) if known else None
+    from .rail_league import place as tidy
+    worst = sorted(late, key=lambda t: -t.delay_minutes)[:4]
+    if len(very) >= 3:
+        why = f"{len(very)} trains running 15+ minutes late around {place['place']}"
+    elif len(late) >= 5:
+        why = f"{len(late)} trains running late around {place['place']}"
+    elif on_time is not None and on_time >= 95 and len(known) >= 15:
+        why = f"Trains around {place['place']} are running well: {on_time}% on time"
+    else:
+        why = f"Checking in on the trains around {place['place']}"
+    rows = [{"main": f"{t.headcode or ''} to {tidy(t.destination) or 'unknown'}".strip(), "sub": t.operator or "",
+             "value": f"+{round(t.delay_minutes)} min", "tone": "bad" if t.delay_minutes >= 15 else "late"} for t in worst]
+    list_title = "Most delayed nearby"
+    score = len(very) * 12 + len(late) * 3 + (20 if on_time is not None and on_time < 70 and len(known) >= 10 else 0)
+    return {
+        "key": f"trains:{place['place']}", "kind": "trains", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
+        "zoom": place["zoom"], "layers": "t", "kicker": f"Trains · {place['place']}", "why": why,
+        "stats": [{"value": _n(len(near)), "label": "trains in view"},
+                  {"value": f"{on_time}%" if on_time is not None else "–", "label": "on time",
+                   "tone": "good" if (on_time or 0) >= 85 else "late" if (on_time or 0) >= 70 else "bad"},
+                  {"value": _n(len(late)), "label": "late", "tone": "late" if late else "good"}],
+        "list_title": list_title, "list": rows, "crs": place.get("crs"),
+        "station": place.get("station") or place["place"], "score": score,
+    }
+
+
+def _bus_scene(place: dict, buses: list) -> dict:
+    near = _near(buses, place["lat"], place["lon"], place["km"])
+    operators = Counter((b.operator or "Other") for b in near).most_common(4)
+    routes = Counter(b.route for b in near if b.route)
+    busiest = routes.most_common(1)[0] if routes else None
+    return {
+        "key": f"buses:{place['place']}", "kind": "buses", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
+        "zoom": place["zoom"] + 0.4, "layers": "b", "kicker": f"Buses · {place['place']}",
+        "why": f"{_plural(len(near), 'bus')} on the road in {place['place']} right now".replace("buss", "buses"),
+        "stats": [{"value": _n(len(near)), "label": "buses"}, {"value": _n(len(routes)), "label": "routes running"},
+                  {"value": busiest[0] if busiest else "–", "label": f"busiest route ({busiest[1]} buses)" if busiest else "busiest route"}],
+        "list_title": "Who runs them", "list": [{"main": name, "sub": "", "value": _n(count), "tone": ""} for name, count in operators],
+        "score": 0, "count": len(near),
+    }
+
+
+def _plane_scene(item) -> dict:
+    flag = _flag(item)
+    name = _plane_name(item)
+    where = _nearest_place(item.lat, item.lon)
+    who = item.operator if item.operator and "unknown" not in item.operator.lower() else ""
+    if flag == "e":
+        why = f"Emergency squawk {item.emergency}: {name} {where}"
+    elif flag == "m":
+        why = f"Military: {name} {where}"
+    else:
+        why = f"Look up: {name} {where}"
+    explanation = (getattr(item, "cool_explanation", None) or "").strip()
+    return {
+        "key": f"plane:{item.id}", "kind": "planes", "place": where.removeprefix("over "), "lat": item.lat, "lon": item.lon, "zoom": 9.4,
+        "layers": "a", "kicker": "In the sky", "why": why, "follow": item.id,
+        "stats": [{"value": _feet(item) or "–", "label": "altitude"},
+                  {"value": f"{round(item.speed)} kt" if getattr(item, "speed", None) else "–", "label": "speed"},
+                  {"value": item.name or "–", "label": "callsign"}],
+        "list_title": "About this aircraft",
+        "list": [r for r in ({"main": name, "sub": who, "value": "", "tone": ""},
+                             {"main": explanation[:110], "sub": "", "value": "", "tone": ""} if explanation else None,
+                             {"main": f"From {item.origin}" if item.origin else "", "sub": f"To {item.destination}" if item.destination else "",
+                              "value": "", "tone": ""} if item.origin or item.destination else None) if r],
+        "score": {"e": 90, "m": 60, "s": 45}[flag] + min(20, (item.cool_score or 0) // 5),
+    }
+
+
+def _airport_scene(airport: dict, aircraft: list) -> dict:
+    near = _near(aircraft, airport["lat"], airport["lon"], airport["km"])
+    low = sorted([a for a in near if a.altitude_ft and a.altitude_ft <= 8000], key=lambda a: a.altitude_ft)
+    rows = [{"main": f"{a.name or ''}  {_plane_name(a)}".strip(), "sub": a.operator or "",
+             "value": _feet(a), "tone": ""} for a in low[:4]]
+    return {
+        "key": f"airport:{airport['place']}", "kind": "airport", "place": airport["place"], "lat": airport["lat"],
+        "lon": airport["lon"], "zoom": airport["zoom"], "layers": "a", "kicker": f"Airport · {airport['place']}",
+        "why": f"{_plural(len(low), 'aircraft')} arriving and leaving {airport['place']}",
+        "stats": [{"value": _n(len(low)), "label": "below 8,000 ft"}, {"value": _n(len(near)), "label": "aircraft in view"},
+                  {"value": _feet(low[0]) if low else "–", "label": "lowest"}],
+        "list_title": "Lowest right now", "list": rows, "score": 10 + len(low), "count": len(low),
+    }
+
+
+def _flood_scene(floods: list) -> dict | None:
+    from .uk_now import _FLOOD_LEVELS
+    ranked = sorted((f for f in floods if str(f.severity) in _FLOOD_LEVELS), key=lambda f: int(f.severity))
+    if not ranked:
+        return None
+    worst = ranked[0]
+    near = [f for f in ranked if _km(f.lat, f.lon, worst.lat, worst.lon) <= 40]
+    level = _FLOOD_LEVELS[str(worst.severity)]
+    details = worst.details or {}
+    return {
+        "key": f"flood:{worst.id}", "kind": "floods", "place": details.get("county") or _nearest_place(worst.lat, worst.lon).removeprefix("over "),
+        "lat": worst.lat, "lon": worst.lon, "zoom": 10.4, "layers": "t", "kicker": "Floods",
+        "why": f"{level}: {worst.name}",
+        "stats": [{"value": _n(len(near)), "label": "warnings within 40 km", "tone": "bad" if str(worst.severity) != "3" else "late"},
+                  {"value": _n(len(ranked)), "label": "in force in England"},
+                  {"value": details.get("river") or "–", "label": "river"}],
+        "list_title": "Nearby", "list": [{"main": f.name, "sub": _FLOOD_LEVELS[str(f.severity)], "value": "",
+                                          "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:4]],
+        "marks": [{"lat": f.lat, "lon": f.lon, "label": "", "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:30]],
+        "score": {"1": 95, "2": 55, "3": 25}[str(worst.severity)] + min(15, len(near)),
+    }
+
+
+def _weather_scene(warnings: list) -> dict | None:
+    from .uk_now import _COLOURS, _weather_kind
+    rank = {c: n for n, c in enumerate(_COLOURS)}
+    ranked = sorted((w for w in warnings if str(w.severity).title() in rank), key=lambda w: rank[str(w.severity).title()])
+    if not ranked:
+        return None
+    worst = ranked[0]
+    colour = str(worst.severity).title()
+    return {
+        "key": f"weather:{worst.id}", "kind": "weather", "place": _nearest_place(worst.lat, worst.lon).removeprefix("over "),
+        "lat": worst.lat, "lon": worst.lon, "zoom": 7.2, "layers": "a", "rain": True, "kicker": "Weather warning",
+        "why": f"{colour} warning for {_weather_kind(worst)}", "stats": [
+            {"value": _n(len(ranked)), "label": "Met Office warnings", "tone": "bad" if colour != "Yellow" else "late"},
+            {"value": colour, "label": "most serious", "tone": "bad" if colour != "Yellow" else "late"}],
+        "list_title": "What the Met Office says", "list": [{"main": (worst.subtitle or "")[:160], "sub": "", "value": "", "tone": ""}],
+        "score": {"Red": 100, "Amber": 70, "Yellow": 35}[colour],
+    }
+
+
+def _rain_scene(rain_near) -> dict | None:
+    """The place with the heaviest rain right now, from the radar."""
+    if rain_near is None:
+        return None
+    found = []
+    for place in PLACES:
+        rain = rain_near(place["lat"], place["lon"], 20)
+        if rain and rain["max_mm_h"] >= 2:
+            found.append((rain["max_mm_h"], rain["share"], place))
+    if not found:
+        return None
+    found.sort(key=lambda f: (-f[0], -f[1]))
+    rate, share, place = found[0]
+    words = "Heavy rain" if rate >= 8 else "Rain"
+    return {
+        "key": f"rain:{place['place']}", "kind": "rain", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
+        "zoom": 8.6, "layers": "t", "rain": True, "kicker": f"Weather · {place['place']}",
+        "why": f"{words} over {place['place']}: up to {rate:g} mm an hour",
+        "stats": [{"value": f"{rate:g}", "label": "mm/h at its heaviest", "tone": "bad" if rate >= 8 else "late"},
+                  {"value": f"{round(share * 100)}%", "label": "of the area wet"}],
+        "list_title": "Also wet now", "list": [{"main": p["place"], "sub": "", "value": f"{r:g} mm/h", "tone": ""} for r, _, p in found[1:5]],
+        "score": 30 + min(40, int(rate * 3)),
+    }
+
+
+def _overview(rail: dict, sky: dict) -> dict:
+    return {
+        "key": "overview", "kind": "overview", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
+        "layers": "ta", "rain": True, "kicker": "Right now", "why": "Every train and plane across Great Britain",
+        "stats": [{"value": _n(rail.get("running") or 0), "label": "trains running"},
+                  {"value": f"{rail.get('percent_on_time') or 0}%", "label": "on time"},
+                  {"value": _n(sky.get("up") or 0), "label": "aircraft up"}],
+        "list_title": "", "list": [], "score": 20,
+    }
+
+
+def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
+           rain_near=None, board=None, now: datetime) -> list[dict]:
+    """Every scene worth showing, news first. ``board(crs)`` gives a station's
+    departures for the quiet train scenes; it is called at most four times."""
+    found = [_overview(rail, sky)]
+    for place in PLACES:
+        found.append(_train_scene(place, trains))
+    special = sorted((a for a in aircraft if _flag(a)), key=lambda a: ("emsx".index(_flag(a) or "x"), -(a.cool_score or 0)))
+    found += [_plane_scene(a) for a in special[:4]]
+    found += [_airport_scene(a, aircraft) for a in AIRPORTS]
+    found += [_bus_scene(p, buses) for p in PLACES[:8]]
+    found += [s for s in (_flood_scene([e for e in events if e.type == "flood"]),
+                          _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near)) if s]
+    # The tour: quiet places rotate with the clock so each hour looks different.
+    turn = now.hour * 7 + now.minute // 10
+    for n, scene in enumerate(found):
+        scene["news"] = scene["score"] >= NEWS
+        if not scene["news"]:                              # a fair shuffle, the same for every viewer
+            scene["score"] = min(NEWS - 1, scene["score"] + (n * 13 + turn * 17) % 37)
+    found = [s for s in found if s["kind"] not in {"buses", "airport"} or s.get("count", 1) >= 5]
+    found.sort(key=lambda s: -s["score"])
+    if board is not None:
+        for scene in [s for s in found if s["kind"] == "trains" and not s["list"]][:4]:
+            _with_board(scene, board(scene["crs"]))
+    return found
+
+
+def _with_board(scene: dict, board) -> None:
+    if not board:
+        return
+    from .seo_pages import _clock, _status, tidy_name
     rows = []
-    star = sky.get("star")
-    if star:
-        rows.append({"label": "Star of the sky", "text": f"{star.get('model_name') or star.get('model') or star.get('name')}",
-                     "detail": star.get("region") or ""})
-    highest = sky.get("highest")
-    if highest and highest.get("altitude_ft"):
-        rows.append({"label": "Highest", "text": f"{_n(highest['altitude_ft'])} ft",
-                     "detail": highest.get("model_name") or highest.get("model") or highest.get("name") or ""})
-    fastest = sky.get("fastest")
-    if fastest and fastest.get("speed_kt"):
-        rows.append({"label": "Fastest", "text": f"{_n(fastest['speed_kt'])} knots",
-                     "detail": fastest.get("model_name") or fastest.get("model") or fastest.get("name") or ""})
-    airline = sky.get("busiest_airline")
-    if airline:
-        rows.append({"label": "Busiest airline", "text": airline["operator"], "detail": f"{airline['count']} aircraft up"})
-    if sky.get("military"):
-        rows.append({"label": "Military", "text": f"{sky['military']} aircraft", "detail": "tankers, transports and fast jets"})
-    return rows
+    for row in [r for r in board.get("departures") or [] if int(r.get("minutes") or 0) >= 0][:4]:
+        status, tone = _status(row)
+        rows.append({"main": f"{_clock(row.get('scheduled'))}  {tidy_name(row.get('destination') or '')}",
+                     "sub": row.get("operator_name") or "", "value": status, "tone": tone})
+    if rows:
+        scene["list"], scene["list_title"] = rows, f"Next trains from {scene.get('station') or scene['place']}"
 
 
-def ticker(rail: dict, sky: dict, uk: dict, delayed: list[dict]) -> list[str]:
-    """Plain sentences for the line along the bottom, most telling first."""
+def headlines(rail: dict, sky: dict, uk: dict) -> list[str]:
+    """Short national lines for the bar along the bottom."""
     lines = []
     if rail.get("running"):
-        lines.append(f"{rail.get('percent_on_time')}% of {_n(rail['running'])} trains are on time or under 5 minutes late.")
+        lines.append(f"{rail.get('percent_on_time')}% of {_n(rail['running'])} trains on time across Great Britain")
     worst = rail.get("worst_operator")
     if worst:
-        lines.append(f"{worst['operator']} is having the hardest time: {worst['percent_late']}% of its trains late, "
-                     f"{worst['average_delay']} minutes on average.")
-    biggest = delayed[0] if delayed else None
-    if biggest:
-        to = f" to {biggest['destination']}" if biggest.get("destination") else ""
-        lines.append(f"Biggest delay: {biggest['operator']} {biggest['train']}{to}, {biggest['minutes']} minutes late.")
-    stretch = rail.get("worst_stretch")
-    if stretch:
-        lines.append(f"Slowest stretch of line: {stretch['from']} to {stretch['to']}, trains {stretch['average_delay']} minutes late on average.")
+        lines.append(f"Hardest day on the rails: {worst['operator']}, {worst['percent_late']}% of trains late")
     best = rail.get("best_operator")
     if best and best.get("running"):
-        lines.append(f"Best on the rails: {best['operator']}, {100 - best['percent_late']}% on time.")
-    if rail.get("cancelled"):
-        lines.append(f"{rail['cancelled']} train{'s' if rail['cancelled'] != 1 else ''} cancelled right now.")
+        lines.append(f"Most punctual right now: {best['operator']}, {100 - best['percent_late']}% on time")
+    stretch = rail.get("worst_stretch")
+    if stretch:
+        lines.append(f"Slowest stretch of line: {stretch['from']} to {stretch['to']}")
     if sky.get("up"):
-        lines.append(f"{_n(sky['up'])} aircraft in the sky over the UK.")
-    star = sky.get("star")
-    if star:
-        from .sky_league import _article
-        model = star.get("model_name") or star.get("model") or "special aircraft"
-        lines.append(f"Look up: {_article(model)} {model} over {star.get('region') or 'the UK'}.")
+        lines.append(f"{_n(sky['up'])} aircraft over the UK" + (f", {sky['military']} of them military" if sky.get("military") else ""))
     for row in uk.get("rows") or []:
         if row.get("label") in {"ROADS", "FLOODS", "WEATHER"} and row.get("headline"):
-            lines.append(row["headline"][:1].upper() + row["headline"][1:] + ".")
-    return lines or ["Live trains, aircraft and disruption across the UK."]
-
-
-def snapshot(rail: dict, sky: dict, uk: dict, operator_rows: list[dict], now: datetime) -> dict:
-    delayed = _delayed(operator_rows)
-    roads = next((r for r in uk.get("rows") or [] if r.get("label") == "ROADS"), None)
-    floods = next((r for r in uk.get("rows") or [] if r.get("label") == "FLOODS"), None)
-    return {
-        "at": now.isoformat(timespec="seconds"),
-        "tiles": {
-            "trains": {"big": _n(rail.get("running") or 0), "label": "trains running",
-                       "detail": f"{rail.get('percent_on_time')}% on time · {rail.get('cancelled') or 0} cancelled"
-                       if rail.get("running") else "Waiting for the railway feeds"},
-            "sky": {"big": _n(sky.get("up") or 0), "label": "aircraft in the sky",
-                    "detail": f"{sky.get('military') or 0} military · {sky.get('rare') or 0} rare or unusual"},
-            "on_time": {"big": f"{rail.get('percent_on_time') or 0}", "unit": "%", "label": "on time",
-                        "detail": f"{_n(rail.get('late') or 0)} trains 5+ minutes late"},
-        },
-        "operators": _operators(operator_rows),
-        "delayed": delayed,
-        "sky_rows": _sky_rows(sky),
-        "disruption": [r for r in (roads, floods) if r],
-        "ticker": ticker(rail, sky, uk, delayed),
-        "areas": AREAS,
-    }
+            lines.append(row["headline"][:1].upper() + row["headline"][1:])
+    return lines or ["Live trains, planes and buses across the UK"]

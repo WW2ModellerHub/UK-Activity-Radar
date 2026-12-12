@@ -1,10 +1,21 @@
-/* The live TV screen (/tv): a fixed 1920x1080 stage, scaled to the window,
-   made to be captured by OBS (or any browser source) and streamed. */
+/* The live TV screen (/tv): a full-screen map that goes where something is
+   happening and says why. A fixed 1920x1080 stage, scaled to the window, for
+   OBS (or any browser source) to capture and stream.
+
+   Options in the address:
+     ?music=macleod   credit Kevin MacLeod (incompetech.com), CC BY 4.0
+     ?music=<words>   any other music credit to show
+*/
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const AREA_SECONDS = 40, PANEL_SECONDS = 12, POSITIONS_SECONDS = 10, SNAPSHOT_SECONDS = 30;
+  const SCENE_SECONDS = 34, NEWS_SECONDS = 44, POSITIONS_SECONDS = 9, FEED_SECONDS = 30, HEADLINE_SECONDS = 9;
+  const KIND = {
+    trains: { colour: '#129b55' }, buses: { colour: '#7c3aed' }, planes: { colour: '#c026d3' },
+    airport: { colour: '#1a56db' }, floods: { colour: '#d7372f' }, weather: { colour: '#d98a00' },
+    rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' },
+  };
 
   // --- the stage keeps its 16:9 shape at any window size
   function fit() {
@@ -18,208 +29,247 @@
   fit();
 
   // --- clock, in UK time whatever the capturing machine's zone
-  const clockFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-  const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  function tick() {
-    const now = new Date();
-    $('clock').textContent = clockFmt.format(now);
-    $('date').textContent = dateFmt.format(now);
-  }
+  const clockFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false });
+  const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' });
+  function tick() { const now = new Date(); $('clock').textContent = clockFmt.format(now); $('date').textContent = dateFmt.format(now); }
   setInterval(tick, 1000);
   tick();
 
+  // --- credits
+  const music = new URLSearchParams(location.search).get('music');
+  const musicCredit = !music ? '' : music.toLowerCase() === 'macleod'
+    ? 'Music: Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0'
+    : `Music: ${music.slice(0, 140)}`;
+  let aircraftCredit = 'Aircraft: ADSB.lol (ODbL)';
+  function credits(rain) {
+    $('credit').textContent = ['© OpenStreetMap © Mapbox', aircraftCredit, 'Trains: Network Rail',
+      rain ? 'Rain radar: EUMETNET OPERA, CC BY 4.0' : '', musicCredit].filter(Boolean).join(' · ');
+  }
+  credits(false);
+
   // --- the map
-  const map = L.map('map', { zoomControl: false, attributionControl: false, preferCanvas: true,
-    zoomSnap: 0.1, fadeAnimation: true, inertia: false }).setView([54.4, -3.2], 5.6);
-  const renderer = L.canvas({ padding: 0.3 });
-  const dots = L.layerGroup().addTo(map);
+  const map = L.map('map', { zoomControl: false, attributionControl: false, preferCanvas: true, zoomSnap: 0.1,
+    inertia: false, keyboard: false }).setView([54.3, -2.6], 6);
+  const renderer = L.canvas({ padding: 0.4 });
+  const dotLayer = L.layerGroup().addTo(map);
+  const planeLayer = L.layerGroup().addTo(map);
+  const markLayer = L.layerGroup().addTo(map);
+  let rainLayer = null;
 
   fetch('/api/map/config').then((r) => r.json()).then((config) => {
     if (config && config.configured && config.tile_url) {
-      // The same Mapbox account and token as the site, dark style for television.
-      L.tileLayer(config.tile_url.replace('/light-v11/', '/dark-v11/'), {
-        tileSize: Number(config.tile_size || 512), zoomOffset: Number(config.zoom_offset ?? -1),
-        maxZoom: 18, crossOrigin: true, keepBuffer: 4,
-      }).addTo(map);
+      L.tileLayer(config.tile_url, { tileSize: Number(config.tile_size || 512), zoomOffset: Number(config.zoom_offset ?? -1),
+        maxZoom: 18, crossOrigin: true, keepBuffer: 4 }).addTo(map);
     } else {
       L.tileLayer('/api/map/tile/{z}/{x}/{y}.png?style=street-light', { maxZoom: 18 }).addTo(map);
     }
     if (config && config.aircraft_attribution) {
       const tmp = document.createElement('div');
       tmp.innerHTML = config.aircraft_attribution;
-      $('credit').textContent = `© OpenStreetMap © Mapbox · ${tmp.textContent.trim()}`;
+      aircraftCredit = tmp.textContent.trim();
+      credits(Boolean(rainLayer));
     }
   }).catch(() => {});
 
-  function trainColour(delay) {
-    if (typeof delay !== 'number') return '#7f93ab';
-    if (delay >= 15) return '#ff5a5a';
-    if (delay >= 5) return '#f5b83d';
-    return '#3fd18b';
-  }
+  const trainColour = (d) => (typeof d !== 'number' ? '#8a97a8' : d >= 15 ? '#d7372f' : d >= 5 ? '#d98a00' : '#129b55');
+  const planeColour = (flag) => (flag === 'e' ? '#d7372f' : flag === 'm' ? '#c026d3' : flag === 's' ? '#d98a00' : '#1a56db');
+  const PLANE = (colour) => `<svg viewBox="0 0 24 24"><path fill="${colour}" stroke="#fff" stroke-width="1.2" d="M12 1.5c.9 0 1.5 1 1.5 2.3V9l8 4.6v2.1l-8-2.4v5.2l2.6 2v1.7L12 21l-4.1 1.2v-1.7l2.6-2v-5.2l-8 2.4v-2.1l8-4.6V3.8c0-1.3.6-2.3 1.5-2.3z"/></svg>`;
 
-  let lastRows = [];
-  function drawPositions(rows) {
-    lastRows = rows;
-    dots.clearLayers();
-    const zoom = map.getZoom();
-    const radius = zoom >= 9 ? 5.5 : zoom >= 7 ? 4 : 2.6;
+  let scene = null, layers = 'ta', planes = new Map();
+
+  function drawDots(rows) {
+    dotLayer.clearLayers();
+    const z = map.getZoom();
+    const r = z >= 10 ? 7 : z >= 8 ? 5 : 3;
     for (const row of rows) {
       if (row[0] === 't') {
-        L.circleMarker([row[1], row[2]], { renderer, radius, stroke: true, color: '#0b1017', weight: 1,
-          fillColor: trainColour(row[3]), fillOpacity: 0.95, interactive: false }).addTo(dots);
+        L.circleMarker([row[1], row[2]], { renderer, radius: r, color: '#fff', weight: 2, fillColor: trainColour(row[3]),
+          fillOpacity: 1, interactive: false }).addTo(dotLayer);
+      } else if (row[0] === 'b') {
+        L.circleMarker([row[1], row[2]], { renderer, radius: r - 1, color: '#fff', weight: 1.5,
+          fillColor: typeof row[3] === 'number' && row[3] >= 5 ? '#d98a00' : '#7c3aed', fillOpacity: 1, interactive: false }).addTo(dotLayer);
       }
     }
-    for (const row of rows) {   // aircraft on top of trains
-      if (row[0] !== 'a') continue;
-      const flag = row[4];
-      L.circleMarker([row[1], row[2]], { renderer, radius: flag ? radius + 2.5 : radius,
-        stroke: true, color: flag === 'e' ? '#ff5a5a' : '#0b1017', weight: flag === 'e' ? 3 : 1,
-        fillColor: flag === 'm' || flag === 'e' ? '#ff7ad9' : flag === 's' ? '#ffe066' : '#5ec8ff',
-        fillOpacity: 0.95, interactive: false }).addTo(dots);
-    }
-    areaCard(rows);
   }
 
-  function areaCard(rows) {
-    const view = map.getBounds();
-    const inView = rows.filter((r) => view.contains([r[1], r[2]]));
-    const trains = inView.filter((r) => r[0] === 't');
-    const known = trains.filter((r) => typeof r[3] === 'number');
-    const onTime = known.filter((r) => r[3] < 5).length;
-    const worst = known.reduce((m, r) => Math.max(m, r[3]), 0);
-    $('area-trains').textContent = trains.length.toLocaleString('en-GB');
-    $('area-ontime').textContent = known.length ? `${Math.round(100 * onTime / known.length)}%` : '–';
-    $('area-air').textContent = inView.filter((r) => r[0] === 'a').length.toLocaleString('en-GB');
-    $('area-worst').textContent = worst ? `${worst} min` : '–';
+  // Aircraft glide from their last report to the new one instead of jumping.
+  function drawPlanes(rows) {
+    const seen = new Set();
+    const count = rows.filter((r) => r[0] === 'a').length;
+    const labels = map.getZoom() >= 9 && layers === 'a' && count <= 45;   // more than that is clutter
+    for (const row of rows) {
+      if (row[0] !== 'a') continue;
+      const [, lat, lon, heading, flag, callsign, alt] = row;
+      const key = callsign || `${lat.toFixed(2)},${lon.toFixed(2)}`;
+      seen.add(key);
+      const label = callsign && (labels || flag) ? `<span class="plane-label">${esc(callsign)}${alt ? `<small>${Math.round(alt / 100) * 100 >= 1000 ? `${Math.round(alt / 100) / 10}k ft` : `${alt} ft`}</small>` : ''}</span>` : '';
+      const html = `<div class="plane" style="transform:rotate(${heading || 0}deg)">${PLANE(planeColour(flag))}</div>${label}`;
+      const icon = L.divIcon({ className: '', html, iconSize: [30, 30], iconAnchor: [15, 15] });
+      const known = planes.get(key);
+      if (known) {
+        known.from = known.marker.getLatLng();
+        known.to = L.latLng(lat, lon);
+        known.start = performance.now();
+        if (known.html !== html) { known.marker.setIcon(icon); known.html = html; }
+      } else {
+        const marker = L.marker([lat, lon], { icon, interactive: false, keyboard: false }).addTo(planeLayer);
+        planes.set(key, { marker, html, from: L.latLng(lat, lon), to: L.latLng(lat, lon), start: performance.now() });
+      }
+    }
+    for (const [key, p] of planes) if (!seen.has(key)) { planeLayer.removeLayer(p.marker); planes.delete(key); }
+    // The ring stays on the aircraft the scene is about: the flagged one nearest where it was.
+    if (ring && scene) {
+      const near = rows.filter((r) => r[0] === 'a' && r[4]).sort((a, b) => dist(a, ring.getLatLng()) - dist(b, ring.getLatLng()))[0];
+      if (near && dist(near, ring.getLatLng()) < 0.6) ring.setLatLng([near[1], near[2]]);
+    }
   }
+  const dist = (row, ll) => Math.hypot(row[1] - ll.lat, (row[2] - ll.lng) * 0.6);
+  let ring = null;
+  function glide(t) {
+    for (const p of planes.values()) {
+      const k = Math.min(1, (t - p.start) / (POSITIONS_SECONDS * 1000));
+      if (k < 1) p.marker.setLatLng([p.from.lat + (p.to.lat - p.from.lat) * k, p.from.lng + (p.to.lng - p.from.lng) * k]);
+    }
+    requestAnimationFrame(glide);
+  }
+  requestAnimationFrame(glide);
 
   async function loadPositions() {
-    const b = map.getBounds().pad(0.15);
+    const b = map.getBounds().pad(0.1);
     const q = new URLSearchParams({
       w: Math.max(-11.9, b.getWest()).toFixed(2), s: Math.max(48.1, b.getSouth()).toFixed(2),
-      e: Math.min(5.9, b.getEast()).toFixed(2), n: Math.min(61.9, b.getNorth()).toFixed(2),
+      e: Math.min(5.9, b.getEast()).toFixed(2), n: Math.min(61.9, b.getNorth()).toFixed(2), kinds: layers,
     });
     try {
       const r = await fetch(`/api/tv/positions?${q}`, { cache: 'no-store' });
-      if (r.ok) drawPositions((await r.json()).rows || []);
+      if (!r.ok) return;
+      const rows = (await r.json()).rows || [];
+      drawDots(rows);
+      drawPlanes(rows);
     } catch (_) { /* the next round tries again */ }
   }
   setInterval(loadPositions, POSITIONS_SECONDS * 1000);
-  map.on('zoomend', () => drawPositions(lastRows));
 
-  // --- moving between areas
-  let areas = [], areaIndex = -1;
-  function nextArea() {
-    if (!areas.length) return;
-    areaIndex = (areaIndex + 1) % areas.length;
-    const area = areas[areaIndex];
-    const card = $('area');
-    card.style.opacity = '0';
-    map.flyTo([area.lat, area.lon], area.zoom, { duration: 4 });
-    map.once('moveend', () => {
-      $('area-name').textContent = area.name;
-      card.style.opacity = '1';
-      loadPositions();
-    });
+  async function showRain(on) {
+    if (rainLayer) { map.removeLayer(rainLayer); rainLayer = null; }
+    credits(on);
+    if (!on) return;
+    try {
+      const radar = await (await fetch('/api/weather/radar')).json();
+      const last = (radar.frames || []).slice(-1)[0];
+      if (!last) return;
+      rainLayer = L.imageOverlay(`/api/weather/radar/${last.key}.png`, radar.bounds, { opacity: 0.75, interactive: false }).addTo(map);
+    } catch (_) { /* no rain picture this time */ }
   }
 
-  // --- the right-hand side
-  const n = (v) => Number(v || 0).toLocaleString('en-GB');
-  function tiles(data) {
-    for (const [key, tile] of Object.entries(data.tiles || {})) {
-      const el = $(`tile-${key}`);
-      if (!el) continue;
-      el.querySelector('b').textContent = tile.big + (tile.unit || '');
-      el.querySelector('.label').textContent = tile.label;
-      el.querySelector('small').textContent = tile.detail || '';
-      if (key === 'on_time') {
-        const v = Number(tile.big);
-        el.className = `tile ${v >= 85 ? 'good' : v >= 70 ? 'meh' : 'poor'}`;
-      }
+  function legend(kinds) {
+    const items = [];
+    if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late']);
+    if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
+    if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military']);
+    $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
+  }
+
+  // --- scenes
+  let feed = null, recent = [], sceneTimer = null, sceneStart = 0, sceneLength = 1;
+
+  function pick() {
+    const list = (feed && feed.scenes) || [];
+    if (!list.length) return null;
+    const lastKinds = recent.slice(-2).map((k) => k.split(':')[0]);
+    if (!recent.slice(-8).includes('overview') && recent.length >= 7) return list.find((s) => s.key === 'overview') || list[0];
+    // News first; never the same place twice in a row of ten, and mix the kinds up.
+    return list.find((s) => !recent.includes(s.key) && !(lastKinds.length === 2 && lastKinds.every((k) => k === s.kind)))
+      || list.find((s) => !recent.slice(-4).includes(s.key)) || list[0];
+  }
+
+  function fillCard(s) {
+    $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
+    $('kicker').textContent = s.kicker;
+    $('why').textContent = s.why;
+    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
+    $('list-title').textContent = (s.list || []).length ? s.list_title : '';
+    $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}">${esc(r.value)}</b>` : ''}</div>`).join('');
+  }
+
+  function marks(s) {
+    markLayer.clearLayers();
+    ring = null;
+    for (const m of s.marks || []) {
+      L.circleMarker([m.lat, m.lon], { radius: 16, color: m.tone === 'bad' ? '#d7372f' : '#d98a00', weight: 3,
+        fillOpacity: 0.18, interactive: false }).addTo(markLayer);
+    }
+    if (s.kind === 'planes') {
+      ring = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="focus-ring"></div>', iconSize: [90, 90], iconAnchor: [45, 45] }),
+        interactive: false }).addTo(markLayer);
     }
   }
 
-  const panels = [
-    { title: 'Train companies right now', html(d) {
-      if (!(d.operators || []).length) return '<p class="empty">Waiting for the railway feeds.</p>';
-      return '<div class="bars">' + d.operators.map((o) => {
-        const colour = o.on_time >= 85 ? 'var(--ok)' : o.on_time >= 70 ? 'var(--late)' : 'var(--bad)';
-        return `<div class="bar"><span class="name">${esc(o.operator)}</span><div class="track"><div class="fill" style="width:${o.on_time}%;background:${colour}"></div></div><b>${o.on_time}%</b></div>`;
-      }).join('') + '</div><p class="empty" style="margin-top:16px;font-size:16px">Share of each company\'s trains on time or under 5 minutes late</p>';
-    } },
-    { title: 'Most delayed trains', html(d) {
-      if (!(d.delayed || []).length) return '<p class="empty">No trains badly delayed right now.</p>';
-      return '<div class="rows">' + d.delayed.map((t) => `<div class="row"><div>${esc(t.train || 'Train')}${t.destination ? ` to ${esc(t.destination)}` : ''}<small>${esc(t.operator)}</small></div><b class="${t.minutes >= 15 ? 'bad' : 'late'}">+${t.minutes} min</b></div>`).join('') + '</div>';
-    } },
-    { title: 'In the sky', html(d) {
-      if (!(d.sky_rows || []).length) return '<p class="empty">Waiting for aircraft.</p>';
-      return '<div class="rows">' + d.sky_rows.map((r) => `<div class="row"><div><span class="k">${esc(r.label)}</span><br>${esc(r.text)}<small>${esc(r.detail)}</small></div></div>`).join('') + '</div>';
-    } },
-    { title: 'Roads and floods', html(d) {
-      if (!(d.disruption || []).length) return '<p class="empty">No disruption reported.</p>';
-      return '<div class="rows">' + d.disruption.map((r) => `<div class="row"><div><span class="k">${esc(r.label)}</span><br>${esc(r.headline)}<small>${esc(r.detail)}</small></div></div>`).join('') + '</div>';
-    } },
-  ];
-  let panelIndex = -1, data = null;
-  function showPanel() {
-    if (!data) return;
-    panelIndex = (panelIndex + 1) % panels.length;
-    const panel = panels[panelIndex];
-    $('panel-title').textContent = panel.title;
-    const body = $('panel-body');
-    body.innerHTML = panel.html(data);
-    body.style.animation = 'none'; void body.offsetWidth; body.style.animation = '';
-    $('dots').innerHTML = panels.map((_, i) => `<i class="${i === panelIndex ? 'on' : ''}"></i>`).join('');
+  function nextScene() {
+    const s = pick();
+    if (!s) { sceneTimer = setTimeout(nextScene, 3000); return; }
+    recent = [...recent, s.key].slice(-10);
+    scene = s;
+    $('scene').classList.add('out');
+    setTimeout(() => {
+      layers = s.layers || 'ta';
+      dotLayer.clearLayers();
+      for (const p of planes.values()) planeLayer.removeLayer(p.marker);
+      planes = new Map();
+      markLayer.clearLayers();
+      let shown = false;
+      const show = () => {
+        if (shown) return;
+        shown = true;
+        legend(layers);
+        marks(s);
+        showRain(Boolean(s.rain));
+        loadPositions();
+        fillCard(s);
+        $('scene').classList.remove('out');
+        sceneStart = performance.now();
+        sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
+        sceneTimer = setTimeout(nextScene, sceneLength);
+      };
+      map.once('moveend', show);
+      setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
+      map.flyTo([s.lat, s.lon], s.zoom, { duration: 3.5 });
+    }, 700);
   }
+  function progress(t) {
+    $('progress').style.width = `${Math.min(100, 100 * (t - sceneStart) / sceneLength)}%`;
+    requestAnimationFrame(progress);
+  }
+  requestAnimationFrame(progress);
 
-  // --- the ticker scrolls at a steady speed whatever its length
-  let tickerLines = [], tickerX = 0, tickerWidth = 0, lastFrame = 0;
-  function setTicker(lines) {
-    if (JSON.stringify(lines) === JSON.stringify(tickerLines)) return;
-    tickerLines = lines;
-    if (tickerWidth && tickerX > -tickerWidth / 2) return;   // swap when the current run is half through
-    buildTicker();
+  // --- the national strip and the headlines
+  let headlineIndex = 0;
+  function national() {
+    const n = feed && feed.national;
+    if (!n) return;
+    $('national-text').textContent = `${n.trains.toLocaleString('en-GB')} trains · ${n.on_time ?? '–'}% on time · ${n.aircraft.toLocaleString('en-GB')} aircraft`;
   }
-  function buildTicker() {
-    const run = $('ticker');
-    const once = tickerLines.map((l) => `<span>${esc(l)}</span>`).join('');
-    run.innerHTML = once + once;           // twice, so the loop is seamless
-    tickerWidth = run.scrollWidth;
-    tickerX = 0;
+  function nextHeadline() {
+    const lines = (feed && feed.headlines) || [];
+    if (!lines.length) return;
+    const el = $('headline');
+    el.style.opacity = '0';
+    setTimeout(() => { el.textContent = lines[headlineIndex++ % lines.length]; el.style.opacity = '1'; }, 500);
   }
-  function frame(t) {
-    const dt = lastFrame ? Math.min(100, t - lastFrame) : 16;
-    lastFrame = t;
-    if (tickerWidth) {
-      tickerX -= dt * 0.11;                // about 110 px a second
-      if (tickerX <= -tickerWidth / 2) buildTicker();
-      $('ticker').style.transform = `translateX(${tickerX}px)`;
-    }
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
+  setInterval(nextHeadline, HEADLINE_SECONDS * 1000);
 
-  async function loadSnapshot() {
+  async function loadFeed() {
     try {
       const r = await fetch('/api/tv', { cache: 'no-store' });
       if (!r.ok) return;
-      const first = !data;
-      data = await r.json();
-      tiles(data);
-      setTicker(data.ticker || []);
-      if (!tickerWidth) buildTicker();
-      if (first) {
-        areas = data.areas || [];
-        showPanel();
-        nextArea();
-      }
+      const first = !feed;
+      feed = await r.json();
+      national();
+      if (first) { nextHeadline(); nextScene(); }
     } catch (_) { /* keep the last picture on screen */ }
   }
-  loadSnapshot();
-  setInterval(loadSnapshot, SNAPSHOT_SECONDS * 1000);
-  setInterval(showPanel, PANEL_SECONDS * 1000);
-  setInterval(nextArea, AREA_SECONDS * 1000);
+  loadFeed();
+  setInterval(loadFeed, FEED_SECONDS * 1000);
   // A stream runs for days: start afresh every six hours so nothing builds up.
   setTimeout(() => location.reload(), 6 * 3600 * 1000);
 }());

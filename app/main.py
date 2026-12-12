@@ -5313,34 +5313,59 @@ _tv_cache: tuple[float, dict] = (-1e9, {})
 
 @app.get("/api/tv")
 def tv_snapshot(request: Request):
+    """Where the TV screen goes next and why, worked out at most twice a minute."""
     global _tv_cache
     _enforce_public_budget(request, lookup_request_budget)
     if time.monotonic() - _tv_cache[0] > 30:
-        from zoneinfo import ZoneInfo
-
-        from .tv import snapshot
-        _tv_cache = (time.monotonic(), snapshot(_rail_now(), _sky_now(), _now("uk"), _operator_status_rows(),
-                                                datetime.now(ZoneInfo("Europe/London"))))
+        _tv_cache = (time.monotonic(), _tv_build())
     return _tv_cache[1]
+
+
+def _tv_build() -> dict:
+    from zoneinfo import ZoneInfo
+
+    from .tv import headlines, scenes
+    now = datetime.now(ZoneInfo("Europe/London"))
+    rail, sky = _rail_now(), _sky_now()
+    vehicles = state.all(max_age_minutes=20, include_vessels=False)
+    aircraft = [v for v in vehicles if v.type in {"aircraft", "sar"}
+                and (v.last_updated is None or (datetime.now(timezone.utc) - v.last_updated).total_seconds() < 180)]
+
+    def board(crs):
+        if smart_places is None or not crs:
+            return None
+        try:
+            return smart_places.rail_board(crs, 8)
+        except Exception:
+            return None
+    found = scenes(trains=_live_trains(), aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
+                   events=state.all_events(), rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now)
+    return {"at": now.isoformat(timespec="seconds"), "scenes": found[:14],
+            "headlines": headlines(rail, sky, _now("uk")),
+            "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
+                         "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
 
 
 _tv_positions: dict[tuple, tuple[float, list]] = {}
 
 
 @app.get("/api/tv/positions")
-def tv_positions(request: Request, w: float, s: float, e: float, n: float):
-    """Trains and aircraft in the TV map's view, rounded so viewers share a copy."""
+def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta"):
+    """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy."""
     _enforce_public_budget(request, lookup_request_budget)
     from .tv import positions
+    kinds = "".join(sorted(set(kinds) & {"t", "a", "b"})) or "ta"
     box = (math.floor(w * 2) / 2, math.floor(s * 2) / 2, math.ceil(e * 2) / 2, math.ceil(n * 2) / 2)
     if not (-12 <= box[0] < box[2] <= 6 and 48 <= box[1] < box[3] <= 62):
         raise HTTPException(status_code=400, detail="Outside the UK")
-    hit = _tv_positions.get(box)
+    key = (*box, kinds)
+    hit = _tv_positions.get(key)
     if hit is None or time.monotonic() - hit[0] > 8:
-        items = state.all(max_age_minutes=20, bbox=box, include_buses=False, include_vessels=False)
-        hit = (time.monotonic(), positions(items, box))
+        items = state.all(max_age_minutes=20, bbox=box, include_trains="t" in kinds, include_buses="b" in kinds,
+                          include_vessels=False, bus_limit=4000)
+        hit = (time.monotonic(), positions(items, box, kinds))
         _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
-        _tv_positions[box] = hit
+        _tv_positions[key] = hit
     return {"box": box, "rows": hit[1]}
 
 

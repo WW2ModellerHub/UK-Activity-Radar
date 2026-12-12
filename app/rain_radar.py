@@ -109,6 +109,32 @@ def colour(rate: np.ndarray) -> np.ndarray:
     return out
 
 
+POOL = 3   # output pixels per pooled cell: about 5 km
+
+
+def pool(grid: np.ndarray, size: int = POOL) -> np.ndarray:
+    """Max-pool a rain-rate grid (no data counts as no rain), as float32."""
+    rows, cols = grid.shape[0] // size * size, grid.shape[1] // size * size
+    clean = np.nan_to_num(grid[:rows, :cols], nan=0.0).astype(np.float32)
+    return clean.reshape(rows // size, size, cols // size, size).max(axis=(1, 3))
+
+
+def rain_in(coarse: np.ndarray, lat: float, lon: float, km: float, bounds=BOUNDS) -> dict:
+    west, south, east, north = bounds
+    height, width = coarse.shape
+    col = (lon - west) / (east - west) * width
+    y_top, y_bottom = _mercator_y(north), _mercator_y(south)
+    row = (y_top - float(_mercator_y(lat))) / (y_top - y_bottom) * height
+    cell_km = (east - west) / width * 111.32 * math.cos(math.radians(lat))
+    reach = max(1, int(round(km / cell_km)))
+    r0, r1 = max(0, int(row) - reach), min(height, int(row) + reach + 1)
+    c0, c1 = max(0, int(col) - reach), min(width, int(col) + reach + 1)
+    window = coarse[r0:r1, c0:c1]
+    if window.size == 0:
+        return {"max_mm_h": 0.0, "share": 0.0}
+    return {"max_mm_h": round(float(window.max()), 1), "share": round(float((window >= 0.5).mean()), 2)}
+
+
 def reproject(data: np.ndarray, where: dict, bounds=BOUNDS, width: int = WIDTH) -> np.ndarray:
     """Nearest-neighbour sample of the composite onto the Mercator output grid."""
     proj = _projdef(where["projdef"])
@@ -169,6 +195,9 @@ class RainRadar:
         self.frames: dict[str, dict] = {}   # time key -> {"time", "png"}
         self.last_error: str | None = None
         self.checked_at: float | None = None
+        # The newest frame's rain rates, pooled to about 5 km, so "is it
+        # raining at X" can be answered without decoding a picture.
+        self.coarse: tuple[str, np.ndarray] | None = None
 
     def links(self, now: datetime | None = None) -> list[tuple[datetime, str]]:
         now = now or datetime.now(timezone.utc)
@@ -207,13 +236,16 @@ class RainRadar:
                 response = self._session.get(href, timeout=(5, 40))
                 response.raise_for_status()
                 rate, where, stamped = decode_odim(response.content)
-                png = to_png(colour(reproject(rate, where)))
+                grid = reproject(rate, where)
+                png = to_png(colour(grid))
             except Exception as exc:  # one bad frame must not stop the others
                 self.last_error = f"radar frame {key} failed: {type(exc).__name__}"
                 log.warning(self.last_error)
                 continue
             with self._lock:
                 self.frames[key] = {"time": stamped.isoformat().replace("+00:00", "Z"), "png": png}
+                if self.coarse is None or key > self.coarse[0]:
+                    self.coarse = (key, pool(grid))
             added += 1
         keep = {taken.strftime("%Y%m%dT%H%M") for taken, _ in wanted}
         with self._lock:
@@ -237,6 +269,15 @@ class RainRadar:
             "scale": [{"mm_per_hour": t, "colour": f"rgba({r},{g},{b},{a / 255:.2f})"} for t, (r, g, b, a) in SCALE],
             "error": None if frames else self.last_error,
         }
+
+    def rain_near(self, lat: float, lon: float, km: float = 15) -> dict | None:
+        """The heaviest rain (mm/h) and the share of ground with rain within
+        ``km`` of a place, from the newest frame; None with no frame."""
+        with self._lock:
+            held = self.coarse
+        if held is None:
+            return None
+        return rain_in(held[1], lat, lon, km) | {"frame": held[0]}
 
     def png(self, key: str) -> bytes | None:
         with self._lock:
