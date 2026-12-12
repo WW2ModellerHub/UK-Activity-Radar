@@ -62,17 +62,15 @@ class ActivitySearch:
     feed. Results are cached and outbound requests are kept to <= 1 per second.
     """
 
-    def __init__(self, state, nominatim_url: str, enabled: bool = True, *, tomtom_api_key: str = "", tomtom_base_url: str = "https://api.tomtom.com") -> None:
+    def __init__(self, state, nominatim_url: str, enabled: bool = True, *, places=None) -> None:
         self.state = state
         self.nominatim_url = nominatim_url
         self.enabled = enabled
-        self.tomtom_api_key = (tomtom_api_key or "").strip()
-        self.tomtom_base_url = (tomtom_base_url or "https://api.tomtom.com").rstrip("/")
+        # () -> the OpenStreetMap towns and streets index (app/osm_places.py), or None while it loads.
+        self._places = places or (lambda: None)
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": "UKActivityRadar/0.8 search (OpenStreetMap Nominatim)"})
         self._lock = threading.RLock()
-        self._towns: dict[tuple, str | None] = {}
-        self._town_budget = 8
         self._last_request = 0.0
         self._cache: dict[str, _CachedLocation] = {}
 
@@ -159,44 +157,20 @@ class ActivitySearch:
             for score, row in ranked[:10]
         ]
 
-    def _tomtom_geocode(self, query: str) -> dict[str, Any] | None:
-        if not self.tomtom_api_key:
+    def _street_geocode(self, query: str) -> dict[str, Any] | None:
+        """A street or venue from our OpenStreetMap index ("Castle Street,
+        Hinckley", "Leicester Royal Infirmary"): no request leaves the server."""
+        places = self._places()
+        if places is None:
             return None
         normal = self._normalise_road_query(query).removesuffix(", United Kingdom")
-        url = f"{self.tomtom_base_url}/search/2/search/{quote(normal, safe='')}.json"
-        response = self._session.get(
-            url,
-            params={
-                "key": self.tomtom_api_key, "countrySet": "GB", "limit": 1,
-                "idxSet": "POI,PAD,Str,Xstr,Geo,Addr,EPP", "language": "en-GB",
-            },
-            timeout=(1.5, 3.5),
-        )
-        response.raise_for_status()
-        rows = response.json().get("results") or []
+        rows = places.streets(normal, limit=1)
         if not rows:
             return None
         row = rows[0]
-        pos = row.get("position") or {}
-        try:
-            lat, lon = float(pos["lat"]), float(pos["lon"])
-        except (KeyError, TypeError, ValueError):
-            return None
-        address = row.get("address") or {}
-        poi = row.get("poi") or {}
-        viewport = row.get("viewport") or {}
-        top_left, bottom_right = viewport.get("topLeftPoint") or {}, viewport.get("btmRightPoint") or {}
-        bbox = None
-        try:
-            # Keep the same [south,north,west,east] order used by the OSM fallback.
-            bbox = [float(bottom_right["lat"]), float(top_left["lat"]), float(top_left["lon"]), float(bottom_right["lon"])]
-        except (KeyError, TypeError, ValueError):
-            bbox = None
-        name = poi.get("name") or address.get("freeformAddress") or row.get("id") or normal
-        return {
-            "kind": "location", "name": name, "lat": lat, "lon": lon, "bbox": bbox,
-            "source": "TomTom Search", "query": normal,
-        }
+        name = f"{row['name']}, {row['town']}" if row["town"] and row["town"] not in row["name"] else row["name"]
+        return {"kind": "location", "name": name, "lat": row["lat"], "lon": row["lon"], "bbox": None,
+                "source": "OpenStreetMap", "query": normal}
 
     _FULL_POSTCODE = re.compile(r"^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$", re.I)
     _OUTCODE = re.compile(r"^([A-Z]{1,2}\d[A-Z\d]?)(?:\s*\d[A-Z]{0,1})?$", re.I)
@@ -247,17 +221,15 @@ class ActivitySearch:
             cached = self._cache.get(key)
             if cached and cached.expires > time.time():
                 return cached.value
-        # Prefer TomTom when the user has configured the existing traffic/search key.
-        # It is particularly good for UK postcodes, roads, junctions and POIs.
-        if self.tomtom_api_key:
-            try:
-                result = self._tomtom_geocode(query)
-                if result:
-                    with self._lock:
-                        self._cache[key] = _CachedLocation(time.time() + 24 * 3600, result)
-                    return result
-            except Exception:
-                pass
+        # Streets and venues from our own index first: instant, and it spares Nominatim.
+        try:
+            result = self._street_geocode(query)
+        except Exception:
+            result = None
+        if result:
+            with self._lock:
+                self._cache[key] = _CachedLocation(time.time() + 24 * 3600, result)
+            return result
         if not self.enabled:
             return None
         with self._lock:
@@ -320,45 +292,26 @@ class ActivitySearch:
 
     # Set by the app once the bus timetables exist: vehicle -> {"origin", "destination"} or None.
     bus_trip_ends = None
-    TOWN_LOOKUPS_PER_SEARCH = 8
 
     def town_at(self, lat, lon) -> str | None:
-        """The post town at a point ("Lutterworth", "Leicester"), from TomTom; cached for good.
+        """The town at a point ("Lutterworth", "Leicester"), from our
+        OpenStreetMap index: no look-up service, no allowance.
 
         BODS stop names leave out the town ("St Margaret's Bus Station") and
         many journeys' headsigns are a stop name too.
         """
         try:
-            lat, lon = float(lat), float(lon)
-        except (TypeError, ValueError):
-            return None
-        key = ("town", round(lat, 3), round(lon, 3))
-        with self._lock:
-            if key in self._towns:
-                return self._towns[key]
-            if self._town_budget <= 0 or not self.tomtom_api_key:
-                return None
-            self._town_budget -= 1
-        try:
-            town = self.reverse_town(lat, lon)
+            return self.reverse_town(float(lat), float(lon))
         except Exception:
-            return None   # not cached: tried again next time
-        with self._lock:
-            self._towns[key] = town
-        return town
+            return None
 
     def reverse_town(self, lat: float, lon: float) -> str | None:
-        """One TomTom reverse look-up: the post town at a point. Raises on failure."""
-        if not self.tomtom_api_key:
-            return None
-        response = self._session.get(
-            f"{self.tomtom_base_url}/search/2/reverseGeocode/{float(lat):.5f},{float(lon):.5f}.json",
-            params={"key": self.tomtom_api_key, "language": "en-GB", "radius": 200},
-            timeout=(1.5, 3.0))
-        response.raise_for_status()
-        rows = response.json().get("addresses") or []
-        address = (rows[0].get("address") or {}) if rows else {}
-        return str(address.get("municipality") or "").strip() or None
+        """Raises while the index is still loading, so callers that keep
+        answers (bus_towns) do not keep a "no town"."""
+        places = self._places()
+        if places is None:
+            raise RuntimeError("The towns index is still loading")
+        return places.town_at(lat, lon)
 
     def stop_label(self, end: dict | None) -> str | None:
         """'St Margaret's Bus Station, Leicester': a route end with its town."""
@@ -459,8 +412,6 @@ class ActivitySearch:
 
     def search(self, query: str, *, lat: float | None = None, lon: float | None = None) -> dict[str, Any]:
         query = re.sub(r"\s+", " ", (query or "").strip())[:160]
-        with self._lock:
-            self._town_budget = self.TOWN_LOOKUPS_PER_SEARCH   # keeps a first search quick
         route_place = self._route_place(query)
         if route_place:
             found = self._route_place_matches(*route_place, lat, lon)

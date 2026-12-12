@@ -67,7 +67,6 @@ Core private settings include:
 - `NETWORK_RAIL_USERNAME` / `NETWORK_RAIL_PASSWORD`
 - `BODS_API_KEY`
 - `NATIONAL_HIGHWAYS_API_KEY`
-- `TOMTOM_TRAFFIC_API_KEY`
 - `MAPBOX_PUBLIC_TOKEN` (read-only browser token; restrict it to your production domain in Mapbox)
 
 ## Tests

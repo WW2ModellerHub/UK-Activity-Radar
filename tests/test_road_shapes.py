@@ -1,49 +1,49 @@
-from types import SimpleNamespace
+import sqlite3
 
-import app.road_shapes as road_shapes
 from app.road_shapes import RoadShapes
 
+STOPS = [[52.50, -1.40], [52.52, -1.38], [52.54, -1.37]]
 
-class Session:
-    def __init__(self, fail=False):
-        self.calls, self.fail = [], fail
 
-    def get(self, url, params=None, timeout=None):
-        self.calls.append((url, params))
+class Router:
+    """Our road router, as far as bus route drawings use it."""
+
+    def __init__(self, configured=True, fail=False, detour=False):
+        self.configured, self.fail, self.detour, self.asked = configured, fail, detour, []
+
+    def route(self, a, b):
+        self.asked.append((a, b))
         if self.fail:
             raise RuntimeError("down")
-        points = [{"latitude": 52.40, "longitude": -1.51}, {"latitude": 52.45, "longitude": -1.45}, {"latitude": 52.54, "longitude": -1.37}]
-        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"routes": [{"legs": [{"points": points}]}]})
+        mid = ((a[0] + b[0]) / 2 + 0.001, (a[1] + b[1]) / 2)
+        return {"points": [a, mid, b], "metres": 90_000 if self.detour else 2_800}
 
 
-STOPS = [[52.40, -1.51], [52.54, -1.37]]
+def test_a_route_is_drawn_along_the_roads_stop_to_stop_and_kept(tmp_path):
+    router = Router()
+    line = RoadShapes(tmp_path / "s.sqlite", router).shape(STOPS)
+    assert len(router.asked) == 2 and line[0] == [52.5, -1.4] and line[-1] == [52.54, -1.37]
+    assert [52.511, -1.39] in line                                   # the roads between, not a straight line
+    again = Router()
+    assert RoadShapes(tmp_path / "s.sqlite", again).shape(STOPS) == line and again.asked == []   # after a restart too
 
 
-def test_a_route_without_a_published_drawing_follows_the_roads_and_is_asked_for_once(tmp_path):
-    session = Session()
-    shapes = RoadShapes(tmp_path / "s.sqlite", "key", session=session)
-    line = shapes.shape(STOPS)
-    assert line == [[52.4, -1.51], [52.45, -1.45], [52.54, -1.37]]
-    assert session.calls[0][1]["travelMode"] == "bus"
-    assert RoadShapes(tmp_path / "s.sqlite", "key", session=session).shape(STOPS) == line   # after a restart too
-    assert len(session.calls) == 1
+def test_a_leg_the_router_sends_on_a_detour_is_drawn_straight(tmp_path):
+    line = RoadShapes(tmp_path / "s.sqlite", Router(detour=True)).shape(STOPS)
+    assert line == STOPS                                             # a bus gate it cannot see: straight
 
 
-def test_a_long_trip_is_thinned_to_the_waypoint_limit_keeping_both_ends(tmp_path):
-    session = Session()
-    stops = [[52.0 + i / 1000, -1.0] for i in range(400)]
-    RoadShapes(tmp_path / "s.sqlite", "key", session=session).shape(stops)
-    sent = session.calls[0][0].split("calculateRoute/")[1].split("/json")[0].split(":")
-    assert len(sent) <= road_shapes.MAX_WAYPOINTS
-    assert sent[0] == "52.000000,-1.000000" and sent[-1] == "52.399000,-1.000000"
+def test_nothing_is_kept_while_the_road_map_loads_or_fails(tmp_path):
+    assert RoadShapes(tmp_path / "s.sqlite", Router(configured=False)).shape(STOPS) is None
+    assert RoadShapes(tmp_path / "s.sqlite", Router(fail=True)).shape(STOPS) is None
+    assert RoadShapes(tmp_path / "s.sqlite", Router()).shape(STOPS)          # tried again later
 
 
-def test_failures_are_not_kept_and_the_daily_limit_holds(tmp_path, monkeypatch):
-    failing = RoadShapes(tmp_path / "s.sqlite", "key", session=Session(fail=True))
-    assert failing.shape(STOPS) is None
-    assert RoadShapes(tmp_path / "s.sqlite", "key", session=Session()).shape(STOPS)     # tried again later
-    monkeypatch.setattr(road_shapes, "DAILY_LIMIT", 1)
-    limited = RoadShapes(tmp_path / "t.sqlite", "key", session=Session())
-    assert limited.shape(STOPS)
-    assert limited.shape([[51.0, -1.0], [51.1, -1.1]]) is None
-    assert RoadShapes(tmp_path / "u.sqlite", "", session=Session()).shape(STOPS) is None   # no key
+def test_shapes_drawn_by_tomtom_before_are_dropped(tmp_path):
+    with sqlite3.connect(tmp_path / "s.sqlite") as con:
+        con.execute("CREATE TABLE road_shapes(key TEXT PRIMARY KEY, points TEXT)")
+        con.execute("INSERT INTO road_shapes VALUES('x', '[]')")
+    RoadShapes(tmp_path / "s.sqlite", Router()).shape(STOPS)
+    with sqlite3.connect(tmp_path / "s.sqlite") as con:
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert tables == {"osm_shapes"}

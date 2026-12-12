@@ -143,7 +143,7 @@ def product_plans(*, payments_enabled: bool = False, price_display: str = "£3.9
                     "Alerts for every saved train, and when to leave",
                     "Spotter alerts for unusual trains and aircraft",
                     "Journey watch and delays near your places",
-                    "Live traffic, cameras and journey planning",
+                    "Traffic cameras and journey planning",
                     "Every Discover find, follow on the map, unlimited saves",
                 ],
             },

@@ -41,17 +41,6 @@ def test_windows_launcher_restores_and_backs_up_credentials_with_dpapi():
     assert launcher.index("repair_env.ps1") < launcher.index("backup_credentials.ps1")
 
 
-def test_tomtom_setup_hides_key_entry_and_zeros_plaintext_bridge():
-    script = Path("configure_traffic.ps1").read_text(encoding="utf-8")
-
-    assert "Read-Host 'TomTom API key' -AsSecureString" in script
-    assert "ZeroFreeBSTR" in script
-    assert "maps/orbis/traffic/flow/raster/tile" in script
-    assert "TomTom-Api-Key" in script
-    assert script.index("Invoke-WebRequest") < script.index("Set-DotEnvValue 'TOMTOM_TRAFFIC_API_KEY'")
-    assert "backup_credentials.ps1" in script
-
-
 def test_station_file_merge_preserves_existing_rows_and_cleans_temp_file(tmp_path: Path):
     station_file = tmp_path / "stations.json"
     merge_station_file(station_file, {"00001": {"name": "One"}})

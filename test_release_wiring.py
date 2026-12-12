@@ -66,7 +66,6 @@ def test_release_version_is_consistent_across_runtime_entry_points():
     assert f"UK Activity Radar v{version}" in Path("app/static/index.html").read_text(encoding="utf-8")
 
     outbound_sources = (
-        Path("app/traffic_flow.py"),
         Path("app/coverage.py"),
         Path("app/cameras.py"),
     )

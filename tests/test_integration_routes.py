@@ -26,7 +26,7 @@ def _settings(**overrides):
     return SimpleNamespace(**values)
 
 
-def test_journey_route_uses_configured_tomtom_for_driving(monkeypatch):
+def test_journey_route_uses_our_road_router_for_driving(monkeypatch):
     class Planner:
         configured = True
 
@@ -34,7 +34,7 @@ def test_journey_route_uses_configured_tomtom_for_driving(monkeypatch):
             assert args[:4] == (52.4, -1.5, 51.5, -0.1)
             assert args[4] == "car"
             assert kwargs["from_name"] == "Coventry"
-            return {"provider": "TomTom Routing", "status": "ok", "available": True, "itineraries": [{"duration_seconds": 3600}]}
+            return {"provider": "Activity Radar road router", "status": "ok", "available": True, "itineraries": [{"duration_seconds": 3600}]}
 
     monkeypatch.setattr(main, "road_journey_planner", Planner())
     payload = main.plan_journey(_request("POST"), main.JourneyPlanIn(
@@ -43,7 +43,7 @@ def test_journey_route_uses_configured_tomtom_for_driving(monkeypatch):
         destination_lat=51.5, destination_lon=-0.1,
     ))
 
-    assert payload["provider"] == "TomTom Routing"
+    assert payload["provider"] == "Activity Radar road router"
     assert payload["itineraries"]
 
 

@@ -212,7 +212,5 @@ services:
         sync: false
       - key: NATIONAL_HIGHWAYS_VMS_URL
         sync: false
-      - key: TOMTOM_TRAFFIC_API_KEY
-        sync: false
       - key: MAPBOX_PUBLIC_TOKEN
         sync: false

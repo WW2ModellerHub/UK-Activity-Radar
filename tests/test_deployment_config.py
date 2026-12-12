@@ -38,7 +38,6 @@ def test_render_blueprint_prompts_for_secrets_instead_of_storing_values():
         "FLYITALYADSB_API_KEY",
         "ADSB_LOL_API_KEY",
         "NATIONAL_HIGHWAYS_API_KEY",
-        "TOMTOM_TRAFFIC_API_KEY",
         "MAPBOX_PUBLIC_TOKEN",
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET",
@@ -159,7 +158,7 @@ def test_public_readiness_has_no_credential_rotation_warning_or_blocker():
     assert "credential_rotation" not in source
     launch_checks = source[source.index("launch_checks = {"):source.index("launch_blockers =")]
     assert "credential_rotation" not in launch_checks
-    assert '"tomtom_base_map": bool(settings.tomtom_traffic_api_key)' in source
+    assert "tomtom" not in launch_checks.casefold()
 
 
 def test_commercial_public_pages_and_footer_are_present():
@@ -222,7 +221,7 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
     assert "/static/app.css?v=16809" in index
     assert "/static/map-markers.css?v=16640" in index
-    assert "/static/app.js?v=16813" in index
+    assert "/static/app.js?v=16814" in index
     assert "/static/motion-engine.js?v=16812" in index
     # The renderer loads through a file, not an inline script (blocked by CSP).
     assert "/static/renderer-loader.js?v=16407" in index
@@ -236,7 +235,7 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     assert "NETWORK_FIRST_ASSETS" not in worker
     assert "/static/app.css?v=16809" in worker
     assert "/static/map-markers.css?v=16640" in worker
-    assert "/static/app.js?v=16813" in worker
+    assert "/static/app.js?v=16814" in worker
     assert "/static/motion-engine.js?v=16812" in worker
     assert "/static/live-object-renderer.js?v=16407" in worker
     assert "uk-activity-radar-shell-v1.5.0-r283" in worker
@@ -261,7 +260,7 @@ def test_paid_transport_detail_is_labelled_as_radar_plus():
 def test_map_provider_configuration_cannot_pin_the_old_fallback_in_cache():
     app_js = (ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
     main = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
-    map_route = main[main.index("def _map_browser_config("):main.index("def map_tile(")]
+    map_route = main[main.index("def _map_browser_config("):main.index("def map_config(")]
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
 
     assert "fetch('/api/map/config',{cache:'no-store'" in app_js
@@ -271,7 +270,7 @@ def test_map_provider_configuration_cannot_pin_the_old_fallback_in_cache():
     assert "if(!configAvailable)" in app_js
     assert "window.setTimeout(configureBaseMap,retryDelay)" in app_js
     assert "mapNode.dataset.mapProvider='loading'" in app_js
-    assert '"Cache-Control": "no-store"' in map_route
+    assert '"Cache-Control": "no-store"' in main[main.index("def map_config("):main.index("def map_config(") + 600]
     assert '"base_map_provider": "Mapbox" if settings.mapbox_public_token' in main
     # A pale base map (Mapbox Light), the same with or without trains; only
     # buses get Mapbox Streets (road names), under the same commercial licence.
@@ -292,11 +291,14 @@ def test_aircraft_provider_keys_remain_server_side_and_attribution_is_visible():
     assert "CC BY-SA 4.0" in licences
 
 
-def test_optional_traffic_control_does_not_mislabel_the_basemap_as_tomtom():
+def test_no_live_traffic_speeds_are_offered_and_tomtom_is_gone():
+    """TomTom's free terms are for evaluation only; there is no open source
+    of live speeds, so the layer is not offered."""
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    licences = (ROOT / "app" / "static" / "data-licences.html").read_text(encoding="utf-8")
 
-    assert "<strong>Live traffic</strong>" in index
-    assert "<strong>TomTom traffic</strong>" not in index
+    assert "<strong>Live traffic</strong>" not in index and 'id="traffic-quick"' not in index
+    assert "tomtom" not in index.casefold() and "tomtom" not in licences.casefold()
 
 
 def test_map_has_a_max_zoom_before_marker_clusters_are_attached():

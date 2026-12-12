@@ -52,16 +52,6 @@ def test_the_same_closure_alerts_once_even_when_the_feed_renames_or_splits_it():
     assert elsewhere["key"] != first["key"]
 
 
-def test_tomtom_ids_drop_the_part_that_changes_every_few_minutes():
-    from app.traffic_incidents import parse_incidents
-    payload = lambda version: {"incidents": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.37, 52.54]},
-        "properties": {"id": f"TTI-{version}-TTR33205440276014001", "iconCategory": 8, "magnitudeOfDelay": 4,
-                       "events": [{"description": "Closed"}], "from": "A", "to": "B", "timeValidity": "present"}}]}
-    first = parse_incidents(payload("70ff94db-7aba-46f4-9464-94224a9926dd"))[0]
-    later = parse_incidents(payload("12345678-aaaa-bbbb-cccc-1234567890ab"))[0]
-    assert first.source_id == later.source_id == "TTR33205440276014001"
-
-
 def test_train_alert_detects_delay_and_replacement_bus_language():
     preferences = {**PREFERENCES, "mode": "train"}
     delayed = Vehicle(id="train:late", type="train", name="1A23", lat=52.01, lon=-1.01, delay_minutes=18, status="Delayed", source="Network Rail")

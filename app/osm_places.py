@@ -180,11 +180,23 @@ class OsmPlaces:
         drops the house number (the street's own position is given)."""
         if not self.count:
             return []
-        text, _, town = str(query or "").partition(",")
+        text, comma, town = str(query or "").partition(",")
         text = re.sub(r"^\s*\d+[a-z]?\s+", "", text, flags=re.I)
         key, town_key = search_key(text), search_key(town)
         if len(key) < 3:
             return []
+        found = self._search(key, town_key, limit, scan)
+        if not found and not comma:
+            # "castle street hinckley": the last word or two may be the town.
+            words = key.split(" ")
+            for k in (1, 2):
+                if len(words) > k and len(" ".join(words[:-k])) >= 3:
+                    found = self._search(" ".join(words[:-k]), " ".join(words[-k:]), limit, scan)
+                    if found:
+                        break
+        return found
+
+    def _search(self, key: str, town_key: str, limit: int, scan: int) -> list[dict]:
         prefix = key.encode("utf-8")
         i = self._first(prefix)
         rows = []

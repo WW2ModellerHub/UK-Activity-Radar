@@ -27,19 +27,20 @@
   function baseTileLayer(config) {
     const direct=Boolean(config?.configured && config?.tile_url);
     return L.tileLayer(
-      direct ? config.tile_url : '/api/map/tile/{z}/{x}/{y}.png?style=street-light',
+      // Without a Mapbox token: OpenStreetMap's own tiles, a light fallback.
+      direct ? config.tile_url : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       {
-        maxZoom:direct ? Number(config.max_zoom || 20) : 22,
+        maxZoom:direct ? Number(config.max_zoom || 20) : 19,
         tileSize:direct ? Number(config.tile_size || 512) : 256,
         zoomOffset:direct ? Number(config.zoom_offset ?? -1) : 0,
         keepBuffer:3,
         updateWhenIdle:false,
         updateWhenZooming:true,
         updateInterval:100,
-        crossOrigin:direct,
+        crossOrigin:true,
         attribution:direct
           ? config.attribution
-          : '<a href="/data-licences">Temporary map fallback &copy; TomTom</a>'
+          : '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
       }
     );
   }
@@ -105,7 +106,7 @@
     tileSets.bus=config?.configured&&config?.bus_tile_url
       ? baseTileLayer({...config,tile_url:config.bus_tile_url})
       : null;
-    mapNode.dataset.mapProvider=config?.configured?'mapbox':'tomtom-fallback';
+    mapNode.dataset.mapProvider=config?.configured?'mapbox':'osm-fallback';
     liveRendererAllowed=config?.live_object_renderer!==false;
     // With the settings built into the page this runs while the script is
     // still loading: what is selected and which layers are on are not set up
@@ -1859,7 +1860,7 @@
       trafficLayer = L.tileLayer('/api/traffic/tile/{z}/{x}/{y}.png?style=' + encodeURIComponent(style), {
         pane: 'trafficPane', opacity: trafficMode === 'delays' ? 0.86 : 0.72,
         maxZoom: 18, minZoom: 5, updateWhenIdle: true, keepBuffer: 1,
-        attribution: 'Live traffic © TomTom'
+        attribution: ''
       });
       trafficLayer.on('tileerror', () => {
         if (trafficTileErrorShown) return;
@@ -1871,7 +1872,7 @@
     if (wantsIncidents) {
       trafficIncidentLayer = L.tileLayer('/api/traffic/incidents/tile/{z}/{x}/{y}.png', {
         pane:'trafficPane', opacity:.95, maxZoom:18, minZoom:5, updateWhenIdle:true, keepBuffer:1,
-        attribution:'Traffic incidents © TomTom'
+        attribution:''
       });
       trafficIncidentLayer.on('tileerror',()=>{
         if (trafficTileErrorShown) return;
@@ -6184,7 +6185,6 @@
         const cls = s.health === 'stale' ? 'stale' : feedStatusClass(s); let setup = '';
         if (s.name === 'network_rail' && s.mode === 'setup') setup = '<p>Run <strong>configure_network_rail.bat</strong>. The launcher can also recover missing Network Rail credentials from older Radar folders without overwriting other API keys.</p>';
         else if (s.name === 'national_highways' && s.mode === 'setup') setup = '<p><a class="inline-link" target="_blank" rel="noopener" href="https://developer.data.nationalhighways.co.uk/signup">Get free key ↗</a> then run <strong>configure_roads.bat</strong>.</p>';
-        else if (s.name === 'traffic_flow' && s.mode === 'setup') setup = '<p><a class="inline-link" target="_blank" rel="noopener" href="https://developer.tomtom.com/">Get free traffic key ↗</a> then run <strong>configure_traffic.bat</strong>.</p>';
         else if (s.name === 'bods' && s.mode === 'error') setup = '<p>Run <strong>configure_buses.bat</strong> if your BODS key is missing. The app also repairs legacy BODS URLs automatically.</p>';
         const freshness = `<div class="feed-freshness"><span>${esc(String(s.health || s.mode).toUpperCase())}</span><span>update ${esc(relativeAge(s.age_seconds))}</span><span>${fmt(s.messages_seen || 0)} records/messages</span></div>`;
         html.push(`<div class="feed-row feed-${esc(s.name || 'other')}${s.health === 'stale' ? ' is-stale' : ''}"><span class="feed-icon" aria-hidden="true">${iconSvg(meta.icon)}</span><div class="feed-copy"><strong><span class="feed-name">${esc(meta.label)}</span><i class="status-led ${cls}"></i><small class="feed-mode">${esc(s.health || s.mode)}</small></strong><p>${esc(s.message)}</p>${freshness}${setup}</div></div>`);
@@ -8152,7 +8152,7 @@
 
   // Driving or train: the same From/To, a different planner.
   const JOURNEY_MODE_TEXT={
-    car:{kicker:'DRIVING ROUTES',title:'Where do you want to drive?',submit:'Find driving route',empty:'Choose two places to compare traffic-aware driving routes.'},
+    car:{kicker:'DRIVING ROUTES',title:'Where do you want to drive?',submit:'Find driving route',empty:'Choose two places to compare driving routes.'},
     train:{kicker:'TRAIN JOURNEYS',title:'Where are you going by train?',submit:'Find trains',empty:'Choose two stations, towns or postcodes. Journeys with changes are included.'},
     bus:{kicker:'BUS JOURNEYS',title:'Where are you going by bus?',submit:'Find buses',empty:'Choose two places. Changes of bus and short walks between stops are included.'},
     transit:{kicker:'PUBLIC TRANSPORT',title:'Where are you going?',submit:'Find journeys',empty:'Walking, buses and trains together, door to door.'},
@@ -8551,7 +8551,7 @@
   // places with the right vehicle on it, and the real steps ticking off.
   // Seeing the work makes the wait feel shorter and the answer more trusted.
   const JOURNEY_SEARCH_STEPS={
-    car:['Finding the places','Checking the roads and traffic','Looking for roadworks and incidents on the way'],
+    car:['Finding the places','Checking the roads','Looking for roadworks and closures on the way'],
     train:['Finding the stations','Searching direct trains','Checking connections and fares'],
     bus:['Finding the places','Searching buses near both ends','Checking changes between buses'],
     transit:['Finding the places','Searching buses and trains','Checking changes and walks between them'],
@@ -8621,7 +8621,7 @@
         // Asked after giving: the answer first, then what Radar+ adds.
         billingState.tastes={...(billingState.tastes||{}),journey_planner:{uses:Number(payload.taste.uses)||0}};
         renderBillingStatus();
-        box.insertAdjacentHTML('beforeend',`<div class="taste-note"><strong>That was today’s free journey plan.</strong><span>Radar+ plans as many as you like, with live traffic and alerts for your journeys${billingState.trial_days?`. Try it free for ${billingState.trial_days} days`:''}.</span><button type="button" class="mini-button" data-taste-plus>See Radar+</button></div>`);
+        box.insertAdjacentHTML('beforeend',`<div class="taste-note"><strong>That was today’s free journey plan.</strong><span>Radar+ plans as many as you like, with closures and alerts for your journeys${billingState.trial_days?`. Try it free for ${billingState.trial_days} days`:''}.</span><button type="button" class="mini-button" data-taste-plus>See Radar+</button></div>`);
         box.querySelector('[data-taste-plus]')?.addEventListener('click',()=>openPlusDialog());
         trackProduct('taste_used','journey_planner');
       }

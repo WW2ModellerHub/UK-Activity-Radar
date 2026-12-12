@@ -543,73 +543,19 @@ class SmartPlacesService:
         return rows_out[:limit]
 
 
-    def nearest_rail_station(self, lat: float, lon: float, *, tomtom_api_key: str="", tomtom_base_url: str="https://api.tomtom.com") -> dict | None:
-        """Resolve the nearest passenger rail station around a map point.
-
-        Prefer local Network Rail/NaPTAN geography. On a brand-new install where
-        those caches are still building, a configured TomTom Search key can find
-        a nearby station POI; its name is resolved only against the local Network
-        Rail schedule index so commercial deployments never call a third-party
-        personal-use rail API.
-        """
+    def nearest_rail_station(self, lat: float, lon: float) -> dict | None:
+        """The nearest passenger rail station to a map point, from the local
+        Network Rail and NaPTAN geography (None while that is still building)."""
         lat=float(lat); lon=float(lon)
         # A roughly 80 km local window is enough for a useful "nearest station"
         # action while avoiding a whole-country scan of the schedule database.
         pad_lat=0.75; pad_lon=1.2
         local=self.rail_places((lon-pad_lon,lat-pad_lat,lon+pad_lon,lat+pad_lat),1200)
-        if local:
-            local.sort(key=lambda p:_distance_km(lat,lon,float(p['lat']),float(p['lon'])))
-            row=dict(local[0]); row['distance_km']=round(_distance_km(lat,lon,float(row['lat']),float(row['lon'])),1)
-            return row
-
-        key=str(tomtom_api_key or '').strip()
-        if not key:
+        if not local:
             return None
-        base=(tomtom_base_url or 'https://api.tomtom.com').rstrip('/')
-        try:
-            r=self._session.get(
-                f"{base}/search/2/search/{quote('train station',safe='')}.json",
-                params={"key":key,"countrySet":"GB","limit":8,"idxSet":"POI","lat":lat,"lon":lon,"radius":80000,"language":"en-GB"},
-                timeout=(5,10),
-            ); r.raise_for_status()
-            candidates=r.json().get('results') or []
-        except Exception:
-            return None
-        for item in candidates:
-            pos=item.get('position') or {}; poi=item.get('poi') or {}
-            name=str(poi.get('name') or (item.get('address') or {}).get('freeformAddress') or '').strip()
-            if not name:
-                continue
-            # TomTom supplies the POI candidate, but the passenger CRS and
-            # canonical station coordinates must come from our licensed local
-            # Network Rail data.  Do not return a generic POI that cannot open a
-            # real board.
-            matches = self.search_places(name, limit=8)
-            rail_matches = [x for x in matches if x.get("place_type") == "rail_station" and x.get("crs")]
-            if not rail_matches:
-                continue
-            try:
-                plat=float(pos.get('lat')); plon=float(pos.get('lon'))
-                resolved=min(
-                    rail_matches,
-                    key=lambda x: _distance_km(plat, plon, float(x['lat']), float(x['lon'])),
-                )
-                crs=str(resolved.get('crs') or '').strip().upper()
-                rlat=float(resolved['lat']); rlon=float(resolved['lon'])
-            except (KeyError, TypeError, ValueError):
-                continue
-            row={
-                "id":f"rail-station:{crs}","kind":"place","place_type":"rail_station",
-                "name":str(resolved.get('name') or name).strip(),"subtitle":crs,
-                "lat":rlat,"lon":rlon,"crs":crs,
-                "source":"Network Rail SCHEDULE (TomTom-assisted search)",
-                "distance_km":round(_distance_km(lat,lon,rlat,rlon),1),
-            }
-            with self._lock:
-                self._rail=[p for p in self._rail if str(p.get('crs') or '').upper()!=crs]
-                self._rail.append(dict(row))
-            return row
-        return None
+        local.sort(key=lambda p:_distance_km(lat,lon,float(p['lat']),float(p['lon'])))
+        row=dict(local[0]); row['distance_km']=round(_distance_km(lat,lon,float(row['lat']),float(row['lon'])),1)
+        return row
 
     def bus_places(self, bbox: tuple[float,float,float,float], limit: int=1000) -> list[dict]:
         if not self.stop_db.exists():

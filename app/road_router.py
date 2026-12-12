@@ -165,7 +165,7 @@ class RoadGraph:
 
 class RoadRouter:
     """Driving routes on our own road graph, in the same shape the journey
-    planner already shows (the TomTom planner's)."""
+    planner already shows."""
 
     def __init__(self, folder: Path | str, url: str = RELEASE_URL, *, download: bool = True) -> None:
         self.folder = Path(folder)

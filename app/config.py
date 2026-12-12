@@ -251,7 +251,6 @@ class Settings:
     # transport graph.  An empty URL keeps the app fully usable without OTP.
     otp_graphql_url: str = os.getenv("OTP_GRAPHQL_URL", "").strip()
     otp_timeout_seconds: float = max(2.0, min(float(os.getenv("OTP_TIMEOUT_SECONDS", "12")), 30.0))
-    tomtom_routing_enabled: bool = _bool("TOMTOM_ROUTING_ENABLED", True)
 
     # National Highways Road & Lane Closures v2.0. Registration and an API
     # subscription key are free; never expose this key to browser JavaScript.
@@ -281,25 +280,8 @@ class Settings:
     street_manager_enabled: bool = _bool("STREET_MANAGER_ENABLED", False)
     street_manager_auto_confirm: bool = _bool("STREET_MANAGER_AUTO_CONFIRM", True)
 
-    # Live traffic-flow overlay. TomTom offers a no-card free allowance for
-    # traffic raster/vector tiles. The browser calls our server-side tile proxy
-    # so the API key never appears in page source. This is an optional layer;
-    # National Highways incidents continue to work independently.
-    traffic_flow_enabled: bool = _bool("TRAFFIC_FLOW_ENABLED", True)
-    # Public, read-only browser token for the commercial Mapbox basemap. This
-    # is intentionally separate from the server-side TomTom traffic key.
+    # Public, read-only browser token for the commercial Mapbox basemap.
     mapbox_public_token: str = os.getenv("MAPBOX_PUBLIC_TOKEN", "").strip()
-    tomtom_traffic_api_key: str = os.getenv("TOMTOM_TRAFFIC_API_KEY", "").strip()
-    tomtom_traffic_base_url: str = os.getenv("TOMTOM_TRAFFIC_BASE_URL", "https://api.tomtom.com").rstrip("/")
-    traffic_flow_cache_seconds: int = max(15, int(os.getenv("TRAFFIC_FLOW_CACHE_SECONDS", "45")))
-    traffic_flow_cache_max_tiles: int = max(64, int(os.getenv("TRAFFIC_FLOW_CACHE_MAX_TILES", "512")))
-    traffic_flow_timeout_seconds: int = max(3, int(os.getenv("TRAFFIC_FLOW_TIMEOUT_SECONDS", "12")))
-    map_tile_cache_seconds: int = max(300, int(os.getenv("MAP_TILE_CACHE_SECONDS", "86400")))
-    map_tile_cache_max_tiles: int = max(128, int(os.getenv("MAP_TILE_CACHE_MAX_TILES", "2048")))
-
-    @property
-    def traffic_flow_ready(self) -> bool:
-        return self.traffic_flow_enabled and bool(self.tomtom_traffic_api_key)
 
     # Environment Agency current flood warnings/alerts. No account or key.
     ea_floods_enabled: bool = _bool("EA_FLOODS_ENABLED", True)

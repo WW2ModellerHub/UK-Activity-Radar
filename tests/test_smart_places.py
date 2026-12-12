@@ -499,18 +499,7 @@ def test_ferry_board_nearby_fallback_is_limited_to_five_kilometres(tmp_path: Pat
     assert [row['live_vehicle_id'] for row in payload['rows']]==['vessel:near']
     assert 'within 5 km' in payload['note']
 
-class FakeNearestSession:
-    def get(self, url, params=None, timeout=None):
-        if 'api.tomtom.com/search/2/search/' in url:
-            return FakeJsonResponse({'results':[{
-                'poi':{'name':'Hinckley Train Station'},
-                'position':{'lat':52.5350,'lon':-1.3710},
-                'address':{'freeformAddress':'Hinckley Station'},
-            }]})
-        raise AssertionError(url)
-
-
-def test_nearest_station_can_resolve_from_tomtom_before_local_cache(tmp_path: Path):
+def test_nearest_station_comes_from_local_rail_geography(tmp_path: Path):
     store=ScheduleStore(tmp_path/'schedule.sqlite')
     with store._connect() as con:
         con.execute(
@@ -518,8 +507,7 @@ def test_nearest_station_can_resolve_from_tomtom_before_local_cache(tmp_path: Pa
             ('HNK','12345','HNK','HINCKLEY TRAIN STATION',52.535,-1.371),
         )
     svc=SmartPlacesService(tmp_path,store,FakeStateWithGet())
-    svc._session=FakeNearestSession()
-    place=svc.nearest_rail_station(52.55,-1.38,tomtom_api_key='test-key')
+    place=svc.nearest_rail_station(52.55,-1.38)
     assert place['id']=='rail-station:HNK'
     assert place['crs']=='HNK'
     assert place['source']=='Network Rail SCHEDULE + rail geography'
