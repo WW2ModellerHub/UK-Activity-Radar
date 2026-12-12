@@ -110,7 +110,9 @@ def test_a_busy_day_still_shows_every_kind_and_names_not_codes():
     trains = [t for place in PLACES for t in _late_trains_at(place, 4)]
     buses = [_vehicle(id=f"b{i}", type="bus", lat=53.48, lon=-2.24, operator="Stagecoach", route="86") for i in range(12)]
     jet = _vehicle(id="jet", type="aircraft", lat=50.3, lon=-3.5, cool_subtype="military-transport", aircraft_type_code="ZZZ9")
-    found = _build(trains=trains, buses=buses, aircraft=[jet])
+    at_sea = _vehicle(id="sea", type="aircraft", lat=48.9, lon=-6.5, cool_subtype="military-transport", aircraft_model="C-17")
+    found = _build(trains=trains, buses=buses, aircraft=[jet, at_sea])
+    assert "plane:sea" not in {s["key"] for s in found}
     assert {"trains", "buses", "planes", "overview"} <= {s["kind"] for s in found}
     plane = next(s for s in found if s["kind"] == "planes")
     assert plane["why"].startswith("Military aircraft (ZZZ9) ") and plane["list"][0]["main"] == "Aircraft (ZZZ9)"

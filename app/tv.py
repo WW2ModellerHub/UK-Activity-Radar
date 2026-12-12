@@ -326,7 +326,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found = [_overview(rail, sky)]
     for place in PLACES:
         found.append(_train_scene(place, trains))
-    special = sorted((a for a in aircraft if _flag(a)), key=lambda a: ("emsx".index(_flag(a) or "x"), -(a.cool_score or 0)))
+    # Out at sea the map would show nothing but water: only aircraft near a city.
+    special = sorted((a for a in aircraft if _flag(a) and min(_km(a.lat, a.lon, p["lat"], p["lon"]) for p in PLACES) <= 100), key=lambda a: ("emsx".index(_flag(a) or "x"), -(a.cool_score or 0)))
     found += [_plane_scene(a) for a in special[:4]]
     found += [_airport_scene(a, aircraft) for a in AIRPORTS]
     found += [_bus_scene(p, buses) for p in PLACES[:8]]
