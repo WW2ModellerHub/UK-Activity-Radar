@@ -32,7 +32,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .clock b { display: block; font-size: 44px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1; }
 .clock small { color: var(--muted); font-size: 17px; font-weight: 600; }
 
-.scene { top: 150px; right: 32px; width: 600px; padding: 28px 32px 34px; transition: transform .7s cubic-bezier(.2, .8, .2, 1), opacity .5s; }
+.scene { top: 150px; right: 32px; width: 600px; max-height: 802px; overflow: hidden; padding: 28px 32px 34px; transition: transform .7s cubic-bezier(.2, .8, .2, 1), opacity .5s; }
 .scene.out { transform: translateX(680px); opacity: 0; }
 .kicker { display: inline-block; background: var(--kind); color: #fff; font-weight: 800; font-size: 17px; letter-spacing: .08em;
   text-transform: uppercase; padding: 6px 12px; border-radius: 8px; }
@@ -125,3 +125,24 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .dots i.on { background: var(--ink); }
 .card-chart { display: block; width: 100%; height: 260px; margin: 4px 0 6px; font-family: inherit; font-weight: 600; }
 .card-chart[hidden] { display: none; }
+
+/* Scene changes: the card's parts rise in one after another. */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.scene:not(.out) > .kicker, .scene:not(.out) > h2, .scene:not(.out) > .stats, .scene:not(.out) > .card-chart,
+.scene:not(.out) > h3, .scene:not(.out) > .list, .scene:not(.out) > .fact, .scene:not(.out) > .source {
+  animation: rise .6s cubic-bezier(.2, .8, .2, 1) both; }
+.scene:not(.out) > h2 { animation-delay: .08s; }
+.scene:not(.out) > .stats, .scene:not(.out) > .card-chart { animation-delay: .16s; }
+.scene:not(.out) > h3, .scene:not(.out) > .list { animation-delay: .24s; }
+.scene:not(.out) > .fact, .scene:not(.out) > .source { animation-delay: .32s; }
+.scene.tight .photo img { height: 170px; }
+
+/* While the map flies: where it is going. */
+.next { position: absolute; z-index: 600; left: 870px; top: 470px; transform: translate(-50%, 10px) scale(.96); opacity: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 34px; border-radius: 18px;
+  background: rgba(255, 255, 255, .95); box-shadow: 0 10px 30px rgba(15, 26, 42, .18); transition: opacity .4s, transform .5s;
+  pointer-events: none; --kind: var(--ink); }
+.next.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.next span { color: var(--kind); font-weight: 800; font-size: 16px; letter-spacing: .1em; text-transform: uppercase; }
+.next b { font-size: 34px; letter-spacing: -.02em; }
+.legend:empty { display: none; }
