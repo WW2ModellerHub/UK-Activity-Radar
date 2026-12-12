@@ -165,13 +165,16 @@ def test_the_routes(monkeypatch):
     monkeypatch.setattr(main, "_now", lambda topic: UK)
     monkeypatch.setattr(main, "_live_trains", lambda: _late_trains_at(LEEDS, 4))
     monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
+    monkeypatch.setattr(main.rain_radar, "rain_near", lambda *a, **k: None)   # CI can reach the real radar
+    monkeypatch.setattr(main.state, "all", lambda **kw: [])
+    monkeypatch.setattr(main.state, "all_events", lambda **kw: [])
     page = client.get("/tv")
     assert page.status_code == 200 and 'src="/static/tv.js' in page.text and "<script>" not in page.text
     assert "noindex" in page.headers["x-robots-tag"]
     data = client.get("/api/tv").json()
     assert data["scenes"][0]["key"] == "trains:Leeds" and data["national"]["trains"] == 2400 and data["headlines"]
     found = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "tbx"})
-    assert found.status_code == 200 and found.json()["box"] == [-1.0, 51.0, 0.5, 52.0]
+    assert found.status_code == 200 and found.json() == {"box": [-1.0, 51.0, 0.5, 52.0], "rows": []}
     assert client.get("/api/tv/positions", params={"w": 20, "s": 51, "e": 21, "n": 52}).status_code == 400
 
 
