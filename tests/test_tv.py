@@ -434,3 +434,22 @@ def test_every_card_reaches_the_screen_between_the_zooms():
                                                                "lede": "A fact.", "source": "Network Rail"}])
     keys = {s["key"] for s in found}
     assert {"data:now", "data:sky-today", "data:ring", "fact:trains-now"} <= keys
+
+
+def test_station_board_always_shows_a_time():
+    from app.tv import _with_board
+    scene = {"place": "London", "station": "London Liverpool Street", "list": []}
+    board = {"departures": [
+        {"scheduled": "2026-12-12T16:43:00+00:00", "destination": "Cheshunt", "operator_name": "London Overground",
+         "platform": "3", "minutes": 4},
+        {"scheduled": "2026-12-12T16:45:00+00:00", "expected": "2026-12-12T16:52:00+00:00", "delay_minutes": 7,
+         "destination": "Shoeburyness", "operator_name": "c2c", "minutes": 6},
+        {"scheduled": "2026-12-12T16:46:00+00:00", "delay_minutes": 0, "destination": "Chingford", "minutes": 7},
+        {"scheduled": "2026-12-12T16:50:00+00:00", "cancelled": True, "destination": "Ely", "minutes": 11}]}
+    _with_board(scene, board)
+    rows = scene["list"]
+    assert [r["value"] for r in rows] == ["16:43", "16:52", "16:46", "16:50"]
+    assert "Scheduled" not in str(rows)
+    assert rows[0]["sub"] == "Platform 3 · London Overground"
+    assert rows[1]["sub"].startswith("7 min late") and rows[1]["tone"] == "late"
+    assert rows[2]["sub"] == "On time" and rows[3]["sub"] == "Cancelled" and rows[3]["tone"] == "bad"
