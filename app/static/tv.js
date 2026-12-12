@@ -202,14 +202,19 @@
   // --- scenes
   let feed = null, recent = [], sceneTimer = null, sceneStart = 0, sceneLength = 1;
 
+  // The screen takes turns: a place zoomed in, then a card (a graph, the
+  // numbers, a "did you know"), then another place. Never the same kind twice
+  // running (no plane after plane); news first within each turn.
+  let lastCard = true, lastKind = '';
   function pick() {
     const list = (feed && feed.scenes) || [];
     if (!list.length) return null;
-    const lastKinds = recent.slice(-2).map((k) => k.split(':')[0]);
-    if (!recent.slice(-8).includes('overview') && recent.length >= 7) return list.find((s) => s.key === 'overview') || list[0];
-    // News first; never the same place twice in a row of ten, and mix the kinds up.
-    return list.find((s) => !recent.includes(s.key) && !(lastKinds.length === 2 && lastKinds.every((k) => k === s.kind)))
-      || list.find((s) => !recent.slice(-4).includes(s.key)) || list[0];
+    const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind);
+    const chosen = fresh.find((s) => Boolean(s.card) !== lastCard) || fresh[0]
+      || list.find((s) => !recent.slice(-4).includes(s.key) && s.kind !== lastKind) || list[0];
+    lastCard = Boolean(chosen.card);
+    lastKind = chosen.kind;
+    return chosen;
   }
 
   function fillCard(s) {
@@ -244,24 +249,64 @@
   }
 
   // A data card's graph: GB trains on time through the day, drawn big.
+  const history = () => (feed && feed.widgets && feed.widgets.punctuality && feed.widgets.punctuality.history) || [];
+  const LINES = { punctuality: { field: 'on_time', unit: '%', colour: '#129b55', fill: 'rgba(18,155,85,.12)', what: 'on time' },
+    aircraft: { field: 'aircraft', unit: '', colour: '#1a56db', fill: 'rgba(26,86,219,.12)', what: 'aircraft up' } };
+  const fmt = (v, unit) => `${Math.round(v).toLocaleString('en-GB')}${unit}`;
+  // A tiny trend line for a number tile.
+  function sparkline(values, colour) {
+    if (values.length < 2) return '';
+    const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+    const pts = values.map((v, i) => `${(i / (values.length - 1) * 150).toFixed(1)},${(36 - (v - lo) / span * 32).toFixed(1)}`).join(' ');
+    return `<svg class="spark" viewBox="0 0 150 40" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${colour}" stroke-width="3" stroke-linejoin="round"/></svg>`;
+  }
+  function cardBars(s) {
+    if (!s.bars) return;
+    const colour = { good: '#129b55', late: '#d98a00', bad: '#d7372f', plane: '#1a56db' };
+    $('list').innerHTML = `<div class="card-bars">${s.bars.map((b) => `<div class="cb"><span>${esc(b.label)}</span><div class="track"><div class="fill" style="width:${Math.max(3, b.value)}%;background:${colour[b.tone] || '#1a56db'}"></div></div><b>${esc(b.text)}</b></div>`).join('')}</div>`;
+  }
+  function cardRing(box, ring) {
+    const parts = [['on_time', '#129b55'], ['late', '#d98a00'], ['cancelled', '#d7372f']];
+    const total = parts.reduce((n, [k]) => n + (ring[k] || 0), 0) || 1;
+    const r = 80, c = 2 * Math.PI * r;
+    let at = 0;
+    const arcs = parts.map(([k, colour]) => {
+      const len = (ring[k] || 0) / total * c;
+      const arc = `<circle cx="270" cy="115" r="${r}" fill="none" stroke="${colour}" stroke-width="34" stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${-at}" transform="rotate(-90 270 115)"/>`;
+      at += len;
+      return arc;
+    }).join('');
+    box.innerHTML = `${arcs}<text x="270" y="124" text-anchor="middle" font-size="34" font-weight="800" fill="#0f1a2a">${Math.round(100 * ring.on_time / total)}%</text><text x="270" y="150" text-anchor="middle" font-size="15" fill="#5d6b80">on time</text>`;
+  }
+  function cardSparks(hist) {
+    const now = hist[hist.length - 1] || {};
+    const tiles = [['trains', 'trains running', '#129b55', ''], ['on_time', 'on time', '#129b55', '%'], ['aircraft', 'aircraft up', '#1a56db', '']];
+    $('stats').innerHTML = tiles.map(([k, label, colour, unit]) => `<div class="stat tile"><b>${now[k] === undefined ? '–' : fmt(now[k], unit)}</b><span>${label}</span>${sparkline(hist.map((h) => h[k]), colour)}</div>`).join('');
+  }
   function cardChart(s) {
     const box = $('card-chart');
-    const hist = (feed && feed.widgets && feed.widgets.punctuality && feed.widgets.punctuality.history) || [];
-    const off = s.chart !== 'punctuality' || hist.length < 2;
+    const hist = history();
+    cardBars(s);
+    if (s.chart === 'sparks') cardSparks(hist);
+    const line = LINES[s.chart];
+    const off = !(s.chart === 'ring' && s.ring) && !(line && hist.length >= 2);
     box.toggleAttribute('hidden', off);           // an <svg> has no .hidden property
     if (off) return;
-    const values = hist.map((h) => h.on_time);
-    const lo = Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5), hi = 100;
+    if (s.chart === 'ring') { cardRing(box, s.ring); return; }
+    const values = hist.map((h) => h[line.field]);
+    const lo = line.unit === '%' ? Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5) : 0;
+    const hi = line.unit === '%' ? 100 : Math.ceil(Math.max(...values) * 1.1 / 50) * 50 || 1;
     const x = (i) => 40 + i / (hist.length - 1) * 490, y = (v) => 210 - (v - lo) / (hi - lo) * 190;
-    const line = hist.map((h, i) => `${x(i).toFixed(1)},${y(h.on_time).toFixed(1)}`).join(' ');
-    const grid = [lo, Math.round((lo + hi) / 2), hi].map((v) => `<line x1="40" x2="530" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/><text x="0" y="${y(v) + 5}" font-size="15" fill="#5d6b80">${v}%</text>`).join('');
+    const pts = hist.map((h, i) => `${x(i).toFixed(1)},${y(h[line.field]).toFixed(1)}`).join(' ');
+    const grid = [lo, Math.round((lo + hi) / 2), hi].map((v) => `<line x1="40" x2="530" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/><text x="0" y="${y(v) + 5}" font-size="15" fill="#5d6b80">${fmt(v, line.unit)}</text>`).join('');
     const best = values.indexOf(Math.max(...values)), worst = values.indexOf(Math.min(...values));
     const at = (i) => clockFmt.format(new Date(hist[i].t));
-    box.innerHTML = `${grid}<polygon points="40,210 ${line} 530,210" fill="rgba(18,155,85,.12)"/>
-      <polyline points="${line}" fill="none" stroke="#129b55" stroke-width="4" stroke-linejoin="round"/>
+    box.innerHTML = `${grid}<polygon points="40,210 ${pts} 530,210" fill="${line.fill}"/>
+      <polyline points="${pts}" fill="none" stroke="${line.colour}" stroke-width="4" stroke-linejoin="round"/>
       <text x="40" y="236" font-size="15" fill="#5d6b80">${at(0)}</text><text x="530" y="236" font-size="15" fill="#5d6b80" text-anchor="end">now</text>`;
-    $('stats').innerHTML = [[`${values[values.length - 1]}%`, 'on time now'], [`${values[best]}%`, `best, ${at(best)}`],
-      [`${values[worst]}%`, `worst, ${at(worst)}`]].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+    $('stats').innerHTML = [[fmt(values[values.length - 1], line.unit), `${line.what} now`],
+      [fmt(values[best], line.unit), `${line.unit === '%' ? 'best' : 'busiest'}, ${at(best)}`],
+      [fmt(values[worst], line.unit), `${line.unit === '%' ? 'worst' : 'quietest'}, ${at(worst)}`]].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
   }
 
   function marks(s) {
@@ -307,7 +352,7 @@
   function nextScene() {
     const s = pick();
     if (!s) { sceneTimer = setTimeout(nextScene, 3000); return; }
-    recent = [...recent, s.key].slice(-10);
+    recent = [...recent, s.key].slice(-14);
     scene = s;
     $('scene').classList.add('out');
     setTimeout(() => {
@@ -369,19 +414,7 @@
   function widgets() {
     const w = feed && feed.widgets;
     if (!w) return;
-    const p = w.punctuality || {};
-    $('w-on-time').textContent = p.now ?? '–';
-    const hist = p.history || [];
-    if (hist.length >= 2) {
-      const lo = Math.max(0, Math.min(...hist.map((h) => h.on_time)) - 5), hi = 100;
-      const pts = hist.map((h, i) => [i / (hist.length - 1) * 380, 82 - (h.on_time - lo) / (hi - lo) * 76]);
-      const line = pts.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' ');
-      $('w-chart').innerHTML = `<polygon points="0,86 ${line} 380,86" fill="rgba(18,155,85,.12)"/><polyline points="${line}" fill="none" stroke="#129b55" stroke-width="3" stroke-linejoin="round"/>`;
-      $('w-from').textContent = clockFmt.format(new Date(hist[0].t));
-    } else {
-      $('w-chart').innerHTML = '<text x="0" y="50" fill="#5d6b80" font-size="15" font-weight="600">The chart fills in through the day</text>';
-      $('w-from').textContent = '';
-    }
+    drawTop();
     $('w-operators').innerHTML = (w.operators || []).map((o) => {
       const c = o.on_time >= 85 ? '#129b55' : o.on_time >= 70 ? '#d98a00' : '#d7372f';
       return `<div class="bar"><span>${esc(o.operator)}</span><div class="track"><div class="fill" style="width:${o.on_time}%;background:${c}"></div></div><b>${o.on_time}%</b></div>`;
@@ -410,9 +443,38 @@
     $('w-airports').innerHTML = (ap.rows || []).map((a) => `<div class="r"><span>${esc(a.airport)}</span><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
   }
 
-  // Two pages of widgets under the punctuality chart, taking turns.
+  // The top graph takes turns too: trains on time, then aircraft in the sky.
+  let topMode = 'punctuality';
+  function drawTop() {
+    const w = feed && feed.widgets;
+    if (!w) return;
+    const p = w.punctuality || {};
+    const hist = p.history || [];
+    const line = LINES[topMode];
+    const sky = topMode === 'aircraft';
+    $('w-top-title').textContent = sky ? 'Aircraft over the UK' : 'GB trains on time';
+    $('w-top-unit').textContent = sky ? 'in the sky now' : '% now';
+    $('w-on-time').textContent = sky ? ((w.sky || {}).up || 0).toLocaleString('en-GB') : (p.now ?? '–');
+    if (hist.length >= 2) {
+      const values = hist.map((h) => h[line.field] || 0);
+      const lo = sky ? 0 : Math.max(0, Math.min(...values) - 5), hi = sky ? Math.max(...values) * 1.1 || 1 : 100;
+      const pts = values.map((v, i) => [i / (values.length - 1) * 380, 82 - (v - lo) / (hi - lo) * 76]);
+      const pl = pts.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' ');
+      $('w-chart').innerHTML = `<polygon points="0,86 ${pl} 380,86" fill="${line.fill}"/><polyline points="${pl}" fill="none" stroke="${line.colour}" stroke-width="3" stroke-linejoin="round"/>`;
+      $('w-from').textContent = clockFmt.format(new Date(hist[0].t));
+    } else {
+      $('w-chart').innerHTML = '<text x="0" y="50" fill="#5d6b80" font-size="15" font-weight="600">The chart fills in through the day</text>';
+      $('w-from').textContent = '';
+    }
+  }
+
+  // Two pages of widgets under the top graph, taking turns.
   let page = 0;
   setInterval(() => {
+    topMode = topMode === 'punctuality' ? 'aircraft' : 'punctuality';
+    const top = $('w-punctuality');
+    top.classList.add('swap');
+    setTimeout(() => { drawTop(); top.classList.remove('swap'); }, 400);
     page = 1 - page;
     document.querySelectorAll('.page').forEach((el, i) => el.classList.toggle('off', i !== page));
     document.querySelectorAll('#w-dots i').forEach((el, i) => el.classList.toggle('on', i === page));
