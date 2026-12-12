@@ -130,3 +130,14 @@ def test_the_speed_comes_from_the_limit_or_the_road():
     assert builder.usable({"highway": "service", "service": "parking_aisle"}) is None
     assert builder.usable({"highway": "track"}) is None
     assert builder.usable({"highway": "residential", "motor_vehicle": "yes", "access": "no"}) == "residential"
+
+
+def test_the_planner_hands_live_closures_to_the_router(monkeypatch):
+    from app import main
+    from app.models import Event
+    shut = Event(id="nh:1", type="incident", name="M6 closed", lat=52.4, lon=-1.5, road="M6", direction="Northbound",
+                 source="National Highways", details={"road_closed": True})
+    lane = Event(id="nh:2", type="incident", name="M1 lane", lat=52.5, lon=-1.2, road="M1",
+                 source="National Highways", details={"lanes_closed": 1})
+    monkeypatch.setattr(main.state, "all_events", lambda **kw: [shut, lane])
+    assert main._road_closures() == [{"lat": 52.4, "lon": -1.5, "road": "M6", "direction": "Northbound"}]

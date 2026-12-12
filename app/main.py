@@ -8,6 +8,7 @@ import hmac
 import json
 import math
 import os
+import tempfile
 import re
 import shutil
 import threading
@@ -90,7 +91,6 @@ from .flight_routes import FlightRouteLookup
 from .rail_sections import delay_hotspots, line_at
 from .rdm import RailDataMarketplace
 from .traffic_incidents import TrafficIncidentService
-from .tomtom_routing import TomTomRoutingClient
 from .billing import (
     PLUS_FEATURES,
     AccessContext,
@@ -200,11 +200,11 @@ def _fares_archive() -> Path:
 
 rail_fares = RailFares(_fares_archive(), DATA_DIR / "rail_fares.sqlite")
 bus_towns_service = None      # set at start-up: the town of a bus stop
-road_journey_planner = TomTomRoutingClient(
-    settings.tomtom_traffic_api_key if settings.tomtom_routing_enabled else "",
-    settings.tomtom_traffic_base_url,
-    settings.otp_timeout_seconds,
-)
+# Driving routes: our own router on OpenStreetMap roads (the graph is built
+# weekly on GitHub Actions and downloaded at start-up, see road_router.py).
+from .road_router import RoadRouter
+ROAD_GRAPH_DIR = Path(os.getenv("ROAD_GRAPH_DIR", str(Path(tempfile.gettempdir()) / "activity-radar-road-graph")))
+road_journey_planner = RoadRouter(ROAD_GRAPH_DIR, download=False)
 street_manager_store: StreetManagerSnapshotStore | None = None
 billing_store: BillingStore | None = None
 billing_service: StripeBillingService | None = None
@@ -346,6 +346,26 @@ def _event_bearing(event) -> float | None:
         return None
     found = [bearing for word, bearing in _DIRECTION_BEARINGS.items() if f"{word}bound" in text]
     return found[0] if len(found) == 1 else None
+
+
+def _road_closures() -> list[dict]:
+    """Roads shut now (closures and crashes that close the road), for the
+    driving router to go round: where, which road, which way."""
+    from .road_impact import describe
+    now = datetime.now(timezone.utc)
+    shut = []
+    for event in state.all_events():
+        if event.type not in {"road", "incident"} or not event.road:
+            continue
+        try:
+            plain = describe(event, now)
+        except Exception:
+            continue
+        if plain["active"] and plain["what"] == "Road closed":
+            details = event.details or {}
+            shut.append({"lat": event.lat, "lon": event.lon, "road": event.road,
+                         "direction": details.get("direction") or event.direction})
+    return shut
 
 
 def _add_live_route_issues(result: dict, depart_at: datetime | None = None) -> dict:
@@ -1418,6 +1438,8 @@ async def lifespan(app: FastAPI):
         ))
 
     traffic_flow_service = TrafficFlowService(settings, state)
+    if "PYTEST_CURRENT_TEST" not in os.environ:   # our driving router's roads: download in the background
+        road_journey_planner.start()
     traffic_flow_service.set_initial_status()
     global traffic_incident_service
     traffic_incident_service = TrafficIncidentService(
@@ -4030,11 +4052,11 @@ def rail_data_performance_reference(dataset: str, request: Request):
 @app.get("/api/journeys/status")
 def journey_status():
     return {
-        "provider": "TomTom Routing",
+        "provider": "Activity Radar road router",
         "configured": road_journey_planner.configured,
         "available": road_journey_planner.configured,
         "modes": ["car", "train", "bus", "transit"],
-        "message": "Traffic-aware driving routes are available" if road_journey_planner.configured else "Driving routes are not configured",
+        "message": "Driving routes are available" if road_journey_planner.configured else "Driving routes are loading",
     }
 
 
@@ -4077,14 +4099,14 @@ def _plan_journey(plan: JourneyPlanIn):
             depart_at = _journey_time(plan)
             arrive_at = depart_at if plan.arrive_by and depart_at is not None else None
             if arrive_at is not None:
-                depart_at = None          # TomTom works back from the arrival time itself
+                depart_at = None          # the router works back from the arrival time itself
             if depart_at is not None and depart_at <= datetime.now(timezone.utc) + timedelta(minutes=2):
-                depart_at = None          # now: live traffic
+                depart_at = None          # leaving now
             result = road_journey_planner.plan(
                 float(plan.origin_lat), float(plan.origin_lon),
                 float(plan.destination_lat), float(plan.destination_lon),
                 mode, from_name=plan.origin_name, to_name=plan.destination_name, depart_at=depart_at,
-                arrive_at=arrive_at,
+                arrive_at=arrive_at, closures=_road_closures(),
             )
             if arrive_at is not None:
                 result["arrive_by"] = arrive_at.isoformat()
@@ -4094,12 +4116,14 @@ def _plan_journey(plan: JourneyPlanIn):
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except requests.RequestException as exc:
-            raise HTTPException(status_code=503, detail="TomTom routing is temporarily unavailable") from exc
+            raise HTTPException(status_code=503, detail="Driving routes are temporarily unavailable") from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     return {
         "status": "unavailable", "available": False,
-        "provider": "TomTom Routing",
-        "message": "Driving routes are temporarily unavailable.",
+        "provider": "Activity Radar road router",
+        "message": "Driving routes are loading. Try again in a minute.",
         "itineraries": [],
     }
 
@@ -5117,16 +5141,17 @@ def leave_estimate(request: Request, station: str, lat: float, lon: float, depar
                 if train_at is not None:
                     set_off = train_at - timedelta(minutes=drive)
                     if set_off <= datetime.now(timezone.utc) + timedelta(minutes=2):
-                        set_off = None              # leaving now: live traffic
+                        set_off = None              # leaving now
             except ValueError:
                 set_off = None
             try:
-                routes = road_journey_planner.plan(lat, lon, row["lat"], row["lon"], "car", depart_at=set_off)
+                routes = road_journey_planner.plan(lat, lon, row["lat"], row["lon"], "car", depart_at=set_off,
+                                                   closures=_road_closures())
                 seconds = [r["duration_seconds"] for r in routes.get("itineraries") or [] if r.get("duration_seconds")]
                 if seconds:
                     drive = math.ceil(min(seconds) / 60) + LEAVE_DRIVE_EXTRA_MINUTES
                     drive_source = "traffic"
-            except (ValueError, requests.RequestException, KeyError, TypeError):
+            except (ValueError, RuntimeError, requests.RequestException, KeyError, TypeError):
                 pass
     suggest = "walk" if drive is None or walk <= 25 else "drive"
     return {"station": rail_planner._name(crs), "crs": crs, "km": round(km, 1),

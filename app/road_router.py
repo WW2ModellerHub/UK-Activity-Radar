@@ -178,20 +178,42 @@ class RoadRouter:
             self.graph, self.error = None, f"{type(exc).__name__}: {exc}"
 
     def start(self) -> None:
+        """Download the graph if it is missing, then look for the weekly
+        rebuild once a day (a small request: only the release's ETag)."""
         with self._lock:
             if self._loading:
                 return
             self._loading = True
-        threading.Thread(target=self._fetch, name="road-graph", daemon=True).start()
+        threading.Thread(target=self._keep_fresh, name="road-graph", daemon=True).start()
+
+    def _keep_fresh(self) -> None:
+        import requests
+        while True:
+            try:
+                have = (self.folder / "etag.txt").read_text().strip() if (self.folder / "etag.txt").exists() else ""
+                if self.graph is None or not have:
+                    self._fetch()
+                else:
+                    latest = requests.head(self.url, allow_redirects=True, timeout=20).headers.get("ETag", "").strip()
+                    if latest and latest != have:
+                        self._fetch()
+            except Exception as exc:
+                self.error = f"{type(exc).__name__}: {exc}"
+            self._loading = False
+            time.sleep(24 * 3600 if self.graph is not None else 600)
+            self._loading = True
 
     def _fetch(self) -> None:
         import requests
         try:
             part = self.folder.with_name(self.folder.name + ".part")
-            part.mkdir(parents=True, exist_ok=True)
+            if part.exists():                           # an earlier download that did not finish
+                _remove(part)
+            part.mkdir(parents=True)
             archive = part / "road-graph.tar.gz"
             with requests.get(self.url, stream=True, timeout=(10, 120)) as response:
                 response.raise_for_status()
+                etag = response.headers.get("ETag", "").strip()
                 with open(archive, "wb") as handle:
                     for chunk in response.iter_content(1 << 20):
                         handle.write(chunk)
@@ -201,6 +223,7 @@ class RoadRouter:
                         raise ValueError(f"Unexpected file in road graph: {member.name}")
                 tar.extractall(part, filter="data")
             archive.unlink()
+            (part / "etag.txt").write_text(etag or "unknown")
             if self.folder.exists():
                 old = self.folder.with_name(self.folder.name + ".old")
                 if old.exists():
@@ -210,8 +233,6 @@ class RoadRouter:
             self._open()
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
-        finally:
-            self._loading = False
 
     # --- searching -------------------------------------------------------
 
