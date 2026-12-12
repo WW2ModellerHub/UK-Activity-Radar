@@ -1,0 +1,53 @@
+name: Build road graph
+
+# The driving router's roads: every road a car may use in Great Britain,
+# from OpenStreetMap (© OpenStreetMap contributors, ODbL), built weekly and
+# published as the "road-graph" release, which the server downloads.
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'          # Mondays 03:17 UTC, after Geofabrik's daily extract
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: road-graph
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install the OpenStreetMap reader
+        run: pip install "osmium>=4,<5" "numpy>=1.26"
+      - name: Download Great Britain from Geofabrik
+        run: |
+          curl -fsSL --retry 4 -o gb.osm.pbf https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
+          ls -lh gb.osm.pbf
+      - name: Build the graph
+        run: |
+          /usr/bin/time -v python scripts/build_road_graph.py gb.osm.pbf road-graph 2> time.log
+          tail -n 25 time.log
+          ls -lh road-graph
+      - name: Check a few routes on it
+        run: python scripts/check_road_graph.py road-graph
+      - name: Pack
+        run: |
+          tar -czf road-graph.tar.gz -C road-graph .
+          ls -lh road-graph.tar.gz
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view road-graph >/dev/null 2>&1; then
+            gh release create road-graph --title "Road graph" --latest=false \
+              --notes "The driving router's road network, rebuilt weekly from OpenStreetMap. Road data © OpenStreetMap contributors, ODbL."
+          fi
+          gh release upload road-graph road-graph.tar.gz --clobber
