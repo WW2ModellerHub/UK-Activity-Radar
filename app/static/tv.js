@@ -14,7 +14,7 @@
   const KIND = {
     trains: { colour: '#129b55' }, buses: { colour: '#7c3aed' }, planes: { colour: '#c026d3' },
     airport: { colour: '#1a56db' }, floods: { colour: '#d7372f' }, weather: { colour: '#d98a00' },
-    rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' },
+    rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
   };
 
   // --- the stage keeps its 16:9 shape at any window size
@@ -92,7 +92,10 @@
     }
   }
 
-  // Aircraft glide from their last report to the new one instead of jumping.
+  // Aircraft are placed once per scene and then hold still: a live plane
+  // gliding between reports can slide miles when a report is late, so the
+  // screen shows where each one was, not a guess at where it is going.
+  let planesPlaced = false;
   function drawPlanes(rows) {
     const seen = new Set();
     const count = rows.filter((r) => r[0] === 'a').length;
@@ -107,13 +110,11 @@
       const icon = L.divIcon({ className: '', html, iconSize: [30, 30], iconAnchor: [15, 15] });
       const known = planes.get(key);
       if (known) {
-        known.from = known.marker.getLatLng();
-        known.to = L.latLng(lat, lon);
-        known.start = performance.now();
+        known.marker.setLatLng([lat, lon]);
         if (known.html !== html) { known.marker.setIcon(icon); known.html = html; }
       } else {
         const marker = L.marker([lat, lon], { icon, interactive: false, keyboard: false }).addTo(planeLayer);
-        planes.set(key, { marker, html, from: L.latLng(lat, lon), to: L.latLng(lat, lon), start: performance.now() });
+        planes.set(key, { marker, html });
       }
     }
     for (const [key, p] of planes) if (!seen.has(key)) { planeLayer.removeLayer(p.marker); planes.delete(key); }
@@ -125,14 +126,6 @@
   }
   const dist = (row, ll) => Math.hypot(row[1] - ll.lat, (row[2] - ll.lng) * 0.6);
   let ring = null;
-  function glide(t) {
-    for (const p of planes.values()) {
-      const k = Math.min(1, (t - p.start) / (POSITIONS_SECONDS * 1000));
-      if (k < 1) p.marker.setLatLng([p.from.lat + (p.to.lat - p.from.lat) * k, p.from.lng + (p.to.lng - p.from.lng) * k]);
-    }
-    requestAnimationFrame(glide);
-  }
-  requestAnimationFrame(glide);
 
   // A train scene's numbers count the trains the viewer can actually see:
   // the clear map between the widgets and the card, not a circle round the city.
@@ -165,7 +158,7 @@
       if (!r.ok) throw new Error(String(r.status));
       const rows = (await r.json()).rows || [];
       drawDots(rows);
-      drawPlanes(rows);
+      if (!planesPlaced) { drawPlanes(rows); planesPlaced = true; }
       onScreen(rows);
     } catch (_) {
       // A refused or lost request would leave the map bare until the next
@@ -216,6 +209,11 @@
     $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
     $('list-title').textContent = (s.list || []).length ? s.list_title : '';
     $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}">${esc(r.value)}</b>` : ''}</div>`).join('');
+    $('scene').classList.toggle('is-fact', s.kind === 'fact');
+    $('fact').hidden = !s.fact;
+    $('fact-text').textContent = s.fact || '';
+    $('source').textContent = s.source ? `Source: ${s.source}` : '';
+    $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
   }
 
   function marks(s) {
@@ -225,7 +223,7 @@
       L.circleMarker([m.lat, m.lon], { radius: 16, color: m.tone === 'bad' ? '#d7372f' : '#d98a00', weight: 3,
         fillOpacity: 0.18, interactive: false }).addTo(markLayer);
     }
-    if (s.kind === 'planes') {
+    if (s.kind === 'planes' || (s.kind === 'special' && s.follow)) {
       ring = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="focus-ring"></div>', iconSize: [90, 90], iconAnchor: [45, 45] }),
         interactive: false }).addTo(markLayer);
     }
@@ -275,6 +273,7 @@
         legend(layers);
         marks(s);
         showRain(Boolean(s.rain));
+        planesPlaced = false;
         loadPositions();
         fillCard(s);
         photo(s);
@@ -342,7 +341,25 @@
       ['Raining now', `${wx.raining || 0} of ${wx.cities || 20} cities`, wx.wettest ? `Wettest: ${wx.wettest.place}, ${wx.wettest.mm_h} mm/h` : ''],
     ];
     $('w-weather').innerHTML = rows.map(([k, v, d]) => `<div class="r"><span>${esc(k)}${d ? `<small>${esc(d)}</small>` : ''}</span><b>${esc(v)}</b></div>`).join('');
+
+    const delays = w.delays || [];
+    $('w-delays').innerHTML = delays.length
+      ? delays.map((d) => `<div class="r"><span>${esc(d.train)}<small>${esc(d.operator)}</small></span><b class="bad">+${d.minutes} min</b></div>`).join('')
+      : '<div class="r"><span>No train is 15 minutes late</span><b class="good">Good</b></div>';
+    const st = w.stations || [];
+    const most = Math.max(1, ...st.map((x) => x.trains));
+    $('w-stations').innerHTML = st.map((x) => `<div class="bar"><span>${esc(x.station)}</span><div class="track"><div class="fill" style="width:${100 * x.trains / most}%;background:#1a56db"></div></div><b>${x.trains}</b></div>`).join('');
+    const ap = w.airports || {};
+    $('w-airports-since').textContent = ap.since ? `since ${ap.since}` : 'last hour';
+    $('w-airports').innerHTML = (ap.rows || []).map((a) => `<div class="r"><span>${esc(a.airport)}</span><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
   }
+
+  // Two pages of widgets under the punctuality chart, taking turns.
+  let page = 0;
+  setInterval(() => {
+    page = 1 - page;
+    document.querySelectorAll('.page').forEach((el, i) => el.classList.toggle('off', i !== page));
+  }, 20000);
 
   async function loadFeed() {
     try {
