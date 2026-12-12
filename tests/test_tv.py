@@ -269,7 +269,9 @@ def test_a_steam_train_on_the_move_is_researched_from_the_timetable():
               "destination": "Carlisle", "departs": "17:30", "arrives": "21:10",
               "stops": [{"name": "Carnforth", "time": "17:30"}, {"name": "Lancaster", "time": "18:20"}, {"name": "Carlisle", "time": "21:10"}]}
     extra = _vehicle(id="ex", headcode="1Z10", cool_subtype="special-passenger", cool_score=30)     # a timetable operator's extra
-    found = [s for s in _build(trains=[steam, extra], specials=[booked]) if s["kind"] == "special"]
+    unbooked = _vehicle(id="ub", headcode="1Z50", cool_subtype="special-passenger", cool_score=72,  # nothing to research it from
+                        origin="BRSTLTM", destination="PLYMTH")
+    found = [s for s in _build(trains=[steam, extra, unbooked], specials=[booked]) if s["kind"] == "special"]
     assert len(found) == 1
     top = found[0]
     assert top["news"] and top["why"] == "Steam train: 1Z86 Carnforth to Carlisle" and top["follow"] == "st"
