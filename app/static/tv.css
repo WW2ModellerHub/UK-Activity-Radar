@@ -238,6 +238,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .fc.status.good .fl, .fc.num.good .fl { color: #4ade80; }
 .fc.status.late .fl, .fc.num.late .fl { color: #fbbf24; }
 .fc.status.bad .fl, .fc.num.bad .fl { color: #f87171; }
+.fc.status.dim .fl { color: #8b97a8; }
 .move { width: 0; height: 0; justify-self: center; border: 8px solid transparent; }
 .move.up { border-bottom: 12px solid #4ade80; border-top: 0; }
 .move.down { border-top: 12px solid #f87171; border-bottom: 0; }

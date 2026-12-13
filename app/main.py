@@ -5277,6 +5277,10 @@ _tv_races = None
 RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minutes
 
 
+# A big station's board takes seconds to work out: once every two minutes is
+# plenty for a card that shows for half a minute.
+BOARD_FRESH_SECONDS = 120
+_tv_board_cache: dict[str, tuple[float, dict | None]] = {}
 _tv_league_ranks: list[tuple[float, dict]] = []     # (monotonic time, operator -> rank), for the league's arrows
 
 
@@ -5285,6 +5289,11 @@ def _tv_boards(board, now: datetime) -> list[dict]:
     from .tv_boards import board_scene, league_scene, ranks, stations_now
     found = []
     for station in stations_now(now):
+        held = _tv_board_cache.get(station[0])
+        if held and time.monotonic() - held[0] < BOARD_FRESH_SECONDS:
+            if held[1]:
+                found.append(held[1])
+            continue
         try:
             rows = board(station[0])
             first = next((r for r in (rows or {}).get("departures") or [] if int(r.get("minutes") or 0) >= 0), None)
@@ -5292,6 +5301,7 @@ def _tv_boards(board, now: datetime) -> list[dict]:
             scene = board_scene(station, rows, calling)
         except Exception:
             scene = None
+        _tv_board_cache[station[0]] = (time.monotonic(), scene)
         if scene:
             found.append(scene)
     if history_store is not None:

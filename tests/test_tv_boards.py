@@ -15,11 +15,11 @@ def test_a_big_station_board_flips_its_next_departures():
     scene = board_scene(STATIONS[0], board, ["Stafford", "Crewe", "Stockport"])
     rows = scene["board"]["rows"]
     assert scene["kind"] == "board" and scene["wide"] and scene["why"] == "London Euston"
-    assert [r["dest"] for r in rows][0] == "MANCHESTER PICCADI"[:17]          # past trains go, names fit the flaps
+    assert rows[0]["dest"] == "MANCHESTER PICC"                             # past trains go, names fit the flaps
     assert (rows[0]["status"], rows[0]["tone"]) == ("ON TIME", "good")
     assert (rows[1]["status"], rows[1]["tone"]) == ("EXP 21:21", "late")
     assert (rows[2]["status"], rows[2]["tone"]) == ("CANCELLED", "bad")
-    assert rows[4]["status"] == ""                                          # no live report: no guess
+    assert rows[4]["status"] == "SCHEDULED"                                 # no live report: no guess
     assert scene["board"]["calling"].endswith("calls at Stafford, Crewe and Stockport")
 
 
@@ -74,3 +74,21 @@ def test_calling_points_after_the_board_s_station(tmp_path):
     places.schedules = SimpleNamespace(db_path=db, location_geography=lambda codes: {c: names[c] for c in codes if c in names})
     assert places.calling_after(7, "EUS") == ["Stafford", "Crewe"]
     assert places.calling_after(None, "EUS") == [] and places.calling_after(7, "MAN") == []
+
+
+def test_long_destinations_are_shortened_like_a_station_board():
+    from app.tv_boards import _fit
+    assert _fit("Glasgow Queen Street") == "GLASGOW QUEEN ST"
+    assert _fit("Manchester Piccadilly") == "MANCHESTER PICC"
+    assert _fit("Glenrothes with Thornton") == "GLENROTHES"
+    assert _fit("Birmingham International") == "BIRMINGHAM INTL"
+    assert _fit("Watford Junction") == "WATFORD JUNCTION"        # fits: left alone
+
+
+def test_a_train_with_no_live_report_says_scheduled_and_the_calling_line_is_the_top_train():
+    board = {"departures": [_dep(-3, "Gone"), _dep(1, "Wolverhampton", delay=None, operator_name="Avanti West Coast"),
+                            _dep(3, "Crewe"), _dep(5, "Rugby"), _dep(7, "Tring")]}
+    scene = board_scene(STATIONS[0], board, ["Watford Junction", "Coventry"])
+    assert (scene["board"]["rows"][0]["status"], scene["board"]["rows"][0]["tone"]) == ("SCHEDULED", "dim")
+    assert scene["board"]["calling"].startswith("The 21:11 Avanti service to Wolverhampton calls at")
+    assert "_row" not in scene["board"]["rows"][0]
