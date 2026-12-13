@@ -107,8 +107,8 @@ def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
     quiet = next(s for s in found if s["kind"] == "trains" and s["list"])
     assert quiet["list_title"].startswith("Next trains from") and "York" in quiet["list"][0]["main"]
     # Different hours tour in a different order; the same moment always gives the same order.
-    later = [s["key"] for s in _build(buses=buses, aircraft=planes, now=datetime(2026, 12, 12, 21, 40))]
-    assert later != [s["key"] for s in found] and [s["key"] for s in _build(buses=buses, aircraft=planes)] == [s["key"] for s in found]
+    later = [s["key"] for s in _build(buses=buses, aircraft=planes, board=board, now=datetime(2026, 12, 12, 21, 40))]
+    assert later != [s["key"] for s in found] and [s["key"] for s in _build(buses=buses, aircraft=planes, board=board)] == [s["key"] for s in found]
 
 
 def test_a_busy_day_still_shows_every_kind_and_names_not_codes():
@@ -510,3 +510,34 @@ def test_road_scenes_are_always_kept_in_the_list():
                    rail={}, sky={}, now=now)
     assert sum(1 for s in found if s.get("road")) == 2                 # the lane closure and Manchester
 
+
+
+def test_a_station_with_no_trains_due_is_told_without_flying_down():
+    busiest = {"key": "busiest-station", "big": "94.8 million", "big_label": "entries and exits a year", "source": "ORR",
+               "lede": "London Waterloo is Britain's busiest station.", "crs": "WAT", "lat": 51.503, "lon": -0.113,
+               "station": "London Waterloo"}
+    found = {s["key"]: s for s in _build(facts=[busiest], board=lambda crs: {"departures": []}) if s["kind"] == "fact"}
+    assert found["fact:busiest-station"]["stay"] is True
+
+
+def test_no_train_scene_over_an_empty_stretch_of_line():
+    keys = {s["key"] for s in _build(trains=_late_trains_at(LEEDS, 2), board=lambda crs: {"departures": []})}
+    assert "trains:Leeds" not in keys
+    assert "trains:Leeds" in {s["key"] for s in _build(trains=_late_trains_at(LEEDS, 6))}
+
+
+def test_the_whole_country_shows_trains_not_trains_and_planes():
+    found = _build()
+    assert all(s["layers"] != "ta" for s in found if s.get("zoom", 99) <= 6.5 or s["key"] in {"overview", "data:now"})
+
+
+def test_a_military_airliner_gets_no_photo_of_a_civil_one(monkeypatch):
+    client = _client(monkeypatch)
+    voyager = _vehicle(id="aircraft:raf", type="aircraft", cool_subtype="military-tanker", aircraft_model="Airbus A330")
+    monkeypatch.setattr(main.state, "get", lambda key: voyager)
+    found = {"ok": True, "thumbnail_url": "https://upload.wikimedia.org/x.jpg", "artist": "A", "license": "CC BY",
+             "match_kind": "type_reference"}
+    monkeypatch.setattr(main.media_lookup, "lookup", lambda item: found)
+    assert client.get("/api/tv/photo/aircraft:raf").json() == {"ok": False}
+    found["match_kind"] = "exact_airframe"                       # a photo of this very aircraft is fine
+    assert client.get("/api/tv/photo/aircraft:raf").json()["ok"] is True

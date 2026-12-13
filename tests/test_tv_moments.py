@@ -184,3 +184,19 @@ def test_a_road_card_without_a_delay_says_what_else_is_near():
     scene = _incident_scene(event, plain, [(event, plain), (other, dict(plain, title="Lane closure · A5"))], [])
     assert scene["stats"][1] == {"value": "1", "label": "more problems within 25 km", "tone": ""}
     assert scene["zoom"] < 12 and not any(r["main"] == "laneClosures" for r in scene["list"])
+
+
+def test_a_road_closure_draws_the_closed_stretch_and_says_more():
+    from app.tv_traffic import _incident_scene
+    line = [[52.0, -0.40], [52.01, -0.41], [52.02, -0.42]]
+    event = SimpleNamespace(id="r1", type="road", road="M1", lat=52.01, lon=-0.41, direction="southbound", source="National Highways",
+                            details={"line": line, "management": "Lane closures", "lanes_closed": 2}, reason=None)
+    plain = {"what": "Lane closure", "where": "M1 southbound", "when": "Until 20:04", "why": "Roadworks", "note": None,
+             "impact": "2 lanes closed", "title": "Lane closure · M1", "level": "severe", "rank": 2}
+    scene = _incident_scene(event, plain, [(event, plain)], [])
+    assert scene["lines"][0]["points"] == line
+    mains = [r["main"] for r in scene["list"]]
+    assert mains[:3] == ["2 lanes closed", "Lane closures", "Roadworks"]
+    assert scene["list"][1]["value"].endswith("km")
+    event.details = {"line": [[0, 0], ["x", 1]]}                 # junk geometry draws nothing
+    assert "lines" not in _incident_scene(event, plain, [(event, plain)], [])

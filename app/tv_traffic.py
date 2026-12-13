@@ -103,6 +103,24 @@ def _headline(event, plain: dict) -> str:
     return f"{plain['what']} on the {road}" if road else plain["what"]
 
 
+def _stretch(line) -> list[list[float]] | None:
+    """The feed's affected stretch as [[lat, lon], ...], or None if it is not usable."""
+    if not isinstance(line, list):
+        return None
+    points = [[float(p[0]), float(p[1])] for p in line
+              if isinstance(p, (list, tuple)) and len(p) == 2 and all(isinstance(v, (int, float)) for v in p)
+              and 49 <= p[0] <= 61 and -9 <= p[1] <= 2.5]
+    return points if len(points) >= 2 else None
+
+
+def _length_km(points: list) -> float:
+    return sum(_km(a[0], a[1], b[0], b[1]) for a, b in zip(points, points[1:]))
+
+
+def _km_text(km: float) -> str:
+    return f"{km:.1f} km" if km < 10 else f"{round(km)} km"
+
+
 def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
     details = event.details or {}
     nearby = [(e, p) for e, p in problems if e is not event and _km(e.lat, e.lon, event.lat, event.lon) <= 25]
@@ -113,9 +131,21 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
               if plain["what"] == "Road closed" else "–")
     label = ("delay" if details.get("delay_minutes") else "queue" if details.get("queue_metres")
              else "closed" if impact != "–" else "")
+    stretch = _stretch(details.get("line"))
+    stretch_km = _length_km(stretch) if stretch else 0
+    if impact == "–" and stretch_km >= 0.3:      # no delay given, but the feed says how much road is affected
+        impact, label = _km_text(stretch_km), "of road affected"
     if impact == "–":                            # the feed gave no delay: say what else is going on round here
         impact, label = str(len(nearby)), "more problems within 25 km"
+    # What the feed knows about this one first, then trouble nearby.
     rows = []
+    if plain.get("impact"):
+        rows.append({"main": plain["impact"], "sub": "Impact", "value": "", "tone": _tone(plain)})
+    how = " · ".join(dict.fromkeys(x for x in (details.get("management"), details.get("constriction"))
+                                   if x and str(x).lower() not in plain["what"].lower()))
+    if how or stretch_km >= 0.3:
+        rows.append({"main": how or "Affected stretch", "sub": "Traffic management" if how else "",
+                     "value": _km_text(stretch_km) if stretch_km >= 0.3 else "", "tone": ""})
     if plain.get("why"):
         rows.append({"main": plain["why"], "sub": "Cause", "value": "", "tone": ""})
     if plain.get("note"):
@@ -135,6 +165,8 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
         + [{"lat": e.lat, "lon": e.lon, "label": "", "tone": _tone(p)} for e, p in nearby[:20]],
         "source": event.source or "", "score": min(72, 30 + plain["rank"] * 9),
     }
+    if stretch:                                  # the closed stretch itself, drawn along the road
+        scene["lines"] = [{"points": stretch, "colour": "#d7372f" if _tone(plain) == "bad" else "#d98a00"}]
     if camera:
         scene["camera"] = _camera(camera)
     return scene

@@ -206,6 +206,9 @@ def _on_time_stat(local: dict) -> dict:
             "tone": "good" if (value or 0) >= 85 else "late" if (value or 0) >= 70 else "bad"}
 
 
+TRAINS_MIN = 3          # fewer trains than this in view: no train scene there
+
+
 def _train_scene(place: dict, trains: list) -> dict:
     near = [t for t in _near(trains, place["lat"], place["lon"], place["km"]) if not getattr(t, "cancelled_at", None)]
     known = [t for t in near if isinstance(t.delay_minutes, (int, float))]
@@ -233,7 +236,7 @@ def _train_scene(place: dict, trains: list) -> dict:
                   {"value": f"{on_time}%" if on_time is not None else "–", "label": "on time",
                    "tone": "good" if (on_time or 0) >= 85 else "late" if (on_time or 0) >= 70 else "bad"},
                   {"value": _n(len(late)), "label": "late", "tone": "late" if late else "good"}],
-        "list_title": list_title, "list": rows, "crs": place.get("crs"),
+        "list_title": list_title, "list": rows, "crs": place.get("crs"), "count": len(near),
         "station": place.get("station") or place["place"], "score": score,
     }
 
@@ -469,7 +472,7 @@ def chart_scenes(trains: list, rail: dict, operators: list, airports: dict | Non
                       "list": [], "bars": [{"label": r["airport"], "value": round(100 * (r["arr"] + r["dep"]) / top),
                                             "text": f"{r['arr']} in · {r['dep']} out", "tone": "plane"} for r in rows],
                       "score": 20})
-    found.append({**GB, "key": "data:now", "kind": "data", "layers": "ta", "stay": True, "kicker": "Britain right now",
+    found.append({**GB, "key": "data:now", "kind": "data", "layers": "t", "stay": True, "kicker": "Britain right now",
                   "why": "Britain right now, and how today has gone", "chart": "sparks",
                   "stats": [], "list_title": "", "list": [], "score": 21})
     found.append({**GB, "key": "data:sky-today", "kind": "data", "layers": "a", "stay": True, "kicker": "The numbers",
@@ -483,7 +486,7 @@ def chart_scenes(trains: list, rail: dict, operators: list, airports: dict | Non
 def _overview(rail: dict, sky: dict) -> dict:
     return {
         "key": "overview", "kind": "overview", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
-        "layers": "ta", "card": True, "kicker": "Right now", "why": "Every train and plane across Great Britain",
+        "layers": "t", "card": True, "kicker": "Right now", "why": "Every train running across Great Britain",
         "stats": [{"value": _n(rail.get("running") or 0), "label": "trains running"},
                   {"value": f"{rail.get('percent_on_time') or 0}%", "label": "on time"},
                   {"value": _n(sky.get("up") or 0), "label": "aircraft up"}],
@@ -545,6 +548,14 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     if board is not None:
         for scene in [s for s in found if s["kind"] in {"trains", "fact"} and s.get("crs") and not s["list"]][:4]:
             _with_board(scene, board(scene["crs"]))
+    # A zoom onto rails with hardly a train on them and none due is an empty map.
+    found = [s for s in found if s["kind"] != "trains" or s.get("count", TRAINS_MIN) >= TRAINS_MIN
+             or s["list_title"].startswith("Next trains")]
+    # A station with no trains due is not worth flying down to: tell the fact
+    # over the map as it is.
+    for scene in found:
+        if scene["kind"] == "fact" and scene.get("crs") and not scene["list"]:
+            scene["stay"] = True
     return found
 
 
@@ -687,7 +698,7 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
         found.append({
             "key": f"fact:{pick['key']}", "kind": "fact", "place": pick.get("station") or "Great Britain",
             "lat": pick["lat"] if at else 54.3, "lon": pick["lon"] if at else -2.6, "zoom": 13.4 if at else 6.0,
-            "layers": "t" if at else "ta", "stay": not at, "crs": pick.get("crs"), "station": pick.get("station"),
+            "layers": "t", "stay": not at, "crs": pick.get("crs"), "station": pick.get("station"),
             "kicker": "Did you know?", "why": pick.get("lede") or pick.get("big_label") or "",
             "stats": [{"value": pick.get("big") or "", "label": pick.get("big_label") or ""}] if pick.get("big") else [],
             "list_title": "", "list": [], "source": pick.get("source") or "", "score": 25,
