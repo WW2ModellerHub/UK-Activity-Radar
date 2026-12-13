@@ -282,7 +282,8 @@ def _plane_scene(item) -> dict:
                               "value": "", "tone": ""} if item.origin or item.destination else None) if r],
         "fact": TYPE_FACTS.get(str(item.aircraft_type_code or "").upper(), ""),
         "score": {"e": 90, "m": 60, "s": 45}[flag] + min(20, (item.cool_score or 0) // 5),
-        **({"breaking": {"e": "Emergency squawk", "m": "Military aircraft"}[flag]} if flag in "em" and flag else {}),
+        # Military aircraft are up most evenings: in the tour, not breaking news.
+        **({"breaking": "Emergency squawk", "urgent": True} if flag == "e" else {}),
         "link": f"/live/{item.id}",
     }
 

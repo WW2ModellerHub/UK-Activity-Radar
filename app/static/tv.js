@@ -24,6 +24,7 @@
   };
   const params = new URLSearchParams(location.search);
   const SOUND = /^(1|on|yes)$/i.test(params.get('sound') || '');
+  let night = false;                       // the night look (set from the feed, tv.css .night)
   const NIGHT = (params.get('night') || 'auto').toLowerCase();
   const CHAT = !/^(0|off|no)$/i.test(params.get('chat') || '');
 
@@ -87,6 +88,44 @@
     const canvas = renderer._container;
     if (canvas) { canvas.style.transition = 'opacity .35s'; canvas.style.opacity = on ? '1' : '0'; }
   }
+  // The railway network under everything: the map is never an empty
+  // field, even on a quiet Sunday night. Its own canvas, below the dots.
+  map.createPane('rail').style.zIndex = 350;
+  const railRenderer = L.canvas({ pane: 'rail', padding: 0.4 });
+  const railNational = L.layerGroup().addTo(map), railDetail = L.layerGroup();
+  const railCells = new Map(), railDrawn = new Set();
+  const railStyle = () => (night ? { color: '#6d8bbd', weight: 2.2, opacity: 0.55 } : { color: '#97a3b4', weight: 2.2, opacity: 0.6 });
+  function railLines(group, lines) {
+    for (const line of lines || []) {
+      if ((line.points || []).length < 2) continue;
+      L.polyline(line.points, { ...railStyle(), renderer: railRenderer, pane: 'rail', interactive: false,
+        lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    }
+  }
+  function restyleRail() {
+    const style = railStyle();
+    [railNational, railDetail].forEach((g) => g.eachLayer((l) => l.setStyle(style)));
+  }
+  fetch('/api/rail/lines/national').then((r) => r.json()).then((d) => railLines(railNational, d.lines)).catch(() => {});
+  // Close in, the detailed lines for the half-degree cells in view.
+  function railDetailFor(bounds, zoom) {
+    const close = zoom >= 9.5;
+    if (close && !map.hasLayer(railDetail)) { railDetail.addTo(map); map.removeLayer(railNational); }
+    if (!close && map.hasLayer(railDetail)) { map.removeLayer(railDetail); railNational.addTo(map); }
+    if (!close) return;
+    for (let cx = Math.floor(bounds.getWest() / 0.5); cx <= Math.floor(bounds.getEast() / 0.5); cx += 1) {
+      for (let cy = Math.floor(bounds.getSouth() / 0.5); cy <= Math.floor(bounds.getNorth() / 0.5); cy += 1) {
+        const key = `${cx}:${cy}`;
+        if (railCells.has(key)) continue;
+        railCells.set(key, true);
+        fetch(`/api/rail/lines/1/${cx}/${cy}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+          if (!d) { railCells.delete(key); return; }
+          railLines(railDetail, (d.lines || []).filter((l) => !railDrawn.has(l.id) && railDrawn.add(l.id)));
+        }).catch(() => railCells.delete(key));
+      }
+    }
+  }
+  map.on('moveend', () => railDetailFor(map.getBounds(), map.getZoom()));
   const dotLayer = L.layerGroup().addTo(map);
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
@@ -94,7 +133,7 @@
 
   // The base map: day and night styles. Without the night style (no Mapbox
   // token) the day map is darkened in tv.css instead.
-  let baseLayer = null, baseOptions = null, dayUrl = null, nightUrl = null, night = false;
+  let baseLayer = null, baseOptions = null, dayUrl = null, nightUrl = null;
   function base(url) {
     const layer = L.tileLayer(url, baseOptions);
     if (!baseLayer) { baseLayer = layer.addTo(map); return; }
@@ -119,6 +158,7 @@
     night = on;
     $('stage').classList.toggle('night', night);
     $('stage').classList.toggle('night-dimmed', night && !nightUrl);
+    restyleRail();
     if (dayUrl) base(night && nightUrl ? nightUrl : dayUrl);
   }
   fetch('/api/map/config').then((r) => r.json()).then((config) => {
@@ -224,6 +264,21 @@
     $('stats').innerHTML = stats.map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
   }
 
+  // A place with almost nothing moving (late at night, a quiet town) eases
+  // out once to a wider view, so the screen always has life on it.
+  const WIDEN = new Set(['trains', 'buses', 'fact']);
+  let widenedFor = null;
+  function widenIfEmpty(rows) {
+    if (!scene || widenedFor === scene.key || !WIDEN.has(scene.kind) || switching || map.getZoom() <= 7.6) return;
+    widenedFor = scene.key;
+    const size = map.getSize();
+    const clear = L.latLngBounds(map.containerPointToLatLng([size.x * 470 / 1920, size.y * 140 / 1080]),
+      map.containerPointToLatLng([size.x * 1270 / 1920, size.y * 960 / 1080]));
+    if (rows.filter((r) => clear.contains([r[1], r[2]])).length >= 12) return;
+    map.once('moveend', () => { planesPlaced = false; loadPositions(); });
+    map.flyTo(map.getCenter(), Math.max(7.5, map.getZoom() - 1.6), { duration: 2.5, easeLinearity: 0.2 });
+  }
+
   let retry = null;
   async function loadPositions() {
     if (layers === 'x') {          // a road scene: the speed colours alone
@@ -242,6 +297,7 @@
       drawDots(rows);
       if (!planesPlaced) { drawPlanes(rows); planesPlaced = true; }
       onScreen(rows);
+      widenIfEmpty(rows);
     } catch (_) {
       // A refused or lost request would leave the map bare until the next
       // round: try again soon instead.
@@ -283,8 +339,13 @@
   let lastCard = true, lastKind = '', sinceRoad = 2;
   // Breaking moments: something rare that the screen has not shown yet goes
   // straight on, ahead of the tour (and interrupts it when the feed brings it).
+  // At most one every ten minutes, so the stream never becomes breaking
+  // after breaking; an emergency squawk ("urgent") always goes straight on.
   const seenBreaking = new Map();
-  const unseenBreaking = () => ((feed && feed.scenes) || []).find((s) => s.breaking && !seenBreaking.has(s.key));
+  const BREAKING_GAP = 10 * 60 * 1000;
+  const lastBreaking = () => Math.max(0, ...seenBreaking.values());
+  const unseenBreaking = () => ((feed && feed.scenes) || []).find((s) => s.breaking && !seenBreaking.has(s.key)
+    && (s.urgent || Date.now() - lastBreaking() >= BREAKING_GAP));
   function pick() {
     const list = (feed && feed.scenes) || [];
     if (!list.length) return null;
@@ -432,6 +493,7 @@
   const CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
   function framing(s) {
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
+    if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, 8.6);   // the map is the backdrop: show the region
     if (s.anchor) {
       const bounds = L.latLngBounds([target, [s.anchor.lat, s.anchor.lon]]);
       zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR));
@@ -520,6 +582,10 @@
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);
       dotsVisible(false);
+      try {                       // the railway lines for where it is going, ready when it lands
+        const half = map.getSize().divideBy(2), c = map.project(centre, zoom);
+        railDetailFor(L.latLngBounds(map.unproject(c.subtract(half), zoom), map.unproject(c.add(half), zoom)), zoom);
+      } catch (_) { /* drawn on landing instead */ }
       // A short hop is quick, across the country takes longer: never a long
       // slow drift to somewhere next door.
       const km = map.distance(map.getCenter(), centre) / 1000;
