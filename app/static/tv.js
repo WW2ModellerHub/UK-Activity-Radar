@@ -280,32 +280,42 @@
   }
 
   let retry = null;
+  async function fetchRows(b, kinds) {
+    const q = new URLSearchParams({
+      w: Math.max(-11.9, b.getWest()).toFixed(2), s: Math.max(48.1, b.getSouth()).toFixed(2),
+      e: Math.min(5.9, b.getEast()).toFixed(2), n: Math.min(61.9, b.getNorth()).toFixed(2), kinds,
+    });
+    const r = await fetch(`/api/tv/positions?${q}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(String(r.status));
+    return (await r.json()).rows || [];
+  }
+  function applyRows(rows) {
+    drawDots(rows);
+    if (!planesPlaced) { drawPlanes(rows); planesPlaced = true; }
+    onScreen(rows);
+    widenIfEmpty(rows);
+  }
+  // Only the latest request draws: one sent mid-flight and answered after
+  // landing would place the planes for half-way there.
+  let posSeq = 0;
   async function loadPositions() {
     if (layers === 'x') {          // a road scene: the speed colours alone
       dotLayer.clearLayers(); planeLayer.clearLayers(); planes = new Map();
       return;
     }
-    const b = map.getBounds().pad(0.1);
-    const q = new URLSearchParams({
-      w: Math.max(-11.9, b.getWest()).toFixed(2), s: Math.max(48.1, b.getSouth()).toFixed(2),
-      e: Math.min(5.9, b.getEast()).toFixed(2), n: Math.min(61.9, b.getNorth()).toFixed(2), kinds: layers,
-    });
+    const seq = ++posSeq;
     try {
-      const r = await fetch(`/api/tv/positions?${q}`, { cache: 'no-store' });
-      if (!r.ok) throw new Error(String(r.status));
-      const rows = (await r.json()).rows || [];
-      drawDots(rows);
-      if (!planesPlaced) { drawPlanes(rows); planesPlaced = true; }
-      onScreen(rows);
-      widenIfEmpty(rows);
+      const rows = await fetchRows(map.getBounds().pad(0.1), layers);
+      if (seq === posSeq) applyRows(rows);
     } catch (_) {
       // A refused or lost request would leave the map bare until the next
       // round: try again soon instead.
+      if (seq !== posSeq) return;
       clearTimeout(retry);
       retry = setTimeout(loadPositions, 2000);
     }
   }
-  setInterval(loadPositions, POSITIONS_SECONDS * 1000);
+  setInterval(() => { if (!switching) loadPositions(); }, POSITIONS_SECONDS * 1000);
 
   async function showRain(on) {
     if (rainLayer) { map.removeLayer(rainLayer); rainLayer = null; }
@@ -543,7 +553,7 @@
     } catch (_) { /* no sound on this machine */ }
   }
 
-  let switching = false;
+  let switching = false, ahead = null;
   function nextScene() {
     switching = true;
     const s = pick();
@@ -567,7 +577,13 @@
         showRain(Boolean(s.rain));
         planesPlaced = false;
         dotsVisible(true);
-        loadPositions();
+        // The positions fetched while flying: on screen the moment it lands.
+        const early = ahead && ahead.key === s.key && layers !== 'x' ? ahead.rows : null;
+        ahead = null;
+        if (early) {
+          const seq = ++posSeq;
+          early.then((rows) => { if (seq !== posSeq) return; if (rows) applyRows(rows); else loadPositions(); });
+        } else loadPositions();
         fillCard(s);
         photo(s);
         $('scene').classList.remove('out');
@@ -582,10 +598,12 @@
       setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);
       dotsVisible(false);
-      try {                       // the railway lines for where it is going, ready when it lands
+      try {                       // the railway lines and the planes for where it is going, ready when it lands
         const half = map.getSize().divideBy(2), c = map.project(centre, zoom);
-        railDetailFor(L.latLngBounds(map.unproject(c.subtract(half), zoom), map.unproject(c.add(half), zoom)), zoom);
-      } catch (_) { /* drawn on landing instead */ }
+        const target = L.latLngBounds(map.unproject(c.subtract(half), zoom), map.unproject(c.add(half), zoom));
+        railDetailFor(target, zoom);
+        if (layers !== 'x') ahead = { key: s.key, rows: fetchRows(target.pad(0.1), layers).catch(() => null) };
+      } catch (_) { /* fetched on landing instead */ }
       // A short hop is quick, across the country takes longer: never a long
       // slow drift to somewhere next door.
       const km = map.distance(map.getCenter(), centre) / 1000;
