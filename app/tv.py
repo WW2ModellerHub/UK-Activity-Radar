@@ -338,7 +338,7 @@ def _weather_scene(warnings: list) -> dict | None:
     colour = str(worst.severity).title()
     return {
         "key": f"weather:{worst.id}", "kind": "weather", "place": _nearest_place(worst.lat, worst.lon).removeprefix("over "),
-        "lat": worst.lat, "lon": worst.lon, "zoom": 7.2, "layers": "a", "rain": True, "kicker": "Weather warning",
+        "lat": worst.lat, "lon": worst.lon, "zoom": 7.2, "layers": "x", "rain": True, "kicker": "Weather warning",
         "why": f"{colour} warning for {_weather_kind(worst)}", "stats": [
             {"value": _n(len(ranked)), "label": "Met Office warnings", "tone": "bad" if colour != "Yellow" else "late"},
             {"value": colour, "label": "most serious", "tone": "bad" if colour != "Yellow" else "late"}],
@@ -405,7 +405,7 @@ def national_scenes(trains: list, aircraft: list, rain_near, operators: list) ->
         wet = sorted(((r["max_mm_h"], p["place"]) for p in PLACES if (r := rain_near(p["lat"], p["lon"], 15)) and r["max_mm_h"] >= 0.5),
                      reverse=True)
         if wet:
-            found.append({**GB, "zoom": 5.8, "key": "national:rain", "kind": "rain", "layers": "t", "rain": True,
+            found.append({**GB, "zoom": 5.8, "key": "national:rain", "kind": "rain", "layers": "x", "rain": True,
                           "kicker": "Weather across Britain",
                           "why": f"Raining in {len(wet)} of {len(PLACES)} big cities right now",
                           "stats": [], "list_title": "Wettest now",
@@ -483,7 +483,7 @@ def chart_scenes(trains: list, rail: dict, operators: list, airports: dict | Non
 def _overview(rail: dict, sky: dict) -> dict:
     return {
         "key": "overview", "kind": "overview", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
-        "layers": "ta", "rain": True, "card": True, "kicker": "Right now", "why": "Every train and plane across Great Britain",
+        "layers": "ta", "card": True, "kicker": "Right now", "why": "Every train and plane across Great Britain",
         "stats": [{"value": _n(rail.get("running") or 0), "label": "trains running"},
                   {"value": f"{rail.get('percent_on_time') or 0}%", "label": "on time"},
                   {"value": _n(sky.get("up") or 0), "label": "aircraft up"}],

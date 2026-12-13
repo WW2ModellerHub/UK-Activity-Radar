@@ -72,7 +72,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 
 /* Map marks */
 .plane { width: 30px; height: 30px; }
-.plane svg { width: 30px; height: 30px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
+.plane svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
 .plane-label { position: absolute; left: 30px; top: 3px; white-space: nowrap; background: rgba(255, 255, 255, .92);
   border-radius: 6px; padding: 1px 7px; font: 700 14px/1.4 "Inter", "Segoe UI", sans-serif; color: var(--ink); }
 .plane-label small { color: var(--muted); font-weight: 600; margin-left: 5px; }

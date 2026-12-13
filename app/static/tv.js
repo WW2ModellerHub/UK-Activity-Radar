@@ -94,7 +94,13 @@
   const railRenderer = L.canvas({ pane: 'rail', padding: 0.4 });
   const railNational = L.layerGroup().addTo(map), railDetail = L.layerGroup();
   const railCells = new Map(), railDrawn = new Set();
-  const railStyle = () => (night ? { color: '#6d8bbd', weight: 2.2, opacity: 0.55 } : { color: '#97a3b4', weight: 2.2, opacity: 0.6 });
+  // Zoomed out to the whole country the lines go thin and faint, so the dots on them still read.
+  const railWide = () => map.getZoom() < 7.5;
+  const railStyle = () => {
+    const wide = railWide();
+    return night ? { color: '#6d8bbd', weight: wide ? 1.1 : 2.2, opacity: wide ? 0.35 : 0.55 }
+      : { color: '#97a3b4', weight: wide ? 1.1 : 2.2, opacity: wide ? 0.4 : 0.6 };
+  };
   function railLines(group, lines) {
     for (const line of lines || []) {
       if ((line.points || []).length < 2) continue;
@@ -125,7 +131,11 @@
       }
     }
   }
-  map.on('moveend', () => railDetailFor(map.getBounds(), map.getZoom()));
+  let railWasWide = null;
+  map.on('moveend', () => {
+    railDetailFor(map.getBounds(), map.getZoom());
+    if (railWide() !== railWasWide) { railWasWide = railWide(); restyleRail(); }
+  });
   const dotLayer = L.layerGroup().addTo(map);
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
@@ -198,10 +208,11 @@
   function drawDots(rows) {
     dotLayer.clearLayers();
     const z = map.getZoom();
-    const r = z >= 10 ? 7 : z >= 8 ? 5 : 3;
+    const r = z >= 10 ? 7 : z >= 8 ? 5 : 2.6;
+    const ring = z >= 8 ? 2 : 0;          // the whole country: plain dots, no white rings to crowd it
     for (const row of rows) {
       if (row[0] === 't') {
-        L.circleMarker([row[1], row[2]], { renderer, radius: r, color: '#fff', weight: 2, fillColor: trainColour(row[3]),
+        L.circleMarker([row[1], row[2]], { renderer, radius: r, color: '#fff', weight: ring, stroke: ring > 0, fillColor: trainColour(row[3]),
           fillOpacity: 1, interactive: false }).addTo(dotLayer);
       } else if (row[0] === 'b') {
         L.circleMarker([row[1], row[2]], { renderer, radius: r - 1, color: '#fff', weight: 1.5,
@@ -218,14 +229,16 @@
     const seen = new Set();
     const count = rows.filter((r) => r[0] === 'a').length;
     const labels = map.getZoom() >= 9 && layers === 'a' && count <= 45;   // more than that is clutter
+    const small = map.getZoom() < 8;     // the whole country: small planes, no labels
     for (const row of rows) {
       if (row[0] !== 'a') continue;
       const [, lat, lon, heading, flag, callsign, alt] = row;
       const key = callsign || `${lat.toFixed(2)},${lon.toFixed(2)}`;
       seen.add(key);
-      const label = callsign && (labels || flag) ? `<span class="plane-label">${esc(callsign)}${alt ? `<small>${Math.round(alt / 100) * 100 >= 1000 ? `${Math.round(alt / 100) / 10}k ft` : `${alt} ft`}</small>` : ''}</span>` : '';
-      const html = `<div class="plane" style="transform:rotate(${heading || 0}deg)">${PLANE(planeColour(flag))}</div>${label}`;
-      const icon = L.divIcon({ className: '', html, iconSize: [30, 30], iconAnchor: [15, 15] });
+      const label = callsign && !small && (labels || flag) ? `<span class="plane-label">${esc(callsign)}${alt ? `<small>${Math.round(alt / 100) * 100 >= 1000 ? `${Math.round(alt / 100) / 10}k ft` : `${alt} ft`}</small>` : ''}</span>` : '';
+      const size = small ? (flag ? 18 : map.getZoom() < 7 ? 11 : 14) : 30;
+      const html = `<div class="plane" style="width:${size}px;height:${size}px;transform:rotate(${heading || 0}deg)">${PLANE(planeColour(flag))}</div>${label}`;
+      const icon = L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
       const known = planes.get(key);
       if (known) {
         known.marker.setLatLng([lat, lon]);
