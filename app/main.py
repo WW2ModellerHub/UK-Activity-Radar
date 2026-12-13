@@ -3113,7 +3113,7 @@ def _share_photo(item):
     try:
         found = media_lookup.lookup(item)
         url = found.get("thumbnail_url") if found.get("ok") else None
-        if not url:
+        if not url or (item.type == "aircraft" and _wrong_livery(item, found)):
             return None, ""
         # The panel's 500 px thumbnail is blurry stretched across the card;
         # 960 px is also a standard Commons width.
@@ -5423,6 +5423,16 @@ def _tv_build() -> dict:
 _tv_positions: dict[tuple, tuple[float, list]] = {}
 
 
+def _wrong_livery(item, found: dict) -> bool:
+    """A military aircraft is a civil airliner's type in air-force colours:
+    an RAF Voyager is an A330 but a Thomas Cook A330 is no picture of it.
+    For those, only a photo of the very airframe."""
+    if found.get("match_kind") == "exact_airframe":
+        return False
+    from .tv import _flag
+    return _flag(item) == "m"
+
+
 @app.get("/api/tv/photo/{activity_id:path}")
 def tv_photo(request: Request, activity_id: str):
     """An openly licensed Commons photo of this aircraft, or of its type, with
@@ -5436,6 +5446,8 @@ def tv_photo(request: Request, activity_id: str):
     except Exception:
         return {"ok": False}
     if not found.get("ok") or not str(found.get("thumbnail_url") or "").startswith("https://"):
+        return {"ok": False}
+    if _wrong_livery(item, found):
         return {"ok": False}
     who = re.sub(r"\s+", " ", str(found.get("artist") or "")).strip()[:60]
     return {"ok": True, "url": found["thumbnail_url"], "type_photo": found.get("match_kind") == "type_reference",

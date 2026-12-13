@@ -502,7 +502,8 @@
     }
     for (const line of s.lines || []) {
       if ((line.points || []).length > 1) {
-        L.polyline(line.points, { color: line.colour, weight: 6, opacity: 0.85, interactive: false }).addTo(markLayer);
+        L.polyline(line.points, { color: '#fff', weight: 11, opacity: 0.75, interactive: false }).addTo(markLayer);
+        L.polyline(line.points, { color: line.colour, weight: 6, opacity: 0.95, interactive: false }).addTo(markLayer);
       }
     }
     if (s.kind === 'planes' || (s.kind === 'special' && s.follow)) {
@@ -517,7 +518,13 @@
   function framing(s) {
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
     if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, 8.6);   // the map is the backdrop: show the region
-    if (s.anchor) {
+    // A road closure with its stretch drawn: frame the whole stretch.
+    const stretch = (s.lines || []).flatMap((l) => l.points || []);
+    if (s.road && stretch.length > 1) {
+      const bounds = L.latLngBounds([target, ...stretch]);
+      zoom = Math.max(8, Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR) - 0.3));
+      target = bounds.getCenter();
+    } else if (s.anchor) {
       const bounds = L.latLngBounds([target, [s.anchor.lat, s.anchor.lon]]);
       zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR));
       target = bounds.getCenter();
