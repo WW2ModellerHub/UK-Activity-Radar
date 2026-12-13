@@ -6,6 +6,8 @@
      ?music=macleod   credit Kevin MacLeod (incompetech.com), CC BY 4.0
      ?music=<words>   any other music credit to show
      ?sound=on        a short chime when something breaks (a stream's audio)
+     ?night=on|off    force the night look on or off (by default it follows the sun)
+     ?chat=off        hide the YouTube chat (the viewer count stays)
 */
 (function () {
   'use strict';
@@ -18,9 +20,12 @@
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
     roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
-    race: { colour: '#9333ea' },
+    race: { colour: '#9333ea' }, landings: { colour: '#1a56db' },
   };
-  const SOUND = /^(1|on|yes)$/i.test(new URLSearchParams(location.search).get('sound') || '');
+  const params = new URLSearchParams(location.search);
+  const SOUND = /^(1|on|yes)$/i.test(params.get('sound') || '');
+  const NIGHT = (params.get('night') || 'auto').toLowerCase();
+  const CHAT = !/^(0|off|no)$/i.test(params.get('chat') || '');
 
   // --- the stage keeps its 16:9 shape at any window size
   function fit() {
@@ -36,7 +41,24 @@
   // --- clock, in UK time whatever the capturing machine's zone
   const clockFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false });
   const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' });
-  function tick() { const now = new Date(); $('clock').textContent = clockFmt.format(now); $('date').textContent = dateFmt.format(now); }
+  function tick() {
+    const now = new Date();
+    $('clock').textContent = clockFmt.format(now);
+    $('date').textContent = dateFmt.format(now);
+    countdowns(now.getTime() / 1000);
+  }
+  // A value with a time on it (a landing) counts down live: "4 min", then "0:42", then "Landing".
+  function countdown(left) {
+    if (left <= 15) return 'Landing';
+    if (left < 120) return `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    return `${Math.round(left / 60)} min`;
+  }
+  function countdowns(now) {
+    document.querySelectorAll('[data-at]').forEach((el) => {
+      const text = countdown(Number(el.dataset.at) - now);
+      if (el.textContent !== text) el.textContent = text;
+    });
+  }
   setInterval(tick, 1000);
   tick();
 
@@ -70,21 +92,55 @@
   const markLayer = L.layerGroup().addTo(map);
   let rainLayer = null;
 
+  // The base map: day and night styles. Without the night style (no Mapbox
+  // token) the day map is darkened in tv.css instead.
+  let baseLayer = null, baseOptions = null, dayUrl = null, nightUrl = null, night = false;
+  function base(url) {
+    const layer = L.tileLayer(url, baseOptions);
+    if (!baseLayer) { baseLayer = layer.addTo(map); return; }
+    // The new style fades in over the old, which goes once the new one has drawn.
+    const old = baseLayer;
+    baseLayer = layer;
+    layer.setOpacity(0).addTo(map).bringToBack();
+    let done = false;
+    const swap = () => {
+      if (done) return;
+      done = true;
+      layer.setOpacity(1);
+      setTimeout(() => map.removeLayer(old), 900);
+    };
+    layer.once('load', swap);
+    setTimeout(swap, 6000);
+  }
+  function setNight(on) {
+    if (NIGHT === 'on') on = true;
+    if (NIGHT === 'off') on = false;
+    if (on === night && baseLayer) return;
+    night = on;
+    $('stage').classList.toggle('night', night);
+    $('stage').classList.toggle('night-dimmed', night && !nightUrl);
+    if (dayUrl) base(night && nightUrl ? nightUrl : dayUrl);
+  }
   fetch('/api/map/config').then((r) => r.json()).then((config) => {
     // Each tile is drawn a pixel larger than its slot (tv.css): where rows
     // meet on a half pixel, the page showed through as a white line.
     if (config && config.configured && config.tile_url) {
       const size = Number(config.tile_size || 512);
       document.documentElement.style.setProperty('--tv-tile', `${size}px`);
-      L.tileLayer(config.tile_url, { tileSize: size, zoomOffset: Number(config.zoom_offset ?? -1),
-        maxZoom: 18, crossOrigin: true, keepBuffer: 4, className: 'tv-tile' }).addTo(map);
+      baseOptions = { tileSize: size, zoomOffset: Number(config.zoom_offset ?? -1),
+        maxZoom: 18, crossOrigin: true, keepBuffer: 4, className: 'tv-tile' };
+      dayUrl = config.tile_url;
+      nightUrl = config.night_tile_url || null;
     } else {
       document.documentElement.style.setProperty('--tv-tile', '256px');
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, keepBuffer: 4,
-        className: 'tv-tile' }).addTo(map);
+      baseOptions = { maxZoom: 19, crossOrigin: true, keepBuffer: 4, className: 'tv-tile' };
+      dayUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
       mapCredit = '© OpenStreetMap contributors';
       credits(Boolean(rainLayer));
     }
+    const wanted = NIGHT === 'on' || (NIGHT !== 'off' && Boolean(feed && feed.night));
+    night = !wanted;              // so setNight always draws the first map
+    setNight(wanted);
     if (config && config.aircraft_attribution) {
       const tmp = document.createElement('div');
       tmp.innerHTML = config.aircraft_attribution;
@@ -249,7 +305,7 @@
     return chosen;
   }
 
-  const QR_TEXT = { planes: 'Follow this plane', special: 'Follow this train', race: 'Plan this trip',
+  const QR_TEXT = { planes: 'Follow this plane', special: 'Follow this train', race: 'Plan this trip', landings: 'Watch them land',
     trains: 'See these trains live', late: 'See these trains live', buses: 'See these buses live', airport: 'Watch it live' };
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
@@ -261,9 +317,11 @@
     $('qr-text').textContent = QR_TEXT[s.kind] || 'Open the live map';
     $('kicker').textContent = s.kicker;
     $('why').textContent = s.why;
-    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}">${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
+    const at = (x) => (typeof x.at === 'number' ? ` data-at="${x.at}"` : '');
+    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}"${at(st)}>${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
     $('list-title').textContent = (s.list || []).length ? s.list_title : '';
-    $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}">${esc(r.value)}</b>` : ''}</div>`).join('');
+    $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${at(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
+    countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
     cardChart(s);
     fitCard();
@@ -318,7 +376,7 @@
       at += len;
       return arc;
     }).join('');
-    box.innerHTML = `${arcs}<text x="270" y="124" text-anchor="middle" font-size="34" font-weight="800" fill="#0f1a2a">${Math.round(100 * ring.on_time / total)}%</text><text x="270" y="150" text-anchor="middle" font-size="15" fill="#5d6b80">on time</text>`;
+    box.innerHTML = `${arcs}<text class="ring-value" x="270" y="124" text-anchor="middle" font-size="34" font-weight="800" fill="#0f1a2a">${Math.round(100 * ring.on_time / total)}%</text><text x="270" y="150" text-anchor="middle" font-size="15" fill="#5d6b80">on time</text>`;
   }
   function cardSparks(hist) {
     const now = hist[hist.length - 1] || {};
@@ -566,6 +624,7 @@
       if (!r.ok) return;
       const first = !feed;
       feed = await r.json();
+      if (dayUrl) setNight(Boolean(feed.night));
       national();
       widgets();
       if (first) { nextHeadline(); nextScene(); }
@@ -578,6 +637,50 @@
   }
   loadFeed();
   setInterval(loadFeed, FEED_SECONDS * 1000);
+
+  // --- YouTube Live: how many are watching, and the chat popping up over the
+  // map, one message at a time. Nothing shows until the stream is live.
+  const shownChat = new Set(), chatQueue = [];
+  let chatBusy = false;
+  function nextChat() {
+    const m = chatQueue.shift();
+    if (!m) { chatBusy = false; return; }
+    chatBusy = true;
+    const box = $('chat');
+    const el = document.createElement('div');
+    el.className = `chat-msg${m.super ? ' super' : ''}`;
+    el.dataset.id = m.id;
+    el.innerHTML = `<b>${esc(m.name)}</b><span>${esc(m.text)}</span>`;
+    box.appendChild(el);
+    while (box.children.length > 3) box.firstElementChild.remove();
+    setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 600); }, 14000);
+    setTimeout(nextChat, chatQueue.length > 4 ? 2500 : 5000);   // a busy chat moves faster
+  }
+  async function loadYouTube() {
+    try {
+      const r = await fetch('/api/tv/youtube', { cache: 'no-store' });
+      if (!r.ok) return;
+      const yt = await r.json();
+      if (!yt.configured) return;
+      const watching = yt.live && typeof yt.viewers === 'number';
+      $('viewers').hidden = !watching;
+      $('viewers-text').textContent = watching ? `${yt.viewers.toLocaleString('en-GB')} watching` : '';
+      if (!CHAT) return;
+      for (const m of yt.chat || []) {
+        if (shownChat.has(m.id)) continue;
+        shownChat.add(m.id);
+        chatQueue.push(m);
+      }
+      chatQueue.splice(0, Math.max(0, chatQueue.length - 8));      // never far behind the chat
+      // A message a moderator removed leaves the screen too.
+      const live = new Set((yt.chat || []).map((m) => m.id));
+      for (let i = chatQueue.length - 1; i >= 0; i -= 1) if (!live.has(chatQueue[i].id)) chatQueue.splice(i, 1);
+      for (const el of [...$('chat').children]) if (!live.has(el.dataset.id) && yt.chat.length < 8) el.remove();
+      if (!chatBusy) nextChat();
+    } catch (_) { /* no YouTube this time */ }
+  }
+  loadYouTube();
+  setInterval(loadYouTube, 15000);
   // A stream runs for days: start afresh every six hours so nothing builds up.
   setTimeout(() => location.reload(), 6 * 3600 * 1000);
 }());

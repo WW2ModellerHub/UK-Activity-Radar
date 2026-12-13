@@ -171,3 +171,47 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .qr img { display: block; width: 128px; height: 128px; border-radius: 10px; background: #fff; image-rendering: pixelated; }
 .qr figcaption { margin-top: 4px; font-size: 13px; font-weight: 700; line-height: 1.2; color: var(--muted); }
 .stats, .card-chart, .list { clear: right; }   /* below the QR code, never squeezed beside it */
+
+/* Landing countdowns tick every second: keep the digits from jumping about. */
+[data-at] { font-variant-numeric: tabular-nums; }
+
+/* YouTube Live: viewers beside the name, chat popping up over the map. */
+.viewers { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 5px 12px; border-radius: 999px;
+  background: #fde8ec; color: #be123c; font-size: 17px; font-weight: 800; white-space: nowrap; }
+.clock .viewers { position: absolute; right: calc(100% + 14px); top: 50%; transform: translateY(-50%); margin: 0; padding: 10px 16px;
+  font-size: 19px; box-shadow: 0 8px 24px rgba(15, 26, 42, .16); }
+.viewers[hidden], .clock .viewers[hidden] { display: none; }
+.viewers i { width: 9px; height: 9px; border-radius: 50%; background: #e11d48; }
+.chat { position: absolute; z-index: 600; left: 476px; bottom: 116px; width: 560px; display: flex; flex-direction: column;
+  gap: 10px; align-items: flex-start; pointer-events: none; }
+.chat-msg { max-width: 100%; background: rgba(255, 255, 255, .96); border-radius: 14px; padding: 10px 16px;
+  box-shadow: 0 8px 24px rgba(15, 26, 42, .18); font-size: 19px; line-height: 1.35; color: var(--ink);
+  animation: chat-in .5s cubic-bezier(.2, .8, .2, 1) both; transition: opacity .6s, transform .6s; }
+.chat-msg b { color: #be123c; margin-right: 8px; }
+.chat-msg.super { border-left: 6px solid #f59e0b; }
+.chat-msg.gone { opacity: 0; transform: translateX(-20px); }
+@keyframes chat-in { from { opacity: 0; transform: translateY(16px); } }
+
+/* Night: dark map and dark cards from sunset to sunrise. */
+.stage.night { background: #0d1117; --ink: #e8eef6; --muted: #9aa8bb; --line: #263447; }
+.stage.night .leaflet-container { background: #10161f; }
+.stage.night .card, .stage.night .chat-msg { background: rgba(17, 25, 38, .94); color: var(--ink);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .06); }
+.stage.night .url { background: var(--brand); }
+.stage.night .stat { background: #1b2738; }
+.stage.night .legend, .stage.night .mini .r span { color: #c9d3e0; }
+.stage.night .headline, .stage.night .clock .local { color: #d5deea; }
+.stage.night .bars .track, .stage.night .card-bars .track, .stage.night .progress { background: #243246; }
+.stage.night .dots i { background: #33445c; }
+.stage.night .dots i.on { background: var(--ink); }
+.stage.night .fact { background: #0e2b28; color: #a7f3d0; }
+.stage.night .plane-label { background: rgba(17, 25, 38, .92); color: var(--ink); }
+.stage.night .card-chart line { stroke: #263447; }
+.stage.night .card-chart text, .stage.night #w-chart text { fill: #9aa8bb; }
+.stage.night .card-chart .ring-value { fill: var(--ink); }
+.stage.night .credit { color: #8a97a8; }
+.stage.night .viewers { background: #3b1522; color: #fda4af; }
+.stage.night .chat-msg b { color: #fda4af; }
+.stage.night .tag { background: #e8eef6; color: #0f1a2a; }
+/* No night map style to hand (no Mapbox token): darken the day map instead. */
+.stage.night-dimmed .tv-tile { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }

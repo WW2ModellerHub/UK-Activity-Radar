@@ -510,6 +510,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += fact_scenes(facts, now)
     from .tv_traffic import traffic_scenes
     found += traffic_scenes(events, list(cameras), now)
+    from .tv_landings import landing_scenes
+    found += landing_scenes(aircraft, now)
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
                           _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near, trains)) if s]
     found += list(races)
@@ -547,7 +549,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
 
 # Which map layer the site opens with, for the link a scene's QR code gives.
 _LINK_LAYERS = {"trains": "train", "late": "train", "special": "train", "rain": "weather", "weather": "weather",
-                "floods": "flood", "planes": "aircraft", "sky": "aircraft", "airport": "aircraft", "buses": "bus",
+                "floods": "flood", "planes": "aircraft", "sky": "aircraft", "airport": "aircraft", "landings": "aircraft", "buses": "bus",
                 "roads": "road", "jams": "road", "camera": "road"}
 
 
@@ -707,6 +709,17 @@ def sun_line(lat: float, lon: float, now: datetime) -> str:
         return f"Sunset {sets:%H:%M}"
     following = sun_times(lat, lon, (now + timedelta(days=1)).date())
     return f"Sunrise {following[0].astimezone(now.tzinfo):%H:%M}" if following else ""
+
+
+def is_night(now: datetime, lat: float = 52.48, lon: float = -1.90) -> bool:
+    """Whether the sun is down in the middle of Britain (Birmingham), for the
+    screen's night look. A time with no zone counts as day."""
+    from .city_weather import sun_times
+    times = sun_times(lat, lon, now.date())
+    if times is None or now.tzinfo is None:
+        return False
+    rise, sets = times
+    return now < rise or now >= sets
 
 
 def _with_board(scene: dict, board) -> None:
