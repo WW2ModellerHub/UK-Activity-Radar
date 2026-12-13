@@ -5347,6 +5347,19 @@ tv_youtube = YouTubeLive(settings.youtube_api_key, settings.youtube_video_id, se
                          settings.youtube_chat_on_screen)
 
 
+@app.get("/live", include_in_schema=False)
+def watch_live():
+    """'Watch live on YouTube': the stream now if one is running, else the channel's live page."""
+    video = tv_youtube.video_id or settings.youtube_video_id
+    if video and re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+        target = f"https://www.youtube.com/watch?v={video}"
+    elif settings.youtube_channel_id and re.fullmatch(r"UC[A-Za-z0-9_-]{22}", settings.youtube_channel_id):
+        target = f"https://www.youtube.com/channel/{settings.youtube_channel_id}/live"
+    else:
+        target = "/tv"
+    return RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/tv/youtube", include_in_schema=False)
 def tv_youtube_now(request: Request):
     """The stream's viewers and chat for the TV screen (polled from YouTube by one server thread)."""
@@ -5513,8 +5526,9 @@ def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds
     key = (*box, kinds)
     hit = _tv_positions.get(key)
     if hit is None or time.monotonic() - hit[0] > 8:
+        # A buses-only view of the country shows every bus, not the newest 4,000.
         items = state.all(max_age_minutes=20, bbox=box, include_trains="t" in kinds, include_buses="b" in kinds,
-                          include_vessels=False, bus_limit=4000)
+                          include_vessels=False, bus_limit=12000 if kinds == "b" else 4000)
         # A plane's last report more than two minutes old is not where it is now.
         fresh = datetime.now(timezone.utc) - timedelta(seconds=120)
         items = [i for i in items if i.type not in {"aircraft", "sar"} or i.last_updated is None or i.last_updated >= fresh]

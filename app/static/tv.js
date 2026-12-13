@@ -27,6 +27,9 @@
   let night = false;                       // the night look (set from the feed, tv.css .night)
   const NIGHT = (params.get('night') || 'auto').toLowerCase();
   const CHAT = !/^(0|off|no)$/i.test(params.get('chat') || '');
+  // The "subscribe" reminder: on whenever the stream's YouTube is set up
+  // (?subscribe=on forces it, =off hides it, =quiet shows it without a sound).
+  const SUBSCRIBE = (params.get('subscribe') || 'auto').toLowerCase();
 
   // --- the stage keeps its 16:9 shape at any window size
   function fit() {
@@ -215,7 +218,7 @@
         L.circleMarker([row[1], row[2]], { renderer, radius: r, color: '#fff', weight: ring, stroke: ring > 0, fillColor: trainColour(row[3]),
           fillOpacity: 1, interactive: false }).addTo(dotLayer);
       } else if (row[0] === 'b') {
-        L.circleMarker([row[1], row[2]], { renderer, radius: r - 1, color: '#fff', weight: 1.5,
+        L.circleMarker([row[1], row[2]], { renderer, radius: Math.max(2.2, r - 1), color: '#fff', weight: ring ? 1.5 : 0, stroke: ring > 0,
           fillColor: typeof row[3] === 'number' && row[3] >= 5 ? '#d98a00' : '#7c3aed', fillOpacity: 1, interactive: false }).addTo(dotLayer);
       }
     }
@@ -407,8 +410,6 @@
     $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${at(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
-    $('scene').classList.toggle('wide', Boolean(s.board));
-    flapBoard(s.board);
     cardChart(s);
     fitCard();
     $('fact').hidden = !s.fact;
@@ -419,54 +420,6 @@
     roadCredit = !s.road ? '' : [s.source ? `Roads: ${s.source}` : '',
       s.camera ? `Camera: ${s.camera.credit}` : ''].filter(Boolean).join(' · ');
     credits(Boolean(s.rain));
-  }
-
-  // A station's departures, or the day's league, as a split-flap board: each
-  // letter flips through the alphabet before it settles, row by row.
-  const FLAPS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let flapTimer = null;
-  function cells(text, n, cls, row) {
-    const raw = String(text || '').toUpperCase().slice(0, n);
-    const chars = /num|plat|rank/.test(cls) ? raw.padStart(n, ' ') : raw.padEnd(n, ' ');   // numbers line up on the right
-    return `<span class="fc ${cls}">${[...chars].map((c, i) => `<i class="fl" data-c="${esc(c)}" data-d="${row * 2 + Math.floor(i / 3)}"></i>`).join('')}</span>`;
-  }
-  function flapBoard(b) {
-    const box = $('board');
-    clearInterval(flapTimer);
-    box.hidden = !b;
-    if (!b) { box.innerHTML = ''; return; }
-    let body = '';
-    if (b.league) {
-      body = `<div class="fb-head league"><span></span><span>Operator</span><span>On time</span><span>Trains</span><span></span></div>`
-        + b.league.map((r, n) => `<div class="fb-row league">${cells(r.rank, 2, 'rank', n)}${cells(r.operator, 17, 'dest', n)}${cells(r.share, 6, `num ${esc(r.tone)}`, n)}${cells(r.trains, 5, 'num', n)}<em class="move ${esc(r.move)}"></em></div>`).join('');
-    } else {
-      body = `<div class="fb-head"><span>Time</span><span>Destination</span><span>Plat</span><span>Expected</span></div>`
-        + b.rows.map((r, n) => `<div class="fb-row">${cells(r.time, 5, 'time', n)}${cells(r.dest, 17, 'dest', n)}${cells(r.plat, 3, 'plat', n)}${cells(r.status, 9, `status ${esc(r.tone)}`, n)}</div>`).join('');
-    }
-    box.innerHTML = `${body}${b.calling ? `<div class="fb-ticker"><span>${esc(b.calling)}</span></div>` : ''}`;
-    const all = [...box.querySelectorAll('.fl')].map((el) => ({ el, final: el.dataset.c, left: el.dataset.c === ' ' ? 0 : 3 + Math.floor(Math.random() * 5) + Number(el.dataset.d), odd: false }));
-    for (const c of all) c.el.textContent = c.left ? FLAPS[Math.floor(Math.random() * FLAPS.length)] : '';
-    flapTimer = setInterval(() => {
-      let busy = false;
-      for (const c of all) {
-        if (!c.left) continue;
-        busy = true;
-        c.left -= 1;
-        c.el.textContent = c.left ? FLAPS[Math.floor(Math.random() * FLAPS.length)] : c.final;
-        c.odd = !c.odd;
-        c.el.className = `fl ${c.odd ? 'fa' : 'fb'}`;
-      }
-      if (!busy) clearInterval(flapTimer);
-    }, 70);
-    const ticker = box.querySelector('.fb-ticker');
-    if (ticker) {
-      const span = ticker.firstChild, over = span.scrollWidth - ticker.clientWidth;
-      if (over > 0) {
-        span.style.setProperty('--over', `${-over - 40}px`);
-        span.style.animationDuration = `${Math.max(8, (over + 40) / 60)}s`;
-        span.classList.add('scroll');
-      }
-    }
   }
 
   // The card must end above the bottom bar: drop list rows, then shrink the
@@ -564,7 +517,7 @@
 
   // The clear map sits between the widgets (left) and the scene card (right),
   // about 100 px left of the screen's middle: aim there, not at the middle.
-  const WIDE_SHIFT = 280, CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
+  const CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
   function framing(s) {
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
     if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, 8.6);   // the map is the backdrop: show the region
@@ -579,7 +532,7 @@
       zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR));
       target = bounds.getCenter();
     }
-    const shifted = map.unproject(map.project(target, zoom).add([s.wide ? WIDE_SHIFT : CLEAR_SHIFT, 0]), zoom);
+    const shifted = map.unproject(map.project(target, zoom).add([CLEAR_SHIFT, 0]), zoom);
     return [shifted, zoom];
   }
 
@@ -606,12 +559,14 @@
   // A two-note chime for a breaking moment, with ?sound=on.
   let audio = null;
   function chime() {
-    if (!SOUND) return;
+    if (SOUND) tones([[880, 0], [1320, 0.18]]);
+  }
+  function tones(notes) {
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
       const t = audio.currentTime;
-      [[880, 0], [1320, 0.18]].forEach(([freq, delay]) => {
+      notes.forEach(([freq, delay]) => {
         const osc = audio.createOscillator(), gain = audio.createGain();
         osc.type = 'sine'; osc.frequency.value = freq;
         gain.gain.setValueAtTime(0.0001, t + delay);
@@ -816,6 +771,7 @@
       if (!r.ok) return;
       const yt = await r.json();
       if (!yt.configured) return;
+      youtubeSetUp = true;
       const watching = yt.live && typeof yt.viewers === 'number';
       $('viewers').hidden = !watching;
       $('viewers-text').textContent = watching ? `${yt.viewers.toLocaleString('en-GB')} watching` : '';
@@ -835,6 +791,22 @@
   }
   loadYouTube();
   setInterval(loadYouTube, 15000);
+
+  // Every quarter of an hour, a friendly reminder to subscribe, with a soft
+  // three-note chime: never over a breaking moment, never on a plain screen.
+  const SUBSCRIBE_EVERY = 15 * 60 * 1000, SUBSCRIBE_SHOW = 12000;
+  let youtubeSetUp = false;
+  function subscribeNudge() {
+    const on = SUBSCRIBE === 'on' || SUBSCRIBE === 'quiet' || (SUBSCRIBE === 'auto' && youtubeSetUp);
+    if (!on) return;
+    if (scene && scene.breaking) { setTimeout(subscribeNudge, 60000); return; }
+    const box = $('subscribe');
+    box.hidden = false;
+    requestAnimationFrame(() => box.classList.add('in'));
+    if (SUBSCRIBE !== 'quiet') tones([[660, 0], [880, 0.16], [1320, 0.32]]);
+    setTimeout(() => { box.classList.remove('in'); setTimeout(() => { box.hidden = true; }, 700); }, SUBSCRIBE_SHOW);
+  }
+  setTimeout(() => { subscribeNudge(); setInterval(subscribeNudge, SUBSCRIBE_EVERY); }, 3 * 60 * 1000);
   // A stream runs for days: start afresh every six hours so nothing builds up.
   setTimeout(() => location.reload(), 6 * 3600 * 1000);
 }());

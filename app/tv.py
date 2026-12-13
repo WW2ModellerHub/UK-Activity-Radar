@@ -243,18 +243,39 @@ def _train_scene(place: dict, trains: list) -> dict:
 
 def _bus_scene(place: dict, buses: list) -> dict:
     near = _near(buses, place["lat"], place["lon"], place["km"])
-    operators = Counter((b.operator or "Other") for b in near).most_common(4)
+    operators = Counter(b.operator for b in near if b.operator and b.operator.lower() not in {"other", "unknown"}).most_common(4)
     routes = Counter(b.route for b in near if b.route)
     busiest = routes.most_common(1)[0] if routes else None
+    # Who runs them, when the feed says; otherwise the busiest routes.
+    if len(operators) >= 2:
+        title, rows = "Who runs them", [{"main": name, "sub": "", "value": _plural(count, "bus"), "tone": ""} for name, count in operators]
+    else:
+        title, rows = "Busiest routes", [{"main": f"Route {route}", "sub": "", "value": _plural(count, "bus"), "tone": ""}
+                                         for route, count in routes.most_common(4) if count >= 2]
     return {
         "key": f"buses:{place['place']}", "kind": "buses", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
         "zoom": place["zoom"] + 0.4, "layers": "b", "kicker": f"Buses · {place['place']}",
         "why": f"{_plural(len(near), 'bus')} on the road in {place['place']} right now",
         "stats": [{"value": _n(len(near)), "label": "buses"}, {"value": _n(len(routes)), "label": "routes running"},
-                  {"value": busiest[0] if busiest else "–", "label": f"busiest route ({busiest[1]} buses)" if busiest else "busiest route"}],
-        "list_title": "Who runs them", "list": [{"main": name, "sub": "", "value": _n(count), "tone": ""} for name, count in operators],
+                  {"value": f"Route {busiest[0]}" if busiest else "–",
+                   "label": f"busiest, {_plural(busiest[1], 'bus')}" if busiest else "busiest route"}],
+        "list_title": title if rows else "", "list": rows,
         "score": 0, "count": len(near),
     }
+
+
+def bus_national_scene(buses: list) -> dict | None:
+    """Every bus on the road across Britain, and the cities with the most."""
+    if len(buses) < 200:
+        return None
+    cities = sorted(((len(_near(buses, p["lat"], p["lon"], p["km"])), p["place"]) for p in PLACES), reverse=True)
+    routes = len({(b.operator, b.route) for b in buses if b.route})
+    return {**GB, "key": "national:buses", "kind": "buses", "zoom": 6.0, "layers": "b", "kicker": "Buses across Britain",
+            "why": f"{_n(len(buses))} buses on the road across Britain right now",
+            "stats": [{"value": _n(len(buses)), "label": "buses tracked"}, {"value": _n(routes), "label": "routes running"}],
+            "list_title": "Most buses on the road", "list": [{"main": place, "sub": "", "value": _plural(n, "bus"), "tone": ""}
+                                                            for n, place in cities[:5] if n],
+            "score": 22, "count": len(buses)}
 
 
 def _plane_scene(item) -> dict:
@@ -511,6 +532,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += [_plane_scene(a) for a in special[:4]]
     found += [_airport_scene(a, aircraft) for a in AIRPORTS]
     found += [_bus_scene(p, buses) for p in PLACES[:8]]
+    found += [s for s in (bus_national_scene(buses),) if s]
     found += special_train_scenes(trains, specials, now)
     found += fact_scenes(facts, now)
     from .tv_traffic import traffic_scenes

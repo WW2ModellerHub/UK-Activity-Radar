@@ -8,19 +8,19 @@ def _dep(minutes, dest, delay=0, **kw):
             "delay_minutes": delay, "operator_name": "Avanti West Coast", **kw}
 
 
-def test_a_big_station_board_flips_its_next_departures():
+def test_a_big_station_s_departures_are_a_card_like_the_others():
     board = {"departures": [_dep(-2, "GONE"), _dep(1, "MANCHESTER PICCADILLY"), _dep(4, "Birmingham New Street", delay=7,
              expected="2026-12-13T21:21:00+00:00"), _dep(6, "Glasgow Central", cancelled=True, status="Cancelled"),
              _dep(9, "Northampton"), _dep(12, "Liverpool Lime Street", delay=None)]}
     scene = board_scene(STATIONS[0], board, ["Stafford", "Crewe", "Stockport"])
-    rows = scene["board"]["rows"]
-    assert scene["kind"] == "board" and scene["wide"] and scene["why"] == "London Euston"
-    assert rows[0]["dest"] == "MANCHESTER PICC"                             # past trains go, names fit the flaps
-    assert (rows[0]["status"], rows[0]["tone"]) == ("ON TIME", "good")
-    assert (rows[1]["status"], rows[1]["tone"]) == ("EXP 21:21", "late")
-    assert (rows[2]["status"], rows[2]["tone"]) == ("CANCELLED", "bad")
-    assert rows[4]["status"] == "SCHEDULED"                                 # no live report: no guess
-    assert scene["board"]["calling"].endswith("calls at Stafford, Crewe and Stockport")
+    rows = scene["list"]
+    assert scene["kind"] == "board" and scene["why"] == "Next trains from London Euston" and "board" not in scene
+    assert rows[0]["main"] == "21:11  Manchester Piccadilly"                       # past trains go
+    assert rows[0]["sub"] == "Platform 4 · On time · Avanti · calls at Stafford, Crewe, Stockport" and rows[0]["value"] == ""
+    assert (rows[1]["value"], rows[1]["tone"]) == ("21:21", "late") and "Expected 21:21" in rows[1]["sub"]
+    assert rows[2]["tone"] == "bad" and "Cancelled" in rows[2]["sub"]
+    assert rows[4]["sub"] == "Platform 4 · Avanti"                                 # no live report: no guess
+    assert scene["stats"][0] == {"value": "2", "label": "of the next 5 running late", "tone": "late"}
 
 
 def test_a_quiet_board_is_not_worth_a_scene():
@@ -33,14 +33,14 @@ def test_the_board_tours_the_big_stations_through_the_day():
     assert len(a) == 2 and a[0] != a[1] and a != b
 
 
-def test_the_league_ranks_the_day_so_far_with_arrows():
+def test_the_league_ranks_the_day_so_far_and_says_who_moved():
     today = [{"operator": f"Op{i}", "trains": 500 + i, "on_time": 500 - i * 20, "cancelled": 0} for i in range(8)]
     before = ranks(today) | {"Op0": 2, "Op1": 1}
     scene = league_scene(today, before)
-    league = scene["board"]["league"]
-    assert [r["operator"] for r in league[:2]] == ["OP0", "OP1"] and len(league) == 7
-    assert (league[0]["move"], league[1]["move"], league[2]["move"]) == ("up", "down", "")
-    assert league[0]["share"] == "100.0%" and scene["stay"] and "lead today" in scene["board"]["calling"]
+    league = scene["list"]
+    assert [r["main"] for r in league[:2]] == ["1. Op0", "2. Op1"] and len(league) == 7
+    assert league[0]["sub"] == "500 trains · ▲ up 1" and league[1]["sub"] == "501 trains · ▼ down 1" and league[2]["sub"] == "502 trains"
+    assert league[0]["value"] == "100.0%" and scene["stay"] and scene["why"].startswith("Op0 lead today")
     assert league_scene(today[:3]) is None
 
 
@@ -76,19 +76,35 @@ def test_calling_points_after_the_board_s_station(tmp_path):
     assert places.calling_after(None, "EUS") == [] and places.calling_after(7, "MAN") == []
 
 
-def test_long_destinations_are_shortened_like_a_station_board():
-    from app.tv_boards import _fit
-    assert _fit("Glasgow Queen Street") == "GLASGOW QUEEN ST"
-    assert _fit("Manchester Piccadilly") == "MANCHESTER PICC"
-    assert _fit("Glenrothes with Thornton") == "GLENROTHES"
-    assert _fit("Birmingham International") == "BIRMINGHAM INTL"
-    assert _fit("Watford Junction") == "WATFORD JUNCTION"        # fits: left alone
+def test_the_calling_points_go_under_the_top_train():
+    board = {"departures": [_dep(-3, "Gone"), _dep(1, "Wolverhampton", delay=None), _dep(3, "Crewe"), _dep(5, "Rugby"), _dep(7, "Tring")]}
+    scene = board_scene(STATIONS[0], board, ["Watford Junction", "Milton Keynes", "Rugby", "Coventry", "Birmingham International",
+                                             "Sandwell", "Wolverhampton"])
+    assert scene["list"][0]["main"].endswith("Wolverhampton")
+    assert scene["list"][0]["sub"].endswith("calls at Watford Junction, Milton Keynes, Rugby, Coventry, Birmingham International, Sandwell…")
 
 
-def test_a_train_with_no_live_report_says_scheduled_and_the_calling_line_is_the_top_train():
-    board = {"departures": [_dep(-3, "Gone"), _dep(1, "Wolverhampton", delay=None, operator_name="Avanti West Coast"),
-                            _dep(3, "Crewe"), _dep(5, "Rugby"), _dep(7, "Tring")]}
-    scene = board_scene(STATIONS[0], board, ["Watford Junction", "Coventry"])
-    assert (scene["board"]["rows"][0]["status"], scene["board"]["rows"][0]["tone"]) == ("SCHEDULED", "dim")
-    assert scene["board"]["calling"].startswith("The 21:11 Avanti service to Wolverhampton calls at")
-    assert "_row" not in scene["board"]["rows"][0]
+def test_buses_name_their_busiest_routes_when_the_feed_has_no_operators():
+    from types import SimpleNamespace
+    from app.tv import PLACES, _bus_scene, bus_national_scene
+    city = PLACES[0]
+    buses = [SimpleNamespace(lat=city["lat"], lon=city["lon"], operator=None, route=str(i % 3 + 1)) for i in range(12)]
+    scene = _bus_scene(city, buses)
+    assert scene["list_title"] == "Busiest routes" and scene["list"][0] == {"main": "Route 1", "sub": "", "value": "4 buses", "tone": ""}
+    assert scene["stats"][2] == {"value": "Route 1", "label": "busiest, 4 buses"}
+    assert bus_national_scene(buses) is None                                   # too few to be the whole country
+    country = bus_national_scene(buses * 20)
+    assert country["layers"] == "b" and country["zoom"] <= 6.5 and country["list"][0]["main"] == city["place"]
+
+
+def test_watch_live_goes_to_the_stream(monkeypatch):
+    from app import main
+    from tests.test_seo_pages import _client
+    client = _client(monkeypatch)
+    monkeypatch.setattr(main.tv_youtube, "video_id", "abcDEF12345")
+    r = client.get("/live", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "https://www.youtube.com/watch?v=abcDEF12345"
+    monkeypatch.setattr(main.tv_youtube, "video_id", None)
+    from dataclasses import replace
+    monkeypatch.setattr(main, "settings", replace(main.settings, youtube_video_id="", youtube_channel_id=""))
+    assert client.get("/live", follow_redirects=False).headers["location"] == "/tv"
