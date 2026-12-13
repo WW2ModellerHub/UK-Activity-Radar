@@ -5222,15 +5222,36 @@ def tv_page():
 
 
 _tv_cache: tuple[float, dict] = (-1e9, {})
+_tv_building = threading.Lock()
+TV_FRESH_SECONDS = 25
+
+
+def _tv_refresh() -> None:
+    """Build one snapshot; only one build runs at a time, however many screens ask."""
+    global _tv_cache
+    if not _tv_building.acquire(blocking=False):
+        return
+    try:
+        _tv_cache = (time.monotonic(), _tv_build())
+    except Exception as exc:                     # keep showing the last snapshot; the next poll tries again
+        _tv_cache = (time.monotonic() - TV_FRESH_SECONDS + 5, {**_tv_cache[1], "error": f"{type(exc).__name__}"})
+    finally:
+        _tv_building.release()
 
 
 @app.get("/api/tv")
 def tv_snapshot(request: Request):
-    """Where the TV screen goes next and why, worked out at most twice a minute."""
-    global _tv_cache
+    """Where the TV screen goes next and why. Answers at once with the last
+    snapshot and builds the next one in the background, so a screen never waits
+    on the build (which reads every live feed and can take many seconds)."""
     _enforce_public_budget(request, tile_request_budget)
-    if time.monotonic() - _tv_cache[0] > 30:
-        _tv_cache = (time.monotonic(), _tv_build())
+    if not _tv_cache[1]:                         # nothing yet: the first screen waits for the first build
+        with _tv_building:
+            pass
+        if not _tv_cache[1]:
+            _tv_refresh()
+    elif time.monotonic() - _tv_cache[0] > TV_FRESH_SECONDS and not _tv_building.locked():
+        threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
     return _tv_cache[1]
 
 
@@ -5309,8 +5330,18 @@ def _tv_build() -> dict:
         _tv_airports = AirportTraffic()
     if _tv_weather is None:
         _tv_weather = CityWeather(PLACES)
+    timings: dict[str, int] = {}
+    mark = [time.perf_counter()]
+
+    def took(part: str) -> None:                 # how long each part of the build took, for /api/tv's "timings_ms"
+        at = time.perf_counter()
+        timings[part] = round((at - mark[0]) * 1000)
+        mark[0] = at
     now = datetime.now(ZoneInfo("Europe/London"))
-    rail, sky = _rail_now(), _sky_now()
+    rail = _rail_now()
+    took("rail")
+    sky = _sky_now()
+    took("sky")
     vehicles = state.all(max_age_minutes=20, include_vessels=False)
     aircraft = [v for v in vehicles if v.type in {"aircraft", "sar"}
                 and (v.last_updated is None or (datetime.now(timezone.utc) - v.last_updated).total_seconds() < 180)]
@@ -5323,25 +5354,32 @@ def _tv_build() -> dict:
         except Exception:
             return None
     events = state.all_events()
+    took("vehicles")
     trains = _live_trains()
+    took("trains")
     try:
         specials = _specials_today()
     except Exception:
         specials = []
+    took("specials")
     try:
         facts = _did_you_know()
     except Exception:
         facts = []
+    took("facts")
     operators = operator_bars(_operator_status_rows())
+    took("operators")
     try:                                          # London's TfL cameras, for the traffic scenes
         cameras = traffic_cameras.for_bounds(west=-0.55, south=51.28, east=0.3, north=51.7, limit=500).get("cameras") or []
     except Exception:
         cameras = []
+    took("cameras")
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
                    specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
                    airports=_tv_airports.widget(now), cameras=cameras,
                    races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [])
+    took("scenes")
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
         if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
@@ -5350,12 +5388,14 @@ def _tv_build() -> dict:
     if len(_tv_history.recent(now)) < 6:                    # a graph needs half an hour of the day first
         found = [s for s in found if s["key"] != "data:today"]
     _tv_airports.observe(aircraft, now, time.monotonic())
-    return {"at": now.isoformat(timespec="seconds"), "scenes": found,
-            "widgets": {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
-                        "operators": operators, "sky": sky_widget(sky),
-                        "weather": weather_widget(events, rain_radar.rain_near),
-                        "delays": delays_widget(trains), "stations": stations_widget(trains),
-                        "airports": _tv_airports.widget(now)},
+    widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
+               "operators": operators, "sky": sky_widget(sky),
+               "weather": weather_widget(events, rain_radar.rain_near),
+               "delays": delays_widget(trains), "stations": stations_widget(trains),
+               "airports": _tv_airports.widget(now)}
+    took("widgets")
+    return {"at": now.isoformat(timespec="seconds"), "scenes": found, "timings_ms": timings,
+            "widgets": widgets,
             "headlines": headlines(rail, sky, _now("uk")),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
                          "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}

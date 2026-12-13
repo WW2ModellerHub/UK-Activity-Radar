@@ -135,3 +135,38 @@ def test_races_reach_the_screen_with_the_other_scenes():
     found = _build(races=[race_scene(result, NOW)])
     assert any(s["kind"] == "race" for s in found)
 
+
+
+def test_a_screen_never_waits_on_a_rebuild(monkeypatch):
+    import threading
+    import time
+    client = _client(monkeypatch)
+    started, release = threading.Event(), threading.Event()
+    builds = []
+
+    def slow_build():
+        builds.append(1)
+        started.set()
+        release.wait(5)
+        return {"scenes": [{"key": "new"}]}
+    monkeypatch.setattr(main, "_tv_build", slow_build)
+    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
+    begun = time.monotonic()
+    first = client.get("/api/tv").json()
+    assert first["scenes"][0]["key"] == "old" and time.monotonic() - begun < 2   # answered from the last snapshot
+    assert started.wait(2)
+    client.get("/api/tv")                                                       # a second screen starts no second build
+    release.set()
+    for _ in range(50):
+        if main._tv_cache[1]["scenes"][0]["key"] == "new":
+            break
+        time.sleep(0.05)
+    assert client.get("/api/tv").json()["scenes"][0]["key"] == "new" and len(builds) == 1
+
+
+def test_a_failed_rebuild_keeps_the_last_picture(monkeypatch):
+    import time
+    monkeypatch.setattr(main, "_tv_build", lambda: 1 / 0)
+    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
+    main._tv_refresh()
+    assert main._tv_cache[1]["scenes"][0]["key"] == "old"
