@@ -938,6 +938,26 @@ class SmartPlacesService:
             item.pop('_scheduled_at',None)
         return {"departures":dep,"arrivals":arr,"freight":freight}
 
+    def calling_after(self, schedule_id: int | None, crs: str, limit: int = 14) -> list[str]:
+        """The passenger stops a booked train makes after this station, by name."""
+        if not schedule_id or self.schedules is None:
+            return []
+        try:
+            with sqlite3.connect(self.schedules.db_path) as con:
+                here = {r[0] for r in con.execute("SELECT tiploc FROM tiplocs WHERE crs=?", (str(crs).upper(),))}
+                row = con.execute("SELECT locations_json FROM schedules WHERE id=?", (int(schedule_id),)).fetchone()
+            locations = [x for x in json.loads((row or [None])[0] or "[]") if isinstance(x, dict)]
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            return []
+        codes = [str(x.get("tiploc_code") or "").strip().upper() for x in locations]
+        start = next((i for i, code in enumerate(codes) if code in here), None)
+        if start is None:
+            return []
+        stops = [codes[i] for i in range(start + 1, len(locations)) if locations[i].get("public_arrival")]
+        names = self.schedules.location_geography(stops)
+        from .seo_pages import tidy_name
+        return [tidy_name(names[c]["name"]) for c in stops if c in names][:limit]
+
     def rail_board(self, crs: str, limit: int=10) -> dict:
         crs=str(crs or '').strip().upper()
         cache_key=(crs,int(limit))

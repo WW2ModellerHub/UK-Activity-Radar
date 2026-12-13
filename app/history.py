@@ -241,6 +241,17 @@ class HistoryStore:
                 (LATE_MINUTES, operator, since)).fetchall()
         return [{"day": d, "trains": n, "on_time": ok, "cancelled": c} for d, n, ok, c in rows]
 
+    def operators_on(self, day: str | None = None, *, min_trains: int = 100) -> list[dict]:
+        """Each train company's day so far: trains seen and how many ran on
+        time (under five minutes late at their last report, not cancelled)."""
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT operator, COUNT(*), SUM(CASE WHEN cancelled=0 AND last_delay<? THEN 1 ELSE 0 END), SUM(cancelled)
+                   FROM train_days WHERE day=? AND operator IS NOT NULL AND operator<>''
+                   GROUP BY operator HAVING COUNT(*)>=?""",
+                (LATE_MINUTES, day or today(), min_trains)).fetchall()
+        return [{"operator": o, "trains": n, "on_time": ok, "cancelled": c} for o, n, ok, c in rows]
+
     def sightings_on(self, day: str) -> list[dict]:
         with self._lock:
             rows = self._db.execute(
