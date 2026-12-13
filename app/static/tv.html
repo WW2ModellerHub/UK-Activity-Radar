@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=15">
+<link rel="stylesheet" href="/static/tv.css?v=16">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -66,7 +66,6 @@
     <div class="kicker" id="kicker">&nbsp;</div>
     <h2 id="why">&nbsp;</h2>
     <div class="stats" id="stats"></div>
-    <div class="flapboard" id="board" hidden></div>
     <svg id="card-chart" class="card-chart" viewBox="0 0 540 240" hidden></svg>
     <h3 id="list-title"></h3>
     <div class="list" id="list"></div>
@@ -77,6 +76,11 @@
 
   <div class="legend card" id="legend"></div>
   <div class="chat" id="chat" aria-live="polite"></div>
+  <div class="subscribe card" id="subscribe" hidden>
+    <svg class="bell" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3a1.5 1.5 0 0 0-3 0v1.16A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
+    <div><small>Enjoying the live map?</small><b>Subscribe and turn on the bell</b><span>Live UK trains, planes and buses, around the clock</span></div>
+    <span class="sub-button">Subscribe</span>
+  </div>
 
   <div class="bottom">
     <div class="national card" id="national"><span class="tag">GB NOW</span><span id="national-text">&nbsp;</span></div>
@@ -86,6 +90,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=23"></script>
+<script src="/static/tv.js?v=24"></script>
 </body>
 </html>

@@ -1,9 +1,5 @@
-"""TV scenes drawn as a station's split-flap board: the next departures from
-one of Britain's big stations, and the train companies' league for the day.
-
-Both are cards: the screen flies to the station (or stays on the country) and
-the board takes the wide card on the right.
-"""
+"""TV cards: the next departures from one of Britain's big stations, and the
+train companies' league for the day so far."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -30,7 +26,6 @@ STATIONS = [
     ("NOT", "Nottingham", 52.9470, -1.1465),
 ]
 ROWS = 7
-DEST_CELLS = 17
 
 
 def stations_now(now: datetime, count: int = 2) -> list[tuple]:
@@ -59,7 +54,8 @@ def _status(row: dict) -> tuple[str, str]:
 
 
 def board_scene(station: tuple, board: dict | None, calling: list[str] | None = None) -> dict | None:
-    """A station's next departures as a flap board, or None if nothing is due."""
+    """A station's next departures as a card like every other one, or None if
+    hardly anything is due. The first train's stops go under its row."""
     from .seo_pages import tidy_name
     crs, name, lat, lon = station
     rows = []
@@ -68,50 +64,30 @@ def board_scene(station: tuple, board: dict | None, calling: list[str] | None = 
         dest = tidy_name(row.get("destination") or "")
         if not dest:
             continue
-        rows.append({"time": _clock(row.get("scheduled")), "dest": _fit(dest),
-                     "plat": str(row.get("platform") or "")[:3].upper(), "status": status, "tone": tone,
-                     "operator": row.get("operator_name") or "", "_row": row})
+        clock = _clock(row.get("expected")) if status.startswith("EXP") else _clock(row.get("scheduled"))
+        words = {"ON TIME": "On time", "CANCELLED": "Cancelled", "SCHEDULED": ""}.get(status, status.replace("EXP", "Expected"))
+        sub = " · ".join(x for x in (f"Platform {row['platform']}" if row.get("platform") else "", words,
+                                      _short(row.get("operator_name") or "")) if x)
+        rows.append({"main": f"{_clock(row.get('scheduled'))}  {dest}", "sub": sub, "value": clock if tone in {"late", "bad"} else "",
+                     "tone": "" if tone in {"good", "dim"} else tone})
     if len(rows) < 4:
         return None
-    late = sum(1 for r in rows if r["tone"] in {"late", "bad"})
-    first = rows[0].get("_row") or {}
-    for r in rows:
-        r.pop("_row", None)
-    line = ""
     if calling:
-        stops = ", ".join(calling[:-1]) + (f" and {calling[-1]}" if len(calling) > 1 else calling[0])
-        line = (f"The {rows[0]['time']} {_short(first.get('operator_name') or '')} service to {tidy_name(first.get('destination') or '')}"
-                f" calls at {stops}").replace("  ", " ")
+        stops = calling[:6]
+        rows[0]["sub"] = " · ".join(x for x in (rows[0]["sub"], "calls at " + ", ".join(stops) + ("…" if len(calling) > 6 else "")) if x)
+    due = len(rows)
+    late = sum(1 for r in rows if r["tone"] in {"late", "bad"})
     return {
         "key": f"board:{crs}", "kind": "board", "place": name, "lat": lat, "lon": lon, "zoom": 13.2, "layers": "t",
-        "kicker": "Departures", "why": name, "stats": [], "list_title": "", "list": [],
-        "board": {"title": name, "rows": rows, "calling": line, "late": late},
-        "crs": crs, "station": name, "card": True, "wide": True, "score": 24,
+        "kicker": f"Departures · {name}", "why": f"Next trains from {name}",
+        "stats": [{"value": str(late), "label": f"of the next {due} running late", "tone": "late" if late else "good"}],
+        "list_title": "Departures", "list": rows, "crs": crs, "station": name, "card": True, "score": 24,
     }
-
-
-_ABBREV = [("INTERNATIONAL", "INTL"), ("PARKWAY", "PKWY"), ("JUNCTION", "JN"), ("CENTRAL", "CEN"),
-           ("STREET", "ST"), ("PICCADILLY", "PICC"), ("TEMPLE MEADS", "T MEADS"), ("AIRPORT", "AIRPT"), ("TERMINAL", "T"), (" AND ", " & ")]
-
-
-def _fit(name: str, cells: int = DEST_CELLS) -> str:
-    """A destination in the board's cells, shortened the way station boards
-    do it, and never cut in the middle of a word."""
-    text = name.upper()
-    if len(text) > cells and " WITH " in text:                # "Glenrothes with Thornton": the first name is the place
-        text = text.split(" WITH ")[0]
-    for long, short in _ABBREV:
-        if len(text) <= cells:
-            break
-        text = text.replace(long, short)
-    if len(text) > cells:
-        text = text[:cells + 1].rsplit(" ", 1)[0] if " " in text[:cells + 1] else text[:cells]
-    return text.strip(" &")
 
 
 def league_scene(today: list[dict], before: dict[str, int] | None = None) -> dict | None:
     """The train companies ranked by trains on time so far today. ``before``
-    maps an operator to its rank an hour ago, for the arrows."""
+    maps an operator to its rank an hour ago, to say who has moved."""
     rows = [r for r in today if r.get("trains")]
     if len(rows) < 5:
         return None
@@ -121,19 +97,18 @@ def league_scene(today: list[dict], before: dict[str, int] | None = None) -> dic
     shown = []
     for rank, r in enumerate(rows[:ROWS], 1):
         then = (before or {}).get(r["operator"])
-        shown.append({"rank": rank, "operator": _short(r["operator"]).upper()[:DEST_CELLS],
-                      "share": f"{r['share']:.1f}%", "trains": f"{r['trains']:,}",
-                      "move": "" if then is None or then == rank else ("up" if then > rank else "down"),
-                      "tone": "good" if r["share"] >= 85 else "late" if r["share"] >= 70 else "bad"})
+        move = "" if then is None or then == rank else (f"▲ up {then - rank}" if then > rank else f"▼ down {rank - then}")
+        shown.append({"main": f"{rank}. {_short(r['operator'])}", "sub": " · ".join(x for x in (f"{r['trains']:,} trains", move) if x),
+                      "value": f"{r['share']:.1f}%", "tone": "good" if r["share"] >= 85 else "late" if r["share"] >= 70 else "bad"})
     best, worst = rows[0], rows[-1]
-    line = (f"{_short(best['operator'])} lead today with {best['share']:.1f}% of {best['trains']:,} trains on time;"
-            f" {_short(worst['operator'])} are last of {len(rows)} on {worst['share']:.1f}%")
     return {
         "key": "data:league", "kind": "data", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0,
-        "layers": "t", "stay": True, "kicker": "The numbers", "why": "Punctuality league today", "stats": [],
-        "list_title": "", "list": [],
-        "board": {"title": "Punctuality league", "sub": "today", "league": shown, "calling": line},
-        "card": True, "wide": True, "score": 21,
+        "layers": "t", "stay": True, "kicker": "League table · today",
+        "why": f"{_short(best['operator'])} lead today with {best['share']:.1f}% of trains on time",
+        "stats": [{"value": f"{best['share']:.1f}%", "label": _short(best["operator"]), "tone": "good"},
+                  {"value": f"{worst['share']:.1f}%", "label": f"{_short(worst['operator'])}, last of {len(rows)}",
+                   "tone": "bad" if worst["share"] < 70 else "late"}],
+        "list_title": "Trains on time so far today", "list": shown, "card": True, "score": 21,
     }
 
 

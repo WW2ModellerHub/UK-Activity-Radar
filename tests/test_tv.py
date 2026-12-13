@@ -99,7 +99,7 @@ def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
     kinds = {s["kind"] for s in found}
     assert {"trains", "buses", "airport", "overview"} <= kinds and not any(s["news"] for s in found)
     bus = next(s for s in found if s["kind"] == "buses")
-    assert bus["why"] == "12 buses on the road in Manchester right now" and bus["stats"][2]["value"] == "86"
+    assert bus["why"] == "12 buses on the road in Manchester right now" and bus["stats"][2]["value"] == "Route 86"
     airport = next(s for s in found if s["kind"] == "airport")
     assert airport["place"] == "Heathrow" and airport["list"][0]["value"] == "2,000 ft"
     # At most four boards are asked for, and a quiet train scene shows its next departures.
