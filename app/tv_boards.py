@@ -55,7 +55,7 @@ def _status(row: dict) -> tuple[str, str]:
         return (f"EXP {expected}" if expected else f"{round(delay)} LATE"), ("bad" if delay >= 15 else "late")
     if isinstance(delay, (int, float)):
         return "ON TIME", "good"
-    return "", ""
+    return "SCHEDULED", "dim"                     # no live report yet: say so, never guess "on time"
 
 
 def board_scene(station: tuple, board: dict | None, calling: list[str] | None = None) -> dict | None:
@@ -68,17 +68,19 @@ def board_scene(station: tuple, board: dict | None, calling: list[str] | None = 
         dest = tidy_name(row.get("destination") or "")
         if not dest:
             continue
-        rows.append({"time": _clock(row.get("scheduled")), "dest": dest.upper()[:DEST_CELLS],
+        rows.append({"time": _clock(row.get("scheduled")), "dest": _fit(dest),
                      "plat": str(row.get("platform") or "")[:3].upper(), "status": status, "tone": tone,
-                     "operator": row.get("operator_name") or ""})
+                     "operator": row.get("operator_name") or "", "_row": row})
     if len(rows) < 4:
         return None
     late = sum(1 for r in rows if r["tone"] in {"late", "bad"})
-    first = (board or {}).get("departures")[0] if rows else {}
+    first = rows[0].get("_row") or {}
+    for r in rows:
+        r.pop("_row", None)
     line = ""
     if calling:
         stops = ", ".join(calling[:-1]) + (f" and {calling[-1]}" if len(calling) > 1 else calling[0])
-        line = (f"The {rows[0]['time']} {first.get('operator_name') or ''} service to {tidy_name(first.get('destination') or '')}"
+        line = (f"The {rows[0]['time']} {_short(first.get('operator_name') or '')} service to {tidy_name(first.get('destination') or '')}"
                 f" calls at {stops}").replace("  ", " ")
     return {
         "key": f"board:{crs}", "kind": "board", "place": name, "lat": lat, "lon": lon, "zoom": 13.2, "layers": "t",
@@ -86,6 +88,25 @@ def board_scene(station: tuple, board: dict | None, calling: list[str] | None = 
         "board": {"title": name, "rows": rows, "calling": line, "late": late},
         "crs": crs, "station": name, "card": True, "wide": True, "score": 24,
     }
+
+
+_ABBREV = [("INTERNATIONAL", "INTL"), ("PARKWAY", "PKWY"), ("JUNCTION", "JN"), ("CENTRAL", "CEN"),
+           ("STREET", "ST"), ("PICCADILLY", "PICC"), ("TEMPLE MEADS", "T MEADS"), ("AIRPORT", "AIRPT"), ("TERMINAL", "T"), (" AND ", " & ")]
+
+
+def _fit(name: str, cells: int = DEST_CELLS) -> str:
+    """A destination in the board's cells, shortened the way station boards
+    do it, and never cut in the middle of a word."""
+    text = name.upper()
+    if len(text) > cells and " WITH " in text:                # "Glenrothes with Thornton": the first name is the place
+        text = text.split(" WITH ")[0]
+    for long, short in _ABBREV:
+        if len(text) <= cells:
+            break
+        text = text.replace(long, short)
+    if len(text) > cells:
+        text = text[:cells + 1].rsplit(" ", 1)[0] if " " in text[:cells + 1] else text[:cells]
+    return text.strip(" &")
 
 
 def league_scene(today: list[dict], before: dict[str, int] | None = None) -> dict | None:
