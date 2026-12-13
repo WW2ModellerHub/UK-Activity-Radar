@@ -24,7 +24,8 @@ def test_rare_things_are_breaking_and_everyday_ones_are_not():
     amber = SimpleNamespace(id="w1", type="weather", severity="Amber", name="Amber • Wind", subtitle="Gusts", lat=55.0, lon=-4.0)
     found = {s["key"]: s for s in _build(aircraft=[jet, squawk, rare], events=[severe, amber])}
     assert found["plane:sq"]["breaking"] == "Emergency squawk"
-    assert found["plane:jet"]["breaking"] == "Military aircraft"
+    assert found["plane:sq"]["urgent"]                                # always cuts straight in
+    assert "breaking" not in found["plane:jet"]                      # military jets fly most evenings: the tour
     assert found["flood:f1"]["breaking"] == "Severe flood warning"
     assert found["weather:w1"]["breaking"] == "Amber weather warning"
     assert "breaking" not in found["plane:rare"]                     # rare, but not news
