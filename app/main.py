@@ -5277,6 +5277,38 @@ _tv_races = None
 RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minutes
 
 
+_tv_league_ranks: list[tuple[float, dict]] = []     # (monotonic time, operator -> rank), for the league's arrows
+
+
+def _tv_boards(board, now: datetime) -> list[dict]:
+    """Flap-board cards: two big stations' departures and the day's league."""
+    from .tv_boards import board_scene, league_scene, ranks, stations_now
+    found = []
+    for station in stations_now(now):
+        try:
+            rows = board(station[0])
+            first = next((r for r in (rows or {}).get("departures") or [] if int(r.get("minutes") or 0) >= 0), None)
+            calling = smart_places.calling_after(first.get("schedule_id"), station[0]) if first and smart_places else []
+            scene = board_scene(station, rows, calling)
+        except Exception:
+            scene = None
+        if scene:
+            found.append(scene)
+    if history_store is not None:
+        try:
+            today = history_store.operators_on()
+        except Exception:
+            today = []
+        tick = time.monotonic()
+        _tv_league_ranks.append((tick, ranks(today)))
+        del _tv_league_ranks[:-200]
+        then = [r for t, r in _tv_league_ranks if tick - t >= 3000]
+        scene = league_scene(today, then[-1] if then else None)
+        if scene:
+            found.append(scene)
+    return found
+
+
 def _tv_race_loop() -> None:
     """Plan the TV's train-vs-car races in the background, one pair at a time,
     taking the planner's one slot so it never runs beside a journey page."""
@@ -5393,11 +5425,13 @@ def _tv_build() -> dict:
     except Exception:
         cameras = []
     took("cameras")
+    boards = _tv_boards(board, now)
+    took("boards")
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
                    specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
                    airports=_tv_airports.widget(now), cameras=cameras,
-                   races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [])
+                   races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [], boards=boards)
     took("scenes")
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))

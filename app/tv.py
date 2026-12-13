@@ -496,7 +496,8 @@ def _overview(rail: dict, sky: dict) -> dict:
 
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
            rain_near=None, board=None, now: datetime, specials: list = (), facts: list = (),
-           operators: list = (), airports: dict | None = None, cameras: list = (), races: list = ()) -> list[dict]:
+           operators: list = (), airports: dict | None = None, cameras: list = (), races: list = (),
+           boards: list = ()) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
@@ -519,6 +520,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
                           _weather_scene([e for e in events if e.type == "weather"]), _rain_scene(rain_near, trains)) if s]
     found += list(races)
+    found += list(boards)
     for scene in found:
         scene.setdefault("link", scene_link(scene))
     # The tour: quiet places rotate with the clock so each hour looks different.
@@ -561,7 +563,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
 
 # Which map layer the site opens with, for the link a scene's QR code gives.
 _LINK_LAYERS = {"trains": "train", "late": "train", "special": "train", "rain": "weather", "weather": "weather",
-                "floods": "flood", "planes": "aircraft", "sky": "aircraft", "airport": "aircraft", "landings": "aircraft", "buses": "bus",
+                "floods": "flood", "planes": "aircraft", "sky": "aircraft", "airport": "aircraft", "landings": "aircraft", "board": "train", "buses": "bus",
                 "roads": "road", "jams": "road", "camera": "road"}
 
 

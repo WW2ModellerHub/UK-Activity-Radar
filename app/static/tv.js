@@ -20,7 +20,7 @@
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
     roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
-    race: { colour: '#9333ea' }, landings: { colour: '#1a56db' },
+    race: { colour: '#9333ea' }, landings: { colour: '#1a56db' }, board: { colour: '#129b55' },
   };
   const params = new URLSearchParams(location.search);
   const SOUND = /^(1|on|yes)$/i.test(params.get('sound') || '');
@@ -389,7 +389,7 @@
     return chosen;
   }
 
-  const QR_TEXT = { planes: 'Follow this plane', special: 'Follow this train', race: 'Plan this trip', landings: 'Watch them land',
+  const QR_TEXT = { board: 'This station live', planes: 'Follow this plane', special: 'Follow this train', race: 'Plan this trip', landings: 'Watch them land',
     trains: 'See these trains live', late: 'See these trains live', buses: 'See these buses live', airport: 'Watch it live' };
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
@@ -407,6 +407,8 @@
     $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${at(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
+    $('scene').classList.toggle('wide', Boolean(s.board));
+    flapBoard(s.board);
     cardChart(s);
     fitCard();
     $('fact').hidden = !s.fact;
@@ -417,6 +419,54 @@
     roadCredit = !s.road ? '' : [s.source ? `Roads: ${s.source}` : '',
       s.camera ? `Camera: ${s.camera.credit}` : ''].filter(Boolean).join(' · ');
     credits(Boolean(s.rain));
+  }
+
+  // A station's departures, or the day's league, as a split-flap board: each
+  // letter flips through the alphabet before it settles, row by row.
+  const FLAPS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let flapTimer = null;
+  function cells(text, n, cls, row) {
+    const raw = String(text || '').toUpperCase().slice(0, n);
+    const chars = /num|plat|rank/.test(cls) ? raw.padStart(n, ' ') : raw.padEnd(n, ' ');   // numbers line up on the right
+    return `<span class="fc ${cls}">${[...chars].map((c, i) => `<i class="fl" data-c="${esc(c)}" data-d="${row * 2 + Math.floor(i / 3)}"></i>`).join('')}</span>`;
+  }
+  function flapBoard(b) {
+    const box = $('board');
+    clearInterval(flapTimer);
+    box.hidden = !b;
+    if (!b) { box.innerHTML = ''; return; }
+    let body = '';
+    if (b.league) {
+      body = `<div class="fb-head league"><span></span><span>Operator</span><span>On time</span><span>Trains</span><span></span></div>`
+        + b.league.map((r, n) => `<div class="fb-row league">${cells(r.rank, 2, 'rank', n)}${cells(r.operator, 17, 'dest', n)}${cells(r.share, 6, `num ${esc(r.tone)}`, n)}${cells(r.trains, 5, 'num', n)}<em class="move ${esc(r.move)}"></em></div>`).join('');
+    } else {
+      body = `<div class="fb-head"><span>Time</span><span>Destination</span><span>Plat</span><span>Expected</span></div>`
+        + b.rows.map((r, n) => `<div class="fb-row">${cells(r.time, 5, 'time', n)}${cells(r.dest, 17, 'dest', n)}${cells(r.plat, 3, 'plat', n)}${cells(r.status, 9, `status ${esc(r.tone)}`, n)}</div>`).join('');
+    }
+    box.innerHTML = `${body}${b.calling ? `<div class="fb-ticker"><span>${esc(b.calling)}</span></div>` : ''}`;
+    const all = [...box.querySelectorAll('.fl')].map((el) => ({ el, final: el.dataset.c, left: el.dataset.c === ' ' ? 0 : 3 + Math.floor(Math.random() * 5) + Number(el.dataset.d), odd: false }));
+    for (const c of all) c.el.textContent = c.left ? FLAPS[Math.floor(Math.random() * FLAPS.length)] : '';
+    flapTimer = setInterval(() => {
+      let busy = false;
+      for (const c of all) {
+        if (!c.left) continue;
+        busy = true;
+        c.left -= 1;
+        c.el.textContent = c.left ? FLAPS[Math.floor(Math.random() * FLAPS.length)] : c.final;
+        c.odd = !c.odd;
+        c.el.className = `fl ${c.odd ? 'fa' : 'fb'}`;
+      }
+      if (!busy) clearInterval(flapTimer);
+    }, 70);
+    const ticker = box.querySelector('.fb-ticker');
+    if (ticker) {
+      const span = ticker.firstChild, over = span.scrollWidth - ticker.clientWidth;
+      if (over > 0) {
+        span.style.setProperty('--over', `${-over - 40}px`);
+        span.style.animationDuration = `${Math.max(8, (over + 40) / 60)}s`;
+        span.classList.add('scroll');
+      }
+    }
   }
 
   // The card must end above the bottom bar: drop list rows, then shrink the
@@ -514,7 +564,7 @@
 
   // The clear map sits between the widgets (left) and the scene card (right),
   // about 100 px left of the screen's middle: aim there, not at the middle.
-  const CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
+  const WIDE_SHIFT = 280, CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
   function framing(s) {
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
     if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, 8.6);   // the map is the backdrop: show the region
@@ -529,7 +579,7 @@
       zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR));
       target = bounds.getCenter();
     }
-    const shifted = map.unproject(map.project(target, zoom).add([CLEAR_SHIFT, 0]), zoom);
+    const shifted = map.unproject(map.project(target, zoom).add([s.wide ? WIDE_SHIFT : CLEAR_SHIFT, 0]), zoom);
     return [shifted, zoom];
   }
 
