@@ -167,3 +167,16 @@ def test_national_highways_closures_said_only_in_the_comment_are_closures():
     assert what("M6 J10 northbound exit slip road closure") == ("Slip road closed", True)
     assert what("A47 Eastbound Church Lane static lane 2 closure") == ("Lane closure", True)
     assert what("Drainage survey") == ("Roadworks", False)
+
+
+def test_a_bare_feed_code_is_never_shown_as_the_comment():
+    from app.road_impact import _plain_note
+    assert _plain_note("laneClosures") is None and _plain_note("roadMaintenance") is None and _plain_note("closed") is None
+    assert _plain_note("Lane closure · M1", "Lane closure · M1") is None
+    assert _plain_note("  Lane 1 of 3 closed  for barrier repairs ") == "Lane 1 of 3 closed for barrier repairs"
+    payload = _record(roadOrCarriagewayOrLaneManagementType="laneClosures", numberOfLanesRestricted="1",
+                      generalPublicComment={"comment": [{"comment": {"values": {"value": [{"value": "laneClosures"}]}}}]},
+                      validity={"validityTimeSpecification": {"overallStartTime": "2026-11-14T11:00:00Z",
+                                                              "overallEndTime": "2026-11-14T20:00:00Z"}})
+    event = parse_closure_payload(payload, "unplanned")[0]
+    assert describe(event, NOW)["note"] is None

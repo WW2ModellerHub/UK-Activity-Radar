@@ -53,6 +53,16 @@ _CAUSE = [
 ]
 
 
+def _plain_note(comment, title: str = "") -> str | None:
+    """A feed's free-text comment, or None when it says nothing a person can
+    read: a bare code such as "laneClosures" or "roadMaintenance", or the
+    title over again."""
+    text = " ".join(str(comment or "").split())
+    if not text or re.fullmatch(r"[a-z]+(?:[A-Z][a-z]*)+|[a-z]+", text):
+        return None
+    return None if text.lower() == str(title or "").lower() else text
+
+
 def _plain(text: str | None) -> str | None:
     if not text:
         return None
@@ -201,7 +211,7 @@ def describe(event, now: datetime | None = None) -> dict:
     title = f"{what} · {road}" if road and not details.get("bus_disruption") and road.lower() not in what.lower() else what
     return {
         "title": title, "what": what, "where": where or None, "impact": impact, "when": when, "why": why,
-        "note": details.get("comment"), "active": active, "rank": rank,
+        "note": _plain_note(details.get("comment"), title), "active": active, "rank": rank,
         # One word for the map's colour: severe (closed, crash, long delays),
         # major, minor, or planned (not happening yet).
         "level": ("severe" if rank >= 3 else "major" if rank == 2 else "minor") if active else "planned",

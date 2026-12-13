@@ -171,3 +171,16 @@ def test_a_failed_rebuild_keeps_the_last_picture(monkeypatch):
     monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
     main._tv_refresh()
     assert main._tv_cache[1]["scenes"][0]["key"] == "old"
+
+
+def test_a_road_card_without_a_delay_says_what_else_is_near():
+    from app.tv_traffic import _incident_scene
+    event = SimpleNamespace(id="r1", type="road", road="M1", lat=52.0, lon=-0.4, direction="southbound", source="National Highways",
+                            details={}, reason=None)
+    other = SimpleNamespace(id="r2", type="road", road="A5", lat=52.05, lon=-0.45, direction=None, source="National Highways",
+                            details={}, reason=None)
+    plain = {"what": "Lane closure", "where": "M1 southbound within J11", "when": "Until 20:04", "why": None, "note": None,
+             "title": "Lane closure · M1", "level": "major", "rank": 2}
+    scene = _incident_scene(event, plain, [(event, plain), (other, dict(plain, title="Lane closure · A5"))], [])
+    assert scene["stats"][1] == {"value": "1", "label": "more problems within 25 km", "tone": ""}
+    assert scene["zoom"] < 12 and not any(r["main"] == "laneClosures" for r in scene["list"])

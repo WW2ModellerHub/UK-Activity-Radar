@@ -112,7 +112,9 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
               if isinstance(details.get("lanes_closed"), int) and details["lanes_closed"] > 0 else "Closed"
               if plain["what"] == "Road closed" else "–")
     label = ("delay" if details.get("delay_minutes") else "queue" if details.get("queue_metres")
-             else "closed" if impact != "–" else "delay not given")
+             else "closed" if impact != "–" else "")
+    if impact == "–":                            # the feed gave no delay: say what else is going on round here
+        impact, label = str(len(nearby)), "more problems within 25 km"
     rows = []
     if plain.get("why"):
         rows.append({"main": plain["why"], "sub": "Cause", "value": "", "tone": ""})
@@ -123,10 +125,10 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
     camera = _camera_near(cameras, event.lat, event.lon, 1.0)
     scene = {
         "key": f"roads:{event.id}", "kind": "roads", "place": _place(event.lat, event.lon),
-        "lat": event.lat, "lon": event.lon, "zoom": 12.6, "layers": "x", "road": True,
+        "lat": event.lat, "lon": event.lon, "zoom": 11.4, "layers": "x", "road": True,
         "kicker": plain["what"], "why": _headline(event, plain),
         "stats": [{"value": event.road or "–", "label": (details.get("direction") or event.direction or "road").lower()},
-                  {"value": impact, "label": label, "tone": _tone(plain) if impact != "–" else ""},
+                  {"value": impact, "label": label, "tone": _tone(plain) if label != "more problems within 25 km" else ""},
                   {"value": plain["when"], "label": "status", "tone": ""}],
         "list_title": "What we know", "list": rows[:4],
         "marks": [{"lat": event.lat, "lon": event.lon, "label": "", "tone": _tone(plain)}]
