@@ -283,6 +283,15 @@ class Settings:
     # Public, read-only browser token for the commercial Mapbox basemap.
     mapbox_public_token: str = os.getenv("MAPBOX_PUBLIC_TOKEN", "").strip()
 
+    # YouTube Live, for the TV screen's viewer count and chat. A YouTube Data
+    # API key (server-side only) and either the live video's id or the
+    # channel's id (the live video is then looked up). Chat on screen can be
+    # turned off and the viewer count kept.
+    youtube_api_key: str = os.getenv("YOUTUBE_API_KEY", "").strip()
+    youtube_video_id: str = os.getenv("YOUTUBE_LIVE_VIDEO_ID", "").strip()
+    youtube_channel_id: str = os.getenv("YOUTUBE_CHANNEL_ID", "").strip()
+    youtube_chat_on_screen: bool = _bool("YOUTUBE_CHAT_ON_SCREEN", True)
+
     # Environment Agency current flood warnings/alerts. No account or key.
     ea_floods_enabled: bool = _bool("EA_FLOODS_ENABLED", True)
     ea_floods_url: str = os.getenv(

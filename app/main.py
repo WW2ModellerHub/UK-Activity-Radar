@@ -63,6 +63,7 @@ from .error_safety import public_error, same_origin_websocket
 from .network_environment import blocked_proxy_variables
 from .models import SourceStatus
 from .engagement import build_today_payload, safe_share_payload
+from .youtube_live import YouTubeLive
 from .commute_alerts import (
     MAX_PLACE_ROAD_ALERTS_PER_DAY, CommuteAlertStore, alert_for_activity, journey_alerts, road_key_prefix, journey_due, leave_alert,
     normalise_saved_trains, saved_train_alerts, specials_morning_alert, spotter_alert,
@@ -1420,6 +1421,8 @@ async def lifespan(app: FastAPI):
     if "PYTEST_CURRENT_TEST" not in os.environ:   # our driving router's roads: download in the background
         road_journey_planner.start()
         threading.Thread(target=_tv_race_loop, name="tv-races", daemon=True).start()
+        if tv_youtube.configured:
+            threading.Thread(target=tv_youtube.run_forever, name="tv-youtube", daemon=True).start()
 
     if settings.ea_floods_enabled:
         floods_collector = EnvironmentAgencyFloodCollector(settings, state, DATA_DIR)
@@ -4566,6 +4569,11 @@ def _map_browser_config() -> dict:
             "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/"
             "{z}/{x}/{y}?access_token=" + mapbox_token
         ) if configured else None,
+        # The TV screen's night look (/tv after sunset): Mapbox Dark.
+        "night_tile_url": (
+            "https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/512/"
+            "{z}/{x}/{y}?access_token=" + mapbox_token
+        ) if configured else None,
         "tile_size": 512,
         "zoom_offset": -1,
         "max_zoom": 20,
@@ -5293,6 +5301,17 @@ def _tv_race_loop() -> None:
             _planner_build_slots.release()
 
 
+tv_youtube = YouTubeLive(settings.youtube_api_key, settings.youtube_video_id, settings.youtube_channel_id,
+                         settings.youtube_chat_on_screen)
+
+
+@app.get("/api/tv/youtube", include_in_schema=False)
+def tv_youtube_now(request: Request):
+    """The stream's viewers and chat for the TV screen (polled from YouTube by one server thread)."""
+    _enforce_public_budget(request, tile_request_budget)
+    return JSONResponse(tv_youtube.snapshot(), headers={"Cache-Control": "no-store"})
+
+
 _TV_QR_PATH = re.compile(r"^/[A-Za-z0-9/:?&=._%-]{0,200}$")
 
 
@@ -5322,8 +5341,8 @@ def _tv_build() -> dict:
     from zoneinfo import ZoneInfo
 
     from .city_weather import CityWeather
-    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, operator_bars, scenes, sky_widget,
-                     stations_widget, weather_widget)
+    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, operator_bars, scenes,
+                     sky_widget, stations_widget, weather_widget)
     if _tv_history is None:
         _tv_history = DayHistory(DATA_DIR / "tv-history.json")
     if _tv_airports is None:
@@ -5394,7 +5413,7 @@ def _tv_build() -> dict:
                "delays": delays_widget(trains), "stations": stations_widget(trains),
                "airports": _tv_airports.widget(now)}
     took("widgets")
-    return {"at": now.isoformat(timespec="seconds"), "scenes": found, "timings_ms": timings,
+    return {"at": now.isoformat(timespec="seconds"), "night": is_night(now), "scenes": found, "timings_ms": timings,
             "widgets": widgets,
             "headlines": headlines(rail, sky, _now("uk")),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
