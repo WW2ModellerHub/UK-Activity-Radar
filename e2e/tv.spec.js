@@ -104,3 +104,28 @@ test("a board after a photo scene keeps all its departures, not just the first",
   expect(rows[0]).toBeGreaterThanOrEqual(5);
   await expect(page.locator('#photo')).toBeHidden();
 });
+
+test('a QR code that cannot load leaves a clean gap, then comes back', async ({ page }) => {
+  let up = false;
+  await open(page);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+  await page.route('**/api/tv/qr.svg*', (r) => (up ? r.fulfill({ contentType: 'image/svg+xml', body: svg }) : r.fulfill({ status: 502, body: '' })));
+  await page.evaluate(() => window.tvTest.fill({ key: 'roads:x', kind: 'roads', kicker: 'Lane closure', why: 'M6 Toll northbound', stats: [], list: [] }));
+  await expect.poll(() => page.$eval('#qr', (el) => getComputedStyle(el).visibility)).toBe('hidden');
+  expect(await page.$eval('#qr-img', (el) => el.alt)).toBe('');                 // never words over the card
+  up = true;
+  await expect.poll(() => page.$eval('#qr', (el) => getComputedStyle(el).visibility), { timeout: 8000 }).toBe('visible');
+});
+
+test('a road problem past its end time is not shown, even from an old list', async ({ page }) => {
+  await open(page);
+  const keys = await page.evaluate(() => {
+    const now = Date.now();
+    window.tvTest.use([
+      { key: 'roads:over', kind: 'roads', road: true, score: 70, until: new Date(now - 120000).toISOString() },
+      { key: 'roads:on', kind: 'roads', road: true, score: 10, until: new Date(now + 3600000).toISOString() },
+    ]);
+    return [window.tvTest.pick().key];
+  });
+  expect(keys).toEqual(['roads:on']);
+});

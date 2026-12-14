@@ -200,6 +200,7 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
                   {"value": plain["when"], "label": "status", "tone": ""}],
         "list_title": "What we know", "list": rows[:4],
         "source": event.source or "", "score": min(72, 30 + plain["rank"] * 9),
+        "until": plain.get("ends_at"),          # the screen drops it after this, even when the feed is stale
     }
     # This one always gets its circle, and its stretch of road when the feed
     # has one; the trouble round about is highlighted the same way.
