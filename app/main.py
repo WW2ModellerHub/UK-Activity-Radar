@@ -5520,10 +5520,10 @@ def tv_place_photo(request: Request, key: str):
         return {"ok": False}
     try:
         found = media_lookup.place(*PHOTOS[key])
-    except Exception:
-        return {"ok": False}
+    except Exception as exc:
+        return {"ok": False, "reason": f"error: {type(exc).__name__}"}
     if not found.get("ok") or not str(found.get("thumbnail_url") or "").startswith("https://"):
-        return {"ok": False}
+        return {"ok": False, "reason": found.get("reason") or "no_photo"}   # says why, so it can be checked
     who = re.sub(r"\s+", " ", str(found.get("artist") or "")).strip()[:60]
     return {"ok": True, "url": found["thumbnail_url"],
             "credit": " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)}

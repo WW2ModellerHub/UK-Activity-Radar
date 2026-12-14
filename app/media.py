@@ -76,6 +76,9 @@ def _commercial_commons_licence(meta: dict[str, Any]) -> tuple[str, str | None] 
 THUMB_WIDTH = 500
 # Only the picture details this code reads. Commons otherwise sends dozens of
 # fields per photo (camera, GPS, every category), most of a slow reply.
+WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
+NOT_A_PLACE_PHOTO = re.compile(r"\b(map|maps|diagram|drawing|painting|plan|plaque|logo|ticket|timetable|poster|stamp|model|toy|"
+                               r"postcard|engraving|lithograph|interior)\b", re.I)
 META_FIELDS = "LicenseShortName|UsageTerms|LicenseUrl|Artist|Credit|ImageDescription|ObjectName|Categories"
 # How long a photo of the exact vehicle may hold up an example that is ready.
 EXACT_WAIT_SECONDS = 1.2
@@ -405,23 +408,69 @@ class WikimediaLookup:
                 return value
         return value
 
-    def place(self, query: str, require: list) -> dict[str, Any]:
-        """An openly licensed photo of a named landmark, kept for a day."""
+    def place(self, query: str, require: list, article: str | None = None) -> dict[str, Any]:
+        """An openly licensed photo of a named landmark, kept for a day: the
+        lead photo of its Wikipedia article, else the best Commons search hit."""
         if not self.enabled:
             return {"ok": False, "reason": "disabled"}
-        key = "place:" + _reference_key(query)
+        key = "place:" + _reference_key(article or query)
         cached = self._cached_or_claim(key)
         if cached is not None:
             return cached
         try:
-            value = self._search_reference({"query": query, "require": require, "label": query})
-        except Exception:
+            value = self._article_photo(article) if article else {"ok": False}
+            if not value.get("ok"):
+                value = self._search_place(query, require)
+        except Exception as exc:
             self._release(key)
-            raise
+            return {"ok": False, "reason": f"error: {type(exc).__name__}"}
         with self._lock:
             self._cache[key] = _CacheItem(time.time() + (24 * 3600 if value.get("ok") else 3 * 3600), value)
         self._release(key)
         return value
+
+    def _article_photo(self, article: str) -> dict[str, Any]:
+        """The photo at the top of a Wikipedia article: chosen by people to show
+        the place itself. Its licence is checked on Commons like any other."""
+        response = self._session.get(WIKIPEDIA_API, timeout=(1.25, 3.0), params={
+            "action": "query", "prop": "pageimages", "piprop": "name", "titles": article,
+            "redirects": 1, "format": "json", "formatversion": 2})
+        response.raise_for_status()
+        pages = (response.json().get("query") or {}).get("pages") or []
+        name = pages[0].get("pageimage") if pages else None
+        if not name:
+            return {"ok": False, "reason": "no_article_photo"}
+        response = self._session.get(self.api_url, timeout=(1.25, 3.0), params={
+            "action": "query", "titles": f"File:{name}", "prop": "imageinfo", "iiprop": "url|extmetadata|size",
+            "iiextmetadatafilter": META_FIELDS, "iiurlwidth": THUMB_WIDTH, "format": "json", "formatversion": 2})
+        response.raise_for_status()
+        pages = (response.json().get("query") or {}).get("pages") or []
+        infos = (pages[0].get("imageinfo") or []) if pages else []
+        if not infos:                      # a non-free picture kept on Wikipedia, not Commons
+            return {"ok": False, "reason": "article_photo_not_on_commons"}
+        return self._payload(article, 0.0, pages[0], infos[0], name.rsplit(".", 1)[0].replace("_", " "))
+
+    def _search_place(self, query: str, require: list) -> dict[str, Any]:
+        """Search Commons for the landmark. The vehicle filters do not fit a
+        place (a viaduct photo may well mention a sign or a window): only maps,
+        drawings, plaques and the like are left out, by title and description."""
+        best = None
+        for page, info, title in self._search(query, limit=12):
+            meta = info.get("extmetadata") or {}
+            said = f"{title} {self._plain(meta.get('ImageDescription')) or ''}"
+            if NOT_A_PLACE_PHOTO.search(said):
+                continue
+            if not mentions_all(" ".join(filter(None, [said, self._plain(meta.get("Categories"))])), require):
+                continue
+            score = len(self._tokens(query) & self._tokens(title)) * 4
+            width, height = info.get("width") or 0, info.get("height") or 0
+            if width and height and width >= height:
+                score += 2
+            if best is None or score > best[0]:
+                best = (score, page, info, title)
+        if not best:
+            return {"ok": False, "query": query, "reason": "no_confident_match"}
+        return self._payload(query, 0.0, best[1], best[2], best[3])
 
     def _cached_or_claim(self, key: str) -> dict[str, Any] | None:
         """The cached answer; else wait for a search already under way; else claim it."""

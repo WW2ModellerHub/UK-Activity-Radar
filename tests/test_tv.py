@@ -286,26 +286,72 @@ def test_a_place_fact_rings_the_spot_and_shows_a_photo_of_the_landmark(monkeypat
 def test_the_landmark_photo_is_an_openly_licensed_commons_picture(monkeypatch):
     client = _client(monkeypatch)
     asked = []
-    monkeypatch.setattr(main.media_lookup, "place", lambda query, require: asked.append(query) or {
+    monkeypatch.setattr(main.media_lookup, "place", lambda query, require, article=None: asked.append(article) or {
         "ok": True, "thumbnail_url": "https://upload.wikimedia.org/r.jpg", "artist": "A  Walker", "license": "CC BY 2.0"})
     assert client.get("/api/tv/place-photo/ribblehead").json() == {
         "ok": True, "url": "https://upload.wikimedia.org/r.jpg", "credit": "Photo: A Walker · CC BY 2.0 · Wikimedia Commons"}
     assert asked == ["Ribblehead Viaduct"]
     assert client.get("/api/tv/place-photo/nowhere").json() == {"ok": False}
+    # A miss says why, so the live screen can be checked.
+    monkeypatch.setattr(main.media_lookup, "place", lambda *a: {"ok": False, "reason": "no_confident_match"})
+    assert client.get("/api/tv/place-photo/corrour").json() == {"ok": False, "reason": "no_confident_match"}
 
 
-def test_a_landmark_photo_search_must_name_the_landmark():
+def _commons_page(pageid, title, description="", licence="CC BY-SA 2.0", categories="Ribblehead Viaduct|Settle-Carlisle Railway"):
+    return {"pageid": pageid, "title": f"File:{title}", "imageinfo": [{
+        "thumburl": f"https://upload.wikimedia.org/{pageid}.jpg", "url": f"https://upload.wikimedia.org/{pageid}.jpg",
+        "width": 800, "height": 600, "extmetadata": {
+            "LicenseShortName": {"value": licence}, "Artist": {"value": "A Walker"},
+            "ImageDescription": {"value": description}, "Categories": {"value": categories}}}]}
+
+
+class _Session:
+    """Answers the Wikipedia and Commons API calls a place photo makes."""
+    def __init__(self, lead=None, files=None, found=None):
+        self.lead, self.files, self.found, self.asked = lead, files or {}, found or [], []
+
+    def get(self, url, params=None, timeout=None):
+        self.asked.append((url, dict(params or {})))
+        if "wikipedia" in url:
+            body = {"query": {"pages": [{"title": params["titles"], **({"pageimage": self.lead} if self.lead else {})}]}}
+        elif params.get("generator") == "search":
+            body = {"query": {"pages": self.found}}
+        else:
+            page = self.files.get(params["titles"])
+            body = {"query": {"pages": [page or {"title": params["titles"], "missing": True}]}}
+        return SimpleNamespace(status_code=200, headers={}, raise_for_status=lambda: None, json=lambda: body)
+
+
+def test_a_landmark_photo_is_the_lead_photo_of_its_wikipedia_article():
     from app.media import WikimediaLookup
-    look = WikimediaLookup("https://commons.example/api.php")
-    pages = [({"pageid": 1}, {"thumburl": "https://upload.wikimedia.org/a.jpg", "width": 800, "height": 600,
-                              "extmetadata": {}}, "Settle station sign"),
-             ({"pageid": 2}, {"thumburl": "https://upload.wikimedia.org/b.jpg", "width": 800, "height": 600,
-                              "extmetadata": {}}, "Ribblehead Viaduct from the north")]
-    look._search = lambda query, limit=8: pages
-    look._payload = lambda query, score, page, info, title: {"ok": True, "thumbnail_url": info["thumburl"]}
-    assert look.place("Ribblehead Viaduct", [["ribblehead"]])["thumbnail_url"].endswith("/b.jpg")
-    look._search = lambda query, limit=8: pages[:1]
-    assert look.place("Ribblehead Viaduct", [["ribblehead"]])["ok"] is True     # kept for a day, not asked again
+    look = WikimediaLookup("https://commons.wikimedia.org/w/api.php")
+    look._session = _Session(lead="Ribblehead_Viaduct_2019.jpg",
+                             files={"File:Ribblehead_Viaduct_2019.jpg": _commons_page(7, "Ribblehead Viaduct 2019.jpg")})
+    found = look.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct")
+    assert found["ok"] and found["thumbnail_url"] == "https://upload.wikimedia.org/7.jpg" and found["license"] == "CC BY-SA 2.0"
+    assert look._session.asked[0][1]["titles"] == "Ribblehead Viaduct"
+    asked = len(look._session.asked)
+    look.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct")
+    assert len(look._session.asked) == asked                        # kept for a day, not asked again
+
+
+def test_a_landmark_photo_falls_back_to_a_search_that_suits_places():
+    from app.media import WikimediaLookup
+    look = WikimediaLookup("https://commons.wikimedia.org/w/api.php")
+    # The article's photo is a non-free one kept on Wikipedia: search Commons instead.
+    look._session = _Session(lead="Fair_use.jpg", found=[
+        _commons_page(1, "Ribblehead viaduct map.png", "A map of the line"),
+        _commons_page(2, "Settle station.jpg", "The station building", categories="Settle railway station"),
+        _commons_page(3, "Ribblehead Viaduct from the road.jpg",
+                      "The viaduct seen through a window, by the sign at the road. Engine 60103 crossing."),
+        _commons_page(4, "Ribblehead Viaduct at dusk.jpg", licence="CC BY-NC 2.0")])
+    found = look.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct")
+    # The vehicle filters threw away a viaduct photo that mentioned a sign or a window; places keep it.
+    assert found["ok"] and found["thumbnail_url"] == "https://upload.wikimedia.org/3.jpg"
+    look2 = WikimediaLookup("https://commons.wikimedia.org/w/api.php")
+    look2._session = _Session(found=[_commons_page(2, "Settle station.jpg", categories="Settle railway station")])
+    assert look2.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct") == {
+        "ok": False, "query": "Ribblehead Viaduct", "reason": "no_confident_match"}
 
 
 def test_a_steam_train_on_the_move_is_researched_from_the_timetable():
