@@ -121,6 +121,23 @@ def _km_text(km: float) -> str:
     return f"{km:.1f} km" if km < 10 else f"{round(km)} km"
 
 
+def _colour(plain: dict) -> str:
+    return "#d7372f" if _tone(plain) == "bad" else "#d98a00"
+
+
+def _highlights(pairs: list) -> tuple[list, list]:
+    """Each problem as its own stretch of road, coloured by how bad it is,
+    when the feed says which stretch; a circle where it does not."""
+    marks, lines = [], []
+    for event, plain in pairs:
+        stretch = _stretch((event.details or {}).get("line"))
+        if stretch:
+            lines.append({"points": stretch, "colour": _colour(plain)})
+        else:
+            marks.append({"lat": event.lat, "lon": event.lon, "label": "", "tone": _tone(plain)})
+    return marks, lines
+
+
 def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
     details = event.details or {}
     nearby = [(e, p) for e, p in problems if e is not event and _km(e.lat, e.lon, event.lat, event.lon) <= 25]
@@ -161,12 +178,13 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
                   {"value": impact, "label": label, "tone": _tone(plain) if label != "more problems within 25 km" else ""},
                   {"value": plain["when"], "label": "status", "tone": ""}],
         "list_title": "What we know", "list": rows[:4],
-        "marks": [{"lat": event.lat, "lon": event.lon, "label": "", "tone": _tone(plain)}]
-        + [{"lat": e.lat, "lon": e.lon, "label": "", "tone": _tone(p)} for e, p in nearby[:20]],
         "source": event.source or "", "score": min(72, 30 + plain["rank"] * 9),
     }
-    if stretch:                                  # the closed stretch itself, drawn along the road
-        scene["lines"] = [{"points": stretch, "colour": "#d7372f" if _tone(plain) == "bad" else "#d98a00"}]
+    # This one always gets its circle, and its stretch of road when the feed
+    # has one; the trouble round about is highlighted the same way.
+    marks, lines = _highlights(nearby[:20])
+    scene["marks"] = [{"lat": event.lat, "lon": event.lon, "label": "", "tone": _tone(plain)}] + marks
+    scene["lines"] = ([{"points": stretch, "colour": _colour(plain)}] if stretch else []) + lines
     if camera:
         scene["camera"] = _camera(camera)
     return scene
@@ -185,7 +203,7 @@ def _city_scene(city: dict, problems: list, now: datetime) -> dict:
                   {"value": str(closed), "label": "roads closed", "tone": "bad" if closed else "good"}],
         "list_title": "Worst on the roads nearby" if near else "",
         "list": [{"main": p["title"], "sub": _where(p), "value": "", "tone": _tone(p)} for _, p in near[:3]],
-        "marks": [{"lat": e.lat, "lon": e.lon, "label": "", "tone": _tone(p)} for e, p in near[:20]],
+        **dict(zip(("marks", "lines"), _highlights(near[:20]))),
         "score": 30 if rush else 18,
     }
 
