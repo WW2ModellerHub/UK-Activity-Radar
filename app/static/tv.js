@@ -272,28 +272,78 @@
   // gliding between reports can slide miles when a report is late, so the
   // screen shows where each one was, not a guess at where it is going.
   let planesPlaced = false;
+  function place(key, lat, lon, icon, html) {
+    const known = planes.get(key);
+    if (known) {
+      known.marker.setLatLng([lat, lon]);
+      if (known.html !== html) { known.marker.setIcon(icon); known.html = html; }
+    } else {
+      const marker = L.marker([lat, lon], { icon, interactive: false, keyboard: false }).addTo(planeLayer);
+      planes.set(key, { marker, html });
+    }
+  }
+
+  // Zoomed in on a region, a tagged plane is drawn the way a radar screen
+  // shows it: the aircraft, a line to where it will be in one minute, and a
+  // data block on a leader line: callsign, then level, climbing or
+  // descending, and ground speed.
+  const ATC_ZOOM = 9, ATC_SIZE = 24;
+  function level(alt) {
+    if (!alt) return '';
+    return alt >= 6000 ? `FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `${Math.round(alt / 100) * 100}ft`;
+  }
+  function atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken) {
+    const colour = planeColour(flag), turn = ((heading || 0) * Math.PI) / 180, c = ATC_SIZE / 2;
+    // One minute ahead, in pixels at this zoom: never longer than a thumb.
+    const metresPerPixel = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / 2 ** (map.getZoom() + 8);
+    const ahead = speed ? Math.min(100, Math.max(14, (speed * 1852) / 60 / metresPerPixel)) : 0;
+    const vx = Math.sin(turn) * ahead, vy = -Math.cos(turn) * ahead;
+    const arrow = trend > 0 ? '↑' : trend < 0 ? '↓' : '';
+    const line2 = [level(alt) + arrow, speed ? `${speed}kt` : ''].filter(Boolean).join(' ');
+    // The block sits away from the way it is flying, so line and text never
+    // cross; if another block is there already, the next corner that is clear.
+    const away = [Math.sin(turn) > 0.15 ? -1 : 1, Math.cos(turn) > 0.5 ? 1 : -1];
+    const w = Math.max(callsign.length, line2.length) * 8.6 + 16, h = 40;
+    const at = map.latLngToContainerPoint([lat, lon]);
+    const box = ([sx, sy]) => {
+      const x = sx > 0 ? at.x + 30 : at.x - 30 - w, y = sy > 0 ? at.y + 14 : at.y - 14 - h;
+      return [x, y, x + w, y + h];
+    };
+    const clear = (r) => !taken.some((t) => r[0] < t[2] && t[0] < r[2] && r[1] < t[3] && t[1] < r[3]);
+    const options = [away, [away[0], -away[1]], [-away[0], away[1]], [-away[0], -away[1]]];
+    const [side, lift] = options.find((o) => clear(box(o))) || away;
+    taken.push(box([side, lift]));
+    const bx = side * 30, by = lift * 26;
+    const where = `${side > 0 ? 'left' : 'right'}:${c + 30}px;${lift > 0 ? 'top' : 'bottom'}:${c + 26 - 12}px`;
+    return `<svg class="atc-lines" width="${ATC_SIZE}" height="${ATC_SIZE}" viewBox="0 0 ${ATC_SIZE} ${ATC_SIZE}">`
+      + (ahead ? `<line x1="${c}" y1="${c}" x2="${(c + vx).toFixed(1)}" y2="${(c + vy).toFixed(1)}" stroke="${colour}" stroke-width="2.5" stroke-linecap="round"/>` : '')
+      + `<line x1="${c + side * 9}" y1="${c + lift * 7}" x2="${c + bx}" y2="${c + by}" stroke="currentColor" stroke-width="1.2"/></svg>`
+      + `<div class="plane" style="width:${ATC_SIZE}px;height:${ATC_SIZE}px;transform:rotate(${heading || 0}deg)">${PLANE(colour)}</div>`
+      + `<div class="atc-block" style="${where};--tone:${colour}"><b>${esc(callsign)}</b>${line2 ? `<span>${esc(line2)}</span>` : ''}</div>`;
+  }
+
   function drawPlanes(rows) {
     const seen = new Set();
     const count = rows.filter((r) => r[0] === 'a').length;
     const labels = map.getZoom() >= 9 && layers === 'a' && count <= 45;   // more than that is clutter
     const small = map.getZoom() < 8;     // the whole country: small planes, no labels
+    const taken = [];                    // data blocks already placed, so the next one goes where it is clear
     for (const row of rows) {
       if (row[0] !== 'a') continue;
-      const [, lat, lon, heading, flag, callsign, alt] = row;
+      const [, lat, lon, heading, flag, callsign, alt, speed, trend] = row;
       const key = callsign || `${lat.toFixed(2)},${lon.toFixed(2)}`;
       seen.add(key);
-      const label = callsign && !small && (labels || flag) ? `<span class="plane-label">${esc(callsign)}${alt ? `<small>${Math.round(alt / 100) * 100 >= 1000 ? `${Math.round(alt / 100) / 10}k ft` : `${alt} ft`}</small>` : ''}</span>` : '';
+      const tagged = callsign && !small && (labels || flag);
+      if (tagged && map.getZoom() >= ATC_ZOOM) {
+        const html = atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken);
+        const icon = L.divIcon({ className: '', html, iconSize: [ATC_SIZE, ATC_SIZE], iconAnchor: [ATC_SIZE / 2, ATC_SIZE / 2] });
+        place(key, lat, lon, icon, html);
+        continue;
+      }
+      const label = tagged ? `<span class="plane-label">${esc(callsign)}${alt ? `<small>${Math.round(alt / 100) * 100 >= 1000 ? `${Math.round(alt / 100) / 10}k ft` : `${alt} ft`}</small>` : ''}</span>` : '';
       const size = small ? (flag ? 18 : map.getZoom() < 7 ? 11 : 14) : 30;
       const html = `<div class="plane" style="width:${size}px;height:${size}px;transform:rotate(${heading || 0}deg)">${PLANE(planeColour(flag))}</div>${label}`;
-      const icon = L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
-      const known = planes.get(key);
-      if (known) {
-        known.marker.setLatLng([lat, lon]);
-        if (known.html !== html) { known.marker.setIcon(icon); known.html = html; }
-      } else {
-        const marker = L.marker([lat, lon], { icon, interactive: false, keyboard: false }).addTo(planeLayer);
-        planes.set(key, { marker, html });
-      }
+      place(key, lat, lon, L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), html);
     }
     for (const [key, p] of planes) if (!seen.has(key)) { planeLayer.removeLayer(p.marker); planes.delete(key); }
     // The ring stays on the aircraft the scene is about: the flagged one nearest where it was.
@@ -957,7 +1007,7 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers(), fill: fillCard };
+  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers(), fill: fillCard };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.
