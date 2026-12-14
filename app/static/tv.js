@@ -38,6 +38,10 @@
     stage.style.transform = `scale(${scale})`;
     stage.style.left = `${(window.innerWidth - 1920 * scale) / 2}px`;
     stage.style.top = `${(window.innerHeight - 1080 * scale) / 2}px`;
+    // When the window is bigger than the 1920 x 1080 stage, the stage is blown
+    // up and a one-to-one canvas would be too: draw the map's lines and dots
+    // at twice the resolution then (Leaflet's canvases follow L.Browser.retina).
+    if (window.L && L.Browser) L.Browser.retina = (window.devicePixelRatio || 1) * scale > 1.05;
   }
   window.addEventListener('resize', fit);
   fit();
@@ -115,6 +119,31 @@
     const style = railStyle();
     [railNational, railDetail].forEach((g) => g.eachLayer((l) => l.setStyle(style)));
   }
+  // Flying in from the whole country, Leaflet only stretches the drawn canvas
+  // (a 1 px line at zoom 6 is a 100 px smear by zoom 13) and redraws it on
+  // landing. Redraw the railway every few frames of the flight instead, so it
+  // stays sharp all the way down.
+  let railRedrawAt = 0;
+  // Leaflet keeps far-out map tiles on screen, stretched, until the close-up
+  // ones arrive: a town name from zoom 7 is a metre-high smear at zoom 12.
+  // Tiles from more than a level further out are hidden; behind them is the
+  // map's own plain colour (tv.css), never a blur.
+  function hideStretchedTiles() {
+    for (const layer of [baseLayer]) {
+      if (!layer || !layer._levels || layer._tileZoom === undefined) continue;
+      for (const [z, level] of Object.entries(layer._levels)) {
+        level.el.style.visibility = Number(z) < layer._tileZoom - 1 ? 'hidden' : '';   // shrunk close-ups stay sharp
+      }
+    }
+  }
+  map.on('zoomend moveend', hideStretchedTiles);
+  map.on('zoom', () => {
+    hideStretchedTiles();
+    const now = performance.now();
+    if (now - railRedrawAt < 120 || !railRenderer._map) return;
+    railRedrawAt = now;
+    try { railRenderer._reset(); } catch (_) { /* redrawn on landing */ }
+  });
   fetch('/api/rail/lines/national').then((r) => r.json()).then((d) => railLines(railNational, d.lines)).catch(() => {});
   // Close in, the detailed lines for the half-degree cells in view.
   function railDetailFor(bounds, zoom) {
@@ -180,11 +209,15 @@
     // meet on a half pixel, the page showed through as a white line.
     if (config && config.configured && config.tile_url) {
       const size = Number(config.tile_size || 512);
+      // High-resolution tiles: between whole zoom levels a tile is drawn up
+      // to 1.4 times its size, and the slot is a pixel bigger than the tile
+      // (tv.css) — a standard tile went soft, a @2x one stays sharp.
+      const sharp = (url) => (url && url.includes('api.mapbox.com') && !url.includes('@2x') ? url.replace('/{y}?', '/{y}@2x?') : url);
       document.documentElement.style.setProperty('--tv-tile', `${size}px`);
       baseOptions = { tileSize: size, zoomOffset: Number(config.zoom_offset ?? -1),
         maxZoom: 18, crossOrigin: true, keepBuffer: 4, className: 'tv-tile' };
-      dayUrl = config.tile_url;
-      nightUrl = config.night_tile_url || null;
+      dayUrl = sharp(config.tile_url);
+      nightUrl = sharp(config.night_tile_url) || null;
     } else {
       document.documentElement.style.setProperty('--tv-tile', '256px');
       baseOptions = { maxZoom: 19, crossOrigin: true, keepBuffer: 4, className: 'tv-tile' };
