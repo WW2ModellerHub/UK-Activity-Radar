@@ -143,6 +143,7 @@
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
   let rainLayer = null;
+  map.on('zoomend', () => softenRain());
 
   // The base map: day and night styles. Without the night style (no Mapbox
   // token) the day map is darkened in tv.css instead.
@@ -333,6 +334,16 @@
   }
   setInterval(() => { if (!switching) loadPositions(); }, POSITIONS_SECONDS * 1000);
 
+  // The radar is about a kilometre a pixel: blur it by as much as each of its
+  // pixels is stretched on screen, so close up it reads as a soft wash of
+  // rain, not a grid of coloured squares.
+  function softenRain() {
+    if (!rainLayer || !rainLayer._image) return;
+    const b = L.latLngBounds(rainLayer.getBounds());
+    const width = map.latLngToLayerPoint(b.getNorthEast()).x - map.latLngToLayerPoint(b.getSouthWest()).x;
+    const stretch = width / (rainLayer.radarWidth || 900);
+    rainLayer._image.style.filter = stretch > 0.8 ? `blur(${Math.min(6, stretch * 0.7).toFixed(1)}px)` : '';
+  }
   async function showRain(on) {
     if (rainLayer) { map.removeLayer(rainLayer); rainLayer = null; }
     credits(on);
@@ -341,7 +352,12 @@
       const radar = await (await fetch('/api/weather/radar')).json();
       const last = (radar.frames || []).slice(-1)[0];
       if (!last) return;
-      rainLayer = L.imageOverlay(`/api/weather/radar/${last.key}.png`, radar.bounds, { opacity: 0.75, interactive: false }).addTo(map);
+      rainLayer = L.imageOverlay(`/api/weather/radar/${last.key}.png`, radar.bounds, { opacity: 0.75, interactive: false, className: 'rain-radar' }).addTo(map);
+      rainLayer.radarWidth = 900;
+      const img = new Image();
+      img.onload = () => { if (rainLayer) { rainLayer.radarWidth = img.naturalWidth || 900; softenRain(); } };
+      img.src = rainLayer._url;
+      softenRain();
     } catch (_) { /* no rain picture this time */ }
   }
 

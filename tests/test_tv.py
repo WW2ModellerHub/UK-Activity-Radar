@@ -83,6 +83,8 @@ def test_heavy_rain_from_the_radar_is_a_reason_to_go():
     # The trains there: how late they are in the rain.
     assert rain["stats"][1] == {"value": "0%", "label": "of 2 trains on time", "tone": "bad"} and rain["stats"][2]["value"] == "2"
     assert rain["list_title"] == "Late trains in the rain" and rain["list"][0]["value"] == "+25 min"
+    # The radar is a kilometre a pixel: never so close that its squares show.
+    assert all(s["zoom"] <= 7 for s in _build(rain_near=rain_near, trains=_late_trains_at(glasgow, 2)) if s.get("rain"))
 
 
 def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
