@@ -605,3 +605,9 @@ def test_the_interesting_aircraft_card_rings_each_one_on_the_map():
     assert sky, "two military aircraft make a scene"
     assert {(m["label"], m["tone"]) for m in sky["marks"]} == {("Chinook", "mil"), ("Atlas", "mil")}
     assert (sky["marks"][0]["lat"], sky["marks"][0]["lon"]) in {(50.6, -1.6), (51.8, -1.6)}
+
+
+def test_operator_names_on_the_tv_are_ones_people_know():
+    from app.tv_boards import _short
+    assert _short("London Overground") == "London Overground"     # never a bare "Overground"
+    assert _short("London North Eastern Railway") == "LNER"
