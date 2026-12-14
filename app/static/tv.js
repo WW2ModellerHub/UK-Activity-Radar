@@ -292,7 +292,7 @@
     if (!alt) return '';
     return alt >= 6000 ? `FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `${Math.round(alt / 100) * 100}ft`;
   }
-  function atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken) {
+  function atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken, note) {
     const colour = planeColour(flag), turn = ((heading || 0) * Math.PI) / 180, c = ATC_SIZE / 2;
     // One minute ahead, in pixels at this zoom: never longer than a thumb.
     const metresPerPixel = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / 2 ** (map.getZoom() + 8);
@@ -303,7 +303,8 @@
     // The block sits away from the way it is flying, so line and text never
     // cross; if another block is there already, the next corner that is clear.
     const away = [Math.sin(turn) > 0.15 ? -1 : 1, Math.cos(turn) > 0.5 ? 1 : -1];
-    const w = Math.max(callsign.length, line2.length) * 8.6 + 16, h = 40;
+    const line3 = note ? `Lands in ${note}` : '';
+    const w = Math.max(callsign.length, line2.length, line3.length) * 8.6 + 16, h = note ? 58 : 40;
     const at = map.latLngToContainerPoint([lat, lon]);
     const box = ([sx, sy]) => {
       const x = sx > 0 ? at.x + 30 : at.x - 30 - w, y = sy > 0 ? at.y + 14 : at.y - 14 - h;
@@ -319,23 +320,41 @@
       + (ahead ? `<line x1="${c}" y1="${c}" x2="${(c + vx).toFixed(1)}" y2="${(c + vy).toFixed(1)}" stroke="${colour}" stroke-width="2.5" stroke-linecap="round"/>` : '')
       + `<line x1="${c + side * 9}" y1="${c + lift * 7}" x2="${c + bx}" y2="${c + by}" stroke="currentColor" stroke-width="1.2"/></svg>`
       + `<div class="plane" style="width:${ATC_SIZE}px;height:${ATC_SIZE}px;transform:rotate(${heading || 0}deg)">${PLANE(colour)}</div>`
-      + `<div class="atc-block" style="${where};--tone:${colour}"><b>${esc(callsign)}</b>${line2 ? `<span>${esc(line2)}</span>` : ''}</div>`;
+      + `<div class="atc-block${note ? ' landing' : ''}" style="${where};--tone:${colour}"><b>${esc(callsign)}</b>`
+      + `${line2 ? `<span>${esc(line2)}</span>` : ''}${note ? `<em>${esc(line3)}</em>` : ''}</div>`;
   }
 
+  // Where the cards sit over the map, in map pixels (the stage may be scaled
+  // to the screen): a data block placed under one could not be read.
+  function panels() {
+    const box = map.getContainer().getBoundingClientRect(), scale = box.width / (map.getSize().x || 1);
+    return [...document.querySelectorAll('#scene, .widgets, .legend, .clock, .bottom')].map((el) => {
+      const r = el.getBoundingClientRect();
+      // The card slides in from the right (.out is 680 px over): count it where it lands.
+      const back = el.id === 'scene' && el.classList.contains('out') ? 680 : 0;
+      return [(r.left - box.left) / scale - back, (r.top - box.top) / scale, (r.right - box.left) / scale - back, (r.bottom - box.top) / scale];
+    }).filter((r) => r[2] > r[0] && r[3] > r[1]);
+  }
+
+  let lastPlanes = null;
   function drawPlanes(rows) {
+    lastPlanes = rows;
     const seen = new Set();
     const count = rows.filter((r) => r[0] === 'a').length;
     const labels = map.getZoom() >= 9 && layers === 'a' && count <= 45;   // more than that is clutter
     const small = map.getZoom() < 8;     // the whole country: small planes, no labels
-    const taken = [];                    // data blocks already placed, so the next one goes where it is clear
+    const taken = panels();              // the cards on screen, then each block placed, so the next one goes where it is clear
+    // "BAW117 · 2 min" on an arrivals scene: that plane's block says when it lands.
+    const notes = new Map((scene && scene.marks || []).filter((m) => m.tone === 'air' && m.label)
+      .map((m) => { const [who, ...rest] = m.label.split(' · '); return [who, rest.join(' · ')]; }));
     for (const row of rows) {
       if (row[0] !== 'a') continue;
       const [, lat, lon, heading, flag, callsign, alt, speed, trend] = row;
       const key = callsign || `${lat.toFixed(2)},${lon.toFixed(2)}`;
       seen.add(key);
-      const tagged = callsign && !small && (labels || flag);
+      const tagged = callsign && !small && (labels || flag || notes.has(callsign));
       if (tagged && map.getZoom() >= ATC_ZOOM) {
-        const html = atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken);
+        const html = atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken, notes.get(callsign));
         const icon = L.divIcon({ className: '', html, iconSize: [ATC_SIZE, ATC_SIZE], iconAnchor: [ATC_SIZE / 2, ATC_SIZE / 2] });
         place(key, lat, lon, icon, html);
         continue;
@@ -702,6 +721,9 @@
       icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}${below ? ' below' : ''}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
     let turn = 0;
     for (const m of s.marks || []) {
+      // An arriving plane is labelled by its own data block, which moves with
+      // it: a ring left where it was would sit over the planes behind it.
+      if (m.tone === 'air' && ATC_ZOOM <= (s.zoom || 0)) continue;
       const tone = ['bad', 'mil', 'air', 'place'].includes(m.tone) ? m.tone : 'late';
       L.marker([m.lat, m.lon], { interactive: false, keyboard: false,
         icon: L.divIcon({ className: '', html: `<div class="road-pulse ${tone}"><i></i></div>`, iconSize: [60, 60], iconAnchor: [30, 30] }) }).addTo(markLayer);
@@ -827,6 +849,9 @@
         fillCard(s);
         photo(s);
         $('scene').classList.remove('out');
+        // Once the map and card have settled, place the data blocks again from
+        // the same positions: placed while it landed, one could sit under the card.
+        setTimeout(() => { if (scene === s && lastPlanes && map.getZoom() >= ATC_ZOOM) drawPlanes(lastPlanes); }, 1500);
         sceneStart = performance.now();
         sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
         sceneTimer = setTimeout(nextScene, sceneLength);
