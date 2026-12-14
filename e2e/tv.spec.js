@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', 'app/static', file));
 
-async function open(page) {
+async function open(page, feed) {
   // A clock the test moves on, so each pick is "40 seconds later".
   await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
   await page.route('**/tv?test=1', (r) => r.fulfill({ contentType: 'text/html', body: read('tv.html') }));
@@ -13,6 +13,7 @@ async function open(page) {
   await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: read('vendor/leaflet/leaflet.js') }));
   await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: read('vendor/leaflet/leaflet.css') }));
   await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));
+  if (feed) await page.route('**/api/tv', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(feed) }));
   await page.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto('/tv?test=1');
   await page.waitForFunction(() => window.tvTest);
@@ -67,4 +68,16 @@ test('while the server restarts the map keeps its last dots and says it is recon
   down = false;
   await page.evaluate(() => window.tvTest.positions());
   await expect(page.locator('#offline')).toBeHidden();
+});
+
+test('a number too wide for its box is made smaller, never cut off', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page, { scenes: [{
+    key: 'fact:longest', kind: 'fact', card: true, stay: true, lat: 54, lon: -2, zoom: 5.6, layers: 't', kicker: 'Did you know?',
+    why: 'The longest train journey you can make in Britain today without changing is London Euston to Inverness: 11h 35m.',
+    stats: [{ value: '11h 35m', label: 'the longest train journey today' }, { value: '1,263', label: 'trains' }, { value: '12,345 km', label: 'run today' }],
+  }], lines: [] });
+  await expect(page.locator('#stats .stat b').first()).toHaveText('11h 35m');
+  const cut = await page.$$eval('#stats .stat b', (bs) => bs.filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent));
+  expect(cut).toEqual([]);
 });

@@ -338,6 +338,17 @@
     map.flyTo(map.getCenter(), Math.max(7.5, map.getZoom() - 1.6), { duration: 2.5, easeLinearity: 0.2 });
   }
 
+  // A value that does not fit its box ("11h 35m" beside two other numbers)
+  // steps down in size until it does, never cut to "11h 3...".
+  function fitStats() {
+    for (const b of document.querySelectorAll('#stats .stat b:not(.long)')) {
+      b.style.fontSize = '';
+      if (!b.clientWidth) continue;
+      for (let size = 34; b.scrollWidth > b.clientWidth && size >= 20; size -= 2) b.style.fontSize = `${size}px`;
+    }
+  }
+  new MutationObserver(fitStats).observe($('stats'), { childList: true });
+
   let retry = null;
   async function fetchRows(b, kinds) {
     const q = new URLSearchParams({
