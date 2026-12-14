@@ -335,26 +335,34 @@ def _airport_scene(airport: dict, aircraft: list) -> dict:
 
 
 def _flood_scene(floods: list, trains: list = ()) -> dict | None:
+    """The worst flood warning and the others round it. A flood alert ("be
+    prepared") is not news on its own: without a warning there is no scene.
+    Only flood areas are listed: a late train nearby is not about the flood."""
     from .uk_now import _FLOOD_LEVELS
     ranked = sorted((f for f in floods if str(f.severity) in _FLOOD_LEVELS), key=lambda f: int(f.severity))
-    if not ranked:
+    warnings = [f for f in ranked if str(f.severity) in {"1", "2"}]
+    if not warnings:
         return None
-    worst = ranked[0]
+    worst = warnings[0]
     near = [f for f in ranked if _km(f.lat, f.lon, worst.lat, worst.lon) <= 40]
-    level = _FLOOD_LEVELS[str(worst.severity)]
+    near_warnings = [f for f in near if str(f.severity) in {"1", "2"}]
+    near_alerts = len(near) - len(near_warnings)
     details = worst.details or {}
-    local = _local_trains(list(trains), worst.lat, worst.lon, 30)
+    tone = lambda f: "bad" if str(f.severity) != "3" else "late"
+    label = details.get("river") or worst.name
     return {
         "key": f"flood:{worst.id}", "kind": "floods", "place": details.get("county") or _nearest_place(worst.lat, worst.lon).removeprefix("over "),
         "lat": worst.lat, "lon": worst.lon, "zoom": 10.4, "layers": "t", "kicker": "Floods",
-        "why": f"{level}: {worst.name}",
-        "stats": [{"value": _n(len(near)), "label": "warnings within 40 km", "tone": "bad" if str(worst.severity) != "3" else "late"},
-                  {"value": _n(len(ranked)), "label": "in force in England"},
-                  _on_time_stat(local) if local["count"] else {"value": details.get("river") or "–", "label": "river"}],
-        "list_title": "Nearby", "list": [{"main": f.name, "sub": _FLOOD_LEVELS[str(f.severity)], "value": "",
-                                          "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:3]] + local["rows"][:2],
-        "marks": [{"lat": f.lat, "lon": f.lon, "label": "", "tone": "bad" if str(f.severity) != "3" else "late"} for f in near[:30]],
-        "score": {"1": 95, "2": 55, "3": 25}[str(worst.severity)] + min(15, len(near)),
+        "why": f"{_FLOOD_LEVELS[str(worst.severity)]}: {worst.name}",
+        "stats": [{"value": _n(len(near_warnings)), "label": "flood warning within 40 km" if len(near_warnings) == 1
+                   else "flood warnings within 40 km", "tone": "bad"},
+                  {"value": _n(near_alerts), "label": "flood alert nearby" if near_alerts == 1 else "flood alerts nearby"},
+                  {"value": _n(len(warnings)), "label": "warning in force in England" if len(warnings) == 1
+                   else "warnings in force in England"}],
+        "list_title": "Nearby", "list": [{"main": f.name, "sub": _FLOOD_LEVELS[str(f.severity)], "value": "", "tone": tone(f)}
+                                         for f in near[:4]],
+        "marks": [{"lat": f.lat, "lon": f.lon, "label": label[:32] if f is worst else "", "tone": tone(f)} for f in near[:30]],
+        "score": {"1": 95, "2": 55}[str(worst.severity)] + min(15, len(near_warnings)),
         **({"breaking": "Severe flood warning"} if str(worst.severity) == "1" else {}),
     }
 

@@ -553,9 +553,18 @@ def test_a_stop_board_finds_live_buses_without_copying_the_whole_map(tmp_path: P
     assert set(payload['timing'])=={'timetable_ms','live_ms'}
 
 
-def test_a_station_board_keeps_its_trains_until_a_schedule_calling_there_is_written(tmp_path: Path):
+def test_a_station_board_keeps_its_trains_until_a_schedule_calling_there_is_written(tmp_path: Path, monkeypatch):
+    import app.smart_places as smart_places
+    # Midday: run near midnight, a train "30 minutes from now" was written into
+    # today's schedule for 00:00, which is tomorrow's, and the test failed.
+    noon=datetime.now(london_tz()).replace(hour=12,minute=0,second=0,microsecond=0)
+    class Clock(datetime):
+        @classmethod
+        def now(cls,tz=None):
+            return noon.astimezone(tz) if tz else noon.replace(tzinfo=None)
+    monkeypatch.setattr(smart_places,'datetime',Clock)
     store=ScheduleStore(tmp_path/'schedule.sqlite')
-    now=datetime.now(london_tz())
+    now=noon
     today=now.date().isoformat()
     def locs(minutes):
         return [{'tiploc_code':'NUNEAT','scheduled_departure':(now+timedelta(minutes=minutes-10)).strftime('%H%M')},

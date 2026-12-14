@@ -70,8 +70,22 @@ def test_floods_and_weather_warnings_bring_the_map_to_them():
     found = _build(events=[flood, nearby, storm])
     assert found[0]["key"] == "flood:f1" and found[0]["why"] == "Severe flood warning: River Severn at Shrewsbury"
     assert len(found[0]["marks"]) == 2 and found[0]["place"] == "Shropshire"
+    assert found[0]["marks"][0]["label"] == "River Severn" and found[0]["marks"][1]["label"] == ""
+    assert [x["label"] for x in found[0]["stats"]] == ["flood warning within 40 km", "flood alert nearby", "warning in force in England"]
     weather = next(s for s in found if s["kind"] == "weather")
     assert weather["why"] == "Amber warning for wind" and weather["rain"] and weather["news"]
+
+
+def test_a_flood_alert_on_its_own_is_no_scene_and_late_trains_are_not_flood_news():
+    alert = SimpleNamespace(id="f3", type="flood", severity="3", name="The tidal Rivers Bure, Ant and Thurne", lat=52.7,
+                            lon=1.6, details={})
+    norwich = {"place": "Norwich", "lat": 52.63, "lon": 1.31}
+    assert not [s for s in _build(events=[alert], trains=_late_trains_at(norwich, 3)) if s["kind"] == "floods"]
+    warning = SimpleNamespace(id="f4", type="flood", severity="2", name="River Wensum at Norwich", lat=52.64, lon=1.29,
+                              details={"river": "River Wensum"})
+    flood = next(s for s in _build(events=[alert, warning], trains=_late_trains_at(norwich, 3)) if s["kind"] == "floods")
+    assert [row["main"] for row in flood["list"]] == ["River Wensum at Norwich", "The tidal Rivers Bure, Ant and Thurne"]
+    assert flood["stats"][0] == {"value": "1", "label": "flood warning within 40 km", "tone": "bad"}
 
 
 def test_heavy_rain_from_the_radar_is_a_reason_to_go():
