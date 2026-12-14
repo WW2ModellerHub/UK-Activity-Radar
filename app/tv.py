@@ -362,7 +362,7 @@ def _weather_scene(warnings: list) -> dict | None:
     colour = str(worst.severity).title()
     return {
         "key": f"weather:{worst.id}", "kind": "weather", "place": _nearest_place(worst.lat, worst.lon).removeprefix("over "),
-        "lat": worst.lat, "lon": worst.lon, "zoom": 7.2, "layers": "x", "rain": True, "kicker": "Weather warning",
+        "lat": worst.lat, "lon": worst.lon, "zoom": RAIN_ZOOM, "layers": "x", "rain": True, "kicker": "Weather warning",
         "why": f"{colour} warning for {_weather_kind(worst)}", "stats": [
             {"value": _n(len(ranked)), "label": "Met Office warnings", "tone": "bad" if colour != "Yellow" else "late"},
             {"value": colour, "label": "most serious", "tone": "bad" if colour != "Yellow" else "late"}],
@@ -389,7 +389,7 @@ def _rain_scene(rain_near, trains: list = ()) -> dict | None:
     local = _local_trains(list(trains), place["lat"], place["lon"], 40)
     return {
         "key": f"rain:{place['place']}", "kind": "rain", "place": place["place"], "lat": place["lat"], "lon": place["lon"],
-        "zoom": 7.6, "layers": "t", "rain": True, "kicker": f"Weather · {place['place']}",
+        "zoom": RAIN_ZOOM, "layers": "t", "rain": True, "kicker": f"Weather · {place['place']}",
         "why": f"{words} over {place['place']}: up to {rate:g} mm an hour",
         "stats": [{"value": f"{rate:g}", "label": "mm/h at its heaviest", "tone": "bad" if rate >= 8 else "late"},
                   _on_time_stat(local), {"value": _n(local["late"]), "label": "trains late", "tone": "late" if local["late"] else "good"}],
@@ -400,6 +400,10 @@ def _rain_scene(rain_near, trains: list = ()) -> dict | None:
 
 
 # --- the whole of Britain: zoomed out, no single place --------------------
+
+# The rain radar is one picture of about a kilometre a pixel: closer than
+# this, its squares show. tv.js softens what is left.
+RAIN_ZOOM = 6.9
 
 GB = {"place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0}
 
