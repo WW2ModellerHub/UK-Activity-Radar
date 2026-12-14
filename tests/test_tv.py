@@ -491,6 +491,26 @@ def test_traffic_scenes_cover_incidents_cities_cameras_and_the_league():
     assert league["card"] and league["bars"][0]["label"] == "M6" and league["bars"][0]["text"] == "2" and "the M6, 2 problems" in league["why"]
 
 
+def test_cameras_show_trouble_or_a_landmark_by_day_never_a_dark_side_street():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.tv_traffic import traffic_scenes
+    cam = lambda id_, name, lat, lon: {"id": id_, "name": name, "lat": lat, "lon": lon, "available": True,
+                                       "image_url": f"https://example.test/{id_}.jpg"}
+    side = cam("tfl:side", "Vauxhall Brd Rd/Stanford St", 51.4925, -0.1355)
+    landmark = cam("tfl:hpc", "Hyde Park Corner", 51.5027, -0.1527)
+    day = datetime(2026, 12, 14, 13, 0, tzinfo=ZoneInfo("Europe/London"))
+    night = datetime(2026, 12, 14, 20, 12, tzinfo=ZoneInfo("Europe/London"))
+    keys = lambda events, cameras, now: [s["key"] for s in traffic_scenes(events, cameras, now) if s["kind"] == "camera"]
+    assert keys([], [side], day) == []                       # a side street with nothing on: not worth a turn
+    assert keys([], [side, landmark], day) == ["camera:tfl:hpc"]
+    assert keys([], [side, landmark], night) == []           # a quiet camera after dark is only a black picture
+    trouble = [_road("t", 51.4930, -0.1350, "A202", lanes_closed=1)]
+    shown = [s for s in traffic_scenes(trouble, [side, landmark], night) if s["kind"] == "camera"]
+    assert [s["key"] for s in shown] == ["camera:tfl:side"]  # trouble right by it: show it, day or night
+    assert shown[0]["stats"][1]["value"] != "Clear"
+
+
 def test_quiet_cities_are_not_shown_without_trouble():
     from datetime import datetime
     from zoneinfo import ZoneInfo
