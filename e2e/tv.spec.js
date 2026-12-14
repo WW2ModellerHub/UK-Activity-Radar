@@ -43,7 +43,8 @@ test('the TV shows every scene in turn, not the same best few on a loop', async 
   const kinds = picked.map((k) => k.split(':')[0]);
   expect(kinds.filter((k) => k === 'planes').length).toBeLessThanOrEqual(14);   // six news planes do not take over
   for (let i = 1; i < kinds.length; i += 1) expect(kinds[i]).not.toBe(kinds[i - 1]);   // never the same kind twice running
-  for (let i = 3; i < kinds.length; i += 1) expect(kinds.slice(i - 3, i + 1)).toContain('roads');   // a road scene every fourth turn
+  for (let i = 3; i < kinds.length; i += 1) expect(kinds.slice(i - 3, i + 1).filter((k) => k === 'roads').length).toBeLessThanOrEqual(1);   // roads never crowd in
+  expect(kinds.filter((k) => k === 'roads').length).toBeGreaterThan(0);                                 // but still get a turn
   const counts = picked.reduce((m, k) => m.set(k, (m.get(k) || 0) + 1), new Map());
   expect(Math.max(...counts.values())).toBeLessThanOrEqual(4);
 });

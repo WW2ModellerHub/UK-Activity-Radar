@@ -10,7 +10,7 @@ are for internal evaluation only.
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .road_impact import describe
 
@@ -82,6 +82,25 @@ def _where(plain: dict) -> str:
 
 def _tone(plain: dict) -> str:
     return "bad" if plain["level"] == "severe" else "late"
+
+
+def newsworthy(event, plain: dict) -> bool:
+    """Something happening that a viewer would care about: a crash or other
+    unplanned incident, or a long delay or queue. Planned works and overnight
+    closures ("until Mon 21 Dec") are what the road network always looks like."""
+    details = event.details or {}
+    if (details.get("delay_minutes") or 0) >= 20 or (details.get("queue_metres") or 0) >= 2000:
+        return True
+    if event.type != "incident" or plain["what"] == "Roadworks":
+        return False
+    ends = plain.get("ends_at")          # booked to last into tomorrow and beyond: planned, not news
+    started = plain.get("starts_at")
+    if ends and started:
+        try:
+            return datetime.fromisoformat(ends) - datetime.fromisoformat(started) <= timedelta(hours=12)
+        except ValueError:
+            return True
+    return True
 
 
 def _camera_near(cameras: list, lat: float, lon: float, km: float) -> dict | None:
@@ -269,7 +288,7 @@ def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
     problems = road_problems(events, now)
     found = []
     for event, plain in problems:
-        if plain["rank"] < 3 or len(found) >= 3:
+        if plain["rank"] < 2 or len(found) >= 3 or not newsworthy(event, plain):
             continue
         if any(_km(event.lat, event.lon, s["lat"], s["lon"]) < 5 for s in found):
             continue
@@ -277,11 +296,16 @@ def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
     turn = now.hour * 6 + now.minute // 10
     # Two cities in turn, the ones with trouble to show: with no speed colours
     # a quiet city is only an empty map.
-    busy = [c for c in TRAFFIC_CITIES if any(_km(e.lat, e.lon, c["lat"], c["lon"]) <= 20 for e, _ in problems)]
+    # A city earns a turn with real trouble: something unplanned going on, or
+    # several problems at once in rush hour. One planned closure is not news.
+    def busy_city(c):
+        near = [(e, p) for e, p in problems if _km(e.lat, e.lon, c["lat"], c["lon"]) <= 20]
+        return any(newsworthy(e, p) for e, p in near) or (rush_hour(now) and len(near) >= 3)
+    busy = [c for c in TRAFFIC_CITIES if busy_city(c)]
     for n in range(min(2, len(busy))):
         found.append(_city_scene(busy[(turn * 2 + n) % len(busy)], problems, now))
     if (camera := _camera_scene(cameras, problems, turn, now)):
         found.append(camera)
-    if (league := _league(problems)):
+    if (league := _league([(e, p) for e, p in problems if newsworthy(e, p)])):
         found.append(league)
     return found

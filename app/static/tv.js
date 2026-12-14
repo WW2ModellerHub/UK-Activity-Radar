@@ -479,11 +479,12 @@
       const waited = shownAt.has(s.key) ? Math.min(60, (now - shownAt.get(s.key)) / 60000) : 90;
       return waited + (s.news ? Math.min(s.score, 80) / 8 : s.score / 16) - 6 * kinds.filter((k) => k === s.kind).length;
     };
-    const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind);
-    // Traffic is always in the mix: a road scene at least every fourth turn.
-    const roads = sinceRoad >= 3 ? fresh.filter((s) => s.road) : [];
-    const pool = roads.length ? roads : fresh.length ? fresh : list.filter((s) => s.kind !== lastKind).length
-      ? list.filter((s) => s.kind !== lastKind) : list;
+    // Roads earn their turns like everything else (the server only sends
+    // real trouble), but never two road scenes within four turns.
+    const roadOk = (s) => !s.road || sinceRoad >= 3;
+    const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind && roadOk(s));
+    const other = list.filter((s) => s.kind !== lastKind && roadOk(s));
+    const pool = fresh.length ? fresh : other.length ? other : list;
     // Cards and map scenes take turns.
     const turn = pool.filter((s) => Boolean(s.card) !== lastCard);
     const chosen = (turn.length ? turn : pool).reduce((best, s) => (rank(s) > rank(best) ? s : best));
