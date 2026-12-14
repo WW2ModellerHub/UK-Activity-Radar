@@ -120,7 +120,7 @@ def ranks(today: list[dict]) -> dict[str, int]:
 _SHORT = {"London North Eastern Railway": "LNER", "Govia Thameslink Railway": "Thameslink", "Great Western Railway": "Great Western",
           "South Western Railway": "South Western", "West Midlands Trains": "West Midlands", "TransPennine Express": "TransPennine",
           "Avanti West Coast": "Avanti", "East Midlands Railway": "East Midlands", "Transport for Wales": "TfW Rail",
-          "London Overground": "Overground", "Southeastern": "Southeastern", "CrossCountry": "CrossCountry"}
+          "Southeastern": "Southeastern", "CrossCountry": "CrossCountry"}   # "London Overground" stays whole: "Overground" alone is no name
 
 
 def _short(name: str) -> str:
