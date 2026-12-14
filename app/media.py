@@ -44,6 +44,12 @@ _GENERIC_VESSEL_NAMES = {
 }
 
 
+def _why(exc: Exception) -> str:
+    """'error: HTTPError 429': the kind of failure and, for HTTP, its status."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return f"error: {type(exc).__name__}" + (f" {status}" if status else "")
+
+
 def _commercial_commons_licence(meta: dict[str, Any]) -> tuple[str, str | None] | None:
     """Return a display licence only when commercial reuse is explicit.
 
@@ -417,15 +423,23 @@ class WikimediaLookup:
         cached = self._cached_or_claim(key)
         if cached is not None:
             return cached
-        try:
-            value = self._article_photo(article) if article else {"ok": False}
-            if not value.get("ok"):
-                value = self._search_place(query, require)
-        except Exception as exc:
-            self._release(key)
-            return {"ok": False, "reason": f"error: {type(exc).__name__}"}
+        # Each step on its own: Wikipedia refusing still leaves the Commons search.
+        reasons, value = [], {"ok": False}
+        for step in ([lambda: self._article_photo(article)] if article else []) + [lambda: self._search_place(query, require)]:
+            try:
+                value = step()
+            except Exception as exc:
+                value = {"ok": False, "reason": _why(exc), "error": True}
+            if value.get("ok"):
+                break
+            reasons.append(value.get("reason") or "no_photo")
+        if not value.get("ok"):
+            value = {"ok": False, "reason": " / ".join(reasons), "error": value.get("error", False)}
+        # A photo is kept for a day, a miss for three hours, and an error ten
+        # minutes: soon enough to try again, never a request every scene.
+        keep = 24 * 3600 if value.get("ok") else 600 if value.get("error") else 3 * 3600
         with self._lock:
-            self._cache[key] = _CacheItem(time.time() + (24 * 3600 if value.get("ok") else 3 * 3600), value)
+            self._cache[key] = _CacheItem(time.time() + keep, value)
         self._release(key)
         return value
 

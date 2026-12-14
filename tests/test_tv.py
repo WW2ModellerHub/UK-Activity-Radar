@@ -351,7 +351,30 @@ def test_a_landmark_photo_falls_back_to_a_search_that_suits_places():
     look2 = WikimediaLookup("https://commons.wikimedia.org/w/api.php")
     look2._session = _Session(found=[_commons_page(2, "Settle station.jpg", categories="Settle railway station")])
     assert look2.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct") == {
-        "ok": False, "query": "Ribblehead Viaduct", "reason": "no_confident_match"}
+        "ok": False, "reason": "no_article_photo / no_confident_match", "error": False}
+
+
+def test_wikipedia_refusing_still_leaves_the_commons_search_and_says_why():
+    import requests
+    from app.media import WikimediaLookup
+
+    class Refusing(_Session):
+        def get(self, url, params=None, timeout=None):
+            if "wikipedia" in url:
+                self.asked.append((url, params))
+                raise requests.HTTPError("Too many", response=SimpleNamespace(status_code=429))
+            return super().get(url, params, timeout)
+
+    look = WikimediaLookup("https://commons.wikimedia.org/w/api.php")
+    look._session = Refusing(found=[_commons_page(3, "Ribblehead Viaduct.jpg")])
+    assert look.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct")["thumbnail_url"].endswith("/3.jpg")
+    look = WikimediaLookup("https://commons.wikimedia.org/w/api.php")
+    look._session = Refusing(found=[])
+    missed = look.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct")
+    assert missed["reason"] == "error: HTTPError 429 / no_confident_match"
+    look._session.asked.clear()
+    look.place("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct")
+    assert look._session.asked == []                                 # not asked again straight away
 
 
 def test_a_steam_train_on_the_move_is_researched_from_the_timetable():
