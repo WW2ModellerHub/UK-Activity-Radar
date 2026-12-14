@@ -81,3 +81,26 @@ test('a number too wide for its box is made smaller, never cut off', async ({ pa
   const cut = await page.$$eval('#stats .stat b', (bs) => bs.filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent));
   expect(cut).toEqual([]);
 });
+
+test("a board after a photo scene keeps all its departures, not just the first", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const rows = await page.evaluate(() => {
+    // The plane or camera scene before left its photo up.
+    const img = document.getElementById('photo-img');
+    img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"/>');
+    img.style.height = '400px';
+    document.getElementById('photo').hidden = false;
+    const list = Array.from({ length: 7 }, (_, i) => ({ main: `21:${30 + i}  Chester`, sub: i ? 'Platform 2 · TfW Rail'
+      : 'Platform 2 · TfW Rail · calls at Newport (South Wales), Cwmbran, Pontypool and New Inn, Abergavenny, Hereford, Leominster…' }));
+    const board = { key: 'board:CDF', kind: 'board', card: true, kicker: 'Departures', why: 'Next trains from Cardiff Central',
+      stats: [{ value: '1', label: 'of the next 7 running late' }], list_title: 'Departures', list };
+    window.tvTest.fill(board);
+    const after = document.querySelectorAll('#list .row').length;
+    window.tvTest.fill(board);                                    // the same board with no photo about
+    return [after, document.querySelectorAll('#list .row').length];
+  });
+  expect(rows[0]).toBe(rows[1]);                                  // the old photo costs no departures
+  expect(rows[0]).toBeGreaterThanOrEqual(5);
+  await expect(page.locator('#photo')).toBeHidden();
+});
