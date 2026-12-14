@@ -31,10 +31,12 @@ TRAFFIC_CITIES = [
     {"place": "Sheffield", "lat": 53.38, "lon": -1.47, "zoom": 12.0},
 ]
 
-# London junctions people know by name: the camera scene prefers these.
-FAMOUS = re.compile(r"hyde park c|marble arch|trafalgar|elephant|vauxhall|tower br|blackwall|hammersmith|"
-                    r"piccadilly|park lane|westminster br|london br|euston|kings cross|old street|aldgate|"
-                    r"embankment|cromwell|holloway|brent cross|blackfriars", re.I)
+# London landmarks people know on sight. Only the landmark itself counts:
+# "Vauxhall Brd Rd/Stanford St" is a side street, not Vauxhall Cross.
+FAMOUS = re.compile(r"hyde park c|marble arch|trafalgar|elephant ?(&|and) ?castle|vauxhall cross|tower br|"
+                    r"blackwall tun|hammersmith (gyratory|flyover|bdy|broadway)|piccadilly c|park lane|"
+                    r"westminster br|london br|kings? cross|old st(reet)? r(ound)?b|aldgate|parliament sq|"
+                    r"blackfriars br", re.I)
 
 TFL_CREDIT = "Powered by TfL Open Data"
 
@@ -208,7 +210,7 @@ def _city_scene(city: dict, problems: list, now: datetime) -> dict:
     }
 
 
-def _camera_scene(cameras: list, problems: list, turn: int) -> dict | None:
+def _camera_scene(cameras: list, problems: list, turn: int, now: datetime | None = None) -> dict | None:
     usable = [c for c in cameras if c.get("available", True) and c.get("image_url") and c.get("lat") and c.get("lon")]
     if not usable:
         return None
@@ -220,9 +222,13 @@ def _camera_scene(cameras: list, problems: list, turn: int) -> dict | None:
     if camera:
         trouble = next(p for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 0.8)
     else:
+        # Nothing happening by any camera: a landmark by day is still worth a
+        # look, but a quiet street in the dark is only a black picture.
+        from .tv import is_night
         famous = sorted((c for c in usable if FAMOUS.search(c.get("name") or "")), key=lambda c: c.get("id", ""))
-        pool = famous or sorted(usable, key=lambda c: c.get("id", ""))
-        camera = pool[turn % len(pool)]
+        if not famous or (now is not None and is_night(now, 51.505, -0.11)):
+            return None
+        camera = famous[turn % len(famous)]
     near = [(e, p) for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 3]
     return {
         "key": f"camera:{camera.get('id')}", "kind": "camera", "place": "London", "lat": camera["lat"], "lon": camera["lon"],
@@ -274,7 +280,7 @@ def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
     busy = [c for c in TRAFFIC_CITIES if any(_km(e.lat, e.lon, c["lat"], c["lon"]) <= 20 for e, _ in problems)]
     for n in range(min(2, len(busy))):
         found.append(_city_scene(busy[(turn * 2 + n) % len(busy)], problems, now))
-    if (camera := _camera_scene(cameras, problems, turn)):
+    if (camera := _camera_scene(cameras, problems, turn, now)):
         found.append(camera)
     if (league := _league(problems)):
         found.append(league)
