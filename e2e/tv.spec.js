@@ -192,3 +192,22 @@ test('zoomed in, planes are drawn radar style: data block on a leader line, bloc
   const country = await page.evaluate((r) => { window.tvTest.view(54.3, -2.6, 6); window.tvTest.planes(r); return document.querySelectorAll('.atc-block').length; }, rows);
   expect(country).toBe(0);
 });
+
+test('arrivals: each plane says when it lands in its own data block, with no fixed tags left over the approach', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const landing = { key: 'landings:Heathrow', kind: 'landings', card: true, score: 90, place: 'Heathrow', lat: 51.47, lon: -0.4543, zoom: 10.6,
+    layers: 'a', kicker: 'Landing at Heathrow', why: '2 aircraft lining up to land at Heathrow', stats: [], list: [],
+    marks: [{ lat: 51.47, lon: -0.2, label: 'BAW117 · 2 min', tone: 'air' }, { lat: 51.47, lon: -0.05, label: 'VIR4 · 4 min', tone: 'air' }],
+    lines: [{ points: [[51.4775, -0.4614], [51.4775, -0.14]], colour: '#1a56db', tone: 'air', label: 'Runway 27L' }] };
+  await open(page, { scenes: [landing] });
+  await expect(page.locator('.road-tag.air', { hasText: 'Runway 27L' })).toBeVisible({ timeout: 10000 });
+  expect(await page.locator('.road-pulse.air').count()).toBe(0);              // no rings left where the planes were
+  expect(await page.locator('.road-tag', { hasText: 'BAW117' }).count()).toBe(0);
+  const blocks = await page.evaluate(() => {
+    window.tvTest.view(51.47, -0.3, 10.6);
+    window.tvTest.planes([['a', 51.47, -0.18, 270, '', 'BAW117', 3500, 160, -1], ['a', 51.47, -0.03, 270, '', 'VIR4', 4400, 175, -1],
+      ['a', 51.6, -0.6, 90, '', 'EZY12', 9000, 250, 1]]);
+    return [...document.querySelectorAll('.atc-block')].map((b) => [b.classList.contains('landing'), b.innerText.replace(/\s+/g, ' ')]).sort();
+  });
+  expect(blocks).toEqual([[false, 'EZY12 FL090↑ 250kt'], [true, 'BAW117 3500ft↓ 160kt Lands in 2 min'], [true, 'VIR4 4400ft↓ 175kt Lands in 4 min']]);
+});

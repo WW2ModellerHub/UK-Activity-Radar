@@ -82,9 +82,11 @@ def test_which_calls_a_cancellation_removes():
     assert not call_is_cancelled(None, codes, 2, "departure")
 
 
-def _board_service(tmp_path: Path):
+def _board_service(tmp_path: Path, monkeypatch):
+    import app.smart_places as smart_places
+    from tests.noon import pin_noon
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    now = pin_noon(monkeypatch, smart_places)       # trains 12-75 minutes away stay in today's timetable
     day = now.date().isoformat()
     with store._connect() as con:
         con.execute("INSERT INTO tiplocs(tiploc,stanox,crs,description,lat,lon) VALUES(?,?,?,?,?,?)",
@@ -103,8 +105,8 @@ def _board_service(tmp_path: Path):
     return SmartPlacesService(tmp_path, store, state), state, day
 
 
-def test_board_marks_cancelled_services_and_platform_changes(tmp_path: Path):
-    service, state, day = _board_service(tmp_path)
+def test_board_marks_cancelled_services_and_platform_changes(tmp_path: Path, monkeypatch):
+    service, state, day = _board_service(tmp_path, monkeypatch)
     state.rail_notes.cancel("CANX01", day, tiplocs={"LESTER"}, kind="AT ORIGIN")
     state.rail_notes.platform("MOVED1", day, "LESTER", "5")
     rows = {row["train_uid"]: row for row in service._scheduled_station_calls("LEI", 10)["departures"]}
@@ -114,8 +116,8 @@ def test_board_marks_cancelled_services_and_platform_changes(tmp_path: Path):
     assert rows["NORMAL"]["status"] == "Scheduled" and "platform_changed" not in rows["NORMAL"]
 
 
-def test_cancelled_service_is_not_given_a_live_delay(tmp_path: Path):
-    service, state, day = _board_service(tmp_path)
+def test_cancelled_service_is_not_given_a_live_delay(tmp_path: Path, monkeypatch):
+    service, state, day = _board_service(tmp_path, monkeypatch)
     state.upsert(Vehicle(id="nr:x", type="train", name="1F10", train_uid="CANX01", service_date=day,
                          lat=52.6, lon=-1.1, delay_minutes=7, source="Network Rail TRUST"))
     state.rail_notes.cancel("CANX01", day, kind="ON CALL")
@@ -143,10 +145,10 @@ def test_platform_history_predicts_only_when_recent_days_mostly_agree():
     history.close()
 
 
-def test_board_says_the_usual_platform_until_the_real_one_is_announced(tmp_path: Path):
+def test_board_says_the_usual_platform_until_the_real_one_is_announced(tmp_path: Path, monkeypatch):
     from app.platform_history import PlatformHistory
 
-    service, state, day = _board_service(tmp_path)
+    service, state, day = _board_service(tmp_path, monkeypatch)
     state.platform_history = PlatformHistory(":memory:")
     for index in range(4):
         past = f"2026-10-0{index + 1}"
@@ -159,9 +161,9 @@ def test_board_says_the_usual_platform_until_the_real_one_is_announced(tmp_path:
     assert "usual_platform" not in rows["CANX01"] and "usual_platform" not in rows["MOVED1"]
 
 
-def test_board_uses_darwins_forecast_for_this_station_over_the_whole_train_delay(tmp_path: Path):
+def test_board_uses_darwins_forecast_for_this_station_over_the_whole_train_delay(tmp_path: Path, monkeypatch):
     """Seen at Leicester: the screen said 08:06, the app 08:09 (scheduled + the train's delay elsewhere)."""
-    service, state, day = _board_service(tmp_path)
+    service, state, day = _board_service(tmp_path, monkeypatch)
     scheduled = {row["train_uid"]: row for row in service._scheduled_station_calls("LEI", 10)["departures"]}["NORMAL"]
     booked = datetime.fromisoformat(f"{day}T{scheduled['scheduled']}:00")
     state.upsert(Vehicle(id="nr:n", type="train", name="1F10", train_uid="NORMAL", service_date=day,

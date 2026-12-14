@@ -96,7 +96,7 @@ def test_freight_profile_reads_cargo_weight_traction_and_speed():
     assert freight_profile("OO", "DMU", "170", "100") is None
 
 
-def test_station_board_lists_freight_passing_through_apart_from_passengers(tmp_path):
+def test_station_board_lists_freight_passing_through_apart_from_passengers(tmp_path, monkeypatch):
     from datetime import timedelta
     from app.smart_places import SmartPlacesService
 
@@ -104,8 +104,10 @@ def test_station_board_lists_freight_passing_through_apart_from_passengers(tmp_p
         def all(self, **kwargs):
             return []
 
+    import app.smart_places as smart_places
+    from tests.noon import pin_noon
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    now = datetime.now(london_tz())
+    now = pin_noon(monkeypatch, smart_places)
     at = lambda minutes: (now + timedelta(minutes=minutes)).strftime("%H%M")
     today = now.date().isoformat()
     with store._connect() as conn:
