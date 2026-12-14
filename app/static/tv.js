@@ -364,15 +364,44 @@
     }
     const seq = ++posSeq;
     try {
-      const rows = await fetchRows(map.getBounds().pad(0.1), layers);
+      const asked = map.getBounds().pad(0.1);
+      const rows = await fetchRows(asked, layers);
+      keep(rows, asked, layers);
+      offline(false);
       if (seq === posSeq) applyRows(rows);
     } catch (_) {
       // A refused or lost request would leave the map bare until the next
-      // round: try again soon instead.
+      // round: draw what was last seen here and try again soon instead.
       if (seq !== posSeq) return;
+      if (++failures >= 2) offline(true);
+      const old = kept();
+      if (old.length) { drawDots(old); if (!planesPlaced) { drawPlanes(old); planesPlaced = true; } }
       clearTimeout(retry);
-      retry = setTimeout(loadPositions, 2000);
+      retry = setTimeout(loadPositions, failures > 5 ? 10000 : 2000);
     }
+  }
+
+  // While the server is away (a restart takes a few minutes) the screen keeps
+  // the last dots it saw, a few minutes old, rather than a bare map under a
+  // card about trains, and says it is reconnecting.
+  // Each answer replaces what was kept for that area and those kinds, so a
+  // moving train is kept once, where it was last seen.
+  let stash = [];                  // [row, when]
+  let failures = 0;
+  function keep(rows, area, kinds) {
+    const now = Date.now();
+    stash = stash.filter(([r, when]) => now - when < 15 * 60000 && !(kinds.includes(r[0]) && area.contains([r[1], r[2]])))
+      .concat(rows.map((r) => [r, now]));
+    if (stash.length > 40000) stash = stash.slice(-40000);
+  }
+  function kept() {
+    const b = map.getBounds().pad(0.1);
+    return stash.map(([r]) => r).filter((r) => layers.includes(r[0]) && b.contains([r[1], r[2]]));
+  }
+  function offline(on) {
+    if (!on) failures = 0;
+    const el = $('offline');
+    if (el) el.hidden = !on;
   }
   setInterval(() => { if (!switching) loadPositions(); }, POSITIONS_SECONDS * 1000);
 
@@ -867,7 +896,7 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, use: (scenes) => { feed = { ...(feed || {}), scenes }; } };
+  if (params.has('test')) window.tvTest = { pick, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers() };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

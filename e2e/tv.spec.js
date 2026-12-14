@@ -47,3 +47,23 @@ test('the TV shows every scene in turn, not the same best few on a loop', async 
   const counts = picked.reduce((m, k) => m.set(k, (m.get(k) || 0) + 1), new Map());
   expect(Math.max(...counts.values())).toBeLessThanOrEqual(4);
 });
+
+test('while the server restarts the map keeps its last dots and says it is reconnecting', async ({ page }) => {
+  let down = false;
+  const rows = Array.from({ length: 30 }, (_, i) => ['t', 52 + (i % 6) * 0.05, -1 + Math.floor(i / 6) * 0.05, i % 3 ? 0 : 8]);
+  await open(page);
+  await page.route('**/api/tv/positions*', (r) => (down ? r.fulfill({ status: 502, body: 'Bad gateway' })
+    : r.fulfill({ contentType: 'application/json', body: JSON.stringify({ rows }) })));
+  await page.evaluate(() => window.tvTest.use([{ key: 'trains:x', kind: 'trains', lat: 52.1, lon: -0.9, zoom: 10, layers: 't', score: 50 }]));
+  await page.evaluate(() => window.tvTest.positions());
+  await expect.poll(() => page.evaluate(() => window.tvTest.dots())).toBe(30);
+  await expect(page.locator('#offline')).toBeHidden();
+  down = true;
+  await page.evaluate(() => { window.tvTest.bare(); window.tvTest.positions(); });   // a road scene before cleared the dots
+  await page.waitForTimeout(2600);                                   // the first retry fails too
+  await expect(page.locator('#offline')).toBeVisible();
+  expect(await page.evaluate(() => window.tvTest.dots())).toBe(30);  // never a bare map
+  down = false;
+  await page.evaluate(() => window.tvTest.positions());
+  await expect(page.locator('#offline')).toBeHidden();
+});
