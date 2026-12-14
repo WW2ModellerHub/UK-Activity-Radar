@@ -8676,7 +8676,12 @@
     syncJourneyWhen();
     if(typeof dialog.showModal==='function')dialog.showModal(); else dialog.setAttribute('open','');
     if(journeyMiniMap&&lastJourneyPayload)showJourneyPreview(journeySelected);   // sized again now it is on screen
-    if(!window.matchMedia('(max-width: 760px)').matches)setTimeout(()=>$('journey-origin')?.focus(),30);
+    // Start in From, unless the person has already moved into a field: a
+    // late focus would send what they are typing into the wrong box.
+    if(!window.matchMedia('(max-width: 760px)').matches)setTimeout(()=>{
+      const active=document.activeElement;
+      if(!(active&&dialog.contains(active)&&active.matches('input,select,textarea')))$('journey-origin')?.focus();
+    },30);
     trackProduct('journey_planner_opened','journey');
   }
 

@@ -1283,6 +1283,18 @@ test('a journey can be planned to arrive by a time', async ({ page }) => {
   await expect(page.locator('#journey-when-kind')).toHaveValue('leave');                           // Now means leaving now
 });
 
+test('opening the planner never pulls the cursor out of the box being typed in', async ({ page }) => {
+  // The planner puts the cursor in From a moment after it opens; someone
+  // quicker (or a slow phone) is already in To by then, and their typing
+  // must stay there, not land on the end of From ("Milton KeynesLondon").
+  await page.locator('#journey-planner').click();
+  await page.locator('#journey-destination').focus();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#journey-destination')).toBeFocused();
+  await page.keyboard.type('London');
+  await expect(page.locator('#journey-destination')).toHaveValue('London');
+});
+
 test('driving planner resolves places and renders a traffic-aware car route', async ({ page }) => {
   await page.locator('#journey-planner').click();
   await expect(page.locator('#journey-dialog')).toBeVisible();
