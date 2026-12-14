@@ -163,7 +163,8 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta")
     """Vehicles inside ``bbox`` (west, south, east, north), compact rows:
 
     * train ``["t", lat, lon, delay or None, headcode]``
-    * aircraft ``["a", lat, lon, heading, flag, callsign, altitude ft or None]``
+    * aircraft ``["a", lat, lon, heading, flag, callsign, altitude ft or None,
+      ground speed kt or None, 1 climbing / -1 descending / 0 level]``
     * bus ``["b", lat, lon, delay or None, route]``
     """
     west, south, east, north = bbox
@@ -177,8 +178,11 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta")
             out.append(["t", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, item.headcode or item.name or ""])
         elif item.type in {"aircraft", "sar"} and "a" in kinds:
             alt = getattr(item, "altitude_ft", None)
+            speed, rate = getattr(item, "speed", None), getattr(item, "vertical_rate_fpm", None) or 0
             out.append(["a", round(item.lat, 4), round(item.lon, 4), round(item.heading or item.bearing or 0), _flag(item),
-                        _label(item.name), round(alt) if alt else None])
+                        _label(item.name), round(alt) if alt else None,
+                        round(speed) if speed is not None and getattr(item, "speed_unit", "kt") in (None, "kt") else None,
+                        1 if rate >= 400 else -1 if rate <= -400 else 0])
         elif item.type == "bus" and "b" in kinds:
             out.append(["b", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, (item.route or "")[:6]])
         if len(out) >= MAX_POSITIONS:

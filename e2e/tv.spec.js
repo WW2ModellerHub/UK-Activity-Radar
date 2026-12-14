@@ -164,3 +164,31 @@ test('a long card label stays beside the QR code, never pushing the card down un
   expect(Math.abs(tops.kicker - tops.qr)).toBeLessThan(20);
   expect(tops.rows).toBeGreaterThanOrEqual(5);
 });
+
+test('zoomed in, planes are drawn radar style: data block on a leader line, blocks never on top of each other', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const rows = [
+    ['a', 51.47, -0.62, 90, 'm', 'RRR4521', 24000, 380, 0],
+    ['a', 51.48, -0.60, 300, 'm', 'ASCOT12', 33000, 460, 1],      // close by: its block must go somewhere else
+    ['a', 51.35, -0.15, 200, 'e', 'SHT7J', 3100, 160, -1],
+  ];
+  const blocks = await page.evaluate((r) => {
+    window.tvTest.view(51.45, -0.4, 9.8);
+    window.tvTest.planes(r);
+    return [...document.querySelectorAll('.atc-block')].map((b) => {
+      const box = b.getBoundingClientRect();
+      return { text: b.innerText.replace(/\s+/g, ' '), box: [box.left, box.top, box.right, box.bottom] };
+    });
+  }, rows);
+  expect(blocks.map((b) => b.text).sort()).toEqual(['ASCOT12 FL330↑ 460kt', 'RRR4521 FL240 380kt', 'SHT7J 3100ft↓ 160kt']);
+  for (const [i, a] of blocks.entries()) {
+    for (const b of blocks.slice(i + 1)) {
+      const overlap = a.box[0] < b.box[2] && b.box[0] < a.box[2] && a.box[1] < b.box[3] && b.box[1] < a.box[3];
+      expect(overlap, `${a.text} / ${b.text}`).toBe(false);
+    }
+  }
+  // The whole country: small plain planes, no data blocks.
+  const country = await page.evaluate((r) => { window.tvTest.view(54.3, -2.6, 6); window.tvTest.planes(r); return document.querySelectorAll('.atc-block').length; }, rows);
+  expect(country).toBe(0);
+});

@@ -146,13 +146,14 @@ def test_positions_are_compact_and_stay_in_the_box():
         _vehicle(delay_minutes=7, headcode="1A23"),
         _vehicle(cancelled_at=datetime.now(timezone.utc)),
         _vehicle(lat=57.0),
-        _vehicle(type="aircraft", heading=271.6, cool_subtype="military-tanker", name="TARTN51", altitude_ft=24012.4),
+        _vehicle(type="aircraft", heading=271.6, cool_subtype="military-tanker", name="TARTN51", altitude_ft=24012.4,
+                 speed=412.6, speed_unit="kt", vertical_rate_fpm=-1200),
         _vehicle(type="aircraft", bearing=10, emergency="7700"),
         _vehicle(type="bus", route="86", delay_minutes=3),
     ]
     box = (-2.0, 52.0, -1.0, 53.0)
-    assert positions(items, box) == [["t", 52.5, -1.5, 7, "1A23"], ["a", 52.5, -1.5, 272, "m", "TARTN51", 24012],
-                                     ["a", 52.5, -1.5, 10, "e", "", None]]
+    assert positions(items, box) == [["t", 52.5, -1.5, 7, "1A23"], ["a", 52.5, -1.5, 272, "m", "TARTN51", 24012, 413, -1],
+                                     ["a", 52.5, -1.5, 10, "e", "", None, None, 0]]
     assert positions(items, box, "b") == [["b", 52.5, -1.5, 3, "86"]]
 
 
