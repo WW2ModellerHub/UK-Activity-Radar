@@ -180,6 +180,7 @@
   const dotLayer = L.layerGroup().addTo(map);
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
+  const markSvg = L.svg({ padding: 0.3 });   // road highlights: SVG, so they can glow and pulse
   let rainLayer = null;
   map.on('zoomend', () => softenRain());
 
@@ -262,7 +263,7 @@
           fillOpacity: 1, interactive: false }).addTo(dotLayer);
       } else if (row[0] === 'b') {
         L.circleMarker([row[1], row[2]], { renderer, radius: Math.max(2.2, r - 1), color: '#fff', weight: ring ? 1.5 : 0, stroke: ring > 0,
-          fillColor: typeof row[3] === 'number' && row[3] >= 5 ? '#d98a00' : '#7c3aed', fillOpacity: 1, interactive: false }).addTo(dotLayer);
+          fillColor: typeof row[3] === 'number' && row[3] >= 5 && !(scene && scene.road) ? '#d98a00' : '#7c3aed', fillOpacity: 1, interactive: false }).addTo(dotLayer);
       }
     }
   }
@@ -446,7 +447,11 @@
   function legend(kinds) {
     const items = [];
     if (kinds === 'race') { items.push(['#129b55', 'Train route'], ['#e0301e', 'Car route']); kinds = ''; }
-    else if (kinds === 'roads') kinds = '';        // a road scene: what the rings on the map mean
+    else if (kinds.startsWith('roads')) {        // a road scene: what the highlights mean, then its buses
+      items.push(['#d7372f', 'Closed, crash or long delay'], ['#d98a00', 'Lanes shut or works']);
+      kinds = kinds.slice(5);
+      if (kinds.includes('b')) { items.push(['#7c3aed', 'Bus']); kinds = kinds.replace('b', ''); }   // amber here means road trouble, not a late bus
+    }
     if (!kinds && !items.length) items.push(['#d7372f', 'Closed, crash or long delay'], ['#d98a00', 'Lanes shut or works']);
     if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'Delay not known yet']);
     if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
@@ -614,15 +619,25 @@
   function marks(s) {
     markLayer.clearLayers();
     ring = null;
+    // Each problem pulses, glows and carries its road's number, over the
+    // live buses: a road scene is never a few thin squiggles on a dark map.
+    const tag = (ll, label, tone) => label && L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
+      icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
     for (const m of s.marks || []) {
-      L.circleMarker([m.lat, m.lon], { radius: 16, color: m.tone === 'bad' ? '#d7372f' : '#d98a00', weight: 3,
-        fillOpacity: 0.18, interactive: false }).addTo(markLayer);
+      const tone = m.tone === 'bad' ? 'bad' : 'late';
+      L.marker([m.lat, m.lon], { interactive: false, keyboard: false,
+        icon: L.divIcon({ className: '', html: `<div class="road-pulse ${tone}"><i></i></div>`, iconSize: [60, 60], iconAnchor: [30, 30] }) }).addTo(markLayer);
+      tag([m.lat, m.lon], m.label, tone);
     }
     for (const line of s.lines || []) {
-      if ((line.points || []).length > 1) {
-        L.polyline(line.points, { color: '#fff', weight: 11, opacity: 0.75, interactive: false }).addTo(markLayer);
-        L.polyline(line.points, { color: line.colour, weight: 6, opacity: 0.95, interactive: false }).addTo(markLayer);
-      }
+      const pts = line.points || [];
+      if (pts.length < 2) continue;
+      const tone = line.colour === '#d7372f' ? 'bad' : 'late';
+      L.polyline(pts, { renderer: markSvg, className: 'road-glow', color: line.colour, weight: 24, opacity: 0.35,
+        lineCap: 'round', interactive: false }).addTo(markLayer);
+      L.polyline(pts, { renderer: markSvg, color: '#fff', weight: 12, opacity: 0.85, lineCap: 'round', interactive: false }).addTo(markLayer);
+      L.polyline(pts, { renderer: markSvg, color: line.colour, weight: 7, opacity: 1, lineCap: 'round', interactive: false }).addTo(markLayer);
+      tag(pts[Math.floor(pts.length / 2)], line.label, tone);
     }
     if (s.kind === 'planes' || (s.kind === 'special' && s.follow)) {
       ring = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="focus-ring"></div>', iconSize: [90, 90], iconAnchor: [45, 45] }),
@@ -710,7 +725,7 @@
       const show = () => {
         if (shown) return;
         shown = true;
-        legend(s.kind === 'race' ? 'race' : s.road && !s.card ? 'roads' : layers);
+        legend(s.kind === 'race' ? 'race' : s.road && !s.card ? `roads${layers === 'x' ? '' : layers}` : layers);
         if (s.breaking && !seenBreaking.has(s.key)) chime();
         if (s.breaking) seenBreaking.set(s.key, Date.now());
         switching = false;
