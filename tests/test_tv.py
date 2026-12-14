@@ -479,7 +479,7 @@ def test_traffic_scenes_cover_incidents_cities_cameras_and_the_league():
                 "image_url": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/1.jpg"}]
     found = {s["key"]: s for s in traffic_scenes(events, cameras, now)}
     closed = found["roads:a"]
-    assert closed["road"] and "traffic" not in closed and closed["layers"] == "x"
+    assert closed["road"] and "traffic" not in closed and closed["layers"] == "b"   # the live buses under the trouble
     assert closed["kicker"] == "Road closed" and closed["stats"][0]["value"] == "M6"
     assert closed["stats"][1] == {"value": "40 min", "label": "delay", "tone": "bad"}
     assert "roads:b" not in found                                   # the same jam, under 5 km away

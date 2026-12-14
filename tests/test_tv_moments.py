@@ -211,5 +211,5 @@ def test_a_city_s_road_problems_are_highlighted_stretches_not_circles():
     without = SimpleNamespace(id="b", type="road", road="A3", lat=51.49, lon=-0.14, details={}, reason=None)
     city = {"place": "London", "lat": 51.5, "lon": -0.12, "zoom": 11}
     scene = _city_scene(city, [(with_line, plain), (without, dict(plain, title="Road closed · A3"))], datetime(2026, 12, 14, 12, 0))
-    assert scene["lines"] == [{"points": line, "colour": "#d7372f"}]
+    assert scene["lines"] == [{"points": line, "colour": "#d7372f", "label": "A4"}]        # tagged with its road on the map
     assert [(m["lat"], m["lon"]) for m in scene["marks"]] == [(51.49, -0.14)]       # a circle only where there is no stretch

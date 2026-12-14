@@ -2,8 +2,8 @@
 cameras, city traffic and the roads league.
 
 The map under these scenes shows the trouble as rings, red for closures and
-crashes, amber for lanes shut and works; no train or plane dots (``layers``
-"x") so the roads can be read. No live speed colours: TomTom's free terms
+crashes, amber for lanes shut and works, each tagged with its road, over
+the live buses on those roads (``layers`` "b"): never an empty map. No live speed colours: TomTom's free terms
 are for internal evaluation only.
 """
 
@@ -153,9 +153,9 @@ def _highlights(pairs: list) -> tuple[list, list]:
     for event, plain in pairs:
         stretch = _stretch((event.details or {}).get("line"))
         if stretch:
-            lines.append({"points": stretch, "colour": _colour(plain)})
+            lines.append({"points": stretch, "colour": _colour(plain), "label": event.road or ""})
         else:
-            marks.append({"lat": event.lat, "lon": event.lon, "label": "", "tone": _tone(plain)})
+            marks.append({"lat": event.lat, "lon": event.lon, "label": event.road or "", "tone": _tone(plain)})
     return marks, lines
 
 
@@ -193,7 +193,7 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
     camera = _camera_near(cameras, event.lat, event.lon, 1.0)
     scene = {
         "key": f"roads:{event.id}", "kind": "roads", "place": _place(event.lat, event.lon),
-        "lat": event.lat, "lon": event.lon, "zoom": 11.4, "layers": "x", "road": True,
+        "lat": event.lat, "lon": event.lon, "zoom": 11.4, "layers": "b", "road": True,
         "kicker": plain["what"], "why": _headline(event, plain),
         "stats": [{"value": event.road or "–", "label": (details.get("direction") or event.direction or "road").lower()},
                   {"value": impact, "label": label, "tone": _tone(plain) if label != "more problems within 25 km" else ""},
@@ -204,8 +204,8 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
     # This one always gets its circle, and its stretch of road when the feed
     # has one; the trouble round about is highlighted the same way.
     marks, lines = _highlights(nearby[:20])
-    scene["marks"] = [{"lat": event.lat, "lon": event.lon, "label": "", "tone": _tone(plain)}] + marks
-    scene["lines"] = ([{"points": stretch, "colour": _colour(plain)}] if stretch else []) + lines
+    scene["marks"] = [{"lat": event.lat, "lon": event.lon, "label": "" if stretch else event.road or "", "tone": _tone(plain)}] + marks
+    scene["lines"] = ([{"points": stretch, "colour": _colour(plain), "label": event.road or ""}] if stretch else []) + lines
     if camera:
         scene["camera"] = _camera(camera)
     return scene
@@ -217,7 +217,7 @@ def _city_scene(city: dict, problems: list, now: datetime) -> dict:
     rush = rush_hour(now)
     return {
         "key": f"jams:{city['place']}", "kind": "jams", "place": city["place"], "lat": city["lat"], "lon": city["lon"],
-        "zoom": city["zoom"], "layers": "x", "road": True,
+        "zoom": city["zoom"], "layers": "b", "road": True,
         "kicker": "Rush hour" if rush else "On the roads",
         "why": f"{'Rush hour' if rush else 'Traffic'} in {city['place']} right now",
         "stats": [{"value": str(len(near)), "label": "problems within 20 km", "tone": "late" if near else "good"},
@@ -251,7 +251,7 @@ def _camera_scene(cameras: list, problems: list, turn: int, now: datetime | None
     near = [(e, p) for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 3]
     return {
         "key": f"camera:{camera.get('id')}", "kind": "camera", "place": "London", "lat": camera["lat"], "lon": camera["lon"],
-        "zoom": 15.2, "layers": "x", "road": True, "camera": _camera(camera),
+        "zoom": 15.2, "layers": "b", "road": True, "camera": _camera(camera),
         "kicker": "Live camera", "why": f"London traffic camera: {camera.get('name') or 'a London junction'}",
         "stats": [{"value": str(len(near)), "label": "problems within 3 km", "tone": "late" if near else "good"},
                   {"value": trouble["what"] if trouble else "Clear", "label": "nearest trouble" if trouble else "no reported trouble",
