@@ -199,4 +199,17 @@ def test_a_road_closure_draws_the_closed_stretch_and_says_more():
     assert mains[:3] == ["2 lanes closed", "Lane closures", "Roadworks"]
     assert scene["list"][1]["value"].endswith("km")
     event.details = {"line": [[0, 0], ["x", 1]]}                 # junk geometry draws nothing
-    assert "lines" not in _incident_scene(event, plain, [(event, plain)], [])
+    assert _incident_scene(event, plain, [(event, plain)], [])["lines"] == []
+
+
+def test_a_city_s_road_problems_are_highlighted_stretches_not_circles():
+    from app.tv_traffic import _city_scene
+    line = [[51.50, -0.12], [51.51, -0.13]]
+    plain = {"what": "Road closed", "where": "A4", "when": "Now", "why": None, "note": None, "title": "Road closed · A4",
+             "level": "severe", "rank": 3}
+    with_line = SimpleNamespace(id="a", type="road", road="A4", lat=51.505, lon=-0.125, details={"line": line}, reason=None)
+    without = SimpleNamespace(id="b", type="road", road="A3", lat=51.49, lon=-0.14, details={}, reason=None)
+    city = {"place": "London", "lat": 51.5, "lon": -0.12, "zoom": 11}
+    scene = _city_scene(city, [(with_line, plain), (without, dict(plain, title="Road closed · A3"))], datetime(2026, 12, 14, 12, 0))
+    assert scene["lines"] == [{"points": line, "colour": "#d7372f"}]
+    assert [(m["lat"], m["lon"]) for m in scene["marks"]] == [(51.49, -0.14)]       # a circle only where there is no stretch

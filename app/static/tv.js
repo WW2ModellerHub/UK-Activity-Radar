@@ -146,7 +146,16 @@
   });
   fetch('/api/rail/lines/national').then((r) => r.json()).then((d) => railLines(railNational, d.lines)).catch(() => {});
   // Close in, the detailed lines for the half-degree cells in view.
+  // Road scenes are about the roads: the railway goes, so the highlighted
+  // problems are the only lines on the map.
+  let railOff = false;
+  function railShown(on) {
+    railOff = !on;
+    if (!on) { map.removeLayer(railNational); map.removeLayer(railDetail); return; }
+    if (!map.hasLayer(railNational) && !map.hasLayer(railDetail)) (map.getZoom() >= 9.5 ? railDetail : railNational).addTo(map);
+  }
   function railDetailFor(bounds, zoom) {
+    if (railOff) return;
     const close = zoom >= 9.5;
     if (close && !map.hasLayer(railDetail)) { railDetail.addTo(map); map.removeLayer(railNational); }
     if (!close && map.hasLayer(railDetail)) { map.removeLayer(railDetail); railNational.addTo(map); }
@@ -638,6 +647,7 @@
     setTimeout(() => {
       // The old dots stay until the new ones arrive: never a bare map.
       layers = s.layers || 'ta';
+      railShown(!s.road);
       markLayer.clearLayers();
       let shown = false;
       const show = () => {
