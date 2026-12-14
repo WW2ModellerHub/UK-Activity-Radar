@@ -79,7 +79,7 @@ def board_scene(station: tuple, board: dict | None, calling: list[str] | None = 
     late = sum(1 for r in rows if r["tone"] in {"late", "bad"})
     return {
         "key": f"board:{crs}", "kind": "board", "place": name, "lat": lat, "lon": lon, "zoom": 13.2, "layers": "t",
-        "kicker": f"Departures · {name}", "why": f"Next trains from {name}",
+        "kicker": "Departures", "why": f"Next trains from {name}",   # the name once: a long label drops under the QR code
         "stats": [{"value": str(late), "label": f"of the next {due} running late", "tone": "late" if late else "good"}],
         "list_title": "Departures", "list": rows, "crs": crs, "station": name, "card": True, "score": 24,
     }

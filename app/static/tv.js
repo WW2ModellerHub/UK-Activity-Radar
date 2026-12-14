@@ -531,10 +531,14 @@
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
     cardChart(s);
-    fitCard();
+    // Measure the card as it will look: this scene's fact and source, and no
+    // photo until this scene's own arrives. The last scene's photo still
+    // showing here cut a board of seven departures down to one.
+    $('photo').hidden = true;
     $('fact').hidden = !s.fact;
     $('fact-text').textContent = s.fact || '';
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
+    fitCard();
     $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
     tempCredit = Boolean(s.temp);
     roadCredit = !s.road ? '' : [s.source ? `Roads: ${s.source}` : '',
@@ -549,6 +553,10 @@
     const card = $('scene');
     card.classList.remove('tight');
     const rows = () => $('list').querySelectorAll('.row');
+    // A small photo before fewer rows: the list is what the card is for.
+    if (card.scrollHeight > CARD_MAX && !$('photo').hidden) card.classList.add('tight');
+    while (card.scrollHeight > CARD_MAX && rows().length > 3) rows()[rows().length - 1].remove();
+    if (card.scrollHeight > CARD_MAX && !$('photo').hidden) $('photo').hidden = true;
     while (card.scrollHeight > CARD_MAX && rows().length > 1) rows()[rows().length - 1].remove();
     if (card.scrollHeight > CARD_MAX) card.classList.add('tight');
     if (card.scrollHeight > CARD_MAX && rows().length) rows()[0].remove();
@@ -923,7 +931,7 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers() };
+  if (params.has('test')) window.tvTest = { pick, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers(), fill: fillCard };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.
