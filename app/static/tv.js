@@ -478,7 +478,9 @@
   const unseenBreaking = () => ((feed && feed.scenes) || []).find((s) => s.breaking && !seenBreaking.has(s.key)
     && (s.urgent || Date.now() - lastBreaking() >= BREAKING_GAP));
   function pick() {
-    const list = (feed && feed.scenes) || [];
+    // Something booked to end ("until 21:24") is not shown after it has, even
+    // when the server could not send a fresh list (a restart).
+    const list = ((feed && feed.scenes) || []).filter((s) => !s.until || !(Date.parse(s.until) <= Date.now()));
     if (!list.length) return null;
     const urgent = unseenBreaking();
     if (urgent) {
@@ -514,13 +516,27 @@
 
   const QR_TEXT = { board: 'This station live', planes: 'Follow this plane', special: 'Follow this train', race: 'Plan this trip', landings: 'Watch them land',
     trains: 'See these trains live', late: 'See these trains live', buses: 'See these buses live', airport: 'Watch it live' };
+  // The QR code comes from the server: while it cannot be reached (a
+  // restart), the space stays empty rather than showing a broken picture,
+  // and it tries again a few seconds later.
+  let qrRetry = null;
+  function qr(src, tries = 0) {
+    const img = $('qr-img'), box = $('qr');
+    clearTimeout(qrRetry);
+    img.onload = () => { box.style.visibility = ''; };
+    img.onerror = () => {
+      box.style.visibility = 'hidden';
+      if (tries < 20) qrRetry = setTimeout(() => qr(src, tries + 1), 5000);
+    };
+    img.src = tries ? `${src}&retry=${tries}` : src;
+  }
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
     $('breaking').hidden = !s.breaking;
     $('breaking-text').textContent = s.breaking ? `Happening now · ${s.breaking}` : '';
     $('scene').classList.toggle('is-breaking', Boolean(s.breaking));
     const link = typeof s.link === 'string' && s.link.startsWith('/') ? s.link : '/';
-    $('qr-img').src = `/api/tv/qr.svg?path=${encodeURIComponent(link)}`;
+    qr(`/api/tv/qr.svg?path=${encodeURIComponent(link)}`);
     $('qr-text').textContent = QR_TEXT[s.kind] || 'Open the live map';
     $('kicker').textContent = s.kicker;
     $('why').textContent = s.why;
