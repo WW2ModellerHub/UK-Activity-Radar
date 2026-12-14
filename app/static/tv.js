@@ -421,6 +421,8 @@
   // numbers, a "did you know"), then another place. Never the same kind twice
   // running (no plane after plane); news first within each turn.
   let lastCard = true, lastKind = '', sinceRoad = 2;
+  const shownAt = new Map();         // scene key -> when it was last on screen
+  let kinds = [];                    // the kinds of the last ten scenes
   // Breaking moments: something rare that the screen has not shown yet goes
   // straight on, ahead of the tour (and interrupts it when the feed brings it).
   // At most one every ten minutes, so the stream never becomes breaking
@@ -436,14 +438,28 @@
     const urgent = unseenBreaking();
     if (urgent) {
       lastCard = Boolean(urgent.card); lastKind = urgent.kind; sinceRoad += 1;
+      shownAt.set(urgent.key, Date.now()); kinds = [...kinds, urgent.kind].slice(-10);
       return urgent;
     }
+    // A fair rotation, not "best first": every scene's claim grows the longer
+    // it has waited (one point a minute, a scene not yet shown at the top),
+    // news adds a little, and a kind already on a lot lately waits. Taking the
+    // best unseen scene each time looped a dozen and never showed the rest.
+    const now = Date.now();
+    const rank = (s) => {
+      const waited = shownAt.has(s.key) ? Math.min(60, (now - shownAt.get(s.key)) / 60000) : 90;
+      return waited + (s.news ? Math.min(s.score, 80) / 8 : s.score / 16) - 6 * kinds.filter((k) => k === s.kind).length;
+    };
     const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind);
     // Traffic is always in the mix: a road scene at least every fourth turn.
     const roads = sinceRoad >= 3 ? fresh.filter((s) => s.road) : [];
-    const chosen = roads.find((s) => Boolean(s.card) !== lastCard) || roads[0]
-      || fresh.find((s) => Boolean(s.card) !== lastCard) || fresh[0]
-      || list.find((s) => !recent.slice(-4).includes(s.key) && s.kind !== lastKind) || list[0];
+    const pool = roads.length ? roads : fresh.length ? fresh : list.filter((s) => s.kind !== lastKind).length
+      ? list.filter((s) => s.kind !== lastKind) : list;
+    // Cards and map scenes take turns.
+    const turn = pool.filter((s) => Boolean(s.card) !== lastCard);
+    const chosen = (turn.length ? turn : pool).reduce((best, s) => (rank(s) > rank(best) ? s : best));
+    shownAt.set(chosen.key, now);
+    kinds = [...kinds, chosen.kind].slice(-10);
     sinceRoad = chosen.road ? 0 : sinceRoad + 1;
     lastCard = Boolean(chosen.card);
     lastKind = chosen.kind;
@@ -641,7 +657,7 @@
     switching = true;
     const s = pick();
     if (!s) { switching = false; sceneTimer = setTimeout(nextScene, 3000); return; }
-    recent = [...recent, s.key].slice(-14);
+    recent = [...recent, s.key].slice(-8);
     scene = s;
     $('scene').classList.add('out');
     setTimeout(() => {
@@ -850,6 +866,8 @@
   }
   loadYouTube();
   setInterval(loadYouTube, 15000);
+  // For the browser tests (?test): choose scenes from a given list.
+  if (params.has('test')) window.tvTest = { pick, use: (scenes) => { feed = { ...(feed || {}), scenes }; } };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

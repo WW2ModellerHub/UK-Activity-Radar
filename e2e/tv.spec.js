@@ -1,0 +1,49 @@
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', 'app/static', file));
+
+async function open(page) {
+  // A clock the test moves on, so each pick is "40 seconds later".
+  await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
+  await page.route('**/tv?test=1', (r) => r.fulfill({ contentType: 'text/html', body: read('tv.html') }));
+  await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: read('tv.js') }));
+  await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: read('tv.css') }));
+  await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: read('vendor/leaflet/leaflet.js') }));
+  await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: read('vendor/leaflet/leaflet.css') }));
+  await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));
+  await page.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto('/tv?test=1');
+  await page.waitForFunction(() => window.tvTest);
+}
+
+function scenes() {
+  const out = [];
+  const add = (n, kind, extra) => { for (let i = 0; i < n; i += 1) out.push({ key: `${kind}:${i}`, kind, lat: 52, lon: -1, zoom: 8, ...extra(i) }); };
+  add(6, 'planes', () => ({ news: true, score: 80 }));          // a busy sky: six "news" planes
+  add(3, 'trains', (i) => ({ news: i === 0, score: 60 - i * 10 }));
+  add(10, 'data', (i) => ({ card: true, score: 49 - i }));
+  add(5, 'fact', (i) => ({ card: true, score: 40 - i }));
+  add(4, 'roads', (i) => ({ road: true, score: 45 - i }));
+  add(2, 'buses', () => ({ score: 20 }));
+  return out;
+}
+
+test('the TV shows every scene in turn, not the same best few on a loop', async ({ page }) => {
+  await open(page);
+  const picked = await page.evaluate((list) => {
+    window.tvTest.use(list);
+    const keys = [];
+    for (let i = 0; i < 60; i += 1) { window.__now += 40000; keys.push(window.tvTest.pick().key); }
+    return keys;
+  }, scenes());
+  const first40 = new Set(picked.slice(0, 40));
+  expect(first40.size).toBe(30);                                    // all thirty within the first forty turns
+  const kinds = picked.map((k) => k.split(':')[0]);
+  expect(kinds.filter((k) => k === 'planes').length).toBeLessThanOrEqual(14);   // six news planes do not take over
+  for (let i = 1; i < kinds.length; i += 1) expect(kinds[i]).not.toBe(kinds[i - 1]);   // never the same kind twice running
+  for (let i = 3; i < kinds.length; i += 1) expect(kinds.slice(i - 3, i + 1)).toContain('roads');   // a road scene every fourth turn
+  const counts = picked.reduce((m, k) => m.set(k, (m.get(k) || 0) + 1), new Map());
+  expect(Math.max(...counts.values())).toBeLessThanOrEqual(4);
+});
