@@ -35,7 +35,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .scene { top: 150px; right: 32px; width: 600px; max-height: 802px; overflow: hidden; padding: 28px 32px 34px; transition: transform .7s cubic-bezier(.2, .8, .2, 1), opacity .5s; }
 .scene.out { transform: translateX(680px); opacity: 0; }
 .kicker { display: inline-block; background: var(--kind); color: #fff; font-weight: 800; font-size: 17px; letter-spacing: .08em;
-  text-transform: uppercase; padding: 6px 12px; border-radius: 8px; }
+  text-transform: uppercase; padding: 6px 12px; border-radius: 8px;
+  /* Always beside the QR code: a long label is cut short, never dropped
+     under it, which would leave a gap and push trains off the card. */
+  max-width: calc(100% - 146px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
 .scene h2 { font-size: 38px; line-height: 1.15; letter-spacing: -.02em; margin: 14px 0 22px; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
 .stat { background: #f3f6f9; border-radius: 12px; padding: 14px 16px; min-width: 0; }
