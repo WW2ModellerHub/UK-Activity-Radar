@@ -330,6 +330,7 @@
   let widenedFor = null;
   function widenIfEmpty(rows) {
     if (!scene || widenedFor === scene.key || !WIDEN.has(scene.kind) || switching || map.getZoom() <= 7.6) return;
+    if (scene.kind === 'fact' && (scene.marks || []).length) return;    // the ringed place is the picture, busy or not
     widenedFor = scene.key;
     const size = map.getSize();
     const clear = L.latLngBounds(map.containerPointToLatLng([size.x * 470 / 1920, size.y * 140 / 1080]),
@@ -651,7 +652,7 @@
       icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}${below ? ' below' : ''}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
     let turn = 0;
     for (const m of s.marks || []) {
-      const tone = ['bad', 'mil', 'air'].includes(m.tone) ? m.tone : 'late';
+      const tone = ['bad', 'mil', 'air', 'place'].includes(m.tone) ? m.tone : 'late';
       L.marker([m.lat, m.lon], { interactive: false, keyboard: false,
         icon: L.divIcon({ className: '', html: `<div class="road-pulse ${tone}"><i></i></div>`, iconSize: [60, 60], iconAnchor: [30, 30] }) }).addTo(markLayer);
       tag([m.lat, m.lon], m.label, tone, (turn++ % 2) === 1);
@@ -679,7 +680,9 @@
   const CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
   function framing(s) {
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
-    if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, 8.6);   // the map is the backdrop: show the region
+    // The map is the backdrop: show the region, or close enough to see the
+    // ringed spot in its valley or city.
+    if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, (s.marks || []).length ? 10.6 : 8.6);
     // A road closure with its stretch drawn: frame the whole stretch.
     const stretch = (s.lines || []).flatMap((l) => l.points || []);
     if (s.road && stretch.length > 1) {
@@ -705,8 +708,10 @@
       $('photo-credit').textContent = `${s.camera.name ? s.camera.name + ' · ' : ''}Live · ${s.camera.credit}`;
       return;
     }
-    if (s.kind !== 'planes' || !s.photo) return;
-    fetch(`/api/tv/photo/${encodeURIComponent(s.photo)}`).then((r) => r.json()).then((p) => {
+    const url = s.kind === 'planes' && s.photo ? `/api/tv/photo/${encodeURIComponent(s.photo)}`
+      : s.kind === 'fact' && s.place_photo ? `/api/tv/place-photo/${encodeURIComponent(s.place_photo)}` : null;
+    if (!url) return;
+    fetch(url).then((r) => r.json()).then((p) => {
       if (!p.ok || scene !== s) return;
       const img = $('photo-img');
       img.onload = () => { if (scene === s) { figure.hidden = false; fitCard(); } };
@@ -952,7 +957,7 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers(), fill: fillCard };
+  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers(), fill: fillCard };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

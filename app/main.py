@@ -5511,6 +5511,24 @@ def tv_photo(request: Request, activity_id: str):
             "credit": " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)}
 
 
+@app.get("/api/tv/place-photo/{key}")
+def tv_place_photo(request: Request, key: str):
+    """An openly licensed Commons photo of the landmark a 'Did you know?' card is about."""
+    _enforce_public_budget(request, lookup_request_budget)
+    from .tv_facts import PHOTOS
+    if key not in PHOTOS:
+        return {"ok": False}
+    try:
+        found = media_lookup.place(*PHOTOS[key])
+    except Exception:
+        return {"ok": False}
+    if not found.get("ok") or not str(found.get("thumbnail_url") or "").startswith("https://"):
+        return {"ok": False}
+    who = re.sub(r"\s+", " ", str(found.get("artist") or "")).strip()[:60]
+    return {"ok": True, "url": found["thumbnail_url"],
+            "credit": " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)}
+
+
 @app.get("/api/tv/positions")
 def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta"):
     """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy.

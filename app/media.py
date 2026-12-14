@@ -405,6 +405,24 @@ class WikimediaLookup:
                 return value
         return value
 
+    def place(self, query: str, require: list) -> dict[str, Any]:
+        """An openly licensed photo of a named landmark, kept for a day."""
+        if not self.enabled:
+            return {"ok": False, "reason": "disabled"}
+        key = "place:" + _reference_key(query)
+        cached = self._cached_or_claim(key)
+        if cached is not None:
+            return cached
+        try:
+            value = self._search_reference({"query": query, "require": require, "label": query})
+        except Exception:
+            self._release(key)
+            raise
+        with self._lock:
+            self._cache[key] = _CacheItem(time.time() + (24 * 3600 if value.get("ok") else 3 * 3600), value)
+        self._release(key)
+        return value
+
     def _cached_or_claim(self, key: str) -> dict[str, Any] | None:
         """The cached answer; else wait for a search already under way; else claim it."""
         while True:
