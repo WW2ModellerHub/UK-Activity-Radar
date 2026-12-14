@@ -238,6 +238,9 @@ def _train_scene(place: dict, trains: list) -> dict:
                   {"value": _n(len(late)), "label": "late", "tone": "late" if late else "good"}],
         "list_title": list_title, "list": rows, "crs": place.get("crs"), "count": len(near),
         "station": place.get("station") or place["place"], "score": score,
+        # The most delayed ones ringed where they are, with how late.
+        "marks": [{"lat": t.lat, "lon": t.lon, "label": f"{t.headcode or ''} +{round(t.delay_minutes)}".strip(),
+                   "tone": "bad" if t.delay_minutes >= 15 else "late"} for t in worst],
     }
 
 

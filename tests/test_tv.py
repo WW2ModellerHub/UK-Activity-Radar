@@ -611,3 +611,12 @@ def test_operator_names_on_the_tv_are_ones_people_know():
     from app.tv_boards import _short
     assert _short("London Overground") == "London Overground"     # never a bare "Overground"
     assert _short("London North Eastern Railway") == "LNER"
+
+
+def test_a_city_train_scene_rings_its_most_delayed_trains():
+    from app.tv import PLACES, _train_scene
+    leeds = next(p for p in PLACES if p["place"] == "Leeds")
+    trains = _late_trains_at(LEEDS, 3, minutes=28)
+    scene = _train_scene(leeds, trains)
+    assert len(scene["marks"]) == len(scene["list"]) == 3
+    assert scene["marks"][0]["label"] == "1A00 +28" and scene["marks"][0]["tone"] == "bad"
