@@ -141,22 +141,23 @@ MARKS = {
     "waterloo-platforms": "Waterloo",
 }
 
-# A photo of the landmark itself: the Commons search, and the words it must name.
+# A photo of the landmark itself: the Commons search and the words it must
+# name, and the Wikipedia article whose lead photo is tried first.
 PHOTOS = {
-    "ribblehead": ("Ribblehead Viaduct", [["ribblehead"]]),
-    "forth-bridge": ("Forth Bridge railway", [["forth bridge"]]),
-    "tay-bridge": ("Tay Bridge railway Dundee", [["tay bridge", "tay rail bridge"]]),
-    "glenfinnan": ("Glenfinnan Viaduct", [["glenfinnan"]]),
-    "royal-albert-bridge": ("Royal Albert Bridge Saltash", [["royal albert bridge"]]),
-    "high-level-bridge": ("High Level Bridge Newcastle", [["high level bridge"]]),
-    "dawlish": ("Dawlish railway sea wall train", [["dawlish"]]),
-    "corrour": ("Corrour railway station", [["corrour"]]),
-    "dent": ("Dent railway station", [re.compile(r"\bdent\b")]),
-    "llanfair": ("Llanfairpwll railway station", [["llanfair"]]),
-    "waterloo-platforms": ("London Waterloo station concourse", [["waterloo"]]),
-    "waverley-novel": ("Edinburgh Waverley station", [["waverley"]]),
-    "mallard": ("Mallard 4468 locomotive", [["mallard"]]),
-    "flying-scotsman-100": ("Flying Scotsman 60103 locomotive", [["flying scotsman"]]),
-    "liverpool-road": ("Liverpool Road railway station Manchester", [["liverpool road"]]),
-    "belfast-grand-central": ("Belfast Grand Central station", [["grand central"]]),
+    "ribblehead": ("Ribblehead Viaduct", [["ribblehead"]], "Ribblehead Viaduct"),
+    "forth-bridge": ("Forth Bridge railway", [["forth bridge"]], "Forth Bridge"),
+    "tay-bridge": ("Tay Bridge railway Dundee", [["tay bridge", "tay rail bridge"]], "Tay Bridge"),
+    "glenfinnan": ("Glenfinnan Viaduct", [["glenfinnan"]], "Glenfinnan Viaduct"),
+    "royal-albert-bridge": ("Royal Albert Bridge Saltash", [["royal albert bridge"]], "Royal Albert Bridge"),
+    "high-level-bridge": ("High Level Bridge Newcastle", [["high level bridge"]], "High Level Bridge"),
+    "dawlish": ("Dawlish railway sea wall train", [["dawlish"]], "South Devon Railway sea wall"),
+    "corrour": ("Corrour railway station", [["corrour"]], "Corrour railway station"),
+    "dent": ("Dent railway station", [re.compile(r"\bdent\b")], "Dent railway station"),
+    "llanfair": ("Llanfairpwll railway station", [["llanfair"]], "Llanfairpwll railway station"),
+    "waterloo-platforms": ("London Waterloo station concourse", [["waterloo"]], "London Waterloo station"),
+    "waverley-novel": ("Edinburgh Waverley station", [["waverley"]], "Edinburgh Waverley railway station"),
+    "mallard": ("Mallard 4468 locomotive", [["mallard"]], "LNER Class A4 4468 Mallard"),
+    "flying-scotsman-100": ("Flying Scotsman 60103 locomotive", [["flying scotsman"]], "LNER Class A3 4472 Flying Scotsman"),
+    "liverpool-road": ("Liverpool Road railway station Manchester", [["liverpool road"]], "Liverpool Road railway station"),
+    "belfast-grand-central": ("Belfast Grand Central station", [["grand central"]], "Belfast Grand Central station"),
 }
