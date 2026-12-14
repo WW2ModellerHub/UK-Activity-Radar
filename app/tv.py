@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from datetime import datetime, timedelta
 
-from .tv_facts import TYPE_FACTS, place_fact
+from .tv_facts import MARKS, PHOTOS, TYPE_FACTS, place_fact
 
 MAX_POSITIONS = 6000
 LATE = 5                  # minutes: "late" everywhere on the site
@@ -726,6 +726,13 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
         "zoom": fact["zoom"], "layers": "ta", "kicker": "Did you know?", "why": fact["text"], "stats": [],
         "list_title": "", "list": [], "source": fact["source"], "score": 25,
     }]
+    # A fact about one spot rings it on the map; one about a region or the
+    # whole country does not.
+    if fact["zoom"] >= 11:
+        found[0]["marks"] = [{"lat": fact["lat"], "lon": fact["lon"], "label": MARKS.get(fact["key"], fact["place"]),
+                              "tone": "place"}]
+    if fact["key"] in PHOTOS:
+        found[0]["place_photo"] = fact["key"]
     # A fact about a station goes to the station and shows its next trains;
     # one about the whole country leaves the map where it is: not every card
     # needs a zoom.

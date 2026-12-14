@@ -5,8 +5,14 @@ the fact comes from. Only settled, long-standing facts: nothing that changes
 year to year (passenger rankings, fleet sizes) unless it says which year.
 
 TYPE_FACTS add one line to a plane scene, keyed by ICAO type code.
+
+MARKS name the exact spot a fact is about when its place name is a whole
+city; PHOTOS say what to look for on Wikimedia Commons (and the words a
+photo's title or description must have) for a fact about one landmark.
 """
 from __future__ import annotations
+
+import re
 
 PLACE_FACTS = [
     {"key": "waterloo-platforms", "place": "London Waterloo", "lat": 51.5031, "lon": -0.1132, "zoom": 13.4,
@@ -122,3 +128,35 @@ TYPE_FACTS = {
 def place_fact(n: int) -> dict:
     """The nth fact, going round: each tour shows a different one."""
     return PLACE_FACTS[n % len(PLACE_FACTS)]
+
+
+# The ring on the map is labelled with the place, or this where the place is a
+# whole city and the fact is about one spot in it.
+MARKS = {
+    "underground-1863": "Farringdon",
+    "liverpool-road": "Liverpool Road",
+    "elizabeth-line": "Paddington",
+    "high-level-bridge": "High Level Bridge",
+    "royal-albert-bridge": "Royal Albert Bridge",
+    "waterloo-platforms": "Waterloo",
+}
+
+# A photo of the landmark itself: the Commons search, and the words it must name.
+PHOTOS = {
+    "ribblehead": ("Ribblehead Viaduct", [["ribblehead"]]),
+    "forth-bridge": ("Forth Bridge railway", [["forth bridge"]]),
+    "tay-bridge": ("Tay Bridge railway Dundee", [["tay bridge", "tay rail bridge"]]),
+    "glenfinnan": ("Glenfinnan Viaduct", [["glenfinnan"]]),
+    "royal-albert-bridge": ("Royal Albert Bridge Saltash", [["royal albert bridge"]]),
+    "high-level-bridge": ("High Level Bridge Newcastle", [["high level bridge"]]),
+    "dawlish": ("Dawlish railway sea wall train", [["dawlish"]]),
+    "corrour": ("Corrour railway station", [["corrour"]]),
+    "dent": ("Dent railway station", [re.compile(r"\bdent\b")]),
+    "llanfair": ("Llanfairpwll railway station", [["llanfair"]]),
+    "waterloo-platforms": ("London Waterloo station concourse", [["waterloo"]]),
+    "waverley-novel": ("Edinburgh Waverley station", [["waverley"]]),
+    "mallard": ("Mallard 4468 locomotive", [["mallard"]]),
+    "flying-scotsman-100": ("Flying Scotsman 60103 locomotive", [["flying scotsman"]]),
+    "liverpool-road": ("Liverpool Road railway station Manchester", [["liverpool road"]]),
+    "belfast-grand-central": ("Belfast Grand Central station", [["grand central"]]),
+}

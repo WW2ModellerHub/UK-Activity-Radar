@@ -129,3 +129,24 @@ test('a road problem past its end time is not shown, even from an old list', asy
   });
   expect(keys).toEqual(['roads:on']);
 });
+
+test('a "Did you know?" about a landmark rings it on the map and shows its photo', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const fact = { key: 'fact:ribblehead', kind: 'fact', card: true, score: 25, place: 'Ribblehead Viaduct', lat: 54.2104, lon: -2.3701,
+    zoom: 12, layers: 'ta', kicker: 'Did you know?', why: 'Ribblehead Viaduct on the Settle–Carlisle line has 24 arches and opened in 1876.',
+    stats: [], list: [], source: 'Network Rail', place_photo: 'ribblehead',
+    marks: [{ lat: 54.2104, lon: -2.3701, label: 'Ribblehead Viaduct', tone: 'place' }] };
+  await page.route('**/landmark.svg', (r) => r.fulfill({ contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#888"/></svg>' }));
+  await open(page, { scenes: [fact] });
+  // Asked for once the map has flown there, so after open()'s catch-all for /api.
+  await page.route('**/api/tv/place-photo/ribblehead', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ ok: true, url: '/landmark.svg', credit: 'Photo: A Walker · CC BY 2.0 · Wikimedia Commons' }) }));
+  await expect(page.locator('.road-tag.place', { hasText: 'Ribblehead Viaduct' })).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('.road-pulse.place')).toHaveCount(1);
+  await expect(page.locator('#photo')).toBeVisible();
+  await expect(page.locator('#photo-credit')).toHaveText(/Wikimedia Commons/);
+  // Close enough to see the viaduct in its dale, not a map of half of England.
+  expect(await page.evaluate((f) => window.tvTest.frame(f), fact)).toBeGreaterThan(10);
+  expect(await page.evaluate((f) => window.tvTest.frame({ ...f, marks: [] }), fact)).toBeLessThan(9);   // a region: the wider view
+});

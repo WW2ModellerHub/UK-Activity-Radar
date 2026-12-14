@@ -264,6 +264,50 @@ def test_the_photo_is_an_openly_licensed_commons_picture(monkeypatch):
     assert client.get("/api/tv/photo/aircraft:zzz").json() == {"ok": False}
 
 
+def test_a_place_fact_rings_the_spot_and_shows_a_photo_of_the_landmark(monkeypatch):
+    from app import tv
+    from app.tv_facts import PHOTOS, PLACE_FACTS
+    ribblehead = next(f for f in PLACE_FACTS if f["key"] == "ribblehead")
+    monkeypatch.setattr(tv, "place_fact", lambda n: ribblehead)
+    fact = next(s for s in _build() if s["key"] == "fact:ribblehead")
+    assert fact["marks"] == [{"lat": 54.2104, "lon": -2.3701, "label": "Ribblehead Viaduct", "tone": "place"}]
+    assert fact["place_photo"] == "ribblehead"
+    # A whole-country fact rings nothing; a city fact rings the spot it means.
+    country = next(f for f in PLACE_FACTS if f["key"] == "rail-network-size")
+    monkeypatch.setattr(tv, "place_fact", lambda n: country)
+    fact = next(s for s in _build() if s["key"] == "fact:rail-network-size")
+    assert "marks" not in fact and "place_photo" not in fact
+    first = next(f for f in PLACE_FACTS if f["key"] == "underground-1863")
+    monkeypatch.setattr(tv, "place_fact", lambda n: first)
+    assert next(s for s in _build() if s["key"] == "fact:underground-1863")["marks"][0]["label"] == "Farringdon"
+    assert set(PHOTOS) <= {f["key"] for f in PLACE_FACTS}
+
+
+def test_the_landmark_photo_is_an_openly_licensed_commons_picture(monkeypatch):
+    client = _client(monkeypatch)
+    asked = []
+    monkeypatch.setattr(main.media_lookup, "place", lambda query, require: asked.append(query) or {
+        "ok": True, "thumbnail_url": "https://upload.wikimedia.org/r.jpg", "artist": "A  Walker", "license": "CC BY 2.0"})
+    assert client.get("/api/tv/place-photo/ribblehead").json() == {
+        "ok": True, "url": "https://upload.wikimedia.org/r.jpg", "credit": "Photo: A Walker · CC BY 2.0 · Wikimedia Commons"}
+    assert asked == ["Ribblehead Viaduct"]
+    assert client.get("/api/tv/place-photo/nowhere").json() == {"ok": False}
+
+
+def test_a_landmark_photo_search_must_name_the_landmark():
+    from app.media import WikimediaLookup
+    look = WikimediaLookup("https://commons.example/api.php")
+    pages = [({"pageid": 1}, {"thumburl": "https://upload.wikimedia.org/a.jpg", "width": 800, "height": 600,
+                              "extmetadata": {}}, "Settle station sign"),
+             ({"pageid": 2}, {"thumburl": "https://upload.wikimedia.org/b.jpg", "width": 800, "height": 600,
+                              "extmetadata": {}}, "Ribblehead Viaduct from the north")]
+    look._search = lambda query, limit=8: pages
+    look._payload = lambda query, score, page, info, title: {"ok": True, "thumbnail_url": info["thumburl"]}
+    assert look.place("Ribblehead Viaduct", [["ribblehead"]])["thumbnail_url"].endswith("/b.jpg")
+    look._search = lambda query, limit=8: pages[:1]
+    assert look.place("Ribblehead Viaduct", [["ribblehead"]])["ok"] is True     # kept for a day, not asked again
+
+
 def test_a_steam_train_on_the_move_is_researched_from_the_timetable():
     steam = _vehicle(id="st", lat=54.0, lon=-2.8, headcode="1Z86", train_uid="C12345", cool_subtype="steam", cool_score=100,
                      cool_explanation="Steam locomotive.", origin="CRNFRTH", destination="CARLILE", delay_minutes=7,
