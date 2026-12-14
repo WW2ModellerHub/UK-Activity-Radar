@@ -413,13 +413,17 @@ def national_scenes(trains: list, aircraft: list, rain_near, operators: list) ->
     rain across the country, and two data cards (train companies, the day's
     punctuality graph). Each only when it has something to show."""
     found = []
-    late = delays_widget(trains, limit=5)
+    late = delays_widget(trains, limit=5, where=True)
     if late:
         found.append({**GB, "key": "national:late", "kind": "late", "layers": "t", "kicker": "Across Britain",
                       "why": f"The latest trains in Britain right now: {late[0]['train']}, {late[0]['minutes']} minutes late",
                       "stats": [], "list_title": "Latest trains now",
                       "list": [{"main": d["train"], "sub": d["operator"], "value": f"+{d['minutes']} min",
-                                "tone": "bad"} for d in late], "score": 22})
+                                "tone": "bad"} for d in late],
+                      # Each train on the list is marked where it is, with how late it is.
+                      "marks": [{"lat": d["lat"], "lon": d["lon"], "label": f"{d['train'].split(' ')[0]} +{d['minutes']}", "tone": "bad"}
+                                for d in late if isinstance(d.get("lat"), (int, float)) and isinstance(d.get("lon"), (int, float))],
+                      "score": 22})
     cool = sorted((a for a in aircraft if _flag(a) and _worth_a_scene(a)),
                   key=lambda a: ("emsx".index(_flag(a) or "x"), -(a.cool_score or 0)))
     if len(cool) >= 2:
@@ -428,7 +432,11 @@ def national_scenes(trains: list, aircraft: list, rain_near, operators: list) ->
                       "why": f"{len(cool)} interesting aircraft over the UK right now",
                       "stats": [], "list_title": "Worth a look",
                       "list": [{"main": _plane_name(a)[:1].upper() + _plane_name(a)[1:], "sub": f"{label[_flag(a)]} · {_nearest_place(a.lat, a.lon)}",
-                                "value": _feet(a), "tone": "bad" if _flag(a) == "e" else ""} for a in cool[:5]], "score": 24})
+                                "value": _feet(a), "tone": "bad" if _flag(a) == "e" else ""} for a in cool[:5]],
+                      # Each one on the list ringed where it is, with a short name ("Chinook").
+                      "marks": [{"lat": a.lat, "lon": a.lon, "label": _plane_name(a).split()[-1].strip("()"),
+                                 "tone": {"e": "bad", "m": "mil"}.get(_flag(a), "late")} for a in cool[:5]],
+                      "score": 24})
     if rain_near is not None:
         wet = sorted(((r["max_mm_h"], p["place"]) for p in PLACES if (r := rain_near(p["lat"], p["lon"], 15)) and r["max_mm_h"] >= 0.5),
                      reverse=True)
@@ -896,13 +904,13 @@ class DayHistory:
         return [s for s in self.samples if (now - datetime.fromisoformat(s["t"])).total_seconds() <= hours * 3600]
 
 
-def delays_widget(trains: list, limit: int = 3) -> list[dict]:
-    """The latest passenger trains in Britain right now."""
+def delays_widget(trains: list, limit: int = 3, where: bool = False) -> list[dict]:
+    """The latest passenger trains in Britain right now (``where``: and where each is)."""
     from .rail_league import place as tidy
     late = sorted((t for t in trains if isinstance(t.delay_minutes, (int, float)) and t.delay_minutes >= 15
                    and passenger(t.headcode) and not getattr(t, "cancelled_at", None)), key=lambda t: -t.delay_minutes)
     return [{"minutes": round(t.delay_minutes), "train": f"{t.headcode or ''} to {tidy(t.destination) or 'unknown'}".strip(),
-             "operator": t.operator or ""} for t in late[:limit]]
+             "operator": t.operator or "", **({"lat": t.lat, "lon": t.lon} if where else {})} for t in late[:limit]]
 
 
 def stations_widget(trains: list, limit: int = 5) -> list[dict]:

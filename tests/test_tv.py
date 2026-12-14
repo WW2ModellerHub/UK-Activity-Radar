@@ -338,6 +338,15 @@ def test_temperatures_from_the_nearest_reporting_station():
     assert weather.temps == {"London": {"temp_c": 8, "km": 23}}
 
 
+def test_the_latest_trains_card_marks_each_train_on_the_map():
+    from app.tv import national_scenes
+    trains = _late_trains_at(LEEDS, 2, minutes=40)
+    late = next(s for s in national_scenes(trains, [], None, []) if s["key"] == "national:late")
+    assert len(late["list"]) == 2 and len(late["marks"]) == 2
+    assert late["marks"][0]["label"] == "1A00 +40" and late["marks"][0]["tone"] == "bad"
+    assert (late["marks"][0]["lat"], late["marks"][0]["lon"]) == (trains[0].lat, trains[0].lon)
+
+
 def test_widgets_for_delays_stations_and_airports():
     from app.tv import AirportTraffic, delays_widget, stations_widget
     trains = [*_late_trains_at(LEEDS, 2, minutes=40), _vehicle(id="f", headcode="6M12", delay_minutes=90),
@@ -584,3 +593,15 @@ def test_a_military_airliner_gets_no_photo_of_a_civil_one(monkeypatch):
     assert client.get("/api/tv/photo/aircraft:raf").json() == {"ok": False}
     found["match_kind"] = "exact_airframe"                       # a photo of this very aircraft is fine
     assert client.get("/api/tv/photo/aircraft:raf").json()["ok"] is True
+
+
+def test_the_interesting_aircraft_card_rings_each_one_on_the_map():
+    from app.tv import national_scenes
+    chinook = _vehicle(id="c1", type="aircraft", lat=50.6, lon=-1.6, altitude_ft=400, aircraft_model="Boeing CH-47 Chinook",
+                       cool_subtype="military-helicopter", cool_score=80, speed=120, name="RCH123")
+    atlas = _vehicle(id="c2", type="aircraft", lat=51.8, lon=-1.6, altitude_ft=900, aircraft_model="Airbus A400M Atlas",
+                     cool_subtype="military-transport", cool_score=70, speed=230, name="RRR456")
+    sky = next((s for s in national_scenes([], [chinook, atlas], None, []) if s["key"] == "national:sky"), None)
+    assert sky, "two military aircraft make a scene"
+    assert {(m["label"], m["tone"]) for m in sky["marks"]} == {("Chinook", "mil"), ("Atlas", "mil")}
+    assert (sky["marks"][0]["lat"], sky["marks"][0]["lon"]) in {(50.6, -1.6), (51.8, -1.6)}

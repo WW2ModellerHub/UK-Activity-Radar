@@ -632,7 +632,7 @@
     const tag = (ll, label, tone) => label && L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
       icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
     for (const m of s.marks || []) {
-      const tone = m.tone === 'bad' ? 'bad' : 'late';
+      const tone = ['bad', 'mil'].includes(m.tone) ? m.tone : 'late';
       L.marker([m.lat, m.lon], { interactive: false, keyboard: false,
         icon: L.divIcon({ className: '', html: `<div class="road-pulse ${tone}"><i></i></div>`, iconSize: [60, 60], iconAnchor: [30, 30] }) }).addTo(markLayer);
       tag([m.lat, m.lon], m.label, tone);
