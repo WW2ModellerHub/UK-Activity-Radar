@@ -100,7 +100,22 @@ def landing_scene(airport: dict, aircraft: list, now: datetime) -> dict | None:
         "list_title": "Next to land", "list": [row(*c) for c in coming[:SHOW]],
         "source": "Times to touchdown are estimates from each aircraft's speed and distance",
         "score": 44 + min(6, len(coming)), "count": len(coming),
+        # The arrivals view: each of the next to land tagged on the map with its
+        # flight and minutes to touchdown, and the final approach drawn in.
+        "marks": [{"lat": a.lat, "lon": a.lon, "label": " · ".join(x for x in ((a.name or "").strip(), f"{max(1, round(m))} min") if x),
+                   "tone": "air"} for m, a, _ in coming[:SHOW]],
+        "lines": [approach(airport, way)] if way else [],
     }
+
+
+def approach(airport: dict, way: str, km: float = 22.0) -> dict:
+    """The final approach as a line: from the runway out along the way the
+    aircraft come in (from the east when they land westbound)."""
+    bearing = 90.0 if way == "west" else 270.0
+    lat, lon = airport["lat"], airport["lon"]
+    far = (lat, lon + math.sin(math.radians(bearing)) * km / (111.32 * math.cos(math.radians(lat))))
+    return {"points": [[lat, lon], [round(far[0], 5), round(far[1], 5)]], "colour": "#1a56db", "tone": "air",
+            "label": f"Runway {airport[way]}"}
 
 
 def landing_scenes(aircraft: list, now: datetime) -> list[dict]:

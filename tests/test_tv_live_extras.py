@@ -179,3 +179,12 @@ def test_clean_text():
     assert clean("  hello   there ") == "hello there"
     assert clean("see https://x.co") is None and clean("") is None
     assert clean("a" * 200).endswith("…") and len(clean("a" * 200)) == 140
+
+
+def test_the_arrivals_view_tags_each_plane_and_draws_the_final_approach():
+    scene = landing_scene(HEATHROW, _lining_up(), NOW)
+    assert [m["label"] for m in scene["marks"]] == ["BAW0 · 1 min", "BAW1 · 2 min", "BAW2 · 3 min", "BAW3 · 4 min"]
+    assert {m["tone"] for m in scene["marks"]} == {"air"}
+    line = scene["lines"][0]
+    assert line["label"] == "Runway 27L and 27R" and line["points"][0] == [HEATHROW["lat"], HEATHROW["lon"]]
+    assert line["points"][1][1] > HEATHROW["lon"]                    # landing westbound: the approach is to the east

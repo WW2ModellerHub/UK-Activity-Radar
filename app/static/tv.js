@@ -645,23 +645,28 @@
     ring = null;
     // Each problem pulses, glows and carries its road's number, over the
     // live buses: a road scene is never a few thin squiggles on a dark map.
-    const tag = (ll, label, tone) => label && L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
-      icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
+    // Tags take turns above and below their point: a queue of planes on one
+    // approach is a straight line, and tags all on one side run into each other.
+    const tag = (ll, label, tone, below) => label && L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
+      icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}${below ? ' below' : ''}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
+    let turn = 0;
     for (const m of s.marks || []) {
-      const tone = ['bad', 'mil'].includes(m.tone) ? m.tone : 'late';
+      const tone = ['bad', 'mil', 'air'].includes(m.tone) ? m.tone : 'late';
       L.marker([m.lat, m.lon], { interactive: false, keyboard: false,
         icon: L.divIcon({ className: '', html: `<div class="road-pulse ${tone}"><i></i></div>`, iconSize: [60, 60], iconAnchor: [30, 30] }) }).addTo(markLayer);
-      tag([m.lat, m.lon], m.label, tone);
+      tag([m.lat, m.lon], m.label, tone, (turn++ % 2) === 1);
     }
     for (const line of s.lines || []) {
       const pts = line.points || [];
       if (pts.length < 2) continue;
-      const tone = line.colour === '#d7372f' ? 'bad' : 'late';
+      const tone = line.tone || (line.colour === '#d7372f' ? 'bad' : 'late');
       L.polyline(pts, { renderer: markSvg, className: 'road-glow', color: line.colour, weight: 24, opacity: 0.35,
         lineCap: 'round', interactive: false }).addTo(markLayer);
       L.polyline(pts, { renderer: markSvg, color: '#fff', weight: 12, opacity: 0.85, lineCap: 'round', interactive: false }).addTo(markLayer);
       L.polyline(pts, { renderer: markSvg, color: line.colour, weight: 7, opacity: 1, lineCap: 'round', interactive: false }).addTo(markLayer);
-      tag(pts[Math.floor(pts.length / 2)], line.label, tone);
+      // An approach is labelled at the runway end; a road at its middle.
+      if (line.tone === 'air') tag(pts[0], line.label, tone, true);
+      else tag(pts[Math.floor(pts.length / 2)], line.label, tone);
     }
     if (s.kind === 'planes' || (s.kind === 'special' && s.follow)) {
       ring = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="focus-ring"></div>', iconSize: [90, 90], iconAnchor: [45, 45] }),
