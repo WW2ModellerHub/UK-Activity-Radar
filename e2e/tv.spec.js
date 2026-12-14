@@ -150,3 +150,17 @@ test('a "Did you know?" about a landmark rings it on the map and shows its photo
   expect(await page.evaluate((f) => window.tvTest.frame(f), fact)).toBeGreaterThan(10);
   expect(await page.evaluate((f) => window.tvTest.frame({ ...f, marks: [] }), fact)).toBeLessThan(9);   // a region: the wider view
 });
+
+test('a long card label stays beside the QR code, never pushing the card down under it', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const tops = await page.evaluate(() => {
+    const list = Array.from({ length: 7 }, (_, i) => ({ main: `21:${37 + i}  Chester`, sub: 'Platform 10 · TfW Rail' }));
+    window.tvTest.fill({ key: 'board:LIV', kind: 'board', card: true, kicker: 'Departures · Liverpool Lime Street',
+      why: 'Next trains from Liverpool Lime Street', stats: [{ value: '0', label: 'of the next 7 running late' }], list_title: 'Departures', list });
+    const top = (id) => document.getElementById(id).getBoundingClientRect().top;
+    return { kicker: top('kicker'), qr: top('qr'), rows: document.querySelectorAll('#list .row').length };
+  });
+  expect(Math.abs(tops.kicker - tops.qr)).toBeLessThan(20);
+  expect(tops.rows).toBeGreaterThanOrEqual(5);
+});
