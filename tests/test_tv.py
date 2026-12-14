@@ -491,6 +491,27 @@ def test_traffic_scenes_cover_incidents_cities_cameras_and_the_league():
     assert league["card"] and league["bars"][0]["label"] == "M6" and league["bars"][0]["text"] == "2" and "the M6, 2 problems" in league["why"]
 
 
+def test_planned_closures_are_not_tv_news_but_crashes_and_long_queues_are():
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from app.models import Event
+    from app.tv_traffic import traffic_scenes
+    now = datetime(2026, 12, 14, 20, 40, tzinfo=ZoneInfo("Europe/London"))
+    planned = Event(id="works", type="road", name="A45 closed", lat=52.24, lon=-0.90, road="A45",
+                    source="Northamptonshire", start_time=now - timedelta(days=2), end_time=now + timedelta(days=7),
+                    details={"road_closed": True})
+    overnight = Event(id="night", type="incident", name="M54 closed", lat=52.68, lon=-2.40, road="M54",
+                      source="National Highways", start_time=now - timedelta(hours=1), end_time=now + timedelta(days=3),
+                      details={"road_closed": True, "lanes_closed": 3})
+    keys = lambda events: [s["key"] for s in traffic_scenes(events, [], now)]
+    assert keys([planned, overnight]) == []                       # what the road network always looks like
+    crash = _road("crash", 52.40, -1.70, "M6", cause="Collision", lanes_closed=2)
+    queue = Event(id="queue", type="road", name="A1 queue", lat=54.0, lon=-1.5, road="A1(M)", source="National Highways",
+                  details={"queue_metres": 4000, "lanes_closed": 1})
+    shown = keys([planned, overnight, crash, queue])
+    assert "roads:crash" in shown and "roads:queue" in shown and "roads:works" not in shown and "roads:night" not in shown
+
+
 def test_cameras_show_trouble_or_a_landmark_by_day_never_a_dark_side_street():
     from datetime import datetime
     from zoneinfo import ZoneInfo
