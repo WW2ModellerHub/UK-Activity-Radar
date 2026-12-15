@@ -20,7 +20,26 @@ def test_a_big_station_s_departures_are_a_card_like_the_others():
     assert (rows[1]["value"], rows[1]["tone"]) == ("21:21", "late") and "Expected 21:21" in rows[1]["sub"]
     assert rows[2]["tone"] == "bad" and "Cancelled" in rows[2]["sub"]
     assert rows[4]["sub"] == "Platform 4 · Avanti"                                 # no live report: no guess
-    assert scene["stats"][0] == {"value": "2", "label": "of the next 5 running late", "tone": "late"}
+    assert scene["stats"][0] == {"value": "1 min", "label": "to Manchester Piccadilly, platform 4"}
+    assert scene["stats"][1] == {"value": "2", "label": "of the next 5 running late", "tone": "late"}
+    assert len(scene["stats"]) == 2 and scene["zoom"] < 13           # no arrivals given; wide enough to see trains come in
+
+
+def test_the_board_names_its_trains_and_says_what_is_next_in_and_out():
+    board = {"departures": [_dep(-3, "Leeds", delay=5, headcode="1P89", expected="2026-12-13T21:12:00+00:00"),
+                            _dep(-6, "Hull", delay=1, headcode="2R33"), _dep(4, "London Kings Cross", headcode="1Y92"),
+                            _dep(6, "Scarborough", headcode="1E99"), _dep(9, "Harrogate", headcode="bus")],
+             "arrivals": [_dep(-2, "York", origin="NEWCASTLE"), _dep(3, "York", origin="SALTBURN", delay=4,
+                                                                    expected="2026-12-13T21:17:00+00:00")]}
+    scene = board_scene(STATIONS[9], board, ["LEEDS"])
+    rows = scene["list"]
+    # a late train still at its platform stays on the board; one long gone does not
+    assert [r["main"].split("  ")[1] for r in rows] == ["Leeds", "London Kings Cross", "Scarborough", "Harrogate"]
+    assert rows[0]["sub"].startswith("1P89 · Platform 4") and rows[3]["sub"].startswith("Platform 4")
+    assert "calls at" not in rows[0]["sub"]                              # the only stop is where it is going
+    assert scene["headcodes"] == ["1P89", "1Y92", "1E99"]
+    assert scene["stats"][0] == {"value": "2 min", "label": "to Leeds, platform 4"}
+    assert scene["stats"][2] == {"value": "21:17", "label": "next arrival, from Saltburn"}
 
 
 def test_a_quiet_board_is_not_worth_a_scene():
@@ -79,7 +98,7 @@ def test_calling_points_after_the_board_s_station(tmp_path):
 def test_the_calling_points_go_under_the_top_train():
     board = {"departures": [_dep(-3, "Gone"), _dep(1, "Wolverhampton", delay=None), _dep(3, "Crewe"), _dep(5, "Rugby"), _dep(7, "Tring")]}
     scene = board_scene(STATIONS[0], board, ["Watford Junction", "Milton Keynes", "Rugby", "Coventry", "Birmingham International",
-                                             "Sandwell", "Wolverhampton"])
+                                             "Sandwell", "Bilston", "Wolverhampton"])
     assert scene["list"][0]["main"].endswith("Wolverhampton")
     assert scene["list"][0]["sub"].endswith("calls at Watford Junction, Milton Keynes, Rugby, Coventry, Birmingham International, Sandwell…")
 
