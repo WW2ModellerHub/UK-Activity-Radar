@@ -834,3 +834,15 @@ def test_a_serious_unplanned_rail_incident_is_a_breaking_alert_but_minor_and_pla
                       "ScotRail: Trains delayed at Paisley": False,                       # minor, nothing serious said
                       "ScotRail: A person hit by a train between Perth and Dundee means lines are closed": True,
                       "ScotRail: Lines closed for engineering work at Polmont": False}    # planned: never breaking
+
+
+def test_an_airliner_with_no_operator_is_not_labelled_military():
+    """The feed fills a missing operator with "Military / special-interest
+    aircraft": an Emirates A380 was shown on the TV as if it were military."""
+    a380 = _vehicle(id="aircraft:896477", type="aircraft", name="UAE20", lat=53.4, lon=-2.3, aircraft_model="Airbus A380",
+                    operator="Military / special-interest aircraft", altitude_ft=6400, speed=302, cool_score=70)
+    raf = _vehicle(id="aircraft:43c39d", type="aircraft", name="RRR7299", lat=53.2, lon=-0.5, aircraft_model="RC-135",
+                   operator="Royal Air Force", cool_subtype="intelligence-aircraft", altitude_ft=2800, speed=240)
+    found = {s["key"]: s for s in _build(aircraft=[a380, raf])}
+    assert found["plane:aircraft:896477"]["list"][0]["sub"] == ""
+    assert found["plane:aircraft:43c39d"]["list"][0]["sub"] == "Royal Air Force"
