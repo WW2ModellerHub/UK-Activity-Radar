@@ -254,3 +254,29 @@ test('?kinds= films one sort of moment: only those scenes, while there are any',
   expect(new Set(kinds.slice(0, 12))).toEqual(new Set(['landings', 'late']));
   expect(kinds[12]).toBe('trains');
 });
+
+test('zoomed in, trains carry their headcodes: rare workings first, the latest next, never overlapping', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const rows = [
+    ['t', 53.52, -1.13, 0, '1Q15'],                 // a test train
+    ['t', 53.53, -1.13, 2, '1A21'],                 // right beside it: no room, and everyday
+    ['t', 53.40, -1.40, 22, '1B33'],                // very late
+    ['t', 53.45, -1.25, 1, '6M45'],                 // freight
+    ['t', 53.47, -1.05, 7, '2C10'],                 // late
+    ['t', 53.50, -0.95, null, 'LNER'],              // no headcode
+  ];
+  const near = await page.evaluate((r) => { window.tvTest.view(53.47, -1.2, 10.4); return window.tvTest.headcodes(r); }, rows);
+  expect(near.slice(0, 2)).toEqual(['1Q15', '6M45']);           // the rare ones first
+  expect(near).toContain('1B33+22');
+  expect(near).toContain('2C10+7');
+  expect(near).not.toContain('1A21');                           // would sit on the test train's tag
+  expect(near.join()).not.toContain('LNER');
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('.headcode')].map((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }));
+  for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false);
+  // Further out only the rare and the very late; the whole country, none.
+  const mid = await page.evaluate((r) => { window.tvTest.view(53.47, -1.2, 9); return window.tvTest.headcodes(r); }, rows);
+  expect(mid.sort()).toEqual(['1B33+22', '1Q15', '6M45']);
+  const country = await page.evaluate((r) => { window.tvTest.view(54.3, -2.6, 6); return window.tvTest.headcodes(r); }, rows);
+  expect(country).toEqual([]);
+});

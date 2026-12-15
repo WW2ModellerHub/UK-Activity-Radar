@@ -561,6 +561,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += [_bus_scene(p, buses) for p in PLACES[:8]]
     found += [s for s in (bus_national_scene(buses),) if s]
     found += special_train_scenes(trains, specials, now)
+    found += rare_scenes(trains)
     found += fact_scenes(facts, now)
     from .tv_traffic import traffic_scenes
     found += traffic_scenes(events, list(cameras), now)
@@ -724,6 +725,92 @@ def special_train_scenes(trains: list, specials: list, now: datetime) -> list[di
                                              "value": s["headcode"], "tone": ""} for s in coming[:4]],
         "score": 30,
     }]
+
+
+# --- rare workings: test trains, railhead treatment, light engines, freight --
+# What rail fans look for on a live map, read from the headcode: Q in the
+# second place is a test train (1Q/2Q/3Q, the yellow New Measurement Train
+# among them), 3S and 3J railhead treatment trains clearing leaves in the
+# autumn, a 0 a locomotive on its own, and 4, 6 and 7 freight.
+
+RARE_WORKINGS = {"test": ("Test train", "test trains", 4), "rhtt": ("Railhead treatment train", "railhead treatment trains", 3),
+                 "light": ("Light engine", "light engines", 2), "engineering": ("Engineering train", "engineering trains", 2),
+                 "freight": ("Freight train", "freight trains", 1)}
+_HEADCODE = re.compile(r"\d[A-Z]\d\d")
+
+
+def rare_working(item) -> str | None:
+    """Which rare working a train is, from its headcode (and the classifier's
+    word for test and engineering trains), or None for an everyday train."""
+    subtype = getattr(item, "cool_subtype", None)
+    code = str(getattr(item, "headcode", None) or "").upper().strip()
+    if subtype == "test-measurement" or (_HEADCODE.fullmatch(code) and code[1] == "Q" and code[0] in "123"):
+        return "test"
+    if not _HEADCODE.fullmatch(code):
+        return None
+    if code[:2] in {"3S", "3J"}:
+        return "rhtt"
+    if code[0] == "0":
+        return "light"
+    if subtype == "engineering":
+        return "engineering"
+    if code[0] in "467":
+        return "freight"
+    return None
+
+
+def _route(item) -> str:
+    from .rail_league import place as tidy
+    origin, destination = tidy(item.origin or ""), tidy(item.destination or "")
+    return f"{origin} to {destination}" if origin and destination else destination or origin or ""
+
+
+TEST_TRAIN_FACT = ("Headcodes with a Q in them, like 1Q23, are Network Rail test trains. The best known is the yellow "
+                   "New Measurement Train, which films and measures the track at up to 125 mph.")
+
+
+def rare_scenes(trains: list) -> list[dict]:
+    """A test train on the move, followed; and the rare workings across Britain
+    on one card, each tagged with its headcode on the map."""
+    from .rail_league import place as tidy
+    moving = [(t, kind) for t in trains if not getattr(t, "cancelled_at", None) and (kind := rare_working(t))]
+    found = []
+    tests = sorted((t for t, kind in moving if kind == "test" and _route(t)), key=lambda t: -(getattr(t, "cool_score", 0) or 0))
+    for item in tests[:1]:
+        late, tone = _lateness(item.delay_minutes)
+        about = [{"main": (getattr(item, "cool_explanation", None) or "Test or track-recording train.").strip()[:110],
+                  "sub": item.operator or "", "value": "", "tone": ""}]
+        about += [{"main": f"{t.headcode} {_route(t)}", "sub": "Also testing now", "value": "", "tone": ""} for t in tests[1:4]]
+        found.append({
+            "key": f"rare:{item.id}", "kind": "rare", "place": _nearest_place(item.lat, item.lon).removeprefix("over "),
+            "lat": item.lat, "lon": item.lon, "zoom": 11.2, "layers": "t", "follow": item.id,
+            "kicker": "Test train", "why": f"Test train {item.headcode or ''} on the move: {_route(item)}".replace("  ", " "),
+            "stats": [{"value": item.headcode or "–", "label": "headcode"}, {"value": late, "label": "running", "tone": tone},
+                      {"value": tidy(item.next_location or "") or "–", "label": "next"}],
+            "list_title": "About this train", "list": about, "fact": TEST_TRAIN_FACT, "score": 70,
+            "link": f"/live/{item.id}",
+        })
+    counts = Counter(kind for _, kind in moving)
+    rare = [(t, kind) for t, kind in moving if kind != "freight"]
+    if len(rare) < 3:
+        return found
+    rare.sort(key=lambda tk: (-RARE_WORKINGS[tk[1]][2], -(getattr(tk[0], "cool_score", 0) or 0)))
+    named = [f"{_n(counts[k])} {RARE_WORKINGS[k][1] if counts[k] != 1 else RARE_WORKINGS[k][0].lower()}"
+             for k in ("test", "rhtt", "light", "engineering") if counts[k]]
+    why = " and ".join(named[:2])                 # the two rarest kinds: the card's heading fits
+    found.append({
+        **GB, "key": "rare:now", "kind": "rare", "layers": "t", "kicker": "Rare moves",
+        "why": f"{why[:1].upper()}{why[1:]} on the move now",
+        "stats": [{"value": _n(counts["test"]), "label": "test trains"},
+                  {"value": _n(counts["light"] + counts["rhtt"] + counts["engineering"]), "label": "light engines and works"},
+                  {"value": _n(counts["freight"]), "label": "freight trains"}],
+        "list_title": "On the move", "list": [{"main": f"{t.headcode} {_route(t)}".strip(), "sub": RARE_WORKINGS[kind][0],
+                                               "value": "", "tone": ""} for t, kind in rare[:5]],
+        "marks": [{"lat": t.lat, "lon": t.lon, "label": t.headcode or "", "tone": "rare"} for t, _ in rare[:8]],
+        "fact": TEST_TRAIN_FACT if counts["test"] else "",
+        "score": 55 if counts["test"] else 42,
+    })
+    return found
 
 
 # --- did you know -----------------------------------------------------------
