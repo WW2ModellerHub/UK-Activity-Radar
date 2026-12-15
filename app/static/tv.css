@@ -67,8 +67,22 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .bottom .card { position: static; display: flex; align-items: center; }
 .national { padding: 0 24px 0 10px; gap: 14px; font-size: 22px; font-weight: 700; white-space: nowrap; }
 .tag { background: var(--ink); color: #fff; font-size: 15px; letter-spacing: .1em; padding: 7px 10px; border-radius: 8px; }
-.headline { flex: 1; padding: 0 26px; font-size: 22px; font-weight: 600; color: #26344a; overflow: hidden; white-space: nowrap; }
-#headline { transition: opacity .5s; }
+.headline { flex: 1; min-width: 0; padding: 0; font-size: 22px; font-weight: 600; color: #26344a; overflow: hidden; white-space: nowrap; }
+/* The news bar: a line that scrolls along, softly faded at both ends. */
+.ticker { flex: 1; min-width: 0; height: 100%; overflow: hidden; display: flex; align-items: center;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.ticker-track { display: inline-flex; align-items: center; white-space: nowrap; will-change: transform;
+  animation: ticker 60s linear infinite; }
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.news-item { display: inline-flex; align-items: center; gap: 12px; padding: 0 0 0 28px; }
+.news-item::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #9aa8bb; margin-left: 28px; }
+.news-tag { font-size: 14px; font-weight: 800; letter-spacing: .08em; color: #fff; background: #5b6b82; padding: 5px 8px; border-radius: 7px; }
+.news-tag.rail { background: #d7372f; }
+.news-tag.engineering, .news-tag.roads { background: #d98a00; }
+.news-tag.floods, .news-tag.weather { background: #0e7490; }
+.news-tag.trains { background: #129b55; }
+.news-tag.sky { background: #1a56db; }
 .url { background: var(--brand); color: #fff; border-radius: 18px; padding: 0 28px; display: flex; align-items: center;
   font-size: 26px; font-weight: 800; letter-spacing: -.01em; box-shadow: 0 10px 30px rgba(225, 29, 72, .3); }
 .credit { position: absolute; right: 34px; bottom: 6px; z-index: 600; font-size: 12px; color: #6a778a; }

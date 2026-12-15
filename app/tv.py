@@ -928,6 +928,63 @@ def headlines(rail: dict, sky: dict, uk: dict) -> list[str]:
     return lines or ["Live trains, planes and buses across the UK"]
 
 
+NEWS_RAIL_MOST = 8
+
+
+def rail_news(indicators, incident) -> list[dict]:
+    """National Rail's live incident notices for the news bar: what is wrong
+    and for which train companies, unplanned problems before engineering work.
+
+    ``indicators`` are the service indicators (one row per company);
+    ``incident(id)`` gives an incident described (``rail_incidents.describe``) or None.
+    """
+    from .line_status import _TOC_NAMES
+    from .train_identity import ATOC_OPERATOR_NAMES
+    found: dict[str, dict] = {}
+    for row in indicators or []:
+        if not isinstance(row, dict) or str(row.get("tocStatus") or "").strip().casefold() in {"good service", ""}:
+            continue
+        code = str(row.get("tocCode") or "").strip().upper()
+        company = _TOC_NAMES.get(code) or ATOC_OPERATOR_NAMES.get(code) or str(row.get("tocName") or "").strip()
+        for group in row.get("tocServiceGroup") or []:
+            ident = str((group or {}).get("currentDisruption") or "").strip()
+            if not ident:
+                continue
+            try:
+                about = incident(ident)
+            except Exception:
+                about = None
+            summary = " ".join(str((about or {}).get("summary") or "").split()).rstrip(".")
+            if not summary:
+                continue
+            key = summary.casefold()
+            entry = found.setdefault(key, {"summary": summary, "companies": [], "planned": bool(about.get("planned"))})
+            if company and company not in entry["companies"]:
+                entry["companies"].append(company)
+    items = []
+    for entry in sorted(found.values(), key=lambda e: (e["planned"], -len(e["companies"]))):
+        names = entry["companies"]
+        who = names[0] if len(names) == 1 else f"{', '.join(names[:2])}{' and others' if len(names) > 2 else ''}"
+        named = any(n.casefold() in entry["summary"].casefold() for n in names)
+        text = entry["summary"] if named or not who else f"{who}: {entry['summary']}"
+        items.append({"tag": "ENGINEERING" if entry["planned"] else "RAIL", "text": text[:180]})
+    return items[:NEWS_RAIL_MOST]
+
+
+def news(rail: dict, sky: dict, uk: dict, rail_items: list[dict] | None = None) -> list[dict]:
+    """The news bar along the bottom: the rail incidents first, then roads,
+    floods and weather, then how the country is running."""
+    tags = {"ROADS": "ROADS", "FLOODS": "FLOODS", "WEATHER": "WEATHER"}
+    items = [i for i in rail_items or [] if i["tag"] == "RAIL"]
+    for row in uk.get("rows") or []:
+        if row.get("label") in tags and row.get("headline"):
+            items.append({"tag": tags[row["label"]], "text": row["headline"][:1].upper() + row["headline"][1:]})
+    items += [i for i in rail_items or [] if i["tag"] != "RAIL"]
+    for line in headlines(rail, sky, {}):
+        items.append({"tag": "SKY" if "aircraft" in line else "TRAINS", "text": line})
+    return items
+
+
 # --- widgets: always on screen, down the left ------------------------------
 
 def operator_bars(rows: list[dict], limit: int = 6) -> list[dict]:

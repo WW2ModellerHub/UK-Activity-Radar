@@ -5472,7 +5472,7 @@ def _tv_build() -> dict:
     from zoneinfo import ZoneInfo
 
     from .city_weather import CityWeather
-    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, operator_bars, scenes,
+    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, news, operator_bars, scenes,
                      sky_widget, stations_widget, weather_widget)
     if _tv_history is None:
         _tv_history = DayHistory(DATA_DIR / "tv-history.json")
@@ -5551,11 +5551,31 @@ def _tv_build() -> dict:
     return {"at": now.isoformat(timespec="seconds"), "night": is_night(now), "scenes": found, "timings_ms": timings,
             "widgets": widgets,
             "headlines": headlines(rail, sky, _now("uk")),
+            "news": news(rail, sky, _now("uk"), _tv_rail_news()),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
                          "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
 
 
 _tv_positions: dict[tuple, tuple[float, list]] = {}
+_tv_rail_news_cache: tuple[float, list] = (-1e9, [])
+
+
+def _tv_rail_news() -> list[dict]:
+    """National Rail's incident notices for the TV's news bar, every two minutes."""
+    global _tv_rail_news_cache
+    at, items = _tv_rail_news_cache
+    if time.monotonic() - at < 120:
+        return items
+    items = []
+    if rdm.status().get("disruptions"):
+        try:
+            from .rail_incidents import describe
+            from .tv import rail_news
+            items = rail_news(rdm.service_indicators(), lambda ident: describe(rdm.incident(ident)))
+        except Exception:
+            items = []
+    _tv_rail_news_cache = (time.monotonic(), items)
+    return items
 
 
 def _wrong_livery(item, found: dict) -> bool:

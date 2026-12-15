@@ -14,7 +14,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const REQUEST_AFTER = 8000;             // ms a scene stays on before a viewer's request takes over
-  const SCENE_SECONDS = 34, NEWS_SECONDS = 44, POSITIONS_SECONDS = 9, FEED_SECONDS = 30, HEADLINE_SECONDS = 9;
+  const SCENE_SECONDS = 34, NEWS_SECONDS = 44, POSITIONS_SECONDS = 9, FEED_SECONDS = 30;
   const KIND = {
     trains: { colour: '#129b55' }, buses: { colour: '#7c3aed' }, planes: { colour: '#c026d3' },
     airport: { colour: '#1a56db' }, floods: { colour: '#d7372f' }, weather: { colour: '#d98a00' },
@@ -967,20 +967,35 @@
   requestAnimationFrame(progress);
 
   // --- the national strip and the headlines
-  let headlineIndex = 0;
   function national() {
     const n = feed && feed.national;
     if (!n) return;
     $('national-text').textContent = `${n.trains.toLocaleString('en-GB')} trains · ${n.on_time ?? '–'}% on time · ${n.aircraft.toLocaleString('en-GB')} aircraft`;
   }
-  function nextHeadline() {
-    const lines = (feed && feed.headlines) || [];
-    if (!lines.length) return;
-    const el = $('headline');
-    el.style.opacity = '0';
-    setTimeout(() => { el.textContent = lines[headlineIndex++ % lines.length]; el.style.opacity = '1'; }, 500);
+  // The news bar: one line that scrolls along, National Rail's incidents
+  // first. The track holds the items twice and slides by half its width, so
+  // it loops without a gap; new items go in at the end of a loop, never mid-way.
+  const TICKER_PX_PER_SECOND = 85;
+  let tickerKey = '';
+  function newsItems() {
+    const items = (feed && feed.news) || [];
+    return items.length ? items : ((feed && feed.headlines) || []).map((text) => ({ tag: '', text }));
   }
-  setInterval(nextHeadline, HEADLINE_SECONDS * 1000);
+  function buildTicker(force) {
+    const items = newsItems();
+    const key = JSON.stringify(items);
+    if (!items.length || (key === tickerKey && !force)) return;
+    tickerKey = key;
+    const html = items.map((i) => `<span class="news-item">${i.tag ? `<b class="news-tag ${esc(i.tag.toLowerCase())}">${esc(i.tag)}</b>` : ''}${esc(i.text)}</span>`).join('');
+    const track = $('ticker');
+    track.innerHTML = html + html;
+    track.style.animationDuration = `${Math.max(20, track.scrollWidth / 2 / TICKER_PX_PER_SECOND).toFixed(1)}s`;
+    track.style.animationName = 'none';
+    void track.offsetWidth;                 // restart from the beginning with the new items
+    track.style.animationName = '';
+  }
+  $('ticker').addEventListener('animationiteration', () => buildTicker());
+  function nextHeadline() { if (!tickerKey) buildTicker(); }
 
   function widgets() {
     const w = feed && feed.widgets;
