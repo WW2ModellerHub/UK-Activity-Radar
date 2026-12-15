@@ -316,3 +316,23 @@ test('a ?kinds= recording is not taken over by chat requests', async ({ page }) 
       { key: 'request:m2', kind: 'trains', request: true, asked_by: 'Jo', score: 99, lat: 53.8, lon: -1.55, zoom: 11 }]);
   expect(kind).toBe('landings');
 });
+
+test('the news bar scrolls National Rail\'s incidents first, each with its tag, as one seamless loop', async ({ page }) => {
+  await open(page, { scenes: scenes(), headlines: ['2,400 trains running'],
+    news: [{ tag: 'RAIL', text: 'Northern: Disruption between Leeds and York' },
+           { tag: 'ROADS', text: '41 closures and incidents' },
+           { tag: 'TRAINS', text: '2,400 trains running' }] });
+  const ticker = page.locator('#ticker');
+  await expect(ticker.locator('.news-item')).toHaveCount(6);                 // the list twice, so the loop has no gap
+  await expect(ticker.locator('.news-item').first()).toContainText('Northern: Disruption between Leeds and York');
+  await expect(ticker.locator('.news-tag.rail').first()).toHaveText('RAIL');
+  const got = await page.evaluate(() => {
+    const track = document.getElementById('ticker');
+    const bar = track.parentElement.getBoundingClientRect();
+    return { running: getComputedStyle(track).animationName, seconds: parseFloat(track.style.animationDuration),
+      barBottom: bar.bottom, height: window.innerHeight };
+  });
+  expect(got.running).toBe('ticker');
+  expect(got.seconds).toBeGreaterThanOrEqual(20);
+  expect(got.barBottom).toBeLessThanOrEqual(got.height);                       // on screen at the bottom
+});

@@ -216,7 +216,7 @@ def test_the_routes(monkeypatch):
     assert page.status_code == 200 and 'src="/static/tv.js' in page.text and "<script>" not in page.text
     assert "noindex" in page.headers["x-robots-tag"]
     data = client.get("/api/tv").json()
-    assert data["scenes"][0]["key"] == "trains:Leeds" and data["national"]["trains"] == 2400 and data["headlines"]
+    assert data["scenes"][0]["key"] == "trains:Leeds" and data["national"]["trains"] == 2400 and data["headlines"] and data["news"]
     assert set(data["widgets"]) == {"punctuality", "operators", "sky", "weather", "delays", "stations", "airports"}
     assert data["scenes"][0]["temp"] == "Leeds 6°C" and data["scenes"][0]["sun"].startswith(("Sunrise", "Sunset"))
     found = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "tbx"})
@@ -785,3 +785,33 @@ def test_rare_moves_card_counts_and_tags_them_on_the_map():
     assert {m["label"] for m in card["marks"]} == {"3S77", "0Z79", "0A21"} and all(m["tone"] == "rare" for m in card["marks"])
     # Freight alone is everyday: no card for a quiet night of freight.
     assert not [s for s in _build(trains=trains[:5]) if s["key"] == "rare:now"]
+
+
+def test_news_bar_leads_with_national_rails_incidents_then_roads_then_the_numbers():
+    from app.tv import news, rail_news
+    indicators = [
+        {"tocCode": "NT", "tocName": "Northern", "tocStatus": "Major delays",
+         "tocServiceGroup": [{"currentDisruption": "INC1"}, {"currentDisruption": "ENG1"}]},
+        {"tocCode": "TP", "tocName": "TransPennine Express", "tocStatus": "Minor delays",
+         "tocServiceGroup": [{"currentDisruption": "INC1"}]},
+        {"tocCode": "GW", "tocName": "Great Western Railway", "tocStatus": "Good service",
+         "tocServiceGroup": [{"currentDisruption": "OLD"}]},                  # good service: not news
+        {"tocCode": "SR", "tocName": "ScotRail", "tocStatus": "Minor delays",
+         "tocServiceGroup": [{"currentDisruption": "BROKEN"}, {"currentDisruption": ""}]},
+    ]
+    incidents = {"INC1": {"summary": "Disruption between Leeds and York.", "planned": False},
+                 "ENG1": {"summary": "Engineering works between Hebden Bridge and Halifax", "planned": True},
+                 "OLD": {"summary": "Should not show", "planned": False}}
+
+    def incident(ident):
+        if ident == "BROKEN":
+            raise RuntimeError("down")
+        return incidents.get(ident)
+    rail = rail_news(indicators, incident)
+    assert rail == [{"tag": "RAIL", "text": "Northern, TransPennine Express: Disruption between Leeds and York"},
+                    {"tag": "ENGINEERING", "text": "Northern: Engineering works between Hebden Bridge and Halifax"}]
+    items = news(RAIL, SKY, UK, rail)
+    assert [i["tag"] for i in items[:3]] == ["RAIL", "ROADS", "ENGINEERING"]
+    assert items[1]["text"] == "41 closures and incidents"
+    assert {"TRAINS", "SKY"} <= {i["tag"] for i in items[3:]}
+    assert news({}, {}, {}, []) == [{"tag": "TRAINS", "text": "Live trains, planes and buses across the UK"}]
