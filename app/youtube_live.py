@@ -25,11 +25,10 @@ from collections import deque
 API = "https://www.googleapis.com/youtube/v3"
 VIDEO_EVERY = 60
 CHAT_EVERY = 75
-SEARCH_EVERY = 1800
+SEARCH_EVERY = 300        # no stream on: look for one this often (2 quota units a look)
 # Just after a stream ends it is usually restarting (OBS crashed, the encoder
-# reconnected as a new video): look every few minutes for a while, not half-hourly.
-# Each search costs 100 of the 10,000 daily units.
-RESTART_SEARCH_EVERY = 300
+# reconnected as a new video): look every two minutes for a while.
+RESTART_SEARCH_EVERY = 120
 RESTART_WINDOW = 1800
 KEEP = 8                  # chat messages held for the screen
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\S+\.(com|co\.uk|net|org|io|ly|gg|tv)\S*)", re.I)
@@ -115,6 +114,22 @@ class YouTubeLive:
             self.error = str(exc)[:120] if isinstance(exc, RuntimeError) else type(exc).__name__
 
     def _find_live_video(self) -> None:
+        """The channel's live video: its newest uploads, checked for one that is
+        live now (2 quota units, and a new stream shows at once), else a search
+        (100 units, and slow to list a stream that has just started)."""
+        if self.channel_id.startswith("UC"):
+            uploads = "UU" + self.channel_id[2:]
+            listed = self._fetch("playlistItems", {"part": "contentDetails", "playlistId": uploads, "maxResults": 5})
+            ids = [((i.get("contentDetails") or {}).get("videoId")) for i in listed.get("items") or []]
+            ids = [i for i in ids if i]
+            if ids:
+                found = self._fetch("videos", {"part": "liveStreamingDetails", "id": ",".join(ids)})
+                for item in found.get("items") or []:
+                    details = item.get("liveStreamingDetails") or {}
+                    if details.get("actualStartTime") and not details.get("actualEndTime"):
+                        self.video_id = item.get("id")
+                        return
+            return
         found = self._fetch("search", {"part": "id", "channelId": self.channel_id, "eventType": "live", "type": "video", "maxResults": 1})
         items = found.get("items") or []
         video = ((items[0] if items else {}).get("id") or {}).get("videoId")
