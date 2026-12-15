@@ -5396,6 +5396,21 @@ def _tv_qr_svg(path: str) -> bytes:
 _tv_request_scenes: dict[str, dict | None] = {}
 
 
+def _tv_rail_notices(crs: str) -> list[dict]:
+    """National Rail's notices for one station, for a viewer's !delay request."""
+    if not rdm.status().get("disruptions"):
+        return []
+    from .station_knowledge import disruption_items
+    row = rail_planner.stations.get(crs) or {}
+    here = {"name": row.get("name"), "lat": row["lat"], "lon": row["lon"]} if row.get("lat") is not None else None
+
+    def locate(name: str):
+        spot = next(iter(_place_suggester().suggest(name, limit=1)), None)
+        return (float(spot["lat"]), float(spot["lon"])) if spot and spot.get("lat") is not None else None
+    # A notice about somewhere far away (a station list can carry one) is left out.
+    return disruption_items(rdm.station_disruptions(crs), here=here, locate=locate if here else None)
+
+
 def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime) -> list[dict]:
     """Viewers' requests from the live chat, and while the stream is live, the
     card that says how to make one."""
@@ -5411,7 +5426,9 @@ def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime) -> list[
             try:
                 _tv_request_scenes[request["id"]] = request_scene(
                     request, trains=trains, aircraft=aircraft, board=board,
-                    find_place=lambda text: _place_suggester().suggest(text, limit=5))
+                    find_place=lambda text: _place_suggester().suggest(text, limit=5),
+                    stations_near=lambda lat, lon: rail_planner.stations_near(lat, lon, limit=3),
+                    notices=_tv_rail_notices)
             except Exception:
                 _tv_request_scenes[request["id"]] = None
         if _tv_request_scenes[request["id"]]:

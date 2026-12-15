@@ -282,3 +282,39 @@ def test_the_tv_feed_carries_requests_and_the_how_to_card_while_live(monkeypatch
     Live.live = False
     Live.requests = lambda self: []
     assert main._tv_chat_scenes([], [], lambda crs: None, datetime(2026, 12, 15, 10, 0)) == []
+
+
+def test_delay_request_shows_the_late_trains_and_national_rails_reason():
+    from app.tv_requests import request_scene
+    from app.youtube_live import command
+    assert command("!delay Blantyre") == ("delay", "Blantyre") and command("!why Leeds") == ("delay", "Leeds")
+    assert command("What's causing the delays around Blantyre?") is None          # a command, not any question
+    town = [{"name": "Blantyre", "kind": "station", "crs": "BLT", "lat": 55.797, "lon": -4.087}]
+    trains = [_train(id="a", headcode="2N14", lat=55.80, lon=-4.09, delay_minutes=18, operator="ScotRail",
+                     destination="MOTHERWELL", next_location="HAMILTON CENTRAL"),
+              _train(id="b", headcode="2L40", lat=55.81, lon=-4.10, delay_minutes=7, operator="ScotRail"),
+              _train(id="c", headcode="2K20", lat=55.79, lon=-4.08, delay_minutes=0, operator="ScotRail"),
+              _train(id="d", headcode="1S01", lat=51.5, lon=-0.1, delay_minutes=40)]       # London: not around Blantyre
+    asked = []
+
+    def notices(crs):
+        asked.append(crs)
+        return {"BLT": [{"category": "Train service", "text": "A fault with the signalling system between Newton and Hamilton means trains may be delayed."},
+                        {"category": "Station", "text": "The lift is out of order."}],
+                "HMC": [{"category": "Train service", "text": "A fault with the signalling system between Newton and Hamilton means trains may be delayed."}]}.get(crs, [])
+    args = dict(trains=trains, aircraft=[], find_place=lambda text: town if text.lower() == "blantyre" else [],
+                board=lambda crs: None, stations_near=lambda lat, lon: [("BLT", 0.1), ("HMC", 2.0)], notices=notices)
+    scene = request_scene({"id": "m5", "name": "Jo", "what": "delay", "value": "Blantyre"}, **args)
+    assert scene["kicker"] == "You asked · Delays around Blantyre" and scene["asked_by"] == "Jo" and scene["card"]
+    assert scene["why"].startswith("A fault with the signalling system") and "National Rail" in scene["source"]
+    assert asked == ["BLT", "HMC"]                                                 # the place's station, then the nearest
+    assert [r["value"] for r in scene["list"]] == ["+18 min", "+7 min"] and "next Hamilton" in scene["list"][0]["sub"]
+    assert scene["stats"][0]["value"] == "2" and scene["stats"][1]["value"] == "+18 min"
+    # No notice: it says so plainly, and a notices failure never stops the scene.
+    quiet = request_scene({"id": "m6", "name": "Al", "what": "delay", "value": "Blantyre"},
+                          **{**args, "notices": lambda crs: (_ for _ in ()).throw(RuntimeError("down"))})
+    assert quiet["why"] == "2 trains running late, and no incident reported by National Rail" and not quiet["source"]
+    calm = request_scene({"id": "m7", "name": "Ed", "what": "delay", "value": "Blantyre"},
+                         **{**args, "trains": trains[2:3], "notices": None})
+    assert calm["why"] == "No delays around Blantyre right now: the trains are running to time"
+    assert request_scene({"id": "m8", "name": "Ed", "what": "delay", "value": "Paris"}, **args) is None
