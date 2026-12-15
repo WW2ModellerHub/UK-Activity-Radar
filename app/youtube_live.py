@@ -35,7 +35,8 @@ _BLOCKED = re.compile(r"\b(fuck\w*|shit\w*|cunt\w*|wank\w*|twat\w*|bastard\w*|bo
 
 # Chat commands: the word after "!", then what to show (a place, a headcode, a station, a callsign).
 COMMANDS = {"show": "show", "go": "show", "fly": "show", "map": "show", "train": "train", "follow": "train",
-            "board": "board", "departures": "board", "plane": "plane", "flight": "plane"}
+            "board": "board", "departures": "board", "plane": "plane", "flight": "plane",
+            "delay": "delay", "delays": "delay", "late": "delay", "why": "delay"}
 _COMMAND = re.compile(r"^!([a-z]+)\s+(.{2,60})$", re.I)
 PER_PERSON = 180          # seconds between one viewer's requests
 HOLD = 600                # a request is kept this long for the screen to show it

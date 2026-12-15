@@ -5,7 +5,9 @@ A request from the YouTube chat (``app.youtube_live``) names what to show:
 * ``show``: a town, city, station or postcode: the trains, planes and buses there;
 * ``train``: a headcode (1Q15): that train, followed on the map;
 * ``board``: a station: its next departures;
-* ``plane``: a callsign (BAW117): that flight, followed.
+* ``plane``: a callsign (BAW117): that flight, followed;
+* ``delay``: a place: the trains running late around it, and why, from
+  National Rail's own incident notices for its stations.
 
 Each scene is the screen's own kind (trains, special, board, planes) with
 ``request`` set and who asked, so the screen shows it next and says so. A
@@ -17,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Callable
 
-from .tv import _lateness, _nearest_place, _plane_scene, _route, _train_scene
+from .tv import LATE, _lateness, _near, _nearest_place, _plane_scene, _route, _train_scene, passenger
 
 GB_BOX = (49.8, -8.7, 61.0, 2.1)         # south, west, north, east: Great Britain and its islands
 HEADCODE = re.compile(r"\d[A-Z]\d\d")
@@ -25,7 +27,9 @@ CALLSIGN = re.compile(r"[A-Z0-9]{3,8}")
 HELP = [("!show Leeds", "Fly to any town, city, station or postcode"),
         ("!train 1Q15", "Follow a train by its headcode"),
         ("!board York", "A station's next departures"),
-        ("!plane BAW117", "Follow a flight by its callsign")]
+        ("!plane BAW117", "Follow a flight by its callsign"),
+        ("!delay Glasgow", "The late trains there, and why")]
+DELAY_KM = 15            # the trains counted as "around" a place
 
 
 def _in_gb(lat, lon) -> bool:
@@ -89,8 +93,70 @@ def _plane(value: str, aircraft: list) -> dict | None:
     return {**_plane_scene(item), "kicker": f"You asked · {sign}"}
 
 
+def _short(text: str, limit: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def _delay(value: str, trains: list, find_place: Callable[[str], list[dict]],
+           stations_near: Callable[[float, float], list[tuple[str, str]]] | None,
+           notices: Callable[[str], list[dict]] | None) -> dict | None:
+    """The late trains around a place, and what National Rail says is wrong there."""
+    found = next((p for p in find_place(value) or [] if _in_gb(p.get("lat"), p.get("lon"))), None)
+    if not found:
+        return None
+    from .rail_league import place as tidy
+    name, lat, lon = found["name"], float(found["lat"]), float(found["lon"])
+    near = [t for t in _near(trains, lat, lon, DELAY_KM) if not getattr(t, "cancelled_at", None)]
+    known = [t for t in near if isinstance(t.delay_minutes, (int, float))]
+    late = sorted((t for t in known if t.delay_minutes >= LATE and passenger(t.headcode)), key=lambda t: -t.delay_minutes)
+    on_time = round(100 * (len(known) - sum(1 for t in known if t.delay_minutes >= LATE)) / len(known)) if known else None
+    # National Rail's notices for the place's own stations (or its nearest),
+    # train service problems only, each said once.
+    crs = [found["crs"]] if found.get("crs") else []
+    if stations_near:
+        crs += [code for code, _ in stations_near(lat, lon) if code not in crs]
+    said, seen = [], set()
+    for code in crs[:3]:
+        try:
+            rows = (notices(code) if notices else None) or []
+        except Exception:
+            rows = []
+        for row in rows:
+            text = str(row.get("text") or "")
+            if row.get("category") == "Train service" and text and text not in seen:
+                seen.add(text)
+                said.append(text)
+    if said:
+        why = _short(said[0], 150)
+    elif late:
+        why = f"{len(late)} {'train' if len(late) == 1 else 'trains'} running late, and no incident reported by National Rail"
+    else:
+        why = f"No delays around {name} right now: the trains are running to time"
+    rows = [{"main": f"{t.headcode or ''} to {tidy(t.destination) or 'unknown'}".strip(),
+             "sub": " · ".join(x for x in (t.operator, f"next {tidy(t.next_location)}" if t.next_location else "") if x),
+             "value": f"+{round(t.delay_minutes)} min", "tone": "bad" if t.delay_minutes >= 15 else "late"} for t in late[:5]]
+    return {
+        "key": f"delay:{name}", "kind": "late", "place": name, "lat": lat, "lon": lon,
+        "zoom": 11.0, "layers": "t", "card": True, "kicker": f"You asked · Delays around {name}", "why": why,
+        "fact": " ".join(_short(t, 220) for t in said[1:2]) if len(said) > 1 else "",
+        "source": "Reasons from National Rail's incident notices" if said else "",
+        "stats": [{"value": f"{len(late)}", "label": "trains late", "tone": "late" if late else "good"},
+                  {"value": f"+{round(late[0].delay_minutes)} min" if late else "–", "label": "worst",
+                   "tone": "bad" if late and late[0].delay_minutes >= 15 else "late" if late else "good"},
+                  {"value": f"{on_time}%" if on_time is not None else "–", "label": f"of {len(near)} on time",
+                   "tone": "good" if (on_time or 0) >= 85 else "late" if (on_time or 0) >= 70 else "bad"}],
+        "list_title": "Running late nearby" if rows else "", "list": rows, "count": len(near),
+        "marks": [{"lat": t.lat, "lon": t.lon, "label": f"{t.headcode or ''} +{round(t.delay_minutes)}".strip(),
+                   "tone": "bad" if t.delay_minutes >= 15 else "late"} for t in late[:5]],
+        "score": 60,
+    }
+
+
 def request_scene(request: dict, *, trains: list, aircraft: list, find_place: Callable[[str], list[dict]],
-                  board: Callable[[str], dict | None]) -> dict | None:
+                  board: Callable[[str], dict | None],
+                  stations_near: Callable[[float, float], list[tuple[str, str]]] | None = None,
+                  notices: Callable[[str], list[dict]] | None = None) -> dict | None:
     """The scene for one chat request, or None when it finds nothing."""
     what, value = request.get("what"), str(request.get("value") or "")
     if what == "show":
@@ -101,6 +167,8 @@ def request_scene(request: dict, *, trains: list, aircraft: list, find_place: Ca
         scene = _board(value, find_place, board)
     elif what == "plane":
         scene = _plane(value, aircraft)
+    elif what == "delay":
+        scene = _delay(value, trains, find_place, stations_near, notices)
     else:
         scene = None
     if not scene:
