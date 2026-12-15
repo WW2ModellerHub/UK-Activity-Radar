@@ -2,7 +2,10 @@
 train companies' league for the day so far."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
+
+HEADCODE = re.compile(r"\d[A-Z]\d{2}")
 
 # The big stations the board tours, a different one every ten minutes.
 STATIONS = [
@@ -53,36 +56,71 @@ def _status(row: dict) -> tuple[str, str]:
     return "SCHEDULED", "dim"                     # no live report yet: say so, never guess "on time"
 
 
+def _due_in(row: dict) -> int:
+    """Minutes until the train actually goes: a late train still at its
+    platform is on the board, not dropped at its booked time."""
+    delay = row.get("delay_minutes")
+    return int(row.get("minutes") or 0) + (round(delay) if isinstance(delay, (int, float)) and delay > 0 else 0)
+
+
+def _same(a: str, b: str) -> bool:
+    key = lambda x: "".join(ch for ch in x.lower().replace("'", "") if ch.isalnum())
+    return key(a) == key(b)
+
+
 def board_scene(station: tuple, board: dict | None, calling: list[str] | None = None) -> dict | None:
     """A station's next departures as a card like every other one, or None if
-    hardly anything is due. The first train's stops go under its row."""
+    hardly anything is due. The first train's stops go under its row; the
+    trains' headcodes match the tags on the moving trains on the map."""
     from .seo_pages import tidy_name
     crs, name, lat, lon = station
-    rows = []
-    for row in [r for r in (board or {}).get("departures") or [] if int(r.get("minutes") or 0) >= 0][:ROWS]:
+    rows, codes, first = [], [], None
+    for row in [r for r in (board or {}).get("departures") or [] if _due_in(r) >= 0][:ROWS]:
         status, tone = _status(row)
         dest = tidy_name(row.get("destination") or "")
         if not dest:
             continue
+        first = first or (row, dest)
         clock = _clock(row.get("expected")) if status.startswith("EXP") else _clock(row.get("scheduled"))
         words = {"ON TIME": "On time", "CANCELLED": "Cancelled", "SCHEDULED": ""}.get(status, status.replace("EXP", "Expected"))
-        sub = " · ".join(x for x in (f"Platform {row['platform']}" if row.get("platform") else "", words,
+        code = str(row.get("headcode") or "")
+        code = code if HEADCODE.fullmatch(code) else ""
+        if code:
+            codes.append(code)
+        sub = " · ".join(x for x in (code, f"Platform {row['platform']}" if row.get("platform") else "", words,
                                       _short(row.get("operator_name") or "")) if x)
         rows.append({"main": f"{_clock(row.get('scheduled'))}  {dest}", "sub": sub, "value": clock if tone in {"late", "bad"} else "",
                      "tone": "" if tone in {"good", "dim"} else tone})
     if len(rows) < 4:
         return None
-    if calling:
-        stops = calling[:6]
-        rows[0]["sub"] = " · ".join(x for x in (rows[0]["sub"], "calls at " + ", ".join(stops) + ("…" if len(calling) > 6 else "")) if x)
+    # A train's last stop is its destination, already on the row: "calls at"
+    # only for the places in between.
+    stops = [s for s in calling or [] if not _same(s, first[1])]
+    if stops:
+        rows[0]["sub"] = " · ".join(x for x in (rows[0]["sub"], "calls at " + ", ".join(stops[:6]) + ("…" if len(stops) > 6 else "")) if x)
     due = len(rows)
     late = sum(1 for r in rows if r["tone"] in {"late", "bad"})
+    stats = [_next_stat(first[0], first[1]),
+             {"value": str(late), "label": f"of the next {due} running late", "tone": "late" if late else "good"}]
+    arriving = next((r for r in (board or {}).get("arrivals") or [] if _due_in(r) >= 0 and r.get("origin")), None)
+    if arriving:
+        stats.append({"value": _clock(arriving.get("expected")) if _due_in(arriving) != int(arriving.get("minutes") or 0)
+                      else _clock(arriving.get("scheduled")),
+                      "label": f"next arrival, from {tidy_name(arriving['origin'])}"})
     return {
-        "key": f"board:{crs}", "kind": "board", "place": name, "lat": lat, "lon": lon, "zoom": 13.2, "layers": "t",
+        "key": f"board:{crs}", "kind": "board", "place": name, "lat": lat, "lon": lon, "zoom": 11.8, "layers": "t",
         "kicker": "Departures", "why": f"Next trains from {name}",   # the name once: a long label drops under the QR code
-        "stats": [{"value": str(late), "label": f"of the next {due} running late", "tone": "late" if late else "good"}],
+        "stats": stats, "headcodes": codes,
         "list_title": "Departures", "list": rows, "crs": crs, "station": name, "card": True, "score": 24,
     }
+
+
+def _next_stat(row: dict, dest: str) -> dict:
+    wait = _due_in(row)
+    where = f", platform {row['platform']}" if row.get("platform") else ""
+    if _status(row)[0] == "CANCELLED":
+        return {"value": "Cancelled", "label": f"next train, to {dest}", "tone": "bad"}
+    return {"value": "Due" if wait <= 0 else f"{wait} min", "label": f"to {dest}{where}"}
 
 
 def league_scene(today: list[dict], before: dict[str, int] | None = None) -> dict | None:

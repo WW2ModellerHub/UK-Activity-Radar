@@ -897,7 +897,8 @@ def _with_board(scene: dict, board) -> None:
         return
     from .seo_pages import _clock, _status, tidy_name
     rows = []
-    for row in [r for r in board.get("departures") or [] if int(r.get("minutes") or 0) >= 0][:4]:
+    from .tv_boards import _due_in
+    for row in [r for r in board.get("departures") or [] if _due_in(r) >= 0][:4]:
         # The time is the point of a board: the right-hand column is always a
         # clock, expected when the train is live, booked otherwise.
         status, tone = _status(row)

@@ -304,10 +304,13 @@
     const z = map.getZoom();
     if (z < HEADCODE_ZOOM || !layers.includes('t')) return;
     const tagged = new Set(((scene && scene.marks) || []).map((m) => String(m.label || '').split(' ')[0]));
+    // A station board's own trains come first and wear the board's colour,
+    // so a row on the card can be found moving on the map.
+    const onBoard = new Set((scene && scene.headcodes) || []);
     const trains = rows.filter((r) => r[0] === 't' && HEADCODE.test(r[4] || '') && !tagged.has(r[4]))
-      .map((r) => ({ r, rare: rareWorking(r[4]), late: typeof r[3] === 'number' ? r[3] : 0 }))
-      .filter((t) => z >= HEADCODE_ALL_ZOOM || t.rare > 0 || t.late >= 15)
-      .sort((a, b) => (b.rare - a.rare) || (b.late - a.late));
+      .map((r) => ({ r, rare: rareWorking(r[4]), late: typeof r[3] === 'number' ? r[3] : 0, board: onBoard.has(r[4]) }))
+      .filter((t) => z >= HEADCODE_ALL_ZOOM || t.rare > 0 || t.late >= 15 || t.board)
+      .sort((a, b) => (b.board - a.board) || (b.rare - a.rare) || (b.late - a.late));
     const taken = panels(), most = z >= HEADCODE_ALL_ZOOM ? 24 : 12, size = map.getSize();
     let shown = 0;
     for (const t of trains) {
@@ -320,8 +323,8 @@
       if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
       taken.push(box);
       shown += 1;
-      const tone = t.rare ? '#ca8a04' : trainColour(t.r[3]);
-      const html = `<span class="headcode${t.rare > 1 ? ' rare' : ''}" style="--tone:${tone}">${esc(t.r[4])}${late ? `<small>${late}</small>` : ''}</span>`;
+      const tone = t.board ? '#129b55' : t.rare ? '#ca8a04' : trainColour(t.r[3]);
+      const html = `<span class="headcode${t.rare > 1 || t.board ? ' rare' : ''}" style="--tone:${tone}">${esc(t.r[4])}${late ? `<small>${late}</small>` : ''}</span>`;
       L.marker([t.r[1], t.r[2]], { interactive: false, keyboard: false,
         icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [-8, 12] }) }).addTo(headcodeLayer);
     }
