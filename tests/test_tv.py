@@ -748,3 +748,40 @@ def test_a_city_train_scene_rings_its_most_delayed_trains():
     scene = _train_scene(leeds, trains)
     assert len(scene["marks"]) == len(scene["list"]) == 3
     assert scene["marks"][0]["label"] == "1A00 +28" and scene["marks"][0]["tone"] == "bad"
+
+
+# --- rare workings: what rail fans look for ----------------------------------
+
+def test_rare_workings_are_read_from_the_headcode():
+    from app.tv import rare_working
+    kind = lambda hc, **kw: rare_working(_vehicle(headcode=hc, **kw))
+    assert [kind(h) for h in ("1Q15", "3Q52", "2Q01", "3S77", "3J10", "0Z79", "0A21", "6M45", "4L58", "7Y12")] == [
+        "test", "test", "test", "rhtt", "rhtt", "light", "light", "freight", "freight", "freight"]
+    assert [kind(h) for h in ("1A23", "2C10", "9Q99", "5Z01", "1Z86", "", None, "BAW117")] == [None] * 8
+    assert kind("6Y10", cool_subtype="engineering") == "engineering"
+    assert kind(None, cool_subtype="test-measurement") == "test"     # named by the classifier, no headcode
+
+
+def test_a_test_train_on_the_move_is_followed_and_explained():
+    trains = [_vehicle(id="nmt", headcode="1Q15", origin="DERBY RTC", destination="HEATON", lat=53.5, lon=-1.1,
+                       delay_minutes=0, next_location="DONCASTER", cool_subtype="test-measurement", cool_score=82),
+              _vehicle(id="other", headcode="1A01", origin="LEEDS", destination="YORK")]
+    scene = next(s for s in _build(trains=trains) if s["key"] == "rare:nmt")
+    assert scene["kind"] == "rare" and scene["follow"] == "nmt" and scene["news"]
+    assert "1Q15" in scene["why"] and scene["stats"][0] == {"value": "1Q15", "label": "headcode"}
+    assert "Q in them" in scene["fact"]
+
+
+def test_rare_moves_card_counts_and_tags_them_on_the_map():
+    trains = [_vehicle(id=f"f{i}", headcode=f"6M{i:02d}", lat=52 + i * 0.1) for i in range(5)]
+    trains += [_vehicle(id="l1", headcode="0Z79", origin="TOTON", destination="CREWE"),
+               _vehicle(id="l2", headcode="0A21", origin="DERBY", destination="TOTON"),
+               _vehicle(id="r1", headcode="3S77", origin="TONBRIDGE", destination="TONBRIDGE"),
+               _vehicle(id="x", headcode="0A05", cancelled_at="2026-12-12T17:00:00Z")]
+    card = next(s for s in _build(trains=trains) if s["key"] == "rare:now")
+    assert card["why"] == "1 railhead treatment train and 2 light engines on the move now"
+    assert [st["value"] for st in card["stats"]] == ["0", "3", "5"]
+    assert card["list"][0]["main"].startswith("3S77") and card["list"][0]["sub"] == "Railhead treatment train"
+    assert {m["label"] for m in card["marks"]} == {"3S77", "0Z79", "0A21"} and all(m["tone"] == "rare" for m in card["marks"])
+    # Freight alone is everyday: no card for a quiet night of freight.
+    assert not [s for s in _build(trains=trains[:5]) if s["key"] == "rare:now"]

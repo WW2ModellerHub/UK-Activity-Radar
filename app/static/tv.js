@@ -20,7 +20,7 @@
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
     roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
-    race: { colour: '#9333ea' }, landings: { colour: '#1a56db' }, board: { colour: '#129b55' },
+    race: { colour: '#9333ea' }, landings: { colour: '#1a56db' }, board: { colour: '#129b55' }, rare: { colour: '#a16207' },
   };
   const params = new URLSearchParams(location.search);
   const SOUND = /^(1|on|yes)$/i.test(params.get('sound') || '');
@@ -101,6 +101,7 @@
   function dotsVisible(on) {
     const canvas = renderer._container;
     if (canvas) { canvas.style.transition = 'opacity .35s'; canvas.style.opacity = on ? '1' : '0'; }
+    if (!on) headcodeLayer.clearLayers();   // redrawn where it lands
   }
   // The railway network under everything: the map is never an empty
   // field, even on a quiet Sunday night. Its own canvas, below the dots.
@@ -187,6 +188,7 @@
   const dotLayer = L.layerGroup().addTo(map);
   const planeLayer = L.layerGroup().addTo(map);
   const markLayer = L.layerGroup().addTo(map);
+  const headcodeLayer = L.layerGroup().addTo(map);
   const markSvg = L.svg({ padding: 0.3 });   // road highlights: SVG, so they can glow and pulse
   let rainLayer = null;
   map.on('zoomend', () => softenRain());
@@ -275,6 +277,44 @@
     }
   }
 
+  // Headcodes beside the trains, the way rail fans read the map. Zoomed in to
+  // a city, the rare workings first (test trains 1Q/2Q/3Q, railhead treatment
+  // 3S/3J, light engines 0xxx, specials 1Z/5Z, freight 4/6/7), then the
+  // latest; zoomed out a little, only the rare and the very late. Never on top
+  // of each other or under a card, and never twice (a scene's own tag wins).
+  const HEADCODE = /^\d[A-Z]\d{2}$/;
+  // How rare a working is: test trains, then leaf-busters, light engines and
+  // specials, then freight (0 for an everyday train).
+  const rareWorking = (hc) => (/^[123]Q/.test(hc) ? 4 : /^3[SJ]/.test(hc) ? 3 : /^(?:0|1Z|5Z)/.test(hc) ? 2 : /^[467]/.test(hc) ? 1 : 0);
+  const HEADCODE_ZOOM = 8.5, HEADCODE_ALL_ZOOM = 10;
+  function drawHeadcodes(rows) {
+    headcodeLayer.clearLayers();
+    const z = map.getZoom();
+    if (z < HEADCODE_ZOOM || !layers.includes('t')) return;
+    const tagged = new Set(((scene && scene.marks) || []).map((m) => String(m.label || '').split(' ')[0]));
+    const trains = rows.filter((r) => r[0] === 't' && HEADCODE.test(r[4] || '') && !tagged.has(r[4]))
+      .map((r) => ({ r, rare: rareWorking(r[4]), late: typeof r[3] === 'number' ? r[3] : 0 }))
+      .filter((t) => z >= HEADCODE_ALL_ZOOM || t.rare > 0 || t.late >= 15)
+      .sort((a, b) => (b.rare - a.rare) || (b.late - a.late));
+    const taken = panels(), most = z >= HEADCODE_ALL_ZOOM ? 24 : 12, size = map.getSize();
+    let shown = 0;
+    for (const t of trains) {
+      if (shown >= most) break;
+      const p = map.latLngToContainerPoint([t.r[1], t.r[2]]);
+      const late = t.late >= 5 ? `+${Math.round(t.late)}` : '';
+      const width = 18 + 8.5 * (t.r[4].length + (late ? late.length + 1 : 0));
+      const box = [p.x + 8, p.y - 12, p.x + 8 + width, p.y + 12];
+      if (box[0] < 0 || box[1] < 0 || box[2] > size.x || box[3] > size.y) continue;    // never cut off at the edge
+      if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      taken.push(box);
+      shown += 1;
+      const tone = t.rare ? '#ca8a04' : trainColour(t.r[3]);
+      const html = `<span class="headcode${t.rare > 1 ? ' rare' : ''}" style="--tone:${tone}">${esc(t.r[4])}${late ? `<small>${late}</small>` : ''}</span>`;
+      L.marker([t.r[1], t.r[2]], { interactive: false, keyboard: false,
+        icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [-8, 12] }) }).addTo(headcodeLayer);
+    }
+  }
+
   // Aircraft are placed once per scene and then hold still: a live plane
   // gliding between reports can slide miles when a report is late, so the
   // screen shows where each one was, not a guess at where it is going.
@@ -335,7 +375,7 @@
   // to the screen): a data block placed under one could not be read.
   function panels() {
     const box = map.getContainer().getBoundingClientRect(), scale = box.width / (map.getSize().x || 1);
-    return [...document.querySelectorAll('#scene, .widgets, .legend, .clock, .bottom')].map((el) => {
+    return [...document.querySelectorAll('#scene, .widgets, .legend, .clock, .bottom, .brand')].map((el) => {
       const r = el.getBoundingClientRect();
       // The card slides in from the right (.out is 680 px over), or for Shorts
       // up from below (1000 px): count it where it lands.
@@ -444,6 +484,7 @@
   }
   function applyRows(rows) {
     drawDots(rows);
+    drawHeadcodes(rows);
     if (!planesPlaced) { drawPlanes(rows); planesPlaced = true; }
     onScreen(rows);
     widenIfEmpty(rows);
@@ -453,7 +494,7 @@
   let posSeq = 0;
   async function loadPositions() {
     if (layers === 'x') {          // a road scene: the speed colours alone
-      dotLayer.clearLayers(); planeLayer.clearLayers(); planes = new Map();
+      dotLayer.clearLayers(); planeLayer.clearLayers(); headcodeLayer.clearLayers(); planes = new Map();
       return;
     }
     const seq = ++posSeq;
@@ -599,7 +640,7 @@
     return chosen;
   }
 
-  const QR_TEXT = { board: 'This station live', planes: 'Follow this plane', special: 'Follow this train', race: 'Plan this trip', landings: 'Watch them land',
+  const QR_TEXT = { board: 'This station live', planes: 'Follow this plane', special: 'Follow this train', rare: 'See these trains live', race: 'Plan this trip', landings: 'Watch them land',
     trains: 'See these trains live', late: 'See these trains live', buses: 'See these buses live', airport: 'Watch it live' };
   // The QR code comes from the server: while it cannot be reached (a
   // restart), the space stays empty rather than showing a broken picture,
@@ -739,7 +780,7 @@
       // An arriving plane is labelled by its own data block, which moves with
       // it: a ring left where it was would sit over the planes behind it.
       if (m.tone === 'air' && ATC_ZOOM <= (s.zoom || 0)) continue;
-      const tone = ['bad', 'mil', 'air', 'place'].includes(m.tone) ? m.tone : 'late';
+      const tone = ['bad', 'mil', 'air', 'place', 'rare'].includes(m.tone) ? m.tone : 'late';
       L.marker([m.lat, m.lon], { interactive: false, keyboard: false,
         icon: L.divIcon({ className: '', html: `<div class="road-pulse ${tone}"><i></i></div>`, iconSize: [60, 60], iconAnchor: [30, 30] }) }).addTo(markLayer);
       tag([m.lat, m.lon], m.label, tone, (turn++ % 2) === 1);
@@ -756,7 +797,7 @@
       if (line.tone === 'air') tag(pts[0], line.label, tone, true);
       else tag(pts[Math.floor(pts.length / 2)], line.label, tone);
     }
-    if (s.kind === 'planes' || (s.kind === 'special' && s.follow)) {
+    if (s.kind === 'planes' || ((s.kind === 'special' || s.kind === 'rare') && s.follow)) {
       ring = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="focus-ring"></div>', iconSize: [90, 90], iconAnchor: [45, 45] }),
         interactive: false }).addTo(markLayer);
     }
@@ -1049,7 +1090,7 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, bare: () => dotLayer.clearLayers(), fill: fillCard };
+  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

@@ -288,3 +288,14 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .shorts .kicker { max-width: 100%; }
 .shorts .offline { left: 540px; top: 250px; }
 .shorts .credit { left: 40px; right: 140px; bottom: 290px; text-align: left; }
+
+/* Headcodes beside the trains, zoomed in: rare workings (test trains, light
+   engines, freight) in yellow, the rest in their lateness colour. */
+.headcode { position: absolute; white-space: nowrap; background: rgba(255, 255, 255, .92); color: var(--ink);
+  border-left: 3px solid var(--tone); border-radius: 4px; padding: 1px 6px 2px;
+  font: 700 14px/1.3 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; letter-spacing: .02em;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+.headcode small { margin-left: 5px; font-size: 13px; color: var(--tone); }
+.headcode.rare { border-left-width: 5px; box-shadow: 0 0 0 2px var(--tone), 0 1px 6px rgba(0, 0, 0, .35); }
+.stage.night .headcode { background: rgba(17, 25, 38, .92); color: var(--ink); }
+.road-pulse.rare, .road-tag.rare { --tone: #ca8a04; }
