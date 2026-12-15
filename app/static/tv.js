@@ -40,7 +40,16 @@
   $('stage').classList.toggle('shorts', SHORTS);
 
   // --- the stage keeps its shape (16:9, or 9:16 for Shorts) at any window size
+  // A window can report no size at all while it opens (a Chrome --app
+  // window, a browser source): the stage would be scaled to nothing and
+  // stay a blank page until the window changed size. So fit() is run again
+  // every second, and does nothing until the window has a size.
+  let fitted = '';
   function fit() {
+    if (!(window.innerWidth > 0 && window.innerHeight > 0)) return;
+    const size = `${window.innerWidth}x${window.innerHeight}`;
+    if (size === fitted) return;
+    fitted = size;
     const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
     const stage = $('stage');
     stage.style.transform = `scale(${scale})`;
@@ -52,6 +61,8 @@
     if (window.L && L.Browser) L.Browser.retina = (window.devicePixelRatio || 1) * scale > 1.05;
   }
   window.addEventListener('resize', fit);
+  window.addEventListener('load', fit);
+  setInterval(fit, 1000);
   fit();
 
   // --- clock, in UK time whatever the capturing machine's zone
