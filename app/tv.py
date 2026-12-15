@@ -190,7 +190,27 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta")
             out.append(["b", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, (item.route or "")[:6]])
         if len(out) >= MAX_POSITIONS:
             break
-    return out
+    return _one_each(out)
+
+
+def _one_each(rows: list[list]) -> list[list]:
+    """One row per aircraft. The same aircraft can come from two feeds under
+    two names (a rescue helicopter as "HLE85" and as "Coastguard"): two
+    flying in the same spot at the same height and speed are one, and the
+    one with a flag or a name, not a bare callsign, is kept."""
+    planes = [r for r in rows if r[0] == "a"]
+    if len(planes) < 2:
+        return rows
+    drop = set()
+    for i, a in enumerate(planes):
+        if id(a) in drop or a[6] is None or not a[7] or a[7] < 30:      # parked planes sit side by side
+            continue
+        for b in planes[i + 1:]:
+            if (id(b) not in drop and b[6] is not None and b[7] and abs(a[6] - b[6]) <= 100 and abs(a[7] - b[7]) <= 3
+                    and _km(a[1], a[2], b[1], b[2]) <= 0.5):
+                named = lambda r: (bool(r[4]), " " in r[5] or not any(ch.isdigit() for ch in r[5]))
+                drop.add(id(a) if named(b) > named(a) else id(b))
+    return [r for r in rows if id(r) not in drop]
 
 
 # --- scenes ---------------------------------------------------------------

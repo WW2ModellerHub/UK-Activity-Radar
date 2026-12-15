@@ -891,3 +891,15 @@ def test_an_airport_card_gives_heights_above_the_airport_and_says_when_a_plane_i
     assert scene["stats"][2] == {"value": "2", "label": "on the runway now"}
     airborne = _airport_scene(stansted, [plane("RYR98KP", 1350, lat=51.95)])
     assert airborne["stats"][2] == {"value": "1,000 ft", "label": "lowest, above the airport"}
+
+
+def test_one_aircraft_from_two_feeds_is_one_data_block_not_two():
+    from app.tv import positions
+    heli = dict(type="aircraft", lat=52.66, lon=1.30, altitude_ft=1100, speed=71, heading=40)
+    items = [_vehicle(id="adsb", name="HLE85", **heli),
+             _vehicle(id="sar", **(heli | {"type": "sar", "lat": 52.6612}), name="HM Coastguard G-MCGY"),
+             _vehicle(id="other", name="EZY12", **(heli | {"altitude_ft": 9000, "speed": 300})),          # another plane overhead
+             _vehicle(id="p1", name="RYR1", type="aircraft", lat=51.88, lon=0.23, altitude_ft=350, speed=0),   # parked side by side:
+             _vehicle(id="p2", name="RYR2", type="aircraft", lat=51.8801, lon=0.2301, altitude_ft=350, speed=0)]   # both kept
+    rows = positions(items, (-8, 49, 2, 61), "a")
+    assert sorted(r[5] for r in rows) == ["Coastguard", "EZY12", "RYR1", "RYR2"]
