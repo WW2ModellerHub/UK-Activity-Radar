@@ -298,6 +298,26 @@ def test_a_place_fact_rings_the_spot_and_shows_a_photo_of_the_landmark(monkeypat
     assert set(PHOTOS) <= {f["key"] for f in PLACE_FACTS}
 
 
+def test_a_fact_about_a_line_draws_the_line_through_its_stations(monkeypatch):
+    from app import tv
+    from app.tv_facts import LINES, PLACE_FACTS
+    assert set(LINES) <= {f["key"] for f in PLACE_FACTS}
+    lizzie = next(f for f in PLACE_FACTS if f["key"] == "elizabeth-line")
+    monkeypatch.setattr(tv, "place_fact", lambda n: lizzie)
+    fact = next(s for s in _build() if s["key"] == "fact:elizabeth-line")
+    lines = fact["lines"]
+    assert [l["label"] for l in lines] == ["Elizabeth line", "", ""] and {l["colour"] for l in lines} == {"#6950a1"}
+    assert lines[0]["points"][0] == [51.4588, -0.9718] and lines[0]["points"][-1] == [51.6309, 0.3299]   # Reading to Shenfield
+    assert fact["zoom"] < 10 and "marks" not in fact                       # the whole line in view, not one end ringed
+    first = next(f for f in PLACE_FACTS if f["key"] == "underground-1863")
+    monkeypatch.setattr(tv, "place_fact", lambda n: first)
+    fact = next(s for s in _build() if s["key"] == "fact:underground-1863")
+    assert fact["lines"][0]["label"].startswith("Metropolitan") and fact["marks"][0]["label"] == "Farringdon"
+    for line in LINES.values():                                            # every station is in Britain, in order along the line
+        for route in line["routes"]:
+            assert len(route) >= 2 and all(49.8 < lat < 61 and -8 < lon < 2 for lat, lon in route)
+
+
 def test_the_landmark_photo_is_an_openly_licensed_commons_picture(monkeypatch):
     client = _client(monkeypatch)
     asked = []

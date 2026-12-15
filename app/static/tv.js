@@ -468,7 +468,7 @@
   let widenedFor = null;
   function widenIfEmpty(rows) {
     if (!scene || widenedFor === scene.key || !WIDEN.has(scene.kind) || switching || map.getZoom() <= 7.6) return;
-    if (scene.kind === 'fact' && (scene.marks || []).length) return;    // the ringed place is the picture, busy or not
+    if (scene.kind === 'fact' && ((scene.marks || []).length || (scene.lines || []).length)) return;    // the ringed place is the picture, busy or not
     widenedFor = scene.key;
     const clear = clearBounds();
     if (rows.filter((r) => clear.contains([r[1], r[2]])).length >= 12) return;
@@ -841,7 +841,7 @@
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
     // The map is the backdrop: show the region, or close enough to see the
     // ringed spot in its valley or city.
-    if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, (s.marks || []).length ? 10.6 : 8.6);
+    if (s.kind === 'fact' && !s.stay && !(s.lines || []).length) zoom = Math.min(zoom, (s.marks || []).length ? 10.6 : 8.6);   // a drawn line sets its own view
     // A road closure with its stretch drawn: frame the whole stretch (its
     // own, not the trouble nearby, which may be off to one side).
     const stretch = (s.lines || []).filter((l) => l.own).flatMap((l) => l.points || []);

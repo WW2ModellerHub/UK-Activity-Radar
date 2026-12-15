@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from datetime import datetime, timedelta
 
-from .tv_facts import MARKS, PHOTOS, TYPE_FACTS, place_fact
+from .tv_facts import LINES, MARKS, PHOTOS, TYPE_FACTS, place_fact
 
 MAX_POSITIONS = 6000
 LATE = 5                  # minutes: "late" everywhere on the site
@@ -855,9 +855,14 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
     }]
     # A fact about one spot rings it on the map; one about a region or the
     # whole country does not.
-    if fact["zoom"] >= 11:
+    if fact["zoom"] >= 11 and LINES.get(fact["key"], {}).get("zoom", 99) >= 11:   # a line drawn whole needs no ring on one end
         found[0]["marks"] = [{"lat": fact["lat"], "lon": fact["lon"], "label": MARKS.get(fact["key"], fact["place"]),
                               "tone": "place"}]
+    if fact["key"] in LINES:
+        line = LINES[fact["key"]]
+        found[0].update(lat=line["lat"], lon=line["lon"], zoom=line["zoom"], lines=[
+            {"points": [list(p) for p in route], "colour": line["colour"], "tone": "place", "label": line["label"] if i == 0 else ""}
+            for i, route in enumerate(line["routes"])])
     if fact["key"] in PHOTOS:
         found[0]["place_photo"] = fact["key"]
     # A fact about a station goes to the station and shows its next trains;
