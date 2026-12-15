@@ -1134,6 +1134,7 @@ async def _runtime_monitor_loop() -> None:
             _runtime["threads_busy_max"] = 0
             _runtime["memory_peak_mb"] = 0.0
         resident = _memory_mb() or 0.0
+        _runtime["memory_now_mb"] = resident
         _runtime["memory_peak_mb"] = max(_runtime.get("memory_peak_mb", 0.0), resident)
         if resident > MEMORY_SHED_MB and time.monotonic() - _runtime.get("shed_at", 0.0) > 60:
             _runtime["shed_at"] = time.monotonic()
@@ -2041,7 +2042,9 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
         if heavy or planner:
             # With nothing else to show (no older copy, no light version),
             # wait a few seconds for the page being built ahead to finish.
-            if hit or light is not None:
+            if planner and (_runtime.get("memory_now_mb") or 0.0) > JOURNEY_PLAN_BELOW_MB:
+                heavy_slot = False          # memory near the limit: no new route planning
+            elif hit or light is not None:
                 heavy_slot = slots.acquire(blocking=False)
             else:
                 heavy_slot = slots.acquire(timeout=PLANNER_WAIT_SECONDS if planner else HEAVY_BUILD_WAIT_SECONDS)
@@ -4032,12 +4035,35 @@ def journey_status():
     }
 
 
+# Train and bus searches share the one CPU: a dozen at once each ran for
+# minutes, held their memory the whole time and took the server past 2 GB
+# (15 Dec: twelve plans running 3 to 16 minutes when it was restarted). Two
+# run at a time; the next waits a little, then is told to try again.
+_journey_plan_slots = threading.BoundedSemaphore(2)
+JOURNEY_PLAN_WAIT_SECONDS = 20
+JOURNEY_PLAN_BELOW_MB = 1500        # memory this high: no new searches until it comes down
+
+
+def _journey_planner_busy() -> HTTPException:
+    return HTTPException(status_code=503, detail="The journey planner is busy right now. Try again in a minute.",
+                         headers={"Retry-After": "60", "Cache-Control": "no-store"})
+
+
 @app.post("/api/journeys/plan")
 def plan_journey(request: Request, plan: JourneyPlanIn):
     """Plan a driving journey without inventing transit routes."""
     _enforce_public_budget(request, lookup_request_budget)
-    _require_plus(request, "journey_planner", taste=True)
-    result = _plan_journey(plan)
+    heavy = str(plan.mode or "car").strip().casefold() in {"train", "bus", "transit"}
+    if heavy and (_runtime.get("memory_now_mb") or 0.0) > JOURNEY_PLAN_BELOW_MB:
+        raise _journey_planner_busy()
+    if heavy and not _journey_plan_slots.acquire(timeout=JOURNEY_PLAN_WAIT_SECONDS):
+        raise _journey_planner_busy()
+    try:
+        _require_plus(request, "journey_planner", taste=True)
+        result = _plan_journey(plan)
+    finally:
+        if heavy:
+            _journey_plan_slots.release()
     if getattr(request.state, "taste_used", None) == "journey_planner" and isinstance(result, dict):
         # The free plan for today: the page says so, after showing it.
         result["taste"] = {"feature": "journey_planner", **_taste_left(request.state.taste_state)["journey_planner"]}
