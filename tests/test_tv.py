@@ -820,6 +820,21 @@ def test_rare_moves_card_counts_and_tags_them_on_the_map():
     assert not [s for s in _build(trains=trains[:5]) if s["key"] == "rare:now"]
 
 
+def test_a_test_train_reported_twice_is_tagged_and_counted_once():
+    from datetime import timedelta
+    now = datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc)
+    old, new = now - timedelta(minutes=20), now
+    trains = [_vehicle(id="old", headcode="1Q42", lat=53.09, lon=-2.43, last_updated=old, origin="CREWE", destination="CREWE"),
+              _vehicle(id="new", headcode="1Q42", lat=53.30, lon=-2.63, last_updated=new, origin="CREWE", destination="CREWE"),
+              _vehicle(id="far", headcode="2Q35", lat=55.87, lon=-3.95, last_updated=new),
+              _vehicle(id="dup", headcode="2Q35", lat=55.86, lon=-3.90, last_updated=old),
+              _vehicle(id="l1", headcode="0Z79", lat=52.9, lon=-1.3, last_updated=new),
+              _vehicle(id="else", headcode="1Q42", lat=51.0, lon=0.5, last_updated=new)]    # 300 km away: another train
+    card = next(s for s in _build(trains=trains) if s["key"] == "rare:now")
+    assert sorted((m["label"], m["lat"]) for m in card["marks"]) == [("0Z79", 52.9), ("1Q42", 51.0), ("1Q42", 53.30), ("2Q35", 55.87)]
+    assert card["stats"][0]["value"] == "3"
+
+
 def test_news_bar_leads_with_national_rails_incidents_then_roads_then_the_numbers():
     from app.tv import news, rail_news
     indicators = [

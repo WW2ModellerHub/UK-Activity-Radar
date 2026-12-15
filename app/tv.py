@@ -817,11 +817,26 @@ TEST_TRAIN_FACT = ("Headcodes with a Q in them, like 1Q23, are Network Rail test
                    "New Measurement Train, which films and measures the track at up to 125 mph.")
 
 
+def _once_each(moving: list[tuple]) -> list[tuple]:
+    """A rare working reported twice (an old report left beside the new one)
+    is one train: a test train's headcode within 60 km of itself is the same
+    train, so the latest report of it is kept and the card counts it once."""
+    def when(t):
+        seen = getattr(t, "last_updated", None)
+        return seen.timestamp() if seen else 0
+    kept: list[tuple] = []
+    for t, kind in sorted(moving, key=lambda tk: -when(tk[0])):
+        if t.headcode and any(o.headcode == t.headcode and _km(o.lat, o.lon, t.lat, t.lon) <= 60 for o, _ in kept):
+            continue
+        kept.append((t, kind))
+    return kept
+
+
 def rare_scenes(trains: list) -> list[dict]:
     """A test train on the move, followed; and the rare workings across Britain
     on one card, each tagged with its headcode on the map."""
     from .rail_league import place as tidy
-    moving = [(t, kind) for t in trains if not getattr(t, "cancelled_at", None) and (kind := rare_working(t))]
+    moving = _once_each([(t, kind) for t in trains if not getattr(t, "cancelled_at", None) and (kind := rare_working(t))])
     found = []
     tests = sorted((t for t, kind in moving if kind == "test" and _route(t)), key=lambda t: -(getattr(t, "cool_score", 0) or 0))
     for item in tests[:1]:
