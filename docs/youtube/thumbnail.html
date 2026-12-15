@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@800;900&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#0b0f16;font-family:Inter,sans-serif}
+  .map{position:absolute;left:150px;top:-60px;width:1700px;height:956px;background:url(map.png) center/cover;filter:saturate(1.6) brightness(1.35) contrast(1.15)}
+  .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,11,18,.97) 0%,rgba(8,11,18,.9) 34%,rgba(8,11,18,.2) 58%,rgba(8,11,18,0) 75%)}
+  .live{position:absolute;left:56px;top:60px;display:flex;align-items:center;gap:14px;background:#e11d48;color:#fff;font-weight:900;font-size:44px;
+        padding:10px 26px 12px;border-radius:14px;letter-spacing:.02em;box-shadow:0 6px 24px rgba(225,29,72,.5)}
+  .live i{width:22px;height:22px;border-radius:50%;background:#fff;display:block}
+  h1{position:absolute;left:52px;top:150px;margin:0;color:#fff;font-weight:900;font-size:118px;line-height:.98;letter-spacing:-.03em;
+     text-shadow:0 6px 30px rgba(0,0,0,.6)}
+  h1 span{color:#22c55e}
+  h1 em{font-style:normal;color:#60a5fa}
+  .sub{position:absolute;left:56px;top:418px;color:#fde047;font-weight:800;font-size:46px;letter-spacing:-.01em;text-shadow:0 4px 18px rgba(0,0,0,.7)}
+  .url{position:absolute;left:56px;bottom:52px;color:#fff;font-weight:800;font-size:34px;background:rgba(255,255,255,.12);padding:8px 18px;border-radius:12px}
+</style></head><body>
+<div class="map"></div><div class="shade"></div>
+<div class="live"><i></i>LIVE 24/7</div>
+<h1><span>UK TRAINS</span><br>&amp; <em>PLANES</em></h1>
+<div class="sub">Every one, on one map</div>
+<div class="url">activityradar.uk</div>
+</body></html>
