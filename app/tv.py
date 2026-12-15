@@ -285,7 +285,13 @@ def bus_national_scene(buses: list) -> dict | None:
             "score": 22, "count": len(buses)}
 
 
-_NOT_AN_OPERATOR = re.compile(r"special[- ]interest|^military\b|unknown|private owner", re.I)
+_NOT_AN_OPERATOR = re.compile(r"special[- ]interest|^military\b|unknown|private owner|^rail operator$|^operator [A-Z0-9]{2}$", re.I)
+
+
+def _operator(name) -> str:
+    """Who runs it, or "" when the feed only has a stand-in ("Rail operator")."""
+    name = str(name or "").strip()
+    return "" if not name or _NOT_AN_OPERATOR.search(name) else name
 
 
 def _plane_scene(item) -> dict:
@@ -665,7 +671,7 @@ def _special_train_scene(item, booked: dict | None, now: datetime) -> dict:
     origin = (booked or {}).get("origin") or tidy(item.origin or "")
     destination = (booked or {}).get("destination") or tidy(item.destination or "")
     route = f"{origin} to {destination}" if origin and destination else destination or origin or "on the main line"
-    operator = (booked or {}).get("operator") or item.operator or ""
+    operator = _operator((booked or {}).get("operator") or item.operator)
     late, tone = _lateness(item.delay_minutes)
     research = []
     explanation = (getattr(item, "cool_explanation", None) or "").strip()
@@ -767,6 +773,8 @@ def rare_working(item) -> str | None:
 def _route(item) -> str:
     from .rail_league import place as tidy
     origin, destination = tidy(item.origin or ""), tidy(item.destination or "")
+    if origin and origin == destination:
+        return f"round trip from {origin}"            # test trains often run out and back
     return f"{origin} to {destination}" if origin and destination else destination or origin or ""
 
 
@@ -784,7 +792,7 @@ def rare_scenes(trains: list) -> list[dict]:
     for item in tests[:1]:
         late, tone = _lateness(item.delay_minutes)
         about = [{"main": (getattr(item, "cool_explanation", None) or "Test or track-recording train.").strip()[:110],
-                  "sub": item.operator or "", "value": "", "tone": ""}]
+                  "sub": _operator(item.operator), "value": "", "tone": ""}]
         about += [{"main": f"{t.headcode} {_route(t)}", "sub": "Also testing now", "value": "", "tone": ""} for t in tests[1:4]]
         found.append({
             "key": f"rare:{item.id}", "kind": "rare", "place": _nearest_place(item.lat, item.lon).removeprefix("over "),

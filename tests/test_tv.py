@@ -772,6 +772,17 @@ def test_a_test_train_on_the_move_is_followed_and_explained():
     assert "Q in them" in scene["fact"]
 
 
+def test_a_test_train_out_and_back_reads_as_a_round_trip_with_no_stand_in_operator():
+    trains = [_vehicle(id="t1", headcode="1Q42", origin="CREWE C.S. (L&NWR SITE)", destination="CREWE C.S. (L&NWR SITE)", lat=53.2, lon=-2.8,
+                       delay_minutes=0, next_location="MICKLE TRAFFORD", cool_subtype="test-measurement", cool_score=82, operator="Rail operator"),
+              _vehicle(id="t2", headcode="1Q52", origin="EASTLEIGH EAST YARD", destination="EASTLEIGH EAST YARD", lat=50.97, lon=-1.35,
+                       cool_subtype="test-measurement", cool_score=60)]
+    scene = next(s for s in _build(trains=trains) if s["key"] == "rare:t1")
+    assert scene["why"] == "Test train 1Q42 on the move: round trip from Crewe CS (L&NWR Site)"
+    assert scene["list"][0]["sub"] == ""                                  # not "Rail operator"
+    assert scene["list"][1]["main"] == "1Q52 round trip from Eastleigh East Yard"
+
+
 def test_rare_moves_card_counts_and_tags_them_on_the_map():
     trains = [_vehicle(id=f"f{i}", headcode=f"6M{i:02d}", lat=52 + i * 0.1) for i in range(5)]
     trains += [_vehicle(id="l1", headcode="0Z79", origin="TOTON", destination="CREWE"),
