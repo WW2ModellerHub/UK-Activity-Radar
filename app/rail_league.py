@@ -22,22 +22,39 @@ MIN_CANCELLED_TO_MENTION = 3
 POST_ROOM = 280 - 24
 
 _ABBREVIATIONS = {"bdg": "Bridge", "jn": "Junction", "jct": "Junction", "pkwy": "Parkway", "parkwy": "Parkway", "rd": "Road",
-                  "st": "St", "int": "International", "intl": "International", "cen": "Central", "ctl": "Central"}
+                  "st": "St", "int": "International", "intl": "International", "cen": "Central", "ctl": "Central",
+                  "sdgs": "Sidings", "sdg": "Siding", "yd": "Yard", "dep": "Depot", "lmd": "LMD", "tmd": "TMD", "csd": "CSD",
+                  "rtc": "RTC", "cs": "CS", "emd": "EMD", "dbs": "DBS", "gbrf": "GBRf", "drs": "DRS", "nr": "Network Rail"}
+# Qualifiers in brackets that only say whose site it is.
+_OWNER_NOTE = re.compile(r"\s*\((?:network rail|nr|railtrack)\)", re.I)
+
+
+def _word(word: str) -> str:
+    lead = re.match(r"^\(*", word).group()
+    tail = re.search(r"[)\],.]*$", word).group()
+    core = word[len(lead):len(word) - len(tail)] if tail else word[len(lead):]
+    tail = tail.replace(".", "") if re.fullmatch(r"(?:[A-Za-z]\.)+", core + tail[:1]) else tail
+    bare = core.strip(".").casefold()
+    if re.fullmatch(r"(?:[A-Za-z]\.){1,}[A-Za-z]?\.?", core) and len(bare.replace(".", "")) >= 2:
+        out = core.replace(".", "").upper()                  # "C.S." -> "CS", "R.T.C" -> "RTC"
+    elif bare in _ABBREVIATIONS:
+        out, tail = _ABBREVIATIONS[bare], tail.replace(".", "")
+    elif "&" in core:
+        out = core.replace(".", "").upper()                  # "L&NWR", "T&R.S.M.D" -> "T&RSMD"
+    elif any(c.islower() for c in core) or len(core) <= 1:
+        out = core
+    else:
+        out = "-".join(part.capitalize() for part in core.split("-"))
+    return f"{lead}{out}{tail}"
 
 
 def place(name) -> str:
-    """'SMETHWICK GALTON BDG L.L.' -> 'Smethwick Galton Bridge'."""
-    text = re.sub(r"\s+(?:[LH]\.?\s?L\.?|LL|HL|LT)$", "", str(name or "").strip(), flags=re.I)
-    words = []
-    for word in text.split():
-        bare = word.strip(".").casefold()
-        if bare in _ABBREVIATIONS:
-            words.append(_ABBREVIATIONS[bare])
-        elif any(c.islower() for c in word) or len(word) <= 1:
-            words.append(word)
-        else:
-            words.append("-".join(part.capitalize() for part in word.split("-")))
-    return " ".join(words)
+    """'SMETHWICK GALTON BDG L.L.' -> 'Smethwick Galton Bridge';
+    'CREWE C.S. (L&NWR SITE)' -> 'Crewe CS (L&NWR Site)'; 'DERBY R.T.C.(NETWORK RAIL)' -> 'Derby RTC'."""
+    text = _OWNER_NOTE.sub("", str(name or "").strip())
+    text = re.sub(r"\s+(?:[LH]\.?\s?L\.?|LL|HL|L\.?\s?T\.?)$", "", text, flags=re.I)
+    text = re.sub(r"(?<=\S)\(", " (", text)
+    return " ".join(_word(w) for w in text.split())
 
 
 def _share_late(row: dict) -> float:

@@ -51,6 +51,15 @@ def test_station_names_are_tidied_for_people():
     assert place("SMETHWICK GALTON BDG L.L.") == "Smethwick Galton Bridge"
     assert place("LICHFIELD TRENT VALLEY HL") == "Lichfield Trent Valley"
     assert place("Milton Keynes Central") == "Milton Keynes Central"
+    # Depots and yards, as the TV showed them raw: "Crewe C.s. (l&nwr Site)".
+    assert place("CREWE C.S. (L&NWR SITE)") == "Crewe CS (L&NWR Site)"
+    assert place("DERBY R.T.C.(NETWORK RAIL)") == "Derby RTC"
+    assert place("MOSSEND LOCO HOLDING SDGS") == "Mossend Loco Holding Sidings"
+    assert place("TYSELEY L.M.D.") == "Tyseley LMD"
+    assert place("MADELEY (STAFFS)") == "Madeley (Staffs)"
+    assert place("TOWER HILL L.T.") == "Tower Hill"
+    assert place("ST. PANCRAS INTERNATIONAL") == "St Pancras International"
+    assert place("NEVILLE HILL T&R.S.M.D") == "Neville Hill T&RSMD"
 
 
 def test_the_page_and_its_card_are_served(monkeypatch):
