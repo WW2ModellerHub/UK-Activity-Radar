@@ -243,6 +243,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .road-pulse.air, .road-tag.air { --tone: #1a56db; }
 .road-pulse.place, .road-tag.place { --tone: #0f766e; }
 .road-tag.below { top: 14px; }
+.road-tag.west { left: auto; right: 14px; }      /* a runway's tag, clear of its approach to the east */
 @keyframes road-ring { 0% { transform: scale(.35); opacity: .9; } 100% { transform: scale(1.3); opacity: 0; } }
 .road-tag { position: absolute; left: 14px; top: -34px; padding: 3px 9px; border-radius: 6px; background: var(--tone); color: #fff;
   font-size: 19px; font-weight: 800; line-height: 1.2; letter-spacing: .01em; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.35); border: 2px solid #fff; }
