@@ -997,6 +997,39 @@
   $('ticker').addEventListener('animationiteration', () => buildTicker());
   function nextHeadline() { if (!tickerKey) buildTicker(); }
 
+  // Breaking alerts: a serious new rail incident (the server marks it
+  // `alert`) slides up over the bottom bar in red for a while, then the
+  // ticker carries on. Each is shown once; a reload of the same tab
+  // remembers what it has shown, so pressing F5 does not repeat them.
+  const ALERT_SECONDS = 16, ALERT_GAP_SECONDS = 2;
+  const alertQueue = [];
+  let alertShowing = false;
+  const alertSeen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem('tv-alerts') || '[]')); } catch (e) { return new Set(); } })();
+  function queueAlerts() {
+    if (KINDS.size || SHORTS) return;                    // not in a one-kind recording or a Short
+    for (const item of (feed && feed.news) || []) {
+      if (!item.alert || alertSeen.has(item.text)) continue;
+      alertSeen.add(item.text);
+      alertQueue.push(item);
+    }
+    try { sessionStorage.setItem('tv-alerts', JSON.stringify([...alertSeen].slice(-50))); } catch (e) { /* private window: fine */ }
+    showAlert();
+  }
+  function showAlert() {
+    if (alertShowing || !alertQueue.length) return;
+    const item = alertQueue.shift(), box = $('alert');
+    alertShowing = true;
+    $('alert-kind').textContent = item.tag === 'RAIL' ? 'National Rail · just in' : `${item.tag.toLowerCase()} · just in`;
+    $('alert-text').textContent = item.text;
+    box.hidden = false;
+    void box.offsetWidth;
+    box.classList.add('show');
+    setTimeout(() => {
+      box.classList.remove('show');
+      setTimeout(() => { box.hidden = true; alertShowing = false; setTimeout(showAlert, ALERT_GAP_SECONDS * 1000); }, 600);
+    }, ALERT_SECONDS * 1000);
+  }
+
   function widgets() {
     const w = feed && feed.widgets;
     if (!w) return;
@@ -1075,6 +1108,7 @@
       if (dayUrl) setNight(Boolean(feed.night));
       national();
       widgets();
+      queueAlerts();
       if (first) { nextHeadline(); nextScene(); }
       else if (!switching && unseenBreaking() && !(scene && scene.breaking)) {
         clearTimeout(sceneTimer);                  // something rare just happened: show it now
@@ -1135,7 +1169,7 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard };
+  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.
