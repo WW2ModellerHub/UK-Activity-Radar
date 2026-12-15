@@ -119,13 +119,14 @@ def station_facts(usage: dict, today: date) -> list[dict]:
     # Changing trains.
     swaps = sorted(((r[2].get("interchanges") or 0, r) for r in used), key=lambda c: -c[0])
     if swaps and swaps[0][0]:
-        n, (_, _, row) = swaps[0]
+        n, (_, swap_crs, row) = swaps[0]
         facts.append(_fact(
             "busiest-interchange", big=_people(n), big_label="changes of train a year", small=f"{_name(row['name'])} · {year}",
             rows=[_row(f"{i}. {_people(v)}", _name(r["name"]), "changes of train", "good") for i, (v, (_, _, r)) in enumerate(swaps[:4], 1)],
             head=f"More people change trains at {_name(row['name'])} than anywhere else in Britain: {_people(n)} times in {year}",
             parts=[f"That's about {_people(n / 365)} a day", "Next: " + ", ".join(f"{_name(r['name'])} ({_people(v)})" for v, (_, _, r) in swaps[1:3])],
             title=f"More people change trains at {_name(row['name'])} than anywhere else", source=ORR))
+        facts[-1]["crs"] = swap_crs          # the TV goes to the station, not the whole country
 
     # How lopsided the network is.
     top10 = sum(r[0] for r in used[:10])
