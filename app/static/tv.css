@@ -83,6 +83,23 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .news-tag.floods, .news-tag.weather { background: #0e7490; }
 .news-tag.trains { background: #129b55; }
 .news-tag.sky { background: #1a56db; }
+/* A breaking alert: a red band that rises over the bottom bar, then goes. */
+.alert { position: absolute; left: 32px; right: 32px; bottom: 32px; min-height: 112px; z-index: 700; display: flex; align-items: stretch;
+  border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 0 0 4px #d7372f, 0 24px 70px rgba(215, 55, 47, .45);
+  transform: translateY(160px); opacity: 0; transition: transform .5s cubic-bezier(.2, .9, .3, 1.15), opacity .3s; }
+.alert[hidden] { display: none; }
+.alert.show { transform: none; opacity: 1; }
+.alert-flag { display: flex; align-items: center; gap: 14px; padding: 0 34px; background: #d7372f; color: #fff;
+  font-size: 34px; font-weight: 900; letter-spacing: .08em; }
+.alert-flag i { width: 18px; height: 18px; border-radius: 50%; background: #fff; animation: breaking-blink 1s steps(2, start) infinite; }
+.alert-body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 16px 30px; }
+.alert-body small { font-size: 17px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #d7372f; }
+.alert-body b { font-size: 30px; line-height: 1.2; font-weight: 800; color: #17202e; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.alert.show .alert-body b { animation: alert-in .6s .25s both; }
+@keyframes alert-in { from { opacity: 0; transform: translateX(40px); } }
+.stage.night .alert { background: #111a28; }
+.stage.night .alert-body b { color: #f2f5fa; }
 .url { background: var(--brand); color: #fff; border-radius: 18px; padding: 0 28px; display: flex; align-items: center;
   font-size: 26px; font-weight: 800; letter-spacing: -.01em; box-shadow: 0 10px 30px rgba(225, 29, 72, .3); }
 .credit { position: absolute; right: 34px; bottom: 6px; z-index: 600; font-size: 12px; color: #6a778a; }

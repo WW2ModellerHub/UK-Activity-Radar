@@ -808,10 +808,29 @@ def test_news_bar_leads_with_national_rails_incidents_then_roads_then_the_number
             raise RuntimeError("down")
         return incidents.get(ident)
     rail = rail_news(indicators, incident)
-    assert rail == [{"tag": "RAIL", "text": "Northern, TransPennine Express: Disruption between Leeds and York"},
+    assert rail == [{"tag": "RAIL", "text": "Northern, TransPennine Express: Disruption between Leeds and York", "alert": True},
                     {"tag": "ENGINEERING", "text": "Northern: Engineering works between Hebden Bridge and Halifax"}]
     items = news(RAIL, SKY, UK, rail)
     assert [i["tag"] for i in items[:3]] == ["RAIL", "ROADS", "ENGINEERING"]
     assert items[1]["text"] == "41 closures and incidents"
     assert {"TRAINS", "SKY"} <= {i["tag"] for i in items[3:]}
     assert news({}, {}, {}, []) == [{"tag": "TRAINS", "text": "Live trains, planes and buses across the UK"}]
+
+
+def test_a_serious_unplanned_rail_incident_is_a_breaking_alert_but_minor_and_planned_ones_are_not():
+    from app.tv import rail_news
+    rows = [
+        {"tocCode": "VT", "tocName": "Avanti West Coast", "tocStatus": "Major delays on some routes",
+         "tocServiceGroup": [{"currentDisruption": "A"}]},
+        {"tocCode": "SR", "tocName": "ScotRail", "tocStatus": "Minor delays on some routes",
+         "tocServiceGroup": [{"currentDisruption": "B"}, {"currentDisruption": "C"}, {"currentDisruption": "D"}]},
+    ]
+    told = {"A": {"summary": "Disruption between Crewe and Stafford", "planned": False},
+            "B": {"summary": "Trains delayed at Paisley", "planned": False},
+            "C": {"summary": "A person hit by a train between Perth and Dundee means lines are closed", "planned": False},
+            "D": {"summary": "Lines closed for engineering work at Polmont", "planned": True}}
+    alerts = {i["text"]: i.get("alert", False) for i in rail_news(rows, told.get)}
+    assert alerts == {"Avanti West Coast: Disruption between Crewe and Stafford": True,   # major status
+                      "ScotRail: Trains delayed at Paisley": False,                       # minor, nothing serious said
+                      "ScotRail: A person hit by a train between Perth and Dundee means lines are closed": True,
+                      "ScotRail: Lines closed for engineering work at Polmont": False}    # planned: never breaking

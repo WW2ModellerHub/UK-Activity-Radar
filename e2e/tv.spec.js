@@ -336,3 +336,22 @@ test('the news bar scrolls National Rail\'s incidents first, each with its tag, 
   expect(got.seconds).toBeGreaterThanOrEqual(20);
   expect(got.barBottom).toBeLessThanOrEqual(got.height);                       // on screen at the bottom
 });
+
+test('a serious new rail incident rises as a red BREAKING alert, once, then the ticker carries on', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-14T12:00:00Z') });
+  await open(page, { scenes: scenes(), news: [
+    { tag: 'RAIL', text: 'Avanti West Coast: Lines closed between Crewe and Stafford', alert: true },
+    { tag: 'RAIL', text: 'ScotRail: Trains delayed at Paisley' }] });
+  const alert = page.locator('#alert');
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveClass(/show/);
+  await expect(page.locator('#alert-text')).toHaveText('Avanti West Coast: Lines closed between Crewe and Stafford');
+  await expect(page.locator('.alert-flag')).toHaveText('BREAKING');
+  const box = await alert.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(1080);
+  const seconds = await page.evaluate(() => window.tvTest.alertSeconds());
+  await page.clock.runFor((seconds + 1) * 1000);
+  await expect(alert).toBeHidden();                                          // gone, and not shown again
+  const remembered = await page.evaluate(() => sessionStorage.getItem('tv-alerts'));
+  expect(remembered).toContain('Crewe and Stafford');
+});

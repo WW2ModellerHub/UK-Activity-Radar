@@ -929,6 +929,11 @@ def headlines(rail: dict, sky: dict, uk: dict) -> list[str]:
 
 
 NEWS_RAIL_MOST = 8
+# What makes a rail incident a "breaking" alert on the TV, not just a line in the bar.
+_ALERT_STATUS = ("major", "severe", "suspend", "closed")
+_ALERT_WORDS = re.compile(r"\b(?:lines? (?:are |is )?(?:blocked|closed)|suspended|no trains|major disruption|"
+                          r"person (?:hit|struck)|hit by a train|emergency services|fire|derail\w*|landslip|"
+                          r"flooding|power (?:supply )?(?:problem|failure)|overhead (?:line|wire)s?)\b", re.I)
 
 
 def rail_news(indicators, incident) -> list[dict]:
@@ -958,7 +963,8 @@ def rail_news(indicators, incident) -> list[dict]:
             if not summary:
                 continue
             key = summary.casefold()
-            entry = found.setdefault(key, {"summary": summary, "companies": [], "planned": bool(about.get("planned"))})
+            entry = found.setdefault(key, {"summary": summary, "companies": [], "planned": bool(about.get("planned")), "major": False})
+            entry["major"] |= any(w in str(row.get("tocStatus") or "").casefold() for w in _ALERT_STATUS)
             if company and company not in entry["companies"]:
                 entry["companies"].append(company)
     items = []
@@ -967,7 +973,10 @@ def rail_news(indicators, incident) -> list[dict]:
         who = names[0] if len(names) == 1 else f"{', '.join(names[:2])}{' and others' if len(names) > 2 else ''}"
         named = any(n.casefold() in entry["summary"].casefold() for n in names)
         text = entry["summary"] if named or not who else f"{who}: {entry['summary']}"
-        items.append({"tag": "ENGINEERING" if entry["planned"] else "RAIL", "text": text[:180]})
+        item = {"tag": "ENGINEERING" if entry["planned"] else "RAIL", "text": text[:180]}
+        if not entry["planned"] and (entry["major"] or _ALERT_WORDS.search(entry["summary"])):
+            item["alert"] = True
+        items.append(item)
     return items[:NEWS_RAIL_MOST]
 
 
