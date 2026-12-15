@@ -9,10 +9,13 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from app.collectors.td import TDCollector
+import app.collectors.td as td_module
+import app.schedule_store as schedule_store_module
+import app.state as state_module
 from app.models import Vehicle
 from app.schedule_store import ScheduleStore
 from app.state import TERMINATED_VISIBLE_MINUTES, UNMATCHED_TD_IDLE_MINUTES, LiveState
-from app.timeutils import london_tz
+from tests.noon import pin_noon
 
 from tests.test_trust_collector import make_collector, movement
 
@@ -75,8 +78,8 @@ def test_idle_trains_leave_unless_still_on_a_timetabled_leg():
     assert _train_ids(state) == {"nr:1A01", "td:BN:2K10"}
 
 
-def test_a_matched_train_reporting_at_its_destination_is_terminated(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_a_matched_train_reporting_at_its_destination_is_terminated(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     store = ScheduleStore(tmp_path / "schedule.sqlite")
     with store._connect() as conn:
         conn.execute("INSERT INTO tiplocs(tiploc,stanox,description,lat,lon) VALUES('CHFD','12345','Chesterfield',53.235,-1.421)")
@@ -116,4 +119,4 @@ def test_a_matched_train_reporting_at_its_destination_is_terminated(tmp_path):
     train = state.find_train_by_headcode("2S53")
     assert train.terminated_at is not None
     # The rollover pass must not project a finished service onwards.
-    assert not collector.advance_live_estimates(datetime.now(timezone.utc) + timedelta(hours=1))
+    assert not collector.advance_live_estimates(now + timedelta(hours=1))

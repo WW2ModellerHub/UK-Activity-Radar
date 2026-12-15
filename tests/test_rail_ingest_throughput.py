@@ -11,10 +11,13 @@ from types import SimpleNamespace
 
 from app.collectors.stomp_client import MultiplexStompFeed, _FrameQueue, _MultiplexListener
 from app.collectors.td import TDCollector
+import app.collectors.td as td_module
+import app.schedule_store as schedule_store_module
+import app.state as state_module
 from app.models import Vehicle
 from app.schedule_store import ScheduleStore
 from app.state import RESTORED_SNAPSHOT_MINUTES, LiveState
-from app.timeutils import london_tz
+from tests.noon import pin_noon
 
 
 def _train(identifier: str, headcode: str, **fields) -> Vehicle:
@@ -81,9 +84,9 @@ def test_trains_where_copies_only_matching_trains():
 
 # --- schedule store --------------------------------------------------------
 
-def _store_with_schedule(tmp_path, *, stp="P"):
+def _store_with_schedule(tmp_path, monkeypatch, *, stp="P"):
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     locations = [
         {"tiploc_code": "CHFD", "scheduled_departure": (now + timedelta(minutes=2)).strftime("%H%M")},
         {"tiploc_code": "LESTER", "scheduled_arrival": (now + timedelta(minutes=45)).strftime("%H%M")},
@@ -102,8 +105,8 @@ def _store_with_schedule(tmp_path, *, stp="P"):
     return store, schedule_id, now
 
 
-def test_schedule_calling_at_confirms_only_locations_on_a_current_schedule(tmp_path):
-    store, schedule_id, now = _store_with_schedule(tmp_path)
+def test_schedule_calling_at_confirms_only_locations_on_a_current_schedule(tmp_path, monkeypatch):
+    store, schedule_id, now = _store_with_schedule(tmp_path, monkeypatch)
     day = now.date().isoformat()
     info = store.schedule_calling_at(schedule_id, day, {"LESTER"})
     assert info.train_uid == "C2S53" and info.schedule_id == schedule_id and info.running_date == day
@@ -113,13 +116,13 @@ def test_schedule_calling_at_confirms_only_locations_on_a_current_schedule(tmp_p
     assert store.tiplocs_for_stanox("12345") == frozenset({"CHFD"})
 
 
-def test_cancelled_schedule_is_never_confirmed(tmp_path):
-    store, schedule_id, now = _store_with_schedule(tmp_path, stp="C")
+def test_cancelled_schedule_is_never_confirmed(tmp_path, monkeypatch):
+    store, schedule_id, now = _store_with_schedule(tmp_path, monkeypatch, stp="C")
     assert store.schedule_calling_at(schedule_id, now.date().isoformat(), {"LESTER"}) is None
 
 
 def test_ready_does_not_query_the_database_for_every_message(tmp_path, monkeypatch):
-    store, _schedule_id, _now = _store_with_schedule(tmp_path)
+    store, _schedule_id, _now = _store_with_schedule(tmp_path, monkeypatch)
     assert store.ready() is True
     monkeypatch.setattr(store, "_connect", lambda: (_ for _ in ()).throw(AssertionError("ready() hit the database")))
     assert all(store.ready() for _ in range(100))
@@ -134,7 +137,7 @@ def test_empty_store_is_not_cached_as_ready(tmp_path):
 
 
 def test_unroutable_leg_is_not_searched_again_immediately(tmp_path, monkeypatch):
-    store, schedule_id, _now = _store_with_schedule(tmp_path)
+    store, schedule_id, _now = _store_with_schedule(tmp_path, monkeypatch)
     assert store.route_points(schedule_id, "CHFD", "LESTER") == []
     monkeypatch.setattr(store, "_connect", lambda: (_ for _ in ()).throw(AssertionError("route searched again")))
     assert store.route_points(schedule_id, "CHFD", "LESTER") == []
@@ -145,8 +148,8 @@ def test_unroutable_leg_is_not_searched_again_immediately(tmp_path, monkeypatch)
 
 # --- train describer -------------------------------------------------------
 
-def _td_collector(tmp_path):
-    store, _schedule_id, now = _store_with_schedule(tmp_path)
+def _td_collector(tmp_path, monkeypatch):
+    store, _schedule_id, now = _store_with_schedule(tmp_path, monkeypatch)
     station_file = tmp_path / "stations.json"
     station_file.write_text(json.dumps({
         "12345": {"name": "Chesterfield", "lat": 53.235, "lon": -1.421, "tiploc": "CHFD"},
@@ -172,7 +175,7 @@ def _step(collector, now, fr, to, seconds):
 
 
 def test_identified_train_does_not_repeat_the_national_headcode_search(tmp_path, monkeypatch):
-    collector, state, store, now = _td_collector(tmp_path)
+    collector, state, store, now = _td_collector(tmp_path, monkeypatch)
     searches = []
     original = store.lookup_headcode
 
@@ -197,7 +200,7 @@ def test_identified_train_does_not_repeat_the_national_headcode_search(tmp_path,
 
 
 def test_elapsed_leg_without_an_onward_leg_is_retried_sparingly(tmp_path, monkeypatch):
-    collector, state, _store, _now = _td_collector(tmp_path)
+    collector, state, _store, _now = _td_collector(tmp_path, monkeypatch)
     now = datetime.now(timezone.utc)
     state.upsert(_train(
         "td:DY:9Z99", "9Z99", schedule_id=4242, service_date=now.date().isoformat(), train_uid="Z9",

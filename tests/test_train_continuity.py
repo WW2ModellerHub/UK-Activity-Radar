@@ -9,10 +9,14 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from app.collectors.td import TDCollector
+import app.collectors.td as td_module
+import app.schedule_store as schedule_store_module
+import app.state as state_module
 from app.models import Vehicle
 from app.schedule_store import ScheduleStore
 from app.state import LiveState
 from app.timeutils import london_tz
+from tests.noon import pin_noon
 
 TIPLOCS = [("CHFD", "12345", "Chesterfield", 53.235, -1.421),
            ("CLAYX", "12350", "Clay Cross Junction", 53.165, -1.411),
@@ -43,8 +47,8 @@ def _store(tmp_path, now):
     return store, schedule_id
 
 
-def test_a_train_reported_at_a_junction_gets_its_onward_leg(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_a_train_reported_at_a_junction_gets_its_onward_leg(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     store, schedule_id = _store(tmp_path, now)
     leg = store.estimate_leg_from(schedule_id, now.date(), "CLAYX", now + timedelta(minutes=8))
     assert leg is not None, "a junction with only a working time used to give no leg"
@@ -52,8 +56,8 @@ def test_a_train_reported_at_a_junction_gets_its_onward_leg(tmp_path):
     assert leg["delay_minutes"] == 2
 
 
-def test_a_train_with_no_leg_is_placed_on_its_timetable_with_its_lateness(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_a_train_with_no_leg_is_placed_on_its_timetable_with_its_lateness(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     store, schedule_id = _store(tmp_path, now)
     # 5 minutes late: the junction is booked at +6, so expected at +11. At +10
     # it is still approaching the junction; at +12 it is past it.
@@ -76,8 +80,8 @@ def _collector(tmp_path, store, state):
     return TDCollector(SimpleNamespace(td_topic="/topic/TD"), state, stations, smart, store)
 
 
-def test_the_roll_forward_pass_places_a_leg_less_train_on_its_timetable(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_the_roll_forward_pass_places_a_leg_less_train_on_its_timetable(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     store, schedule_id = _store(tmp_path, now)
     state = LiveState()
     collector = _collector(tmp_path, store, state)
@@ -94,8 +98,8 @@ def test_the_roll_forward_pass_places_a_leg_less_train_on_its_timetable(tmp_path
     assert moved.position_method == "estimated"
 
 
-def test_a_berth_report_the_timetable_cannot_start_from_keeps_the_running_leg(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_a_berth_report_the_timetable_cannot_start_from_keeps_the_running_leg(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     store, schedule_id = _store(tmp_path, now)
     state = LiveState()
     collector = _collector(tmp_path, store, state)
@@ -114,10 +118,10 @@ def test_a_berth_report_the_timetable_cannot_start_from_keeps_the_running_leg(tm
     assert train.next_location == "Leicester"
 
 
-def test_a_junction_known_by_name_only_never_gives_a_train_no_position(tmp_path):
+def test_a_junction_known_by_name_only_never_gives_a_train_no_position(tmp_path, monkeypatch):
     # Live, 24 Nov: such a junction gave trains lat=None, and listing trains for
     # the map failed ("'<=' not supported between float and NoneType").
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     store, schedule_id = _store(tmp_path, now)
     with store._connect() as conn:
         conn.execute("UPDATE tiplocs SET lat=NULL, lon=NULL WHERE tiploc='CLAYX'")

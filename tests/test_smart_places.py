@@ -49,10 +49,13 @@ def test_siri_stop_predictions_extracts_expected_time():
     assert 0 <= rows[0]['minutes'] <= 8
 
 
-def test_local_station_board_finds_upcoming_calls(tmp_path: Path):
+def test_local_station_board_finds_upcoming_calls(tmp_path: Path, monkeypatch):
+    import app.schedule_store as schedule_store_module
+    import app.smart_places as smart_places
+    from tests.noon import pin_noon
     db=tmp_path/'schedule.sqlite'
     store=ScheduleStore(db)
-    now=datetime.now(london_tz())
+    now=pin_noon(monkeypatch,smart_places,schedule_store_module)
     dep=now+timedelta(minutes=20)
     arr=now+timedelta(minutes=18)
     day='1111111'
@@ -175,9 +178,12 @@ def test_live_train_exact_schedule_id_supplies_route_without_uid(tmp_path: Path)
     assert 'calling points' in detail['note']
 
 
-def test_live_train_recovers_uid_route_after_atomic_schedule_id_rebuild(tmp_path: Path):
+def test_live_train_recovers_uid_route_after_atomic_schedule_id_rebuild(tmp_path: Path, monkeypatch):
+    import app.schedule_store as schedule_store_module
+    import app.smart_places as smart_places
+    from tests.noon import pin_noon
     store=ScheduleStore(tmp_path/'schedule.sqlite')
-    now=datetime.now(london_tz()).replace(second=0,microsecond=0)
+    now=pin_noon(monkeypatch,smart_places,schedule_store_module)
     valid_locations=[
         {'tiploc_code':'LESTER','scheduled_departure':now.strftime('%H%M')},
         {'tiploc_code':'NARBRO','scheduled_arrival':(now+timedelta(minutes=8)).strftime('%H%M')},
@@ -217,9 +223,12 @@ def test_live_train_recovers_uid_route_after_atomic_schedule_id_rebuild(tmp_path
     assert run['route_resolution']['schedule_recovered'] is True
 
 
-def test_live_td_train_recovers_full_route_from_headcode_and_reporting_location(tmp_path: Path):
+def test_live_td_train_recovers_full_route_from_headcode_and_reporting_location(tmp_path: Path, monkeypatch):
+    import app.schedule_store as schedule_store_module
+    import app.smart_places as smart_places
+    from tests.noon import pin_noon
     store=ScheduleStore(tmp_path/'schedule.sqlite')
-    now=datetime.now(london_tz()).replace(second=0,microsecond=0)
+    now=pin_noon(monkeypatch,smart_places,schedule_store_module)
     locations=[
         {'tiploc_code':'LESTER','scheduled_departure':now.strftime('%H%M')},
         {'tiploc_code':'KNIGHTN','scheduled_pass':(now+timedelta(minutes=3)).strftime('%H%M')},
@@ -311,9 +320,12 @@ def test_scheduled_train_detail_does_not_reuse_an_expired_route(tmp_path: Path):
     assert run.get('calling_points') is None
 
 
-def test_td_only_train_detail_does_not_guess_schedule_from_reused_headcode(tmp_path: Path):
+def test_td_only_train_detail_does_not_guess_schedule_from_reused_headcode(tmp_path: Path, monkeypatch):
+    import app.schedule_store as schedule_store_module
+    import app.smart_places as smart_places
+    from tests.noon import pin_noon
     store=ScheduleStore(tmp_path/'schedule.sqlite')
-    now=datetime.now(london_tz())
+    now=pin_noon(monkeypatch,smart_places,schedule_store_module)
     locations=[
         {'tiploc_code':'CHFD','scheduled_departure':(now+timedelta(minutes=2)).strftime('%H%M')},
         {'tiploc_code':'DRBY','scheduled_arrival':(now+timedelta(minutes=34)).strftime('%H%M')},

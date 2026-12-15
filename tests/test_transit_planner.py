@@ -91,13 +91,14 @@ def test_a_region_still_loading_is_a_note_naming_it_not_the_headline(tmp_path):
     assert "West Midlands" in result["note"] and "still loading" in result["note"]
 
 
-def test_a_stop_board_leaves_out_buses_ending_there_and_cleans_destinations(tmp_path):
-    from datetime import datetime as dt
+def test_a_stop_board_leaves_out_buses_ending_there_and_cleans_destinations(tmp_path, monkeypatch):
+    import app.bus_timetable as bus_timetable
     from app.bus_timetable import clean_headsign
+    from tests.noon import pin_noon
     assert clean_headsign("SN St Margaret's Bus Station") == "St Margaret's Bus Station"
     assert clean_headsign("Leicester") == "Leicester" and clean_headsign("X84 Lutterworth") == "Lutterworth"
     service = _buses(tmp_path)
-    now = dt.now(tz=london_tz())
+    now = pin_noon(monkeypatch, bus_timetable)      # buses 10-25 minutes away stay in today's timetable
     soon = now.hour * 60 + now.minute + 10
     clock = f"{soon // 60 % 24:02d}:{soon % 60:02d}:00"
     later = soon + 15

@@ -3,14 +3,18 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from app.collectors.td import TDCollector
+import app.collectors.td as td_module
+import app.schedule_store as schedule_store_module
+import app.state as state_module
 from app.models import Vehicle
 from app.schedule_store import ScheduleStore
 from app.state import LiveState
 from app.timeutils import london_tz
+from tests.noon import pin_noon
 
 
-def test_td_movement_is_enriched_with_matching_schedule(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_td_movement_is_enriched_with_matching_schedule(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     station_file = tmp_path / "stations.json"
     station_file.write_text(json.dumps({
         "12345": {"name": "Chesterfield", "lat": 53.235, "lon": -1.421, "tiploc": "CHFD"},
@@ -153,8 +157,8 @@ def test_unmapped_td_step_holds_the_same_marker_until_next_mapped_berth(tmp_path
     assert train.status == "TD live • next berth unresolved"
 
 
-def test_td_uses_smart_departure_offset_instead_of_restarting_at_station(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_td_uses_smart_departure_offset_instead_of_restarting_at_station(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     station_file = tmp_path / "stations.json"
     station_file.write_text(json.dumps({
         "59318": {"name": "Hinckley", "lat": 52.535, "lon": -1.371, "tiploc": "HINCKLY"},
@@ -219,8 +223,8 @@ def test_td_uses_smart_departure_offset_instead_of_restarting_at_station(tmp_pat
     assert "matched published railway schedule" in advanced.position_label
 
 
-def test_elapsed_train_leg_advances_without_another_td_message_or_click(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_elapsed_train_leg_advances_without_another_td_message_or_click(tmp_path, monkeypatch):
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     station_file = tmp_path / "stations.json"
     station_file.write_text(json.dumps({
         "59318": {"name": "Hinckley", "lat": 52.535, "lon": -1.371, "tiploc": "HINCKLY"},
@@ -272,11 +276,11 @@ def test_elapsed_train_leg_advances_without_another_td_message_or_click(tmp_path
     assert "after the last confirmed" in moved.position_label
 
 
-def test_an_early_arrival_step_keeps_the_train_approaching_until_it_really_arrives(tmp_path):
+def test_an_early_arrival_step_keeps_the_train_approaching_until_it_really_arrives(tmp_path, monkeypatch):
     # Hinckley, 07:35: the map had 1K03 standing at platform 1 while it was
     # still coming in; it arrived about 90 s later. The arrival step fires as
     # the train passes the signal before the platform (84 s early, per SMART).
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    now = pin_noon(monkeypatch, td_module, schedule_store_module, state_module)
     station_file = tmp_path / "stations.json"
     station_file.write_text(json.dumps({
         "59318": {"name": "Hinckley", "lat": 52.535, "lon": -1.371, "tiploc": "HINCKLY"},

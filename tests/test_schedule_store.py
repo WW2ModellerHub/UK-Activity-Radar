@@ -10,6 +10,7 @@ import pytest
 from app import schedule_store
 from app.schedule_store import ScheduleStore
 from app.timeutils import london_tz
+from tests.noon import pin_noon
 
 
 def _schedule(store, uid="A12345", *, start="2026-11-01", end="2026-11-30",
@@ -97,9 +98,9 @@ def test_completed_full_timetable_is_reused(tmp_path, monkeypatch):
     assert result["last_sync"] == "2026-10-14T12:00:00Z"
 
 
-def test_headcode_lookup_uses_live_location_before_reused_service(tmp_path):
+def test_headcode_lookup_uses_live_location_before_reused_service(tmp_path, monkeypatch):
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    now = pin_noon(monkeypatch, schedule_store)
     start = (now - timedelta(days=1)).date().isoformat()
     end = (now + timedelta(days=1)).date().isoformat()
     nearby = (now + timedelta(minutes=4)).strftime("%H%M")
@@ -128,9 +129,9 @@ def test_headcode_lookup_uses_live_location_before_reused_service(tmp_path):
     assert match.destination == "Leicester"
 
 
-def test_headcode_lookup_refuses_to_guess_without_live_location(tmp_path):
+def test_headcode_lookup_refuses_to_guess_without_live_location(tmp_path, monkeypatch):
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    now = pin_noon(monkeypatch, schedule_store)
     with store._connect() as conn:
         conn.execute(
             """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,
@@ -144,9 +145,9 @@ def test_headcode_lookup_refuses_to_guess_without_live_location(tmp_path):
     assert store.lookup_headcode("1P02", at_time=now) is None
 
 
-def test_headcode_lookup_refuses_implausible_time_at_same_location(tmp_path):
+def test_headcode_lookup_refuses_implausible_time_at_same_location(tmp_path, monkeypatch):
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+    now = pin_noon(monkeypatch, schedule_store)
     far_time = (now + timedelta(hours=6)).strftime("%H%M")
     with store._connect() as conn:
         conn.execute(

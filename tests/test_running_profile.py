@@ -9,6 +9,7 @@ from app.models import Vehicle
 from app.running_profile import allowances, distance_fraction, ramps
 from app.state import _estimated_train_position
 from app.timeutils import london_tz
+from tests.noon import pin_noon
 from tests.test_train_continuity import _store
 
 
@@ -43,8 +44,10 @@ def test_allowances_come_from_the_planning_data_by_train_class():
     assert allowances("EMU", "NOPE") == running_profile.PASSENGER
 
 
-def test_legs_carry_their_shape_and_the_server_position_uses_it(tmp_path):
-    now = datetime.now(london_tz()).replace(second=0, microsecond=0)
+def test_legs_carry_their_shape_and_the_server_position_uses_it(tmp_path, monkeypatch):
+    import app.schedule_store as schedule_store_module
+    import app.state as state_module
+    now = pin_noon(monkeypatch, schedule_store_module, state_module)
     store, schedule_id = _store(tmp_path, now)
     leg = store.estimate_leg_at(schedule_id, now.date(), now + timedelta(minutes=1))
     assert (leg["tiploc"], leg["next_tiploc"]) == ("CHFD", "CLAYX")
