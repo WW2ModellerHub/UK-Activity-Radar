@@ -280,3 +280,32 @@ test('zoomed in, trains carry their headcodes: rare workings first, the latest n
   const country = await page.evaluate((r) => { window.tvTest.view(54.3, -2.6, 6); return window.tvTest.headcodes(r); }, rows);
   expect(country).toEqual([]);
 });
+
+test('a viewer\'s request from the chat goes on next, says who asked, and is shown once', async ({ page }) => {
+  await open(page);
+  const request = { key: 'request:m1', kind: 'trains', request: true, asked_by: 'Sam', news: true, score: 99,
+    lat: 53.8, lon: -1.55, zoom: 11.2, kicker: 'You asked · Leeds', title: 'Leeds', why: 'Trains around Leeds' };
+  const got = await page.evaluate((list) => {
+    window.tvTest.use(list);
+    const keys = [];
+    for (let i = 0; i < 6; i += 1) { window.__now += 40000; keys.push(window.tvTest.pick().key); }
+    const asked = list[list.length - 1];
+    window.tvTest.fill(asked);
+    const strip = document.getElementById('breaking');
+    const shown = { hidden: strip.hidden, text: strip.textContent.trim(), asked: document.getElementById('scene').classList.contains('is-asked') };
+    window.tvTest.fill(list[0]);
+    return { keys, shown, after: document.getElementById('breaking').hidden };
+  }, [...scenes(), request]);
+  expect(got.keys[0]).toBe('request:m1');                     // straight on
+  expect(got.keys.slice(1)).not.toContain('request:m1');      // and not again in the tour
+  expect(got.shown).toEqual({ hidden: false, text: 'Asked for in the chat by Sam', asked: true });
+  expect(got.after).toBe(true);                               // the next card has no strip
+});
+
+test('a ?kinds= recording is not taken over by chat requests', async ({ page }) => {
+  await open(page, null, 'test=1&kinds=landings');
+  const kind = await page.evaluate((list) => { window.tvTest.use(list); window.__now += 40000; return window.tvTest.pick().kind; },
+    [...scenes(), { key: 'landings:0', kind: 'landings', lat: 51.47, lon: -0.45, zoom: 10, score: 60 },
+      { key: 'request:m2', kind: 'trains', request: true, asked_by: 'Jo', score: 99, lat: 53.8, lon: -1.55, zoom: 11 }]);
+  expect(kind).toBe('landings');
+});

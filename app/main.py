@@ -5391,6 +5391,39 @@ def _tv_qr_svg(path: str) -> bytes:
     return out.getvalue()
 
 
+# Chat requests made into scenes, by message: worked out once (a place lookup
+# can take a second), kept while the request waits to be shown.
+_tv_request_scenes: dict[str, dict | None] = {}
+
+
+def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime) -> list[dict]:
+    """Viewers' requests from the live chat, and while the stream is live, the
+    card that says how to make one."""
+    from .tv import scene_link, sun_line
+    from .tv_requests import help_scene, request_scene
+    asked = tv_youtube.requests()
+    waiting = {r["id"] for r in asked}
+    for gone in [k for k in _tv_request_scenes if k not in waiting]:
+        del _tv_request_scenes[gone]
+    found = []
+    for request in asked:
+        if request["id"] not in _tv_request_scenes:
+            try:
+                _tv_request_scenes[request["id"]] = request_scene(
+                    request, trains=trains, aircraft=aircraft, board=board,
+                    find_place=lambda text: _place_suggester().suggest(text, limit=5))
+            except Exception:
+                _tv_request_scenes[request["id"]] = None
+        if _tv_request_scenes[request["id"]]:
+            found.append(_tv_request_scenes[request["id"]])
+    if tv_youtube.live and tv_youtube.chat_on_screen:
+        found.append(help_scene())
+    for scene in found:
+        scene.setdefault("link", scene_link(scene))
+        scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
+    return found
+
+
 def _tv_build() -> dict:
     global _tv_history, _tv_airports, _tv_weather
     from zoneinfo import ZoneInfo
@@ -5456,6 +5489,8 @@ def _tv_build() -> dict:
                    airports=_tv_airports.widget(now), cameras=cameras,
                    races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [], boards=boards)
     took("scenes")
+    found += _tv_chat_scenes(trains, aircraft, board, now)
+    took("requests")
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
         if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):

@@ -10,6 +10,10 @@ paced to stay inside YouTube Data API's free 10,000 units a day:
 
 That is under 7,500 units for a day spent live. The key is only ever sent to
 YouTube; errors keep the status code, never the address (which holds the key).
+
+Viewers steer the screen from the chat: ``!show Leeds``, ``!train 1Q15``,
+``!board York``, ``!plane BAW117``. Each becomes a request the screen shows
+next (``requests()``), one per person every few minutes, at most a few waiting.
 """
 from __future__ import annotations
 
@@ -27,6 +31,24 @@ _LINK = re.compile(r"(https?://\S+|www\.\S+|\S+\.(com|co\.uk|net|org|io|ly|gg|tv
 # A short list of words never shown on the stream. YouTube's own filters (hold
 # potentially inappropriate messages, blocked words) do the real work.
 _BLOCKED = re.compile(r"\b(fuck\w*|shit\w*|cunt\w*|wank\w*|twat\w*|bastard\w*|bollock\w*|nigg\w*|fag\w*|retard\w*)\b", re.I)
+
+
+# Chat commands: the word after "!", then what to show (a place, a headcode, a station, a callsign).
+COMMANDS = {"show": "show", "go": "show", "fly": "show", "map": "show", "train": "train", "follow": "train",
+            "board": "board", "departures": "board", "plane": "plane", "flight": "plane"}
+_COMMAND = re.compile(r"^!([a-z]+)\s+(.{2,60})$", re.I)
+PER_PERSON = 180          # seconds between one viewer's requests
+HOLD = 600                # a request is kept this long for the screen to show it
+MOST_WAITING = 3          # more than this and the newest wait their turn in the chat
+
+
+def command(text: str) -> tuple[str, str] | None:
+    """("show", "Leeds") from "!show Leeds", or None if it is not a command."""
+    found = _COMMAND.match(" ".join(str(text or "").split()))
+    if not found or found.group(1).lower() not in COMMANDS:
+        return None
+    what = found.group(2).strip(" .,!?\"'")
+    return (COMMANDS[found.group(1).lower()], what) if len(what) >= 2 else None
 
 
 def clean(text: str, limit: int = 140) -> str | None:
@@ -53,6 +75,8 @@ class YouTubeLive:
         self._clock = clock
         self._next = {"video": 0.0, "chat": 0.0, "search": 0.0}
         self._lock = threading.Lock()
+        self._requests: deque[dict] = deque()
+        self._asked_at: dict[str, float] = {}
 
     @property
     def configured(self) -> bool:
@@ -102,7 +126,10 @@ class YouTubeLive:
             if chat != self.chat_id:
                 self.chat_id, self.page_token = chat, None
                 self.chat.clear()
-            if ended and not self.fixed_video:          # the stream is over: look for the next one
+            # The stream is over: look for the next one. A video set by hand is
+            # looked past too when the channel is known: a restarted stream is a
+            # new video, and the old one would stay "ended" for good.
+            if ended and (not self.fixed_video or self.channel_id):
                 self.video_id = None
                 self._next["search"] = self._clock() + 60
 
@@ -138,9 +165,36 @@ class YouTubeLive:
                 self.chat.append({"id": item.get("id"), "name": name, "text": text, "author": author.get("channelId"),
                                   "at": snippet.get("publishedAt"), "super": kind == "superChatEvent",
                                   "first": first})
+                if not first and (asked := command(text)):
+                    self._request(item.get("id"), author.get("channelId") or name, name, *asked)
             if first:                                    # messages from before the screen started are history, not news
                 for m in self.chat:
                     m["first"] = True
+
+    def _request(self, message_id, who: str, name: str, what: str, value: str) -> bool:
+        """Take a chat command as a request, unless this viewer asked very
+        recently, the same thing is already waiting, or the queue is full."""
+        now = self._clock()
+        self._expire(now)
+        if now - self._asked_at.get(who, -PER_PERSON) < PER_PERSON or len(self._requests) >= MOST_WAITING:
+            return False
+        if any(r["what"] == what and r["value"].casefold() == value.casefold() for r in self._requests):
+            return False
+        self._asked_at[who] = now
+        self._requests.append({"id": str(message_id), "name": name, "what": what, "value": value, "at": now})
+        return True
+
+    def _expire(self, now: float) -> None:
+        while self._requests and now - self._requests[0]["at"] > HOLD:
+            self._requests.popleft()
+        for who in [w for w, at in self._asked_at.items() if now - at > PER_PERSON]:
+            del self._asked_at[who]
+
+    def requests(self) -> list[dict]:
+        """Viewers' requests from the chat, oldest first, while the stream is live."""
+        with self._lock:
+            self._expire(self._clock())
+            return [{k: r[k] for k in ("id", "name", "what", "value")} for r in self._requests] if self.live else []
 
     def snapshot(self) -> dict:
         with self._lock:
