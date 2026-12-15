@@ -115,7 +115,7 @@ def approach(airport: dict, way: str, km: float = 22.0) -> dict:
     lat, lon = airport["lat"], airport["lon"]
     far = (lat, lon + math.sin(math.radians(bearing)) * km / (111.32 * math.cos(math.radians(lat))))
     return {"points": [[lat, lon], [round(far[0], 5), round(far[1], 5)]], "colour": "#1a56db", "tone": "air",
-            "label": f"Runway {airport[way]}"}
+            "label": f"Landing on runway {airport[way]}"}
 
 
 def landing_scenes(aircraft: list, now: datetime) -> list[dict]:

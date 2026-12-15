@@ -817,14 +817,20 @@
       const pts = line.points || [];
       if (pts.length < 2) continue;
       const tone = line.tone || (line.colour === '#d7372f' ? 'bad' : 'late');
+      if (line.tone === 'air') {
+        // A final approach is a path, not a thing: a line of dots flowing in
+        // to the runway, the way the planes on it are going.
+        L.polyline(pts, { renderer: markSvg, color: '#fff', weight: 9, opacity: 0.22, lineCap: 'round', interactive: false }).addTo(markLayer);
+        L.polyline(pts, { renderer: markSvg, className: 'approach-flow', color: line.colour, weight: 5, opacity: 1, dashArray: '2 16',
+          lineCap: 'round', interactive: false }).addTo(markLayer);
+        tag(pts[0], line.label, tone, true, pts[1][1] > pts[0][1]);   // at the runway, on the side away from the planes
+        continue;
+      }
       L.polyline(pts, { renderer: markSvg, className: 'road-glow', color: line.colour, weight: 24, opacity: 0.35,
         lineCap: 'round', interactive: false }).addTo(markLayer);
       L.polyline(pts, { renderer: markSvg, color: '#fff', weight: 12, opacity: 0.85, lineCap: 'round', interactive: false }).addTo(markLayer);
       L.polyline(pts, { renderer: markSvg, color: line.colour, weight: 7, opacity: 1, lineCap: 'round', interactive: false }).addTo(markLayer);
-      // An approach is labelled at the runway, on the side away from the
-      // approach: the planes coming in and their data blocks are on the line.
-      if (line.tone === 'air') tag(pts[0], line.label, tone, true, pts[1][1] > pts[0][1]);
-      else tag(pts[Math.floor(pts.length / 2)], line.label, tone);
+      tag(pts[Math.floor(pts.length / 2)], line.label, tone);
     }
     if (s.kind === 'planes' || ((s.kind === 'special' || s.kind === 'rare') && s.follow)) {
       ring = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="focus-ring"></div>', iconSize: [90, 90], iconAnchor: [45, 45] }),
