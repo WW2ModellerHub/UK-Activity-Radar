@@ -117,7 +117,7 @@ def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
     bus = next(s for s in found if s["kind"] == "buses")
     assert bus["why"] == "12 buses on the road in Manchester right now" and bus["stats"][2]["value"] == "Route 86"
     airport = next(s for s in found if s["kind"] == "airport")
-    assert airport["place"] == "Heathrow" and airport["list"][0]["value"] == "2,000 ft"
+    assert airport["place"] == "Heathrow" and airport["list"][0]["value"] == "1,900 ft up"          # 2,000 ft above the sea, Heathrow is 83 ft up
     # At most four boards are asked for, and a quiet train scene shows its next departures.
     assert 1 <= len(boards) <= 4
     quiet = next(s for s in found if s["kind"] == "trains" and s["list"])
@@ -857,3 +857,17 @@ def test_an_airliner_with_no_operator_is_not_labelled_military():
     found = {s["key"]: s for s in _build(aircraft=[a380, raf])}
     assert found["plane:aircraft:896477"]["list"][0]["sub"] == ""
     assert found["plane:aircraft:43c39d"]["list"][0]["sub"] == "Royal Air Force"
+
+
+def test_an_airport_card_gives_heights_above_the_airport_and_says_when_a_plane_is_on_the_runway():
+    from app.tv import AIRPORTS, _airport_scene
+    stansted = next(a for a in AIRPORTS if a["place"] == "Stansted")
+    plane = lambda name, alt, lat=51.885, lon=0.235: _vehicle(id=name, type="aircraft", name=name, altitude_ft=alt, lat=lat, lon=lon,
+                                                              operator="Ryanair", aircraft_model="Boeing 737-800")
+    # Two read "300 ft" on the screen: both were on Stansted's runway, 348 ft above the sea.
+    scene = _airport_scene(stansted, [plane("RYR38TG", 325), plane("RYR1T", 350, lon=0.25), plane("RYR98KP", 1350, lat=51.95),
+                                      plane("FAR", 400, lat=52.05)])                       # low, but 18 km out: not on our runway
+    assert [r["value"] for r in scene["list"]] == ["On the runway", "On the runway", "100 ft up", "1,000 ft up"]
+    assert scene["stats"][2] == {"value": "2", "label": "on the runway now"}
+    airborne = _airport_scene(stansted, [plane("RYR98KP", 1350, lat=51.95)])
+    assert airborne["stats"][2] == {"value": "1,000 ft", "label": "lowest, above the airport"}

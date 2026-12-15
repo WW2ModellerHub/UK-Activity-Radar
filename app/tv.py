@@ -51,13 +51,16 @@ PLACES = [
     {"place": "Aberdeen", "lat": 57.144, "lon": -2.099, "zoom": 10.8, "km": 14, "crs": "ABD"},
 ]
 AIRPORTS = [
-    {"place": "Heathrow", "lat": 51.470, "lon": -0.454, "zoom": 10.4, "km": 30},
-    {"place": "Gatwick", "lat": 51.153, "lon": -0.182, "zoom": 10.4, "km": 28},
-    {"place": "Manchester Airport", "lat": 53.354, "lon": -2.275, "zoom": 10.4, "km": 28},
-    {"place": "Stansted", "lat": 51.885, "lon": 0.235, "zoom": 10.4, "km": 26},
-    {"place": "Edinburgh Airport", "lat": 55.950, "lon": -3.372, "zoom": 10.4, "km": 26},
-    {"place": "Birmingham Airport", "lat": 52.454, "lon": -1.748, "zoom": 10.4, "km": 26},
+    # "feet": the airfield's height above the sea, which a plane's altitude
+    # counts from: a plane on Stansted's runway reads about 350 ft.
+    {"place": "Heathrow", "lat": 51.470, "lon": -0.454, "zoom": 10.4, "km": 30, "feet": 83},
+    {"place": "Gatwick", "lat": 51.153, "lon": -0.182, "zoom": 10.4, "km": 28, "feet": 202},
+    {"place": "Manchester Airport", "lat": 53.354, "lon": -2.275, "zoom": 10.4, "km": 28, "feet": 257},
+    {"place": "Stansted", "lat": 51.885, "lon": 0.235, "zoom": 10.4, "km": 26, "feet": 348},
+    {"place": "Edinburgh Airport", "lat": 55.950, "lon": -3.372, "zoom": 10.4, "km": 26, "feet": 135},
+    {"place": "Birmingham Airport", "lat": 52.454, "lon": -1.748, "zoom": 10.4, "km": 26, "feet": 341},
 ]
+ON_RUNWAY_FEET = 200        # this close above the airfield, and on it: taking off or touching down
 _MILITARY = ("military", "combat-aircraft", "bomber", "airborne-surveillance", "intelligence-aircraft", "maritime-patrol")
 
 
@@ -330,17 +333,29 @@ def _plane_scene(item) -> dict:
     }
 
 
+def _above_airport(a, airport: dict) -> str:
+    """A plane's height as people mean it near an airport: above the ground
+    there, not above the sea. On the airfield and barely above it, it is on
+    the runway."""
+    above = a.altitude_ft - airport.get("feet", 0)
+    if above <= ON_RUNWAY_FEET and _km(a.lat, a.lon, airport["lat"], airport["lon"]) <= 4:
+        return "On the runway"
+    return f"{_n(max(100, round(above, -2)))} ft up"
+
+
 def _airport_scene(airport: dict, aircraft: list) -> dict:
     near = _near(aircraft, airport["lat"], airport["lon"], airport["km"])
     low = sorted([a for a in near if a.altitude_ft and a.altitude_ft <= 8000], key=lambda a: a.altitude_ft)
     rows = [{"main": f"{a.name or ''}  {_plane_name(a).removeprefix('aircraft ')}".strip(), "sub": a.operator or "",
-             "value": _feet(a), "tone": ""} for a in low[:4]]
+             "value": _above_airport(a, airport), "tone": ""} for a in low[:4]]
+    runway = sum(1 for a in low if _above_airport(a, airport) == "On the runway")
     return {
         "key": f"airport:{airport['place']}", "kind": "airport", "place": airport["place"], "lat": airport["lat"],
         "lon": airport["lon"], "zoom": airport["zoom"], "layers": "a", "kicker": f"Airport · {airport['place']}",
         "why": f"{_plural(len(low), 'aircraft')} arriving and leaving {airport['place']}",
         "stats": [{"value": _n(len(low)), "label": "below 8,000 ft"}, {"value": _n(len(near)), "label": "aircraft in view"},
-                  {"value": _feet(low[0]) if low else "–", "label": "lowest"}],
+                  {"value": _n(runway), "label": "on the runway now"} if runway else
+                  {"value": _above_airport(low[0], airport).removesuffix(" up") if low else "–", "label": "lowest, above the airport"}],
         "list_title": "Lowest right now", "list": rows, "score": 10 + len(low), "count": len(low),
     }
 
