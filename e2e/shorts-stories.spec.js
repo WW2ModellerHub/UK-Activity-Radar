@@ -1,6 +1,6 @@
 // The words of the story Shorts (scripts/shorts/stories.js): no browser needed.
 const { test, expect } = require('@playwright/test');
-const { lateStory, planeStory, trainStory, raceStory, nice } = require('../scripts/shorts/stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, nice } = require('../scripts/shorts/stories');
 
 const NOW = new Date('2026-12-15T20:30:00Z');
 const NOTICE = {
@@ -76,4 +76,40 @@ test('train against car names both ends and the winner', () => {
   expect(story.cards[1].title).toBe('Car by 54 min.');
   expect(story.line).toHaveLength(3);
   expect(story.places.map((p) => p[0])).toEqual(['Edinburgh', 'Glasgow']);
+});
+
+test('a blank callsign is "hidden", a tilt-rotor is an aircraft, and an Osprey near Mildenhall is home', () => {
+  const scene = { kind: 'planes', lat: 52.35, lon: 0.75, anchor: { lat: 52.63, lon: 1.30, place: 'Norwich' }, place: '45 km south-west of Norwich',
+    why: 'Military: Bell Boeing V-22 Osprey 45 km south-west of Norwich',
+    stats: [{ value: '1,900 ft', label: 'altitude' }, { value: '235 kt', label: 'speed' }, { value: '00000000', label: 'callsign' }],
+    list: [{ main: 'Bell Boeing V-22 Osprey' }, { main: 'Military aircraft.' }] };
+  const story = planeStory(scene, NOW);
+  expect(story.hook.title).toBe("What's this **military aircraft** doing near Norwich?");
+  expect(story.cards[0]).toMatchObject({ chip: 'MILITARY · CALLSIGN HIDDEN', big: 'V-22 Osprey' });
+  expect(story.focus).toMatchObject({ label: 'V-22 Osprey', match: '00000000' });   // still found on the map by its blank callsign
+  expect(story.mark).toMatchObject({ label: 'RAF Mildenhall' });
+});
+
+test('an airliner story is only for the giants, names the airline, and says landing or take-off from the climb', () => {
+  const scene = (type, callsign, alt, speed, lat = 51.40, lon = -0.62) => ({ kind: 'planes', lat, lon, anchor: { place: 'London' }, place: '30 km south-west of London',
+    why: `Look up: ${type} 30 km south-west of London`, list: [{ main: type }],
+    stats: [{ value: alt, label: 'altitude' }, { value: speed, label: 'speed' }, { value: callsign, label: 'callsign' }] });
+  const up = airlinerStory(scene('Airbus A380', 'ETD42B', '4,700 ft', '237 kt'), NOW, 1);
+  expect(up.hook.title).toBe("The world's **biggest airliner** just took off from Heathrow.");
+  expect(up.hook.sub).toBe('Etihad · Airbus A380');
+  expect(up.mark).toMatchObject({ label: 'Heathrow' });
+  expect(airlinerStory(scene('Airbus A380', 'ETD42B', '3,600 ft', '159 kt'), NOW, -1).hook.title).toContain('coming in to land at Heathrow');
+  const high = airlinerStory(scene('Boeing 747-400', 'UPS203', '39,000 ft', '454 kt', 52.6, -2.1), NOW, 0);
+  expect(high.hook.title).toBe('The **Queen of the Skies** is flying over London.');
+  expect(high.mark).toBeNull();
+  expect(high.rank).toBeGreaterThan(up.rank);                                   // an A380 is picked before a 747
+  expect(airlinerStory(scene('Airbus A320', 'EZY12', '4,000 ft', '200 kt'), NOW, 1)).toBeNull();   // an everyday jet is not a story
+});
+
+test('a 1Z parcels train is not passed off as a railtour', () => {
+  const scene = { kind: 'special', key: 'special:nr:721Z04', lat: 51.6, lon: -0.4, why: 'Special train: 1Z04 Wembley Inter City Depot to Mossend Loco Holding Sdgs',
+    list_title: 'About this train · Varamis Rail', stats: [{ value: '1Z04', label: 'headcode' }], list: [{ main: 'Special passenger train.' }] };
+  expect(trainStory(scene, NOW)).toBeNull();
+  const tour = trainStory({ ...scene, list_title: 'About this train · West Coast Railways', fact: 'A 1Z headcode marks a special passenger train.' }, NOW);
+  expect(tour.cards[0]).toMatchObject({ chip: 'West Coast Railways', title: 'Wembley Inter City Depot → Mossend Loco Holding Sidings' });
 });
