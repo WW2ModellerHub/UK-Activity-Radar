@@ -95,11 +95,13 @@ class FakeYouTube:
         self.calls.append((path, dict(params)))
         if path == "search":
             return {"items": [{"id": {"videoId": "vid1"}}]}
+        if path == "playlistItems":
+            return {"items": [{"contentDetails": {"videoId": "vid1"}}]}
         if path == "videos":
             details = {"actualStartTime": "2026-12-13T13:00:00Z", "concurrentViewers": self.viewers, "activeLiveChatId": "chat1"}
             if not self.live:
                 details["actualEndTime"] = "2026-12-13T15:00:00Z"
-            return {"items": [{"liveStreamingDetails": details}]}
+            return {"items": [{"id": params["id"].split(",")[0], "liveStreamingDetails": details}]}
         items = self.pages.pop(0) if self.pages else []
         return {"items": items, "nextPageToken": f"p{len(self.calls)}"}
 
@@ -328,9 +330,9 @@ def test_after_a_stream_ends_the_channel_is_searched_every_few_minutes_then_half
     real = fake.__call__
 
     def fetch(path, params):
-        if path == "search":
-            fake.calls.append((path, dict(params)))
-            return {"items": [{"id": {"videoId": found["id"]}}] if found["id"] else []}
+        if path == "playlistItems":
+            fake.calls.append(("search", dict(params)))
+            return {"items": [{"contentDetails": {"videoId": found["id"]}}] if found["id"] else []}
         return real(path, params)
     yt = YouTubeLive("key", video_id="old", channel_id="UCchannel", fetch=fetch, clock=clock)
     yt.step()                                              # the set video has ended
@@ -347,7 +349,7 @@ def test_after_a_stream_ends_the_channel_is_searched_every_few_minutes_then_half
     # Long after an end with nothing found, back to half-hourly.
     quiet, qclock = FakeYouTube(), Clock()
     quiet.live = False
-    q = YouTubeLive("key", video_id="old", channel_id="UCchannel", fetch=lambda p, a: {"items": []} if p == "search" else quiet(p, a), clock=qclock)
+    q = YouTubeLive("key", video_id="old", channel_id="UCchannel", fetch=lambda p, a: {"items": []} if p == "playlistItems" else quiet(p, a), clock=qclock)
     q.step()
     qclock.t += RESTART_WINDOW + 61
     q.step()
