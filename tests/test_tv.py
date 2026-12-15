@@ -548,6 +548,8 @@ def test_a_station_fact_goes_to_the_station_and_a_national_one_stays_put():
     assert (station["lat"], station["zoom"], station["layers"], station["stay"]) == (51.503, 13.4, "t", False)
     assert station["list_title"] == "Next trains from London Waterloo" and "WAT" in boards
     assert country["stay"] and country["list"] == []
+    # The station is ringed and named on the map; the whole country rings nothing.
+    assert station["marks"] == [{"lat": 51.503, "lon": -0.113, "label": "London Waterloo", "tone": "place"}] and "marks" not in country
 
 
 def test_zoomed_out_scenes_for_the_whole_of_britain():

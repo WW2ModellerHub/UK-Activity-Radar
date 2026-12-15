@@ -900,6 +900,9 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
             "kicker": "Did you know?", "why": pick.get("lede") or pick.get("big_label") or "",
             "stats": [{"value": pick.get("big") or "", "label": pick.get("big_label") or ""}] if pick.get("big") else [],
             "list_title": "", "list": [], "source": pick.get("source") or "", "score": 25,
+            # The station the fact is about is ringed and named: without a
+            # ring the screen pulls back to the whole region round it.
+            **({"marks": [{"lat": pick["lat"], "lon": pick["lon"], "label": pick.get("station") or "", "tone": "place"}]} if at else {}),
         })
     for fact in found:
         fact["card"] = True
