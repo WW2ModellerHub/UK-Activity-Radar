@@ -285,11 +285,16 @@ def bus_national_scene(buses: list) -> dict | None:
             "score": 22, "count": len(buses)}
 
 
+_NOT_AN_OPERATOR = re.compile(r"special[- ]interest|^military\b|unknown|private owner", re.I)
+
+
 def _plane_scene(item) -> dict:
     flag = _flag(item)
     name = _plane_name(item)
     where = _nearest_place(item.lat, item.lon)
-    who = item.operator if item.operator and "unknown" not in item.operator.lower() else ""
+    # The feed fills a missing operator with a category ("Military /
+    # special-interest aircraft"): not who flies it, so not shown as if it were.
+    who = item.operator if item.operator and not _NOT_AN_OPERATOR.search(item.operator) else ""
     if flag == "e":
         why = f"Emergency squawk {item.emergency}: {name} {where}"
     elif item.type == "sar" or "coastguard" in f"{item.name} {item.operator}".lower():
