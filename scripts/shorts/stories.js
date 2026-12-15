@@ -93,9 +93,28 @@ const MILITARY = [
   [/Wedgetail|E-7/i, 'An E-7 Wedgetail: a flying radar station that watches the sky for hundreds of miles.', 'RAF Lossiemouth', 57.705, -3.339],
   [/Shadow|King Air/i, 'A Shadow R1: a small surveillance plane that gathers intelligence.', 'RAF Waddington', 53.166, -0.524],
   [/Hawk/i, 'A Hawk: the jet trainer the Red Arrows fly.', 'RAF Valley', 53.248, -4.535],
+  [/V-22|Osprey/i, 'A CV-22 Osprey: it takes off like a helicopter, then tilts its rotors forward to fly like a plane. The US Air Force flies them from Suffolk.', 'RAF Mildenhall', 52.362, 0.486],
   [/KC-135|Stratotanker/i, 'A KC-135: a US Air Force tanker that refuels other aircraft in flight.', 'RAF Mildenhall', 52.362, 0.486],
   [/F-15|Eagle/i, 'An F-15 fighter jet, flown by the US Air Force from Suffolk.', 'RAF Lakenheath', 52.409, 0.561],
 ];
+// Airliners worth looking up at: the hook, and what makes each one special.
+const AIRLINERS = [
+  [/A380/i, "the world's **biggest airliner**", 'The Airbus A380: the biggest passenger plane ever built, with two full decks and room for over 500 people.'],
+  [/747/i, 'the **Queen of the Skies**', 'The Boeing 747, the original jumbo jet. Very few still carry passengers: most now fly cargo.'],
+  [/A350-1000|777-9|777X/i, 'one of the **newest big jets**', 'One of the newest long-haul jets, built to fly half way round the world without stopping.'],
+  [/An-124|Antonov/i, 'a **giant Antonov**', 'An Antonov: one of the biggest cargo planes in the world, built to carry things too big for anything else.'],
+  [/Concorde|Beluga/i, 'a **rare giant**', 'One of the rarest sights in British skies.'],
+];
+const AIRLINES = { BAW: 'British Airways', VIR: 'Virgin Atlantic', UAE: 'Emirates', ETD: 'Etihad', QTR: 'Qatar Airways', SIA: 'Singapore Airlines',
+  QFA: 'Qantas', KAL: 'Korean Air', AFR: 'Air France', DLH: 'Lufthansa', KLM: 'KLM', UPS: 'UPS', CLX: 'Cargolux', GTI: 'Atlas Air', FDX: 'FedEx',
+  AAL: 'American Airlines', UAL: 'United', DAL: 'Delta', ACA: 'Air Canada', CPA: 'Cathay Pacific', ANA: 'ANA', JAL: 'Japan Airlines', THY: 'Turkish Airlines',
+  SVA: 'Saudia', MAS: 'Malaysia Airlines', CCA: 'Air China', AIC: 'Air India', EIN: 'Aer Lingus', EZY: 'easyJet', RYR: 'Ryanair', TOM: 'TUI' };
+const AIRPORTS = [['Heathrow', 51.470, -0.454], ['Gatwick', 51.153, -0.182], ['Stansted', 51.885, 0.235], ['Manchester Airport', 53.354, -2.275],
+  ['Birmingham Airport', 52.454, -1.748], ['Edinburgh Airport', 55.950, -3.372], ['Glasgow Airport', 55.872, -4.433], ['Luton', 51.875, -0.368],
+  ['East Midlands Airport', 52.831, -1.328], ['Prestwick', 55.509, -4.587]];
+// A callsign the transponder left blank.
+const realCallsign = (c) => (c && !/^0+$/.test(c) ? c : '');
+
 const kmBetween = (a, b) => 111 * Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos(a[0] * Math.PI / 180));
 
 const clock = (date) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }).format(date);
@@ -146,26 +165,28 @@ async function lateStory(trains, incidents, find, now = new Date()) {
 }
 
 // A notable aircraft from the TV's "planes" scene.
-function planeStory(scene, now = new Date()) {
+// vertical: -1 coming down, 0 level, 1 climbing (from the live position), when known.
+function planeStory(scene, now = new Date(), vertical = null) {
   const stat = (label) => ((scene.stats || []).find((s) => s.label === label) || {}).value || '';
   const type = ((scene.list || [])[0] || {}).main || 'aircraft';
   const about = ((scene.list || [])[1] || {}).main || '';
   const altitude = Number(String(stat('altitude')).replace(/[^\d]/g, '')) || 0;
   const speed = Number(String(stat('speed')).replace(/[^\d]/g, '')) || 0;
-  const callsign = stat('callsign');
+  const callsign = realCallsign(stat('callsign'));
   const military = /^military/i.test(scene.why || '');
   const near = (scene.anchor && scene.anchor.place) || '';
-  const what = military ? 'military plane' : 'plane';
-  const landing = altitude && altitude < 3000 && speed && speed < 220;
+  const rotor = /osprey|chinook|puma|merlin|wildcat|apache|helicopter|EC1[345]5|AW1\d\d|H1[345]5/i.test(type);
+  const what = military ? (rotor ? 'military aircraft' : 'military plane') : rotor ? 'helicopter' : 'plane';
+  const landing = altitude && altitude < 3000 && speed && speed < 220 && vertical !== 1;
   const known = military ? MILITARY.find(([re]) => re.test(type)) : null;
   const home = known && kmBetween([scene.lat, scene.lon], [known[3], known[4]]) < 40 && altitude < 8000 ? known : null;
   return {
     name: `plane-${(callsign || type).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
     kinds: 'a',
     hook: { tag: `IN THE SKY · ${clock(now)}`, title: `What's this **${what}** doing ${near ? `near ${near}` : 'over Britain'}?`, sub: type },
-    focus: { lat: scene.lat, lon: scene.lon, zoom: 11.4, label: callsign || type, tone: military ? 'purple' : 'blue', icon: 'plane', match: callsign },
+    focus: { lat: scene.lat, lon: scene.lon, zoom: 11.4, label: callsign || type.replace(/^Bell Boeing |^Boeing |^Airbus /, ''), tone: military ? 'purple' : 'blue', icon: 'plane', match: stat('callsign') },
     cards: [
-      { chip: military ? 'MILITARY' : 'AIRCRAFT', big: callsign || type, badge: stat('altitude'), title: type, body: scene.place ? sentence(scene.place) : '',
+      { chip: military ? (callsign ? 'MILITARY' : 'MILITARY · CALLSIGN HIDDEN') : 'AIRCRAFT', big: callsign || type.replace(/^Bell Boeing |^Boeing |^Airbus /, ''), badge: stat('altitude'), title: type, body: scene.place ? sentence(scene.place) : '',
         stats: (scene.stats || []).filter((s) => s.label !== 'callsign').slice(0, 2) },
       { kicker: 'What is it?', title: sentence(about || type),
         body: [known ? known[1] : '',
@@ -179,6 +200,38 @@ function planeStory(scene, now = new Date()) {
   };
 }
 
+// A big or rare airliner: the A380, a 747, a giant freighter.
+function airlinerStory(scene, now = new Date(), vertical = null) {
+  const stat = (label) => ((scene.stats || []).find((s) => s.label === label) || {}).value || '';
+  const type = ((scene.list || [])[0] || {}).main || String(scene.why || '').replace(/^.*?:\s*/, '').replace(/\s+\d+ km .*$| over .*$/, '');
+  const known = AIRLINERS.find(([re]) => re.test(type));
+  if (!known) return null;
+  const callsign = realCallsign(stat('callsign'));
+  const airline = AIRLINES[callsign.slice(0, 3)] || '';
+  const altitude = Number(String(stat('altitude')).replace(/[^\d]/g, '')) || 0;
+  const speed = Number(String(stat('speed')).replace(/[^\d]/g, '')) || 0;
+  const low = altitude && altitude < 8000 && speed < 260;
+  const airport = low ? AIRPORTS.map(([n, la, lo]) => [n, la, lo, kmBetween([scene.lat, scene.lon], [la, lo])]).sort((a, b) => a[3] - b[3]).find((a) => a[3] < 45) : null;
+  const down = vertical === -1 || (vertical === null && altitude < 5000);
+  const near = (scene.anchor && scene.anchor.place) || 'Britain';
+  const doing = airport && down ? `is coming in to land at ${airport[0]}` : airport && vertical === 1 ? `just took off from ${airport[0]}` : `is flying over ${near}`;
+  return {
+    rank: AIRLINERS.indexOf(known),
+    name: `airliner-${(callsign || type).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    kinds: 'a',
+    hook: { tag: `LOOK UP · ${clock(now)}`, title: `${known[1].charAt(0).toUpperCase()}${known[1].slice(1)} ${doing}.`, sub: airline ? `${airline} · ${type}` : type },
+    focus: { lat: scene.lat, lon: scene.lon, zoom: 11, label: callsign || type, tone: 'blue', icon: 'plane', match: stat('callsign') },
+    cards: [
+      { chip: airline || 'AIRLINER', big: callsign || type, badge: stat('altitude'), title: type, body: scene.place ? sentence(scene.place) : '',
+        stats: (scene.stats || []).filter((s) => s.label !== 'callsign').slice(0, 2) },
+      { kicker: 'What is it?', ...split(known[2]), source: 'Source: live aircraft positions (ADS-B)' },
+    ],
+    mark: airport ? { lat: airport[1], lon: airport[2], label: airport[0], tone: 'amber' } : null,
+    places: [],
+    end: { title: 'Every plane over Britain. Live, 24/7.', sub: 'Giants, military jets, rescue helicopters and every train.' },
+  };
+}
+
 // A test train or a special: the TV's "rare" and "special" scenes for one train.
 function trainStory(scene, now = new Date()) {
   const headcode = ((scene.stats || []).find((s) => s.label === 'headcode') || {}).value || '';
@@ -187,6 +240,8 @@ function trainStory(scene, now = new Date()) {
   const route = String(scene.why || '').replace(/^.*?:\s*/, '').replace(/^\d[A-Z]\d{2}\s+/, '');
   const [from, to] = route.split(/\s+to\s+/).map(nice);
   const operator = test ? ((scene.list || [])[0] || {}).sub : String(scene.list_title || '').split('·')[1];
+  // A 1Z run by a parcels operator is an express freight, not a railtour: no "special" story.
+  if (!test && /varamis|royal mail|parcel|logistics/i.test(`${operator} ${scene.list_title} ${JSON.stringify(scene.list || [])}`)) return null;
   return {
     name: `${test ? 'test' : 'special'}-train-${headcode}`,
     kinds: 't',
@@ -228,4 +283,4 @@ function raceStory(scene, now = new Date()) {
   };
 }
 
-module.exports = { lateStory, planeStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
+module.exports = { lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };

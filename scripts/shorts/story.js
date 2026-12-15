@@ -8,7 +8,8 @@
 //
 // Stories (stories.js builds the words from the site's live data):
 //   late      the latest passenger train whose delay National Rail explains
-//   plane     a notable aircraft (military, rescue, rare) from the TV feed
+//   plane     a military, rescue or police aircraft (else any notable one) from the TV feed
+//   airliner  a big or rare airliner: an A380, a 747, a giant freighter
 //   test      a Network Rail test train on the move
 //   special   a special passenger train (railtour, charter)
 //   race      train against car, leaving now
@@ -26,7 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
-const { lateStory, planeStory, trainStory, raceStory } = require('./stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory } = require('./stories');
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -75,7 +76,13 @@ async function main() {
 
 // Each wanted story that has something to say right now.
 async function pick(get, find) {
-  const wanted = WANT === 'all' ? ['late', 'plane', 'test', 'special', 'race'] : WANT.split(',');
+  const wanted = WANT === 'all' ? ['late', 'plane', 'airliner', 'test', 'special', 'race'] : WANT.split(',');
+  const sky = (await get('/api/tv/positions?w=-8&s=49.8&e=2&n=61&kinds=a')).rows;
+  const vertical = (s) => {
+    const callsign = ((s.stats || []).find((x) => x.label === 'callsign') || {}).value;
+    const row = callsign && sky.find((r) => r[5] === callsign);
+    return row && typeof row[8] === 'number' ? Math.sign(row[8]) : null;
+  };
   const now = new Date();
   const tv = await get('/api/tv');
   const scene = (kind, test = () => true) => (tv.scenes || []).filter((s) => s.kind === kind && s.news !== false && test(s)).sort((a, b) => b.score - a.score)[0];
@@ -85,7 +92,12 @@ async function pick(get, find) {
   for (const kind of wanted) {
     let story = null;
     if (kind === 'late') story = await lateStory(await lateTrains(get), await incidents(get), find, now);
-    if (kind === 'plane') { const s = scene('planes'); story = s && planeStory(s, now); }
+    if (kind === 'plane') { const s = scene('planes', (x) => /^military|rescue|emergency|police/i.test(x.why || '')) || scene('planes'); story = s && planeStory(s, now, vertical(s)); }
+    if (kind === 'airliner') {
+      // The rarest sight first (an A380 before a 747), then the TV's own score.
+      story = (tv.scenes || []).filter((x) => x.kind === 'planes' && !/^military/i.test(x.why || ''))
+        .map((s) => airlinerStory(s, now, vertical(s))).filter(Boolean).sort((a, b) => a.rank - b.rank)[0] || null;
+    }
     if (kind === 'test') { const s = scene('rare', (x) => x.key !== 'rare:now' && going(x)) || scene('rare', (x) => x.key !== 'rare:now'); story = s && trainStory(s, now); }
     if (kind === 'special') { const s = scene('special'); story = s && trainStory(s, now); }
     if (kind === 'race') { const s = scene('race'); story = s && raceStory(s, now); }
