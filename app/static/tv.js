@@ -842,8 +842,9 @@
     // The map is the backdrop: show the region, or close enough to see the
     // ringed spot in its valley or city.
     if (s.kind === 'fact' && !s.stay) zoom = Math.min(zoom, (s.marks || []).length ? 10.6 : 8.6);
-    // A road closure with its stretch drawn: frame the whole stretch.
-    const stretch = (s.lines || []).flatMap((l) => l.points || []);
+    // A road closure with its stretch drawn: frame the whole stretch (its
+    // own, not the trouble nearby, which may be off to one side).
+    const stretch = (s.lines || []).filter((l) => l.own).flatMap((l) => l.points || []);
     if (s.road && stretch.length > 1) {
       const bounds = L.latLngBounds([target, ...stretch]);
       zoom = Math.max(8, Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR) - 0.3));
