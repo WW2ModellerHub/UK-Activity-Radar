@@ -56,3 +56,24 @@ def test_a_plan_that_fails_does_not_use_the_free_one(monkeypatch):
     client = TestClient(main.app)
     assert client.post("/api/journeys/plan", json={"origin_name": "A", "destination_name": "B", "mode": "bus"}).status_code == 503
     assert client.get("/api/billing/status").json()["tastes"]["journey_planner"] == {"uses": 1}
+
+
+def test_train_and_bus_searches_run_two_at_a_time_and_wait_on_high_memory(monkeypatch):
+    import threading
+    monkeypatch.setattr(main, "_billing_context", lambda request: AccessContext())
+    monkeypatch.setattr(main, "_require_plus", lambda request, feature, taste=False: None)
+    monkeypatch.setattr(main, "_plan_journey", lambda plan: {"status": "ok", "journeys": []})
+    monkeypatch.setattr(main, "_journey_plan_slots", threading.BoundedSemaphore(2))
+    monkeypatch.setattr(main, "JOURNEY_PLAN_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(main, "_runtime", {**main._runtime, "memory_now_mb": 900.0})
+    client = TestClient(main.app)
+    body = {"origin_name": "Hinckley", "destination_name": "Coventry", "mode": "train"}
+    assert client.post("/api/journeys/plan", json=body).status_code == 200
+    main._journey_plan_slots.acquire(); main._journey_plan_slots.acquire()        # two searches already running
+    busy = client.post("/api/journeys/plan", json=body)
+    assert busy.status_code == 503 and "busy" in busy.json()["detail"] and busy.headers["Retry-After"] == "60"
+    assert client.post("/api/journeys/plan", json={**body, "mode": "car"}).status_code == 200   # driving is not held up
+    main._journey_plan_slots.release(); main._journey_plan_slots.release()
+    assert client.post("/api/journeys/plan", json=body).status_code == 200      # the slot was given back
+    main._runtime["memory_now_mb"] = 1700.0                                     # near the limit: no new searches
+    assert client.post("/api/journeys/plan", json=body).status_code == 503
