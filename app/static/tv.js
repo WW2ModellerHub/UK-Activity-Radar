@@ -267,6 +267,9 @@
     }
   }).catch(() => {});
 
+  // Deep purple disappears into the night map: the buses outside London
+  // went unseen and the country looked like one blob. A lighter purple by night.
+  const busColour = () => (night ? '#b197fc' : '#7c3aed');
   const trainColour = (d) => (typeof d !== 'number' ? '#8a97a8' : d >= 15 ? '#d7372f' : d >= 5 ? '#d98a00' : '#129b55');
   const planeColour = (flag) => (flag === 'e' ? '#d7372f' : flag === 'm' ? '#c026d3' : flag === 's' ? '#d98a00' : '#1a56db');
   const PLANE = (colour) => `<svg viewBox="0 0 24 24"><path fill="${colour}" stroke="#fff" stroke-width="1.2" d="M12 1.5c.9 0 1.5 1 1.5 2.3V9l8 4.6v2.1l-8-2.4v5.2l2.6 2v1.7L12 21l-4.1 1.2v-1.7l2.6-2v-5.2l-8 2.4v-2.1l8-4.6V3.8c0-1.3.6-2.3 1.5-2.3z"/></svg>`;
@@ -283,8 +286,8 @@
         L.circleMarker([row[1], row[2]], { renderer, radius: r, color: '#fff', weight: ring, stroke: ring > 0, fillColor: trainColour(row[3]),
           fillOpacity: 1, interactive: false }).addTo(dotLayer);
       } else if (row[0] === 'b') {
-        L.circleMarker([row[1], row[2]], { renderer, radius: Math.max(2.2, r - 1), color: '#fff', weight: ring ? 1.5 : 0, stroke: ring > 0,
-          fillColor: typeof row[3] === 'number' && row[3] >= 5 && !(scene && scene.road) ? '#d98a00' : '#7c3aed', fillOpacity: 1, interactive: false }).addTo(dotLayer);
+        L.circleMarker([row[1], row[2]], { renderer, radius: Math.max(2.6, r - 1), color: '#fff', weight: ring ? 1.5 : 0, stroke: ring > 0,
+          fillColor: typeof row[3] === 'number' && row[3] >= 5 && !(scene && scene.road) ? '#d98a00' : busColour(), fillOpacity: 1, interactive: false }).addTo(dotLayer);
       }
     }
   }
@@ -588,11 +591,11 @@
     else if (kinds.startsWith('roads')) {        // a road scene: what the highlights mean, then its buses
       items.push(['#d7372f', 'Closed, crash or long delay'], ['#d98a00', 'Lanes shut or works']);
       kinds = kinds.slice(5);
-      if (kinds.includes('b')) { items.push(['#7c3aed', 'Bus']); kinds = kinds.replace('b', ''); }   // amber here means road trouble, not a late bus
+      if (kinds.includes('b')) { items.push([busColour(), 'Bus']); kinds = kinds.replace('b', ''); }   // amber here means road trouble, not a late bus
     }
     if (!kinds && !items.length) items.push(['#d7372f', 'Closed, crash or long delay'], ['#d98a00', 'Lanes shut or works']);
     if (kinds.includes('t')) items.push(['#129b55', 'On time'], ['#d98a00', '5–14 min late'], ['#d7372f', '15+ min late'], ['#8a97a8', 'Delay not known yet']);
-    if (kinds.includes('b')) items.push(['#7c3aed', 'Bus'], ['#d98a00', 'Bus running late']);
+    if (kinds.includes('b')) items.push([busColour(), 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
     $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
   }
