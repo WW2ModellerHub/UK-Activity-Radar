@@ -30,14 +30,21 @@
   // The "subscribe" reminder: on whenever the stream's YouTube is set up
   // (?subscribe=on forces it, =off hides it, =quiet shows it without a sound).
   const SUBSCRIBE = (params.get('subscribe') || 'auto').toLowerCase();
+  // ?shorts=1: a tall 1080 x 1920 stage for YouTube Shorts, TikTok and Reels
+  // clips: the map on top, the card below it, no side widgets (tv.css .shorts).
+  const SHORTS = /^(1|on|yes)$/i.test(params.get('shorts') || '');
+  const W = SHORTS ? 1080 : 1920, H = SHORTS ? 1920 : 1080;
+  // ?kinds=landings,late: only these kinds of scene, to film one sort of moment.
+  const KINDS = new Set((params.get('kinds') || '').toLowerCase().split(',').map((k) => k.trim()).filter(Boolean));
+  $('stage').classList.toggle('shorts', SHORTS);
 
-  // --- the stage keeps its 16:9 shape at any window size
+  // --- the stage keeps its shape (16:9, or 9:16 for Shorts) at any window size
   function fit() {
-    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
     const stage = $('stage');
     stage.style.transform = `scale(${scale})`;
-    stage.style.left = `${(window.innerWidth - 1920 * scale) / 2}px`;
-    stage.style.top = `${(window.innerHeight - 1080 * scale) / 2}px`;
+    stage.style.left = `${(window.innerWidth - W * scale) / 2}px`;
+    stage.style.top = `${(window.innerHeight - H * scale) / 2}px`;
     // When the window is bigger than the 1920 x 1080 stage, the stage is blown
     // up and a one-to-one canvas would be too: draw the map's lines and dots
     // at twice the resolution then (Leaflet's canvases follow L.Browser.retina).
@@ -330,9 +337,11 @@
     const box = map.getContainer().getBoundingClientRect(), scale = box.width / (map.getSize().x || 1);
     return [...document.querySelectorAll('#scene, .widgets, .legend, .clock, .bottom')].map((el) => {
       const r = el.getBoundingClientRect();
-      // The card slides in from the right (.out is 680 px over): count it where it lands.
-      const back = el.id === 'scene' && el.classList.contains('out') ? 680 : 0;
-      return [(r.left - box.left) / scale - back, (r.top - box.top) / scale, (r.right - box.left) / scale - back, (r.bottom - box.top) / scale];
+      // The card slides in from the right (.out is 680 px over), or for Shorts
+      // up from below (1000 px): count it where it lands.
+      const out = el.id === 'scene' && el.classList.contains('out');
+      const dx = out && !SHORTS ? 680 : 0, dy = out && SHORTS ? 1000 : 0;
+      return [(r.left - box.left) / scale - dx, (r.top - box.top) / scale - dy, (r.right - box.left) / scale - dx, (r.bottom - box.top) / scale - dy];
     }).filter((r) => r[2] > r[0] && r[3] > r[1]);
   }
 
@@ -376,11 +385,16 @@
 
   // A train scene's numbers count the trains the viewer can actually see:
   // the clear map between the widgets and the card, not a circle round the city.
+  // The open map the viewer sees, as [left, top, right, bottom] of the stage:
+  // between the widgets and the card, or for Shorts between the top bar and the card.
+  const CLEAR_BOX = SHORTS ? [40 / W, 240 / H, 1040 / W, 900 / H] : [470 / W, 140 / H, 1270 / W, 960 / H];
+  function clearBounds() {
+    const size = map.getSize(), [l, t, r, b] = CLEAR_BOX;
+    return L.latLngBounds(map.containerPointToLatLng([size.x * l, size.y * t]), map.containerPointToLatLng([size.x * r, size.y * b]));
+  }
   function onScreen(rows) {
     if (!scene || scene.kind !== 'trains') return;
-    const size = map.getSize();
-    const clear = L.latLngBounds(map.containerPointToLatLng([size.x * 470 / 1920, size.y * 140 / 1080]),
-      map.containerPointToLatLng([size.x * 1270 / 1920, size.y * 960 / 1080]));
+    const clear = clearBounds();
     const seen = rows.filter((r) => r[0] === 't' && clear.contains([r[1], r[2]]));
     const known = seen.filter((r) => typeof r[3] === 'number');
     const late = known.filter((r) => r[3] >= 5).length;
@@ -401,9 +415,7 @@
     if (!scene || widenedFor === scene.key || !WIDEN.has(scene.kind) || switching || map.getZoom() <= 7.6) return;
     if (scene.kind === 'fact' && (scene.marks || []).length) return;    // the ringed place is the picture, busy or not
     widenedFor = scene.key;
-    const size = map.getSize();
-    const clear = L.latLngBounds(map.containerPointToLatLng([size.x * 470 / 1920, size.y * 140 / 1080]),
-      map.containerPointToLatLng([size.x * 1270 / 1920, size.y * 960 / 1080]));
+    const clear = clearBounds();
     if (rows.filter((r) => clear.contains([r[1], r[2]])).length >= 12) return;
     map.once('moveend', () => { planesPlaced = false; loadPositions(); });
     map.flyTo(map.getCenter(), Math.max(7.5, map.getZoom() - 1.6), { duration: 2.5, easeLinearity: 0.2 });
@@ -550,7 +562,10 @@
   function pick() {
     // Something booked to end ("until 21:24") is not shown after it has, even
     // when the server could not send a fresh list (a restart).
-    const list = ((feed && feed.scenes) || []).filter((s) => !s.until || !(Date.parse(s.until) <= Date.now()));
+    const live = ((feed && feed.scenes) || []).filter((s) => !s.until || !(Date.parse(s.until) <= Date.now()));
+    // ?kinds=...: only those, while there are any (never a blank screen).
+    const wanted = KINDS.size ? live.filter((s) => KINDS.has(s.kind)) : live;
+    const list = wanted.length ? wanted : live;
     if (!list.length) return null;
     const urgent = unseenBreaking();
     if (urgent) {
@@ -634,7 +649,7 @@
 
   // The card must end above the bottom bar: drop list rows, then shrink the
   // photo, then the fact, until it fits. Run again when a photo arrives.
-  const CARD_MAX = 1080 - 150 - 128;
+  const CARD_MAX = SHORTS ? 720 : 1080 - 150 - 128;
   function fitCard() {
     const card = $('scene');
     card.classList.remove('tight');
@@ -749,7 +764,9 @@
 
   // The clear map sits between the widgets (left) and the scene card (right),
   // about 100 px left of the screen's middle: aim there, not at the middle.
-  const CLEAR_SHIFT = 100, CLEAR = L.point(1920 - 820 + 120, 1080 - 800 + 140);
+  // For Shorts it is the top half, above the card: aim 380 px above the middle.
+  const CLEAR_SHIFT = SHORTS ? [0, 380] : [100, 0];
+  const CLEAR = SHORTS ? L.point(80, H - 660) : L.point(1920 - 820 + 120, 1080 - 800 + 140);
   function framing(s) {
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
     // The map is the backdrop: show the region, or close enough to see the
@@ -766,7 +783,7 @@
       zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR));
       target = bounds.getCenter();
     }
-    const shifted = map.unproject(map.project(target, zoom).add([CLEAR_SHIFT, 0]), zoom);
+    const shifted = map.unproject(map.project(target, zoom).add(CLEAR_SHIFT), zoom);
     return [shifted, zoom];
   }
 

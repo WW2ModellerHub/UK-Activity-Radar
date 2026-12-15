@@ -4,10 +4,10 @@ const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', 'app/static', file));
 
-async function open(page, feed) {
+async function open(page, feed, query = 'test=1') {
   // A clock the test moves on, so each pick is "40 seconds later".
   await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
-  await page.route('**/tv?test=1', (r) => r.fulfill({ contentType: 'text/html', body: read('tv.html') }));
+  await page.route(`**/tv?${query}`, (r) => r.fulfill({ contentType: 'text/html', body: read('tv.html') }));
   await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: read('tv.js') }));
   await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: read('tv.css') }));
   await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: read('vendor/leaflet/leaflet.js') }));
@@ -15,7 +15,7 @@ async function open(page, feed) {
   await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));
   if (feed) await page.route('**/api/tv', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(feed) }));
   await page.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
-  await page.goto('/tv?test=1');
+  await page.goto(`/tv?${query}`);
   await page.waitForFunction(() => window.tvTest);
 }
 
@@ -210,4 +210,47 @@ test('arrivals: each plane says when it lands in its own data block, with no fix
     return [...document.querySelectorAll('.atc-block')].map((b) => [b.classList.contains('landing'), b.innerText.replace(/\s+/g, ' ')]).sort();
   });
   expect(blocks).toEqual([[false, 'EZY12 FL090↑ 250kt'], [true, 'BAW117 3500ft↓ 160kt Lands in 2 min'], [true, 'VIR4 4400ft↓ 175kt Lands in 4 min']]);
+});
+
+test('Shorts: a tall 1080 x 1920 stage, the map on top and the card below it, clear of the apps\' buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 960 });
+  await open(page, null, 'test=1&shorts=1');
+  const layout = await page.evaluate(() => {
+    const stage = document.getElementById('stage');
+    const shown = (sel) => getComputedStyle(document.querySelector(sel)).display !== 'none';
+    return { w: stage.offsetWidth, h: stage.offsetHeight, scale: stage.getBoundingClientRect().width / stage.offsetWidth,
+      widgets: shown('.widgets'), chat: shown('.chat'), qr: shown('.qr'), url: shown('.url') };
+  });
+  expect([layout.w, layout.h]).toEqual([1080, 1920]);
+  expect(layout.scale).toBeCloseTo(0.5, 2);                  // scaled to fit the window, the shape kept
+  expect(layout).toMatchObject({ widgets: false, chat: false, qr: false, url: true });
+  // A scene's spot is framed in the open map above the card, not behind it.
+  const drop = await page.evaluate(() => {
+    const s = { key: 'trains:x', kind: 'trains', lat: 52.48, lon: -1.9, zoom: 10, score: 50 };
+    window.tvTest.use([s]);
+    window.tvTest.fill(s);
+    const card = document.getElementById('scene');
+    card.classList.remove('out');
+    // Where it comes to rest on the stage (its layout box, not mid-slide).
+    return { top: card.offsetTop, bottom: 1920 - card.offsetTop - card.offsetHeight, right: 1080 - card.offsetLeft - card.offsetWidth };
+  });
+  expect(drop.top).toBeGreaterThan(900);                     // the card starts below the map's open area
+  expect(drop.bottom).toBeGreaterThanOrEqual(300);           // above the app's title and caption
+  expect(drop.right).toBeGreaterThanOrEqual(130);            // left of its like and share buttons
+});
+
+test('?kinds= films one sort of moment: only those scenes, while there are any', async ({ page }) => {
+  await open(page, null, 'test=1&kinds=landings,late');
+  const kinds = await page.evaluate((list) => {
+    window.tvTest.use(list);
+    const out = [];
+    for (let i = 0; i < 12; i += 1) { window.__now += 40000; out.push(window.tvTest.pick().kind); }
+    window.tvTest.use(list.filter((s) => s.kind === 'trains'));
+    window.__now += 40000;
+    out.push(window.tvTest.pick().kind);                     // none of those: the rest, never a blank screen
+    return out;
+  }, [...scenes(), { key: 'landings:0', kind: 'landings', lat: 51.47, lon: -0.45, zoom: 10, score: 60 },
+    { key: 'late:0', kind: 'late', lat: 53.5, lon: -2.2, zoom: 9, score: 55 }]);
+  expect(new Set(kinds.slice(0, 12))).toEqual(new Set(['landings', 'late']));
+  expect(kinds[12]).toBe('trains');
 });
