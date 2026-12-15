@@ -1,0 +1,231 @@
+// Story Shorts: the words and places for one short video about something
+// happening right now, built from the site's live data. Pure functions, so the
+// tests can check them without a browser; story.js fetches and films.
+//
+// A story:
+//   hook   { tag, title, sub }       the first seconds; **word** is coloured
+//   focus  { lat, lon, zoom, label, tone, icon: 'train'|'plane', heading, match }
+//   cards  [card, card]              the first at 8 s, the second at 13 s
+//          card { kicker, chip, big, badge, title, body, extra: { tag, text }, stats: [{ value, label }], source }
+//   mark   { lat, lon, label, tone } a second place the camera turns to (the fault)
+//   places [[name, lat, lon]]        station names on the map
+//   line   [[lat, lon]]              a route drawn on the map
+//   kinds  't' | 'a'                 which dots to draw
+//   end    { title, sub }
+//   name   file-name slug
+
+const TITLE_WORDS = new Set(['and', 'of', 'the', 'on', 'upon', 'in', 'by', 'via']);
+
+// "ASHFORD INTERNATIONAL" -> "Ashford International"; "Derby R.t.c.(network Rail)" stays readable.
+function nice(name) {
+  return String(name || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    .split(' ').map((w, i) => (i && TITLE_WORDS.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ')
+    .replace(/\bL\.t\.$/i, '').replace(/\s*\(.*?\)\s*$/, '')
+    .replace(/\b((?:[a-z]\.){2,})/gi, (m) => m.replace(/\./g, '').toUpperCase())     // "R.t.c." -> "RTC"
+    .replace(/\bSdgs\b/g, 'Sidings').replace(/\bL\.?m\.?d\b/gi, 'LMD').trim();
+}
+
+const plain = (html) => String(html || '').replace(/<\/(p|li|h\d)>/gi, '$&\n').replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim();
+
+const sentence = (text) => { const s = String(text || '').trim().replace(/\s+/g, ' ').replace(/\.$/, ''); return s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}.` : ''; };
+
+// A passenger working: class 1, 2 or 9 headcodes (not freight, empty stock or tests).
+const passenger = (headcode) => /^[129][A-Z]\d{2}$/.test(String(headcode || ''));
+
+// Train companies whose live positions are estimated, where a huge "delay" is
+// usually a data slip, not a story.
+const ESTIMATED = /london underground|london overground|elizabeth line|merseyrail|tram/i;
+
+// Words from an incident notice that name the train's route: its origin,
+// destination and next stop, without the ones every notice in the area shares.
+function routeWords(train) {
+  const words = new Set();
+  for (const raw of [train.origin, train.destination, train.next_location]) {
+    const name = nice(raw).replace(/\b(international|parkway|central|junction|jn|sdgs|s\.b\.)\b/gi, '').trim().toLowerCase();
+    if (name.length >= 4 && !/^london\b/.test(name)) words.add(name);
+  }
+  return [...words];
+}
+
+// What caused it, in a few words: "a signal failure in the Rye area".
+function cause(description, summary) {
+  const text = plain(description);
+  const dueTo = text.match(/\bdue to (an? [^.]+?)(?:\.|$)/i) || text.match(/\bfollowing (an? [^.]+?)(?: between| at| in|\.|,|$)/i);
+  if (dueTo) return dueTo[1].replace(/\s+/g, ' ').trim();
+  const link = String(description || '').match(/<a [^>]*>([^<]{6,80})<\/a>/i);
+  if (link) return `${/^(a|an|the)\b/i.test(link[1]) ? '' : /^[aeiou]/i.test(link[1]) ? 'an ' : 'a '}${link[1].trim()}`;
+  return String(summary || '').replace(/\s+/g, ' ').trim();
+}
+
+// Where the trouble is, as a place name to put a ring round.
+function faultPlace(description) {
+  const text = plain(description);
+  const m = text.match(/\bin the ([A-Z][A-Za-z' -]{2,30}?) area\b/) || text.match(/\b(?:at|near) ([A-Z][A-Za-z' -]{2,30}?)(?: station)?[.,]/);
+  return m ? m[1].trim() : '';
+}
+
+// Replacement buses, when the notice lists their route.
+function buses(description) {
+  const html = String(description || '');
+  if (!/replacement bus/i.test(html)) return '';
+  const li = html.slice(html.search(/replacement bus/i)).match(/<li>(.*?)<\/li>/i);
+  return li ? plain(li[1]).replace(/\s+to\s+/i, ' ⇄ ') : 'Replacement buses are running';
+}
+
+// A long fact as a short title and the rest below it.
+function split(text) {
+  const all = sentence(text);
+  const [first, ...rest] = all.split(/(?<=\.)\s+(?=[A-Z])/);
+  return { title: first, body: rest.join(' ') };
+}
+
+// Military aircraft people ask about, what they do, and where they live.
+const MILITARY = [
+  [/RC-135|Rivet Joint|Airseeker/i, 'The RAF has three of these, the RC-135W Airseeker: it listens to radio and radar signals from far away.', 'RAF Waddington', 53.166, -0.524],
+  [/P-8|Poseidon/i, 'A submarine hunter: it patrols the seas around Britain looking for submarines.', 'RAF Lossiemouth', 57.705, -3.339],
+  [/Typhoon/i, "A Typhoon fighter jet: the RAF's quick-reaction jets guard UK airspace day and night.", 'RAF Coningsby', 53.093, -0.166],
+  [/F-35|Lightning/i, 'An F-35 Lightning stealth fighter.', 'RAF Marham', 52.648, 0.550],
+  [/A400M|Atlas/i, 'An Atlas A400M: it carries troops, vehicles and aid around the world.', 'RAF Brize Norton', 51.750, -1.584],
+  [/Voyager|A330/i, 'A Voyager: an air-to-air refuelling tanker that tops up fighter jets in flight.', 'RAF Brize Norton', 51.750, -1.584],
+  [/C-17|Globemaster/i, 'A C-17 Globemaster: a giant transport that can land on short, rough runways.', 'RAF Brize Norton', 51.750, -1.584],
+  [/Chinook/i, 'A Chinook: the twin-rotor heavy-lift helicopter.', 'RAF Odiham', 51.234, -0.943],
+  [/Wedgetail|E-7/i, 'An E-7 Wedgetail: a flying radar station that watches the sky for hundreds of miles.', 'RAF Lossiemouth', 57.705, -3.339],
+  [/Shadow|King Air/i, 'A Shadow R1: a small surveillance plane that gathers intelligence.', 'RAF Waddington', 53.166, -0.524],
+  [/Hawk/i, 'A Hawk: the jet trainer the Red Arrows fly.', 'RAF Valley', 53.248, -4.535],
+  [/KC-135|Stratotanker/i, 'A KC-135: a US Air Force tanker that refuels other aircraft in flight.', 'RAF Mildenhall', 52.362, 0.486],
+  [/F-15|Eagle/i, 'An F-15 fighter jet, flown by the US Air Force from Suffolk.', 'RAF Lakenheath', 52.409, 0.561],
+];
+const kmBetween = (a, b) => 111 * Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos(a[0] * Math.PI / 180));
+
+const clock = (date) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }).format(date);
+const day = (date) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(date);
+
+const END = { title: 'Every train in Britain. Live, 24/7.', sub: 'Late trains, rare workings, planes and more.' };
+
+// The latest passenger train whose delay National Rail explains.
+//   trains:    [{ name, operator, origin, destination, next_location, delay_minutes, lat, lon }]
+//   incidents: [{ operator, summary, description, planned }]
+//   find(name, near): [lat, lon] of a station called name, or null (may be async)
+async function lateStory(trains, incidents, find, now = new Date()) {
+  const late = trains.filter((t) => passenger(t.name) && !ESTIMATED.test(t.operator || '') && Number(t.delay_minutes) >= 20 && Number(t.delay_minutes) <= 240)
+    .sort((a, b) => b.delay_minutes - a.delay_minutes);
+  for (const train of late) {
+    const words = routeWords(train);
+    const notice = incidents.find((i) => !i.planned && i.operators.includes(train.operator)
+      && words.some((w) => `${i.summary} ${plain(i.description)}`.toLowerCase().includes(w)));
+    if (!notice) continue;
+    const why = cause(notice.description, notice.summary);
+    const where = faultPlace(notice.description);
+    const spot = where ? await find(where, [train.lat, train.lon]) : null;
+    const next = nice(train.next_location);
+    const nextAt = next ? await find(next, [train.lat, train.lon]) : null;
+    const places = [];
+    if (nextAt && next !== where) places.push([next, ...nextAt]);
+    if (spot) places.push([where, ...spot]);
+    const mins = Math.round(train.delay_minutes);
+    const bus = buses(notice.description);
+    return {
+      name: `late-train-${train.name}`,
+      kinds: 't',
+      hook: { tag: `RIGHT NOW · ${clock(now)}`, title: `This train is **${mins} minutes** late.`, sub: "Here's what's holding it up." },
+      focus: { lat: train.lat, lon: train.lon, zoom: 12.2, label: `${train.name} · +${mins}`, tone: 'red', icon: 'train', match: train.name },
+      cards: [
+        { chip: train.operator, big: train.name, badge: `+${mins} min`, title: `${nice(train.origin)} → ${nice(train.destination)}`,
+          body: next ? `Next: ${next}.` : '' },
+        { kicker: 'Why is it late?', title: sentence(why), body: sentence(String(notice.summary || '').replace(/ expected until.*$/i, '')),
+          extra: bus ? { tag: 'BUS', text: bus.startsWith('Replacement') ? bus : `Replacement buses: ${bus}` } : null,
+          source: `Source: National Rail incident notice, ${day(now)}` },
+      ],
+      mark: spot ? { lat: spot[0], lon: spot[1], label: `⚠ ${where}`, tone: 'amber' } : null,
+      places,
+      end: END,
+    };
+  }
+  return null;
+}
+
+// A notable aircraft from the TV's "planes" scene.
+function planeStory(scene, now = new Date()) {
+  const stat = (label) => ((scene.stats || []).find((s) => s.label === label) || {}).value || '';
+  const type = ((scene.list || [])[0] || {}).main || 'aircraft';
+  const about = ((scene.list || [])[1] || {}).main || '';
+  const altitude = Number(String(stat('altitude')).replace(/[^\d]/g, '')) || 0;
+  const speed = Number(String(stat('speed')).replace(/[^\d]/g, '')) || 0;
+  const callsign = stat('callsign');
+  const military = /^military/i.test(scene.why || '');
+  const near = (scene.anchor && scene.anchor.place) || '';
+  const what = military ? 'military plane' : 'plane';
+  const landing = altitude && altitude < 3000 && speed && speed < 220;
+  const known = military ? MILITARY.find(([re]) => re.test(type)) : null;
+  const home = known && kmBetween([scene.lat, scene.lon], [known[3], known[4]]) < 40 && altitude < 8000 ? known : null;
+  return {
+    name: `plane-${(callsign || type).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    kinds: 'a',
+    hook: { tag: `IN THE SKY · ${clock(now)}`, title: `What's this **${what}** doing ${near ? `near ${near}` : 'over Britain'}?`, sub: type },
+    focus: { lat: scene.lat, lon: scene.lon, zoom: 11.4, label: callsign || type, tone: military ? 'purple' : 'blue', icon: 'plane', match: callsign },
+    cards: [
+      { chip: military ? 'MILITARY' : 'AIRCRAFT', big: callsign || type, badge: stat('altitude'), title: type, body: scene.place ? sentence(scene.place) : '',
+        stats: (scene.stats || []).filter((s) => s.label !== 'callsign').slice(0, 2) },
+      { kicker: 'What is it?', title: sentence(about || type),
+        body: [known ? known[1] : '',
+          home ? `Right now it's ${stat('altitude')} up, close to its home base, ${home[2]}.`
+            : landing ? `Only ${stat('altitude')} up at ${stat('speed')}: it's coming in to land.` : altitude > 30000 ? `Cruising at ${stat('altitude')}.` : ''].filter(Boolean).join(' '),
+        source: 'Source: live aircraft positions (ADS-B)' },
+    ],
+    mark: home ? { lat: home[3], lon: home[4], label: home[2], tone: 'amber' } : null,
+    places: [],
+    end: { title: 'Every plane over Britain. Live, 24/7.', sub: 'Military, rescue, rare aircraft and every train.' },
+  };
+}
+
+// A test train or a special: the TV's "rare" and "special" scenes for one train.
+function trainStory(scene, now = new Date()) {
+  const headcode = ((scene.stats || []).find((s) => s.label === 'headcode') || {}).value || '';
+  const running = (scene.stats || []).find((s) => s.label === 'running') || {};
+  const test = scene.kind === 'rare';
+  const route = String(scene.why || '').replace(/^.*?:\s*/, '').replace(/^\d[A-Z]\d{2}\s+/, '');
+  const [from, to] = route.split(/\s+to\s+/).map(nice);
+  const operator = test ? ((scene.list || [])[0] || {}).sub : String(scene.list_title || '').split('·')[1];
+  return {
+    name: `${test ? 'test' : 'special'}-train-${headcode}`,
+    kinds: 't',
+    hook: test ? { tag: `ON THE RAILS · ${clock(now)}`, title: `This **test train** is checking the track tonight.`, sub: 'Not one you can catch.' }
+      : { tag: `ON THE RAILS · ${clock(now)}`, title: `A **special train** is running tonight.`, sub: "It's not in the timetable." },
+    // A position from the signalling (td:) is the signal section, not the exact
+    // spot: from further out it still sits on the line.
+    focus: { lat: scene.lat, lon: scene.lon, zoom: String(scene.key).includes(':td:') ? 10.2 : 12, label: headcode, tone: 'gold', icon: 'train', match: headcode },
+    cards: [
+      { chip: (operator || '').trim() && !/^rail operator$/i.test(operator.trim()) ? operator.trim() : (test ? 'TEST TRAIN' : 'SPECIAL'), big: headcode, badge: running.value || '', title: from && to ? `${from} → ${to}` : route,
+        body: test ? 'Not in any passenger timetable.' : '' },
+      { kicker: test ? 'What is it?' : 'Why the odd headcode?', ...split(scene.fact || ((scene.list || [])[0] || {}).main || ''),
+        source: 'Source: Network Rail live train movements' },
+    ],
+    places: [],
+    end: END,
+  };
+}
+
+// Train against car from the TV's "race" scene.
+function raceStory(scene, now = new Date()) {
+  const from = scene.place, to = scene.anchor && scene.anchor.place;
+  const [train, car, winner] = scene.stats || [];
+  const line = ((scene.lines || [])[0] || {}).points || [];
+  const mid = line.length ? line[Math.floor(line.length / 2)] : [scene.lat, scene.lon];
+  return {
+    name: `race-${String(from).toLowerCase()}-${String(to).toLowerCase()}`.replace(/[^a-z0-9-]+/g, '-'),
+    kinds: 't',
+    hook: { tag: `LEAVE NOW · ${clock(now)}`, title: `${from} to ${to}: **train or car?**`, sub: 'We raced them on tonight\'s real times.' },
+    focus: { lat: mid[0], lon: mid[1], zoom: 7.6, label: '', tone: 'red', icon: 'none' },
+    line,
+    cards: [
+      { kicker: 'The race', title: `${from} → ${to}`, stats: [train, car].filter(Boolean).map((s) => ({ value: s.value, label: s.label })) },
+      { kicker: 'The winner', title: sentence(winner ? winner.value : scene.why), body: ((scene.list || [])[0] || {}).main || '',
+        source: 'Source: live train times and typical road speeds' },
+    ],
+    places: [[from, scene.lat, scene.lon], ...(scene.anchor ? [[to, scene.anchor.lat, scene.anchor.lon]] : [])],
+    end: END,
+  };
+}
+
+module.exports = { lateStory, planeStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
