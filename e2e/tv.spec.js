@@ -201,6 +201,13 @@ test('arrivals: each plane says when it lands in its own data block, with no fix
     lines: [{ points: [[51.4775, -0.4614], [51.4775, -0.14]], colour: '#1a56db', tone: 'air', label: 'Runway 27L' }] };
   await open(page, { scenes: [landing] });
   await expect(page.locator('.road-tag.air', { hasText: 'Runway 27L' })).toBeVisible({ timeout: 10000 });
+  // The runway's tag sits off the far end of the runway, clear of the approach and the planes on it.
+  const side = await page.evaluate(() => {
+    const tag = document.querySelector('.road-tag.air').getBoundingClientRect();
+    const end = document.querySelector('.road-tag.air').parentElement.getBoundingClientRect();
+    return { right: Math.round(tag.right), anchor: Math.round(end.left) };
+  });
+  expect(side.right).toBeLessThanOrEqual(side.anchor);
   expect(await page.locator('.road-pulse.air').count()).toBe(0);              // no rings left where the planes were
   expect(await page.locator('.road-tag', { hasText: 'BAW117' }).count()).toBe(0);
   const blocks = await page.evaluate(() => {

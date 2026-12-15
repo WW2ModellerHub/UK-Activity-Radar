@@ -787,8 +787,8 @@
     // live buses: a road scene is never a few thin squiggles on a dark map.
     // Tags take turns above and below their point: a queue of planes on one
     // approach is a straight line, and tags all on one side run into each other.
-    const tag = (ll, label, tone, below) => label && L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
-      icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}${below ? ' below' : ''}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
+    const tag = (ll, label, tone, below, west) => label && L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
+      icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}${below ? ' below' : ''}${west ? ' west' : ''}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
     let turn = 0;
     for (const m of s.marks || []) {
       // An arriving plane is labelled by its own data block, which moves with
@@ -807,8 +807,9 @@
         lineCap: 'round', interactive: false }).addTo(markLayer);
       L.polyline(pts, { renderer: markSvg, color: '#fff', weight: 12, opacity: 0.85, lineCap: 'round', interactive: false }).addTo(markLayer);
       L.polyline(pts, { renderer: markSvg, color: line.colour, weight: 7, opacity: 1, lineCap: 'round', interactive: false }).addTo(markLayer);
-      // An approach is labelled at the runway end; a road at its middle.
-      if (line.tone === 'air') tag(pts[0], line.label, tone, true);
+      // An approach is labelled at the runway, on the side away from the
+      // approach: the planes coming in and their data blocks are on the line.
+      if (line.tone === 'air') tag(pts[0], line.label, tone, true, pts[1][1] > pts[0][1]);
       else tag(pts[Math.floor(pts.length / 2)], line.label, tone);
     }
     if (s.kind === 'planes' || ((s.kind === 'special' || s.kind === 'rare') && s.follow)) {
