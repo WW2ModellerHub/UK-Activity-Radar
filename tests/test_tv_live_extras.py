@@ -318,3 +318,37 @@ def test_delay_request_shows_the_late_trains_and_national_rails_reason():
                          **{**args, "trains": trains[2:3], "notices": None})
     assert calm["why"] == "No delays around Blantyre right now: the trains are running to time"
     assert request_scene({"id": "m8", "name": "Ed", "what": "delay", "value": "Paris"}, **args) is None
+
+
+def test_after_a_stream_ends_the_channel_is_searched_every_few_minutes_then_half_hourly():
+    from app.youtube_live import RESTART_SEARCH_EVERY, RESTART_WINDOW, SEARCH_EVERY
+    fake, clock = FakeYouTube(), Clock()
+    fake.live = False
+    found = {"id": None}
+    real = fake.__call__
+
+    def fetch(path, params):
+        if path == "search":
+            fake.calls.append((path, dict(params)))
+            return {"items": [{"id": {"videoId": found["id"]}}] if found["id"] else []}
+        return real(path, params)
+    yt = YouTubeLive("key", video_id="old", channel_id="UCchannel", fetch=fetch, clock=clock)
+    yt.step()                                              # the set video has ended
+    searches = lambda: sum(1 for p, _ in fake.calls if p == "search")
+    clock.t += 61
+    yt.step()                                              # first look: OBS not back yet
+    clock.t += RESTART_SEARCH_EVERY - 1
+    yt.step()
+    assert searches() == 1
+    found["id"], fake.live = "new1", True
+    clock.t += 2
+    yt.step()                                              # five minutes on: the new stream is found
+    assert searches() == 2 and yt.video_id == "new1" and yt.snapshot()["live"]
+    # Long after an end with nothing found, back to half-hourly.
+    quiet, qclock = FakeYouTube(), Clock()
+    quiet.live = False
+    q = YouTubeLive("key", video_id="old", channel_id="UCchannel", fetch=lambda p, a: {"items": []} if p == "search" else quiet(p, a), clock=qclock)
+    q.step()
+    qclock.t += RESTART_WINDOW + 61
+    q.step()
+    assert q._next["search"] - qclock.t == SEARCH_EVERY

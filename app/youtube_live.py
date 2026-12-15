@@ -26,6 +26,11 @@ API = "https://www.googleapis.com/youtube/v3"
 VIDEO_EVERY = 60
 CHAT_EVERY = 75
 SEARCH_EVERY = 1800
+# Just after a stream ends it is usually restarting (OBS crashed, the encoder
+# reconnected as a new video): look every few minutes for a while, not half-hourly.
+# Each search costs 100 of the 10,000 daily units.
+RESTART_SEARCH_EVERY = 300
+RESTART_WINDOW = 1800
 KEEP = 8                  # chat messages held for the screen
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\S+\.(com|co\.uk|net|org|io|ly|gg|tv)\S*)", re.I)
 # A short list of words never shown on the stream. YouTube's own filters (hold
@@ -75,6 +80,7 @@ class YouTubeLive:
         self._fetch = fetch or self._get
         self._clock = clock
         self._next = {"video": 0.0, "chat": 0.0, "search": 0.0}
+        self._ended_at: float | None = None
         self._lock = threading.Lock()
         self._requests: deque[dict] = deque()
         self._asked_at: dict[str, float] = {}
@@ -95,7 +101,8 @@ class YouTubeLive:
         now = self._clock()
         try:
             if not self.video_id and self.channel_id and now >= self._next["search"]:
-                self._next["search"] = now + SEARCH_EVERY
+                restarting = self._ended_at is not None and now - self._ended_at < RESTART_WINDOW
+                self._next["search"] = now + (RESTART_SEARCH_EVERY if restarting else SEARCH_EVERY)
                 self._find_live_video()
             if self.video_id and now >= self._next["video"]:
                 self._next["video"] = now + VIDEO_EVERY
@@ -132,7 +139,8 @@ class YouTubeLive:
             # new video, and the old one would stay "ended" for good.
             if ended and (not self.fixed_video or self.channel_id):
                 self.video_id = None
-                self._next["search"] = self._clock() + 60
+                self._ended_at = self._clock()
+                self._next["search"] = self._ended_at + 60
 
     def _read_chat(self) -> None:
         params = {"part": "snippet,authorDetails", "liveChatId": self.chat_id, "maxResults": 200}
