@@ -13,6 +13,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const REQUEST_AFTER = 8000;             // ms a scene stays on before a viewer's request takes over
   const SCENE_SECONDS = 34, NEWS_SECONDS = 44, POSITIONS_SECONDS = 9, FEED_SECONDS = 30, HEADLINE_SECONDS = 9;
   const KIND = {
     trains: { colour: '#129b55' }, buses: { colour: '#7c3aed' }, planes: { colour: '#c026d3' },
@@ -20,7 +21,7 @@
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
     roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
-    race: { colour: '#9333ea' }, landings: { colour: '#1a56db' }, board: { colour: '#129b55' }, rare: { colour: '#a16207' },
+    race: { colour: '#9333ea' }, landings: { colour: '#1a56db' }, board: { colour: '#129b55' }, rare: { colour: '#a16207' }, chat: { colour: '#be123c' },
   };
   const params = new URLSearchParams(location.search);
   const SOUND = /^(1|on|yes)$/i.test(params.get('sound') || '');
@@ -600,14 +601,23 @@
   const lastBreaking = () => Math.max(0, ...seenBreaking.values());
   const unseenBreaking = () => ((feed && feed.scenes) || []).find((s) => s.breaking && !seenBreaking.has(s.key)
     && (s.urgent || Date.now() - lastBreaking() >= BREAKING_GAP));
+  // A viewer's request from the chat goes on next, once: they are watching for it.
+  const unseenRequest = () => !KINDS.size && ((feed && feed.scenes) || []).find((s) => s.request && !shownAt.has(s.key));   // not in a ?kinds= recording
   function pick() {
     // Something booked to end ("until 21:24") is not shown after it has, even
     // when the server could not send a fresh list (a restart).
-    const live = ((feed && feed.scenes) || []).filter((s) => !s.until || !(Date.parse(s.until) <= Date.now()));
+    const live = ((feed && feed.scenes) || []).filter((s) => (!s.until || !(Date.parse(s.until) <= Date.now()))
+      && !(s.request && shownAt.has(s.key)));       // a request is shown once, not again in the tour
     // ?kinds=...: only those, while there are any (never a blank screen).
     const wanted = KINDS.size ? live.filter((s) => KINDS.has(s.kind)) : live;
     const list = wanted.length ? wanted : live;
     if (!list.length) return null;
+    const asked = unseenRequest();
+    if (asked && !(unseenBreaking() || {}).urgent) {   // only an emergency goes before a viewer's request
+      lastCard = Boolean(asked.card); lastKind = asked.kind; sinceRoad += 1;
+      shownAt.set(asked.key, Date.now()); kinds = [...kinds, asked.kind].slice(-10);
+      return asked;
+    }
     const urgent = unseenBreaking();
     if (urgent) {
       lastCard = Boolean(urgent.card); lastKind = urgent.kind; sinceRoad += 1;
@@ -658,9 +668,13 @@
   }
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
-    $('breaking').hidden = !s.breaking;
-    $('breaking-text').textContent = s.breaking ? `Happening now · ${s.breaking}` : '';
+    // The red strip for breaking news; a viewer's request says who asked.
+    const strip = s.breaking ? `Happening now · ${s.breaking}` : s.request ? `Asked for in the chat by ${s.asked_by || 'a viewer'}` : '';
+    $('breaking').hidden = !strip;
+    $('breaking').classList.toggle('asked', Boolean(s.request && !s.breaking));
+    $('breaking-text').textContent = strip;
     $('scene').classList.toggle('is-breaking', Boolean(s.breaking));
+    $('scene').classList.toggle('is-asked', Boolean(s.request && !s.breaking));
     const link = typeof s.link === 'string' && s.link.startsWith('/') ? s.link : '/';
     qr(`/api/tv/qr.svg?path=${encodeURIComponent(link)}`);
     $('qr-text').textContent = QR_TEXT[s.kind] || 'Open the live map';
@@ -1037,6 +1051,10 @@
       if (first) { nextHeadline(); nextScene(); }
       else if (!switching && unseenBreaking() && !(scene && scene.breaking)) {
         clearTimeout(sceneTimer);                  // something rare just happened: show it now
+        nextScene();
+      } else if (!switching && unseenRequest() && !(scene && (scene.breaking || scene.request))
+        && performance.now() - sceneStart > REQUEST_AFTER) {
+        clearTimeout(sceneTimer);                  // a viewer asked: on now, once this scene has had a fair go
         nextScene();
       }
       for (const [key, at] of seenBreaking) if (Date.now() - at > 3 * 3600 * 1000) seenBreaking.delete(key);

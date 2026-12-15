@@ -1,5 +1,6 @@
 """The TV screen before launch: landings at Heathrow, night mode and YouTube Live."""
 from dataclasses import replace
+from types import SimpleNamespace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -188,3 +189,96 @@ def test_the_arrivals_view_tags_each_plane_and_draws_the_final_approach():
     line = scene["lines"][0]
     assert line["label"] == "Runway 27L and 27R" and line["points"][0] == [HEATHROW["lat"], HEATHROW["lon"]]
     assert line["points"][1][1] > HEATHROW["lon"]                    # landing westbound: the approach is to the east
+
+
+# --- viewers steer the screen from the chat ----------------------------------
+
+def test_chat_commands_become_requests_one_per_person_a_few_at_a_time():
+    from app.youtube_live import HOLD, PER_PERSON, command
+    assert command("!show Leeds") == ("show", "Leeds") and command("!GO  SW1A 1AA") == ("show", "SW1A 1AA")
+    assert command("!train 1Q15") == ("train", "1Q15") and command("!plane baw117!") == ("plane", "baw117")
+    assert command("!board") is None and command("!dance now") is None and command("say !show Leeds") is None
+    fake, clock = FakeYouTube(), Clock()
+    yt = YouTubeLive("key", video_id="vid1", fetch=fake, clock=clock)
+    fake.pages = [[_message(0, "!show Bath")]]                 # before the screen started: history, not a request
+    yt.step()
+    assert yt.requests() == []
+    fake.pages.append([_message(1, "!show Leeds", name="Sam"), _message(1, "!train 1Q15", name="Sam"),   # same viewer twice
+                       _message(2, "!show leeds", name="Jo"),                                            # already waiting
+                       _message(3, "!board York", name="Al"), _message(4, "!plane BAW117", name="Mo"),
+                       _message(5, "!show Bath", name="Ed")])                                            # queue full
+    clock.t += 80
+    yt.step()
+    assert [(r["name"], r["what"], r["value"]) for r in yt.requests()] == [
+        ("Sam", "show", "Leeds"), ("Al", "board", "York"), ("Mo", "plane", "BAW117")]
+    assert "!show Leeds" in [m["text"] for m in yt.snapshot()["chat"]]                  # still shown as chat
+    clock.t += HOLD + 1                                        # not shown in ten minutes: gone
+    assert yt.requests() == [] and PER_PERSON < HOLD
+    fake.live = False
+    fake.pages.append([_message(6, "!show Bath", name="Ed")])
+    clock.t += 80
+    yt.step()
+    assert yt.requests() == []                                 # nothing taken once the stream is over
+
+
+def test_a_set_video_that_ended_gives_way_to_the_channels_new_stream():
+    fake, clock = FakeYouTube(), Clock()
+    fake.live = False
+    yt = YouTubeLive("key", video_id="old", channel_id="UCchannel", fetch=fake, clock=clock)
+    yt.step()
+    assert yt.video_id is None and not yt.snapshot()["live"]
+    fake.live = True
+    clock.t += 61
+    yt.step()                                                  # the channel's search finds the restarted stream
+    assert yt.video_id == "vid1" and yt.snapshot()["live"]
+    # Without a channel to search, the set video is kept.
+    alone = YouTubeLive("key", video_id="old", fetch=FakeYouTube(), clock=Clock())
+    alone._fetch.live = False
+    alone.step()
+    assert alone.video_id == "old"
+
+
+def _train(**kw):
+    base = dict(id="t1", type="train", lat=53.52, lon=-1.13, delay_minutes=4, headcode="1Q15", name=None, cancelled_at=None,
+                operator="Network Rail", origin="DERBY RTC", destination="HEATON", next_location="DONCASTER",
+                cool_subtype=None, cool_score=0, last_updated=None)
+    return SimpleNamespace(**(base | kw))
+
+
+def test_each_kind_of_request_becomes_its_scene_with_who_asked():
+    from app.tv_requests import help_scene, request_scene
+    places = {"leeds": [{"name": "Leeds", "kind": "town", "lat": 53.8, "lon": -1.55}],
+              "york": [{"name": "York", "kind": "station", "crs": "YRK", "lat": 53.958, "lon": -1.093}],
+              "paris": [{"name": "Paris", "kind": "town", "lat": 48.85, "lon": 2.35}]}
+    departures = {"departures": [{"minutes": i, "scheduled": f"2026-12-15T10:{10 + i:02d}", "destination": "London Kings Cross",
+                                  "delay_minutes": 0, "operator_name": "LNER"} for i in range(6)]}
+    args = dict(trains=[_train()], aircraft=[], find_place=lambda text: places.get(text.lower(), []),
+                board=lambda crs: departures if crs == "YRK" else None)
+    show = request_scene({"id": "m1", "name": "Sam", "what": "show", "value": "Leeds"}, **args)
+    assert show["key"] == "request:m1" and show["request"] and show["asked_by"] == "Sam" and show["news"]
+    assert show["kicker"] == "You asked · Leeds" and (show["lat"], show["lon"]) == (53.8, -1.55)
+    train = request_scene({"id": "m2", "name": "Jo", "what": "train", "value": "1q15"}, **args)
+    assert train["follow"] == "t1" and train["stats"][0]["value"] == "1Q15" and "Derby" in train["why"]
+    board = request_scene({"id": "m3", "name": "Al", "what": "board", "value": "York"}, **args)
+    assert board["kind"] == "board" and board["kicker"] == "You asked · York" and len(board["list"]) >= 4
+    # Nothing to show: no scene, and nothing goes wrong on screen.
+    for what, value in (("show", "Paris"), ("show", "Nowhere"), ("train", "9Z99"), ("train", "hello"),
+                        ("plane", "BAW117"), ("board", "Leeds"), ("dance", "now")):
+        assert request_scene({"id": "x", "name": "Ed", "what": what, "value": value}, **args) is None, (what, value)
+    card = help_scene()
+    assert card["card"] and [r["main"] for r in card["list"][:4]] == ["!show Leeds", "!train 1Q15", "!board York", "!plane BAW117"]
+
+
+def test_the_tv_feed_carries_requests_and_the_how_to_card_while_live(monkeypatch):
+    class Live:
+        live, chat_on_screen = True, True
+
+        def requests(self):
+            return [{"id": "m9", "name": "Sam", "what": "train", "value": "1Q15"}]
+    monkeypatch.setattr(main, "tv_youtube", Live())
+    monkeypatch.setattr(main, "_tv_request_scenes", {})
+    found = main._tv_chat_scenes([_train()], [], lambda crs: None, datetime(2026, 12, 15, 10, 0))
+    assert [s["key"] for s in found] == ["request:m9", "chat:help"] and all(s.get("link") and s.get("sun") is not None for s in found)
+    Live.live = False
+    Live.requests = lambda self: []
+    assert main._tv_chat_scenes([], [], lambda crs: None, datetime(2026, 12, 15, 10, 0)) == []
