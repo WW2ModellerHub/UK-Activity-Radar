@@ -1,6 +1,6 @@
 // The words of the story Shorts (scripts/shorts/stories.js): no browser needed.
 const { test, expect } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, queueLine, busesStory, rainStory, factStory, nice } = require('../scripts/shorts/stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, queueLine, placeQueue, busesStory, rainStory, factStory, nice } = require('../scripts/shorts/stories');
 
 const NOW = new Date('2026-12-15T20:30:00Z');
 const NOTICE = {
@@ -219,5 +219,21 @@ test('the landing queue is drawn where the queued planes are in the video, with 
   const { line, mark } = queueLine(story, rows);
   expect(line).toEqual([[51.47, -0.454], [51.468, -0.38], [51.467, -0.25], [51.466, -0.10]]);
   expect(mark).toMatchObject({ lat: 51.466, lon: -0.10, label: 'Back of the queue' });
-  expect(queueLine(story, rows.slice(3))).toEqual({ line: null, mark: null });   // gone: no line rather than a wrong one
+  expect(queueLine(story, rows.slice(3))).toMatchObject({ line: null, mark: null });   // gone: no line rather than a wrong one
+});
+
+test('the landing Short counts only the planes it shows: the hook, the big number, the list and the line agree', () => {
+  // The TV counts 11 on the way in but names the first five; one of those has just landed.
+  const scene = { kind: 'landings', place: 'Heathrow', lat: 51.47, lon: -0.454, count: 11, stats: [],
+    list: ['BAW1', 'BAW2', 'BAW3', 'BAW4', 'BAW5'].map((c, i) => ({ main: `${c}  Airbus A320`, sub: 'From AGP', value: `${i + 1} min` })),
+    marks: ['BAW1', 'BAW2', 'BAW3', 'BAW4', 'BAW5'].map((c) => ({ label: `${c} · 1 min`, tone: 'air' })) };
+  const story = landingsStory(scene, new Date('2026-12-16T19:30:00Z'));
+  expect(story.hook.title).toBe('**11 planes** are lining up to land at Heathrow.');
+  const rows = [['a', 51.467, -0.25, 270, '', 'BAW2'], ['a', 51.466, -0.15, 270, '', 'BAW3'], ['a', 51.465, -0.05, 270, '', 'BAW4'], ['a', 51.46, 0.05, 270, '', 'BAW5']];
+  const placed = placeQueue(story, rows);
+  expect(placed.hook.title).toBe('**4 planes** are lining up to land at Heathrow.');
+  expect(placed.cards[0].big).toBe('4');
+  expect(placed.cards[1].list.map((r) => r.main.split(' · ')[0])).toEqual(['BAW2', 'BAW3', 'BAW4', 'BAW5']);
+  expect(placed.line).toHaveLength(5);                              // the runway and the four planes
+  expect(placeQueue(story, rows.slice(0, 2))).toBeNull();            // two planes is no queue
 });

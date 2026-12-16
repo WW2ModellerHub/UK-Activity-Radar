@@ -344,7 +344,7 @@ function landingsStory(scene, now = new Date()) {
     cards: [
       { chip: `${scene.place} arrivals`, big: String(n), badge: 'on the way in', title: runway ? `Landing on runway ${runway}` : `Coming in to ${scene.place}`,
         stats: (scene.stats || []).filter((s) => s.label === 'next touchdown').map((s) => ({ value: s.value, label: s.label })) },
-      { kicker: scene.list_title || 'Next to land', list: rows(scene), source: 'Times to touchdown are estimates from live aircraft positions (ADS-B)' },
+      { kicker: scene.list_title || 'Next to land', list: rows(scene, 5), source: 'Times to touchdown are estimates from live aircraft positions (ADS-B)' },
     ],
     places: [],
     end: { title: 'Every plane over Britain. Live, 24/7.', sub: 'Giants, military jets, rescue helicopters and every train.' },
@@ -359,11 +359,29 @@ function queueLine(story, rows) {
   const home = [story.focus.lat, story.focus.lon];
   const planes = rows.filter((r) => r[0] === 'a' && want.has(String(r[5] || '').trim()))
     .map((r) => [r[1], r[2], kmBetween(home, [r[1], r[2]]), String(r[5]).trim()]).filter((p) => p[2] < 80).sort((a, b) => a[2] - b[2]);
-  if (planes.length < 2) return { line: null, mark: null };
+  if (planes.length < 2) return { line: null, mark: null, found: planes.map((p) => p[3]) };
   const back = planes[planes.length - 1];
   return {
     line: [home, ...planes.map((p) => [p[0], p[1]])],
     mark: back[2] > 5 ? { lat: back[0], lon: back[1], label: 'Back of the queue', tone: 'amber' } : null,
+    found: planes.map((p) => p[3]),
+  };
+}
+
+// The queue placed, and every number in the video made to agree with it: the
+// hook, the big number and the list all count the planes on the line, no more.
+// Null when too few of them are still there to be a queue.
+function placeQueue(story, rows) {
+  const { line, mark, found } = queueLine(story, rows);
+  if (!line || found.length < 3) return null;
+  const n = found.length;
+  const list = (story.cards[1].list || []).filter((r) => found.includes(r.main.split(' · ')[0].trim()));
+  return {
+    ...story,
+    line,
+    mark,
+    hook: { ...story.hook, title: story.hook.title.replace(/^\*\*\d+ planes\*\*/, `**${n} planes**`) },
+    cards: [{ ...story.cards[0], big: String(n) }, { ...story.cards[1], list }],
   };
 }
 
@@ -442,4 +460,4 @@ function factStory(scene, now = new Date()) {
   };
 }
 
-module.exports = { queueLine, landingsStory, busesStory, rainStory, factStory, partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
+module.exports = { placeQueue, queueLine, landingsStory, busesStory, rainStory, factStory, partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
