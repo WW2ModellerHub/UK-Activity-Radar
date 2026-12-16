@@ -31,7 +31,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, queueLine, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, placeQueue, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -61,13 +61,16 @@ async function main() {
     if (!stories.length) { console.log(`No ${WANT} story right now.`); return; }
     const config = await get('/api/map/config');
     const national = (await get('/api/rail/lines/national')).lines.map((l) => l.points);
-    for (const story of stories) {
+    for (let story of stories) {
       const rows = (await get(`/api/tv/positions?w=-8&s=49.8&e=2&n=61&kinds=${story.kinds}`)).rows;
       if (story.focus.icon === 'plane') {
         const me = rows.find((r) => r[0] === 'a' && r[5] === story.focus.match);
         if (me) Object.assign(story.focus, { lat: me[1], lon: me[2], heading: me[3] });
       }
-      if (story.queue) Object.assign(story, queueLine(story, rows));
+      if (story.queue) {
+        story = placeQueue(story, rows);
+        if (!story) { console.log('No landings story right now: the queue has broken up.'); continue; }
+      }
       const detail = await railNear(get, story);
       await page.goto(`${BASE}/__story`);
       await page.evaluate(([u, r, rails, s]) => window.setup(u, r, rails, s), [config.night_tile_url || config.tile_url, rows, { national, detail }, story]);
