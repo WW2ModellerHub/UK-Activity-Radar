@@ -383,3 +383,60 @@ test('a serious new rail incident rises as a red BREAKING alert, once, then the 
   const remembered = await page.evaluate(() => sessionStorage.getItem('tv-alerts'));
   expect(remembered).toContain('Crewe and Stafford');
 });
+
+test('light trails: trains and planes leave a streak behind them close in, none across the whole country', async ({ page }) => {
+  let asked = '';
+  await open(page);
+  await page.route('**/api/tv/positions**', (r) => { asked = r.request().url(); r.fulfill({ contentType: 'application/json', body: JSON.stringify({ rows: [] }) }); });
+  await page.evaluate(() => window.tvTest.view(51.5, -0.12, 10.5));
+  const rows = [
+    ['t', 51.51, -0.12, 0, '1A01', [51.49, -0.16, 51.50, -0.14, 51.505, -0.13]],
+    ['t', 51.52, -0.05, 12, '2B02', [51.52, -0.05]],                     // standing still: no streak
+    ['a', 51.47, -0.30, 270, '', 'BAW1', 2000, 160, -1, [51.47, -0.10, 51.47, -0.20]],
+  ];
+  expect(await page.evaluate((r) => window.tvTest.trails(r), rows)).toBe(2);
+  await page.evaluate(() => window.tvTest.view(54.3, -2.6, 6));
+  expect(await page.evaluate((r) => window.tvTest.trails(r), rows)).toBe(0);
+  await page.evaluate(() => window.tvTest.positions());
+  await expect.poll(() => asked).toContain('trails=1');
+});
+
+test('touchdown: a queued plane on the ground by the runway, or gone from the feed just short of it, has landed, once', async ({ page }) => {
+  await open(page);
+  const scene = { kind: 'landings', key: 'landings:Heathrow', place: 'Heathrow', lat: 51.47, lon: -0.4543,
+    lines: [{ tone: 'air', label: 'Runway 27L', points: [[51.4648, -0.4342], [51.465, -0.2]] }],
+    marks: [{ label: 'BAW1 · 1 min', tone: 'air' }, { label: 'EZY2 · 3 min', tone: 'air' }, { label: 'UAL3 · 5 min', tone: 'air' }],
+    list: [{ main: 'BAW1  Airbus A320', sub: 'From AGP' }] };
+  await page.evaluate((s) => window.tvTest.scene(s), scene);
+  const first = [['a', 51.465, -0.33, 270, '', 'BAW1', 1400, 140, -1], ['a', 51.465, -0.25, 270, '', 'EZY2', 2500, 160, -1], ['a', 51.465, -0.05, 270, '', 'UAL3', 5000, 200, -1]];
+  expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [first, scene])).toEqual([]);
+  // BAW1 is on the runway; EZY2 has gone from the feed while still 2,500 ft up and far out: not landed.
+  const second = [['a', 51.4648, -0.40, 270, '', 'BAW1', 0, 120, 0], ['a', 51.465, -0.05, 270, '', 'UAL3', 4000, 190, -1]];
+  expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [second, scene])).toEqual(['BAW1']);
+  expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [second, scene])).toEqual([]);     // never twice
+  // UAL3 last seen low and close, then gone: down.
+  const third = [['a', 51.465, -0.40, 270, '', 'UAL3', 800, 130, -1]];
+  expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [third, scene])).toEqual([]);
+  expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [[], scene])).toEqual(['UAL3']);
+  await page.evaluate((s) => window.tvTest.touchdown('BAW1', s), scene);
+  await expect(page.locator('#touchdown')).toBeVisible();
+  await expect(page.locator('#touchdown b')).toHaveText('Touchdown · Runway 27L');
+  await expect(page.locator('#touchdown span')).toHaveText('BAW1 · Airbus A320 · from AGP');
+});
+
+test('the sun: the dawn and dusk lines are where the sun is rising and setting, and name the place it just reached', async ({ page }) => {
+  await open(page);
+  // London, 16 December 2026: sunrise 08:01, sunset 15:53 (GMT), from NOAA's full method.
+  const rise = await page.evaluate(() => window.tvTest.sunLine(51.5, new Date('2026-12-16T08:01:30Z')).rise);
+  expect(Math.abs(rise - -0.13)).toBeLessThan(0.5);     // half a degree: two minutes
+  const set = await page.evaluate(() => window.tvTest.sunLine(51.5, new Date('2026-12-16T15:53:00Z')).set);
+  expect(Math.abs(set - -0.13)).toBeLessThan(0.5);
+  // Dawn reaches the east coast first.
+  const first = await page.evaluate(() => window.tvTest.sunJustAt('2026-12-16T07:55:00Z', 'rise'));
+  expect(first && first.lon).toBeGreaterThan(0.5);
+  await page.evaluate(() => window.tvTest.view(54.3, -2.6, 6));
+  expect(await page.evaluate(() => window.tvTest.sun('2026-12-16T08:20:00Z'))).toMatchObject({ which: 'rise' });
+  await expect(page.locator('.sun-tag.rise')).toHaveCount(1);
+  expect(await page.evaluate(() => window.tvTest.sun('2026-12-16T12:00:00Z'))).toBeNull();       // midday: no line over Britain
+  await expect(page.locator('.sun-tag')).toHaveCount(0);
+});

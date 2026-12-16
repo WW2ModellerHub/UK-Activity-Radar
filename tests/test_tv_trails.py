@@ -1,0 +1,45 @@
+"""The TV's light trails: where each train and plane has been in the last few minutes."""
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+from app.tv import positions
+from app.tv_trails import KEEP_SECONDS, STEP_SECONDS, TrailBook
+
+
+def train(id_, lat, lon, headcode="1A01"):
+    return SimpleNamespace(id=id_, type="train", lat=lat, lon=lon, delay_minutes=0, headcode=headcode, name=headcode, cancelled_at=None)
+
+
+def test_a_moving_train_leaves_a_trail_oldest_first_and_a_standing_one_does_not_pile_up_points():
+    book = TrailBook()
+    for i in range(5):
+        book.record([train("t1", 51.5 + i * 0.01, -0.1), train("t2", 52.0, -1.0)], now=1000 + i * STEP_SECONDS)
+    assert book.trail("t1", now=1000 + 4 * STEP_SECONDS) == [51.5, -0.1, 51.51, -0.1, 51.52, -0.1, 51.53, -0.1, 51.54, -0.1]
+    assert book.trail("t2", now=1000 + 4 * STEP_SECONDS) == [52.0, -1.0]
+
+
+def test_points_come_at_most_once_a_step_and_old_ones_and_gone_vehicles_are_dropped():
+    book = TrailBook()
+    book.record([train("t1", 51.5, -0.1)], now=1000)
+    book.record([train("t1", 51.6, -0.1)], now=1005)            # too soon: ignored
+    assert book.trail("t1", now=1005) == [51.5, -0.1]
+    t = 1000
+    for i in range(1, 20):
+        t = 1000 + i * STEP_SECONDS
+        book.record([train("t1", 51.5 + i * 0.01, -0.1)], now=t)
+    pts = book.trail("t1", now=t)
+    assert len(pts) // 2 <= KEEP_SECONDS // STEP_SECONDS + 1
+    assert pts[-2:] == [51.69, -0.1]
+    book.record([], now=t + KEEP_SECONDS + STEP_SECONDS)        # the train has gone from the feed
+    assert len(book) == 0
+
+
+def test_positions_add_the_trail_to_train_rows_only_when_asked():
+    book = TrailBook()
+    book.record([train("t1", 51.5, -0.1)], now=1000)
+    items = [train("t1", 51.52, -0.1)]
+    box = (-1.0, 51.0, 0.0, 52.0)
+    assert positions(items, box, "t") == [["t", 51.52, -0.1, 0, "1A01"]]
+    rows = positions(items, box, "t", now=datetime.now(timezone.utc), trails=book)
+    assert rows[0][:5] == ["t", 51.52, -0.1, 0, "1A01"]
+    assert isinstance(rows[0][5], list)
