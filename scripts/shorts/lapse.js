@@ -81,10 +81,13 @@ function gbStory(samples, trainsOnly = false) {
   const h = hour(first.t), fewer = last.trains < first.trains * 0.8, more = last.trains > first.trains * 1.25;
   const title = more && h >= 3 && h < 9 ? 'Watch Britain **wake up**'
     : fewer && (h >= 20 || h < 3) ? "Watch Britain's railway **go to sleep**"
-      : h >= 15 && h < 19 ? 'Britain\'s **evening rush hour**'
+      : h >= 5 && h < 10 && last.planes > first.planes * 1.25 ? "Watch Britain's skies **fill up**"
+        : h >= 6 && h < 10 ? 'Britain\'s **morning rush hour**'
+          : h >= 15 && h < 19 ? 'Britain\'s **evening rush hour**'
         : `**${span}** of Britain on the move`;
   return {
     name: 'timelapse-britain',
+    chart: title.includes('skies') ? 'planes' : 'trains',
     hook: { tag: `${span.toUpperCase()} IN 30 SECONDS`, title },
     hud: { kicker: trainsOnly ? 'Every train, live data' : 'Every train and plane, live data', title: `${hhmm(first.t)} to ${hhmm(last.t)}` },
     end: { title: trainsOnly ? 'Every train in Britain' : 'Every train and plane in Britain', sub: 'Live, around the clock' },
