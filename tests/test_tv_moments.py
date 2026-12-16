@@ -204,7 +204,7 @@ def test_a_road_closure_draws_the_closed_stretch_and_says_more():
 
 def test_a_city_s_road_problems_are_highlighted_stretches_not_circles():
     from app.tv_traffic import _city_scene
-    line = [[51.50, -0.12], [51.51, -0.13]]
+    line = [[51.50, -0.12], [51.53, -0.13]]
     plain = {"what": "Road closed", "where": "A4", "when": "Now", "why": None, "note": None, "title": "Road closed · A4",
              "level": "severe", "rank": 3}
     with_line = SimpleNamespace(id="a", type="road", road="A4", lat=51.505, lon=-0.125, details={"line": line}, reason=None)
@@ -213,3 +213,19 @@ def test_a_city_s_road_problems_are_highlighted_stretches_not_circles():
     scene = _city_scene(city, [(with_line, plain), (without, dict(plain, title="Road closed · A3"))], datetime(2026, 12, 14, 12, 0))
     assert scene["lines"] == [{"points": line, "colour": "#d7372f", "label": "A4"}]        # tagged with its road on the map
     assert [(m["lat"], m["lon"]) for m in scene["marks"]] == [(51.49, -0.14)]       # a circle only where there is no stretch
+
+
+def test_a_short_stretch_is_a_circle_and_only_the_card_s_own_road_is_framed():
+    from app.tv_traffic import _incident_scene
+    plain = {"what": "Lane closure", "where": "M1 northbound between J8 and J9", "when": "Until 22:00", "why": None, "note": None,
+             "title": "Lane closure · M1", "level": "moderate", "rank": 2, "impact": None}
+    m1 = SimpleNamespace(id="m1", type="road", road="M1", lat=51.77, lon=-0.43, source="National Highways", direction=None,
+                         details={"line": [[51.76, -0.43], [51.80, -0.44]]}, reason=None)
+    a1 = SimpleNamespace(id="a1", type="road", road="A1(M)", lat=51.91, lon=-0.21, source="National Highways", direction=None,
+                         details={"line": [[51.910, -0.210], [51.913, -0.214]]}, reason=None)    # under half a kilometre
+    scene = _incident_scene(m1, plain, [(m1, plain), (a1, dict(plain, title="Lane closure · A1(M)"))], [])
+    assert [(l["label"], l.get("own")) for l in scene["lines"]] == [("M1", True)]       # the A1(M) squiggle is not drawn
+    assert [(m["label"], m["lat"]) for m in scene["marks"]] == [("", 51.77), ("A1(M)", 51.91)]
+    short = _incident_scene(a1, plain, [(a1, plain)], [])
+    assert short["lines"] == [] and short["marks"][0]["label"] == "A1(M)"            # its own circle, tagged
+    assert short["stats"][1]["value"] == "0.4 km"                                      # still says how much road

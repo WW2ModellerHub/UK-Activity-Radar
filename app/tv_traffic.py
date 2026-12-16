@@ -124,6 +124,11 @@ def _headline(event, plain: dict) -> str:
     return f"{plain['what']} on the {road}" if road else plain["what"]
 
 
+# Shorter than this, a stretch drawn as a glowing line is a squiggle a few
+# pixels long: it gets a circle like any other problem instead.
+DRAWN_KM = 2.0
+
+
 def _stretch(line) -> list[list[float]] | None:
     """The feed's affected stretch as [[lat, lon], ...], or None if it is not usable."""
     if not isinstance(line, list):
@@ -132,6 +137,11 @@ def _stretch(line) -> list[list[float]] | None:
               if isinstance(p, (list, tuple)) and len(p) == 2 and all(isinstance(v, (int, float)) for v in p)
               and 49 <= p[0] <= 61 and -9 <= p[1] <= 2.5]
     return points if len(points) >= 2 else None
+
+
+def _drawn(stretch: list | None) -> list | None:
+    """The stretch, if it is long enough to draw as a line."""
+    return stretch if stretch and _length_km(stretch) >= DRAWN_KM else None
 
 
 def _length_km(points: list) -> float:
@@ -151,7 +161,7 @@ def _highlights(pairs: list) -> tuple[list, list]:
     when the feed says which stretch; a circle where it does not."""
     marks, lines = [], []
     for event, plain in pairs:
-        stretch = _stretch((event.details or {}).get("line"))
+        stretch = _drawn(_stretch((event.details or {}).get("line")))
         if stretch:
             lines.append({"points": stretch, "colour": _colour(plain), "label": event.road or ""})
         else:
@@ -205,8 +215,11 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
     # This one always gets its circle, and its stretch of road when the feed
     # has one; the trouble round about is highlighted the same way.
     marks, lines = _highlights(nearby[:20])
-    scene["marks"] = [{"lat": event.lat, "lon": event.lon, "label": "" if stretch else event.road or "", "tone": _tone(plain)}] + marks
-    scene["lines"] = ([{"points": stretch, "colour": _colour(plain), "label": event.road or ""}] if stretch else []) + lines
+    # Only this one's own stretch decides the framing ("own"): framing the
+    # trouble nearby too put the subject under the widgets.
+    drawn = _drawn(stretch)
+    scene["marks"] = [{"lat": event.lat, "lon": event.lon, "label": "" if drawn else event.road or "", "tone": _tone(plain)}] + marks
+    scene["lines"] = ([{"points": drawn, "colour": _colour(plain), "label": event.road or "", "own": True}] if drawn else []) + lines
     if camera:
         scene["camera"] = _camera(camera)
     return scene

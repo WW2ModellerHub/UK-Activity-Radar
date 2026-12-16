@@ -1,0 +1,183 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Time-lapse and ride-along Shorts, 1080 x 1920, drawn one frame at a time by
+     lapse.js from positions it recorded: render(t) draws t seconds in. -->
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<style>
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #191a1a; }
+  body { font-family: "Inter", system-ui, sans-serif; color: #fff; }
+  #map, .leaflet-container { position: absolute; inset: 0; background: #191a1a; }
+  #ink { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
+  #dim { position: absolute; inset: 0; z-index: 520; background: #000; opacity: 0; }
+  .shade { position: absolute; left: 0; right: 0; z-index: 500; pointer-events: none; }
+  .shade.top { top: 0; height: 640px; background: linear-gradient(#000e, #000a 45%, #0000); }
+  .shade.bottom { bottom: 0; height: 760px; background: linear-gradient(#0000, #000d 55%); }
+  .brand { position: absolute; left: 64px; top: 64px; z-index: 600; display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 800; }
+  .brand i { width: 18px; height: 18px; border-radius: 50%; background: #d7372f; box-shadow: 0 0 0 6px #d7372f55; }
+  .hook { position: absolute; left: 64px; right: 150px; top: 170px; z-index: 600; }
+  .hook small { display: inline-block; font-size: 30px; font-weight: 800; letter-spacing: .12em; background: #d7372f; padding: 8px 16px; border-radius: 10px; }
+  .hook h1 { margin: 22px 0 0; font-size: 84px; line-height: 1.03; font-weight: 900; letter-spacing: -.02em; text-shadow: 0 4px 30px #000; }
+  .hook h1 em { font-style: normal; color: #facc15; }
+  .clock { position: absolute; left: 64px; top: 170px; z-index: 600; }
+  .clock b { display: block; font-size: 150px; font-weight: 900; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 4px 30px #000; }
+  .clock span { display: inline-block; margin-top: 12px; font-size: 30px; font-weight: 800; letter-spacing: .1em; background: #ffffff22; padding: 6px 14px; border-radius: 10px; }
+  .hud { position: absolute; left: 56px; right: 150px; bottom: 150px; z-index: 600; background: #fff; color: #17202e; border-radius: 28px; padding: 30px 36px; box-shadow: 0 30px 90px #000a; }
+  .hud .k { font-size: 24px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #5b6b82; }
+  .hud h2 { margin: 6px 0 0; font-size: 46px; line-height: 1.1; font-weight: 900; }
+  .hud .stats { display: flex; gap: 16px; margin-top: 18px; }
+  .hud .stats div { flex: 1; background: #f1f4f8; border-radius: 16px; padding: 14px 18px; }
+  .hud .stats b { display: block; font-size: 52px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .hud .stats span { font-size: 24px; font-weight: 700; color: #5b6b82; }
+  .hud canvas { display: block; width: 100%; height: 110px; margin-top: 16px; }
+  .end { position: absolute; left: 56px; right: 150px; top: 1000px; z-index: 600; }
+  .end h2 { margin: 0; font-size: 84px; line-height: 1.02; font-weight: 900; letter-spacing: -.02em; text-shadow: 0 4px 30px #000; }
+  .end p { margin: 22px 0 0; font-size: 40px; font-weight: 700; color: #dfe6f0; }
+  .end .live { display: inline-flex; align-items: center; gap: 14px; margin-top: 34px; font-size: 38px; font-weight: 900; background: #d7372f; padding: 16px 26px; border-radius: 18px; }
+  .end .live i { width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+  .end .url { margin-top: 22px; font-size: 44px; font-weight: 900; }
+  .tag { position: absolute; z-index: 550; white-space: nowrap; font-size: 34px; font-weight: 900; padding: 10px 18px; border-radius: 14px; color: #fff; background: #d7372f; transform: translate(-50%, -100%); }
+</style></head>
+<body>
+<div id="map"></div>
+<canvas id="ink" width="1080" height="1920"></canvas>
+<div id="dim"></div><div class="shade top"></div><div class="shade bottom"></div>
+<div class="brand"><i></i>UK Activity Radar · LIVE</div>
+<div class="hook" id="hook"><small id="hook-tag"></small><h1 id="hook-title"></h1></div>
+<div class="clock" id="clock"><b id="clock-time"></b><span id="clock-speed"></span></div>
+<div class="hud" id="hud"><div class="k" id="hud-k"></div><h2 id="hud-title"></h2><div class="stats" id="hud-stats"></div><canvas id="spark" width="1500" height="220"></canvas></div>
+<div class="end" id="end"><h2 id="end-title"></h2><p id="end-sub"></p><div class="live"><i></i>LIVE NOW ON OUR CHANNEL</div><div class="url">activityradar.uk</div></div>
+<div class="tag" id="tag"></div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const trainColour = (d) => (typeof d !== 'number' ? '#8a97a8' : d >= 15 ? '#ff4d43' : d >= 5 ? '#f0a400' : '#22c55e');
+const map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0, fadeAnimation: false, zoomAnimation: false, inertia: false });
+map.setView([54, -2.5], 6);
+let R = null, rails = [], LAPSE = 30;
+
+window.setup = (tileUrl, recording, railLines, lapseSeconds) => {
+  R = recording; rails = railLines; LAPSE = lapseSeconds;
+  L.tileLayer(tileUrl, { tileSize: 512, zoomOffset: -1, maxZoom: 18, crossOrigin: true, keepBuffer: 2 }).addTo(map);
+  $('hook-tag').textContent = R.story.hook.tag;
+  $('hook-title').innerHTML = esc(R.story.hook.title).replace(/\*\*(.+?)\*\*/g, '<em>$1</em>');
+  $('hud-k').textContent = R.story.hud.kicker;
+  $('hud-title').textContent = R.story.hud.title;
+  $('end-title').textContent = R.story.end.title;
+  $('end-sub').textContent = R.story.end.sub;
+  $('tag').textContent = R.follow ? R.follow.label : '';
+  $('spark').style.display = R.mode === 'gb' ? 'block' : 'none';
+};
+window.tilesReady = () => [...document.querySelectorAll('.leaflet-tile-container img')].every((i) => i.complete);
+
+const at = (f) => R.samples[clamp(Math.round(f), 0, R.samples.length - 1)];
+const hhmm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+// Where the followed train or plane is at sample f, between its fixes.
+function followAt(f) {
+  const s = R.samples, i = clamp(Math.floor(f), 0, s.length - 1), j = Math.min(i + 1, s.length - 1), k = f - i;
+  const a = s[i].me, b = s[j].me || a;
+  if (!a) return null;
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+}
+function planeIcon(g, x, y, heading, size, fill) {
+  g.save(); g.translate(x, y); g.rotate((heading || 0) * Math.PI / 180); g.scale(size / 24, size / 24); g.translate(-12, -12);
+  g.beginPath();
+  g.moveTo(12, 1.5); g.bezierCurveTo(12.9, 1.5, 13.5, 2.5, 13.5, 3.8); g.lineTo(13.5, 9); g.lineTo(21.5, 13.6); g.lineTo(21.5, 15.7); g.lineTo(13.5, 13.3);
+  g.lineTo(13.5, 18.5); g.lineTo(16.1, 20.5); g.lineTo(16.1, 22.2); g.lineTo(12, 21); g.lineTo(7.9, 22.2); g.lineTo(7.9, 20.5); g.lineTo(10.5, 18.5);
+  g.lineTo(10.5, 13.3); g.lineTo(2.5, 15.7); g.lineTo(2.5, 13.6); g.lineTo(10.5, 9); g.lineTo(10.5, 3.8); g.bezierCurveTo(10.5, 2.5, 11.1, 1.5, 12, 1.5);
+  g.fillStyle = fill; g.fill(); g.lineWidth = 1.4; g.strokeStyle = '#fff'; g.stroke(); g.restore();
+}
+
+window.render = (t) => {
+  const n = R.samples.length, f = (n - 1) * clamp(t / LAPSE);
+  const now = at(f), pov = R.mode === 'pov';
+  const me = pov ? followAt(f) : null;
+  if (pov && me) { map.setView(me, R.follow.zoom, { animate: false }); map.panBy([0, 260], { animate: false }); }
+  // Great Britain filling the gap between the clock and the card.
+  else if (!pov) map.setView([53.75, -3.3], 6.5 + 0.08 * clamp(t / LAPSE), { animate: false });
+  if (t > LAPSE) map.setZoom(map.getZoom() - 0.5 * ease(span(t, LAPSE, LAPSE + 2.5)), { animate: false });
+
+  const g = $('ink').getContext('2d');
+  g.clearRect(0, 0, 1080, 1920);
+  const zz = map.getZoom();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = `rgba(120,150,200,${zz < 7.5 ? .32 : .6})`;
+  g.lineWidth = zz < 7.5 ? 1.2 : zz < 10 ? 2.4 : 4;
+  for (const line of rails) {
+    g.beginPath();
+    line.forEach((ll, i) => { const p = map.latLngToContainerPoint(ll); i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); });
+    g.stroke();
+  }
+  // The followed one's path so far.
+  if (pov) {
+    g.beginPath(); let started = false;
+    for (let i = 0; i <= Math.floor(f); i += 1) {
+      const m = R.samples[i].me; if (!m) continue;
+      const p = map.latLngToContainerPoint(m); started ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); started = true;
+    }
+    if (me) { const p = map.latLngToContainerPoint(me); g.lineTo(p.x, p.y); }
+    g.lineWidth = 10; g.strokeStyle = '#ff4d43'; g.stroke();
+  }
+  // Everything else: the last few readings fade behind each one, so motion shows as trails.
+  const r = zz >= 10 ? 10 : zz >= 8 ? 6 : 2.6;
+  const trail = pov ? 0 : 5;
+  for (let back = trail; back >= 0; back -= 1) {
+    const s = at(f - back * 1.0);
+    const alpha = back ? 0.12 + 0.5 * (1 - back / (trail + 1)) * 0.5 : 1;
+    g.globalAlpha = alpha;
+    for (const row of s.rows) {
+      if (pov && R.follow.kind === row[0] && (row[4] === R.follow.id || row[5] === R.follow.id)) continue;
+      const p = map.latLngToContainerPoint([row[1], row[2]]);
+      if (p.x < -30 || p.y < -30 || p.x > 1110 || p.y > 1950) continue;
+      if (row[0] === 'a') {
+        if (back) { g.beginPath(); g.arc(p.x, p.y, r * 0.8, 0, 7); g.fillStyle = '#3b82f6'; g.fill(); }
+        else planeIcon(g, p.x, p.y, row[3], zz >= 8 ? 30 : 15, row[4] === 'm' ? '#c026d3' : '#3b82f6');
+        continue;
+      }
+      g.beginPath(); g.arc(p.x, p.y, back ? r * 0.8 : r, 0, 7); g.fillStyle = trainColour(row[3]); g.fill();
+      if (zz >= 8 && !back) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
+    }
+  }
+  g.globalAlpha = 1;
+  // The followed one, ringed.
+  if (pov && me) {
+    const fp = map.latLngToContainerPoint(me);
+    for (const off of [0, 0.5]) {
+      const q = (t * 0.9 + off) % 1;
+      g.beginPath(); g.arc(fp.x, fp.y, 26 + q * 90, 0, 7); g.lineWidth = 6 * (1 - q); g.strokeStyle = `rgba(255,77,67,${0.9 * (1 - q)})`; g.stroke();
+    }
+    if (R.follow.kind === 'a') planeIcon(g, fp.x, fp.y, (now.meHeading ?? 0), 64, '#ff4d43');
+    else { g.beginPath(); g.arc(fp.x, fp.y, 20, 0, 7); g.fillStyle = '#ff4d43'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); }
+    $('tag').style.left = `${fp.x}px`; $('tag').style.top = `${fp.y - 44}px`;
+  }
+
+  // Words: the clock runs, the counts change, the chart fills.
+  $('clock-time').textContent = hhmm(now.t);
+  $('clock-speed').textContent = `${R.speedup}× SPEED`;
+  $('hud-stats').innerHTML = now.stats.map((s) => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('');
+  if (R.mode === 'gb') {
+    const c = $('spark').getContext('2d'), W = 1500, H = 220, counts = R.samples.map((s) => s.trains);
+    // Scaled to the range it moved through, so a fall from 2,100 to 1,150 looks like one.
+    const top = Math.max(...counts), bottom = Math.min(...counts) * 0.9, range = (top - bottom) || 1;
+    c.clearRect(0, 0, W, H);
+    const xy = (i) => [W * i / (n - 1), H - 10 - (H - 30) * (R.samples[i].trains - bottom) / range];
+    c.beginPath(); R.samples.forEach((_, i) => { const [x, y] = xy(i); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+    c.lineWidth = 6; c.strokeStyle = '#d6dde7'; c.stroke();
+    c.beginPath(); for (let i = 0; i <= Math.round(f); i += 1) { const [x, y] = xy(i); i ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.lineWidth = 8; c.strokeStyle = '#16a34a'; c.stroke();
+    const [x, y] = xy(Math.round(f)); c.beginPath(); c.arc(x, y, 14, 0, 7); c.fillStyle = '#16a34a'; c.fill();
+  }
+  const style = (id, on, rise = 40) => { const el = $(id); el.style.opacity = on; el.style.transform = `translateY(${(1 - on) * rise}px)`; };
+  style('hook', ease(span(t, 0.15, 0.7)) * (1 - span(t, 3.6, 4.2)), -40);
+  style('clock', ease(span(t, 4.0, 4.6)) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)));
+  style('hud', ease(span(t, 0.6, 1.2)) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)));
+  $('tag').style.opacity = pov ? span(t, 1, 1.6) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)) : 0;
+  style('end', ease(span(t, LAPSE + 1, LAPSE + 1.7)));
+  $('dim').style.opacity = 0.55 * ease(span(t, LAPSE + 0.6, LAPSE + 1.6));
+};
+</script>
+</body></html>

@@ -117,7 +117,7 @@ def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
     bus = next(s for s in found if s["kind"] == "buses")
     assert bus["why"] == "12 buses on the road in Manchester right now" and bus["stats"][2]["value"] == "Route 86"
     airport = next(s for s in found if s["kind"] == "airport")
-    assert airport["place"] == "Heathrow" and airport["list"][0]["value"] == "2,000 ft"
+    assert airport["place"] == "Heathrow" and airport["list"][0]["value"] == "1,900 ft up"          # 2,000 ft above the sea, Heathrow is 83 ft up
     # At most four boards are asked for, and a quiet train scene shows its next departures.
     assert 1 <= len(boards) <= 4
     quiet = next(s for s in found if s["kind"] == "trains" and s["list"])
@@ -296,6 +296,26 @@ def test_a_place_fact_rings_the_spot_and_shows_a_photo_of_the_landmark(monkeypat
     monkeypatch.setattr(tv, "place_fact", lambda n: first)
     assert next(s for s in _build() if s["key"] == "fact:underground-1863")["marks"][0]["label"] == "Farringdon"
     assert set(PHOTOS) <= {f["key"] for f in PLACE_FACTS}
+
+
+def test_a_fact_about_a_line_draws_the_line_through_its_stations(monkeypatch):
+    from app import tv
+    from app.tv_facts import LINES, PLACE_FACTS
+    assert set(LINES) <= {f["key"] for f in PLACE_FACTS}
+    lizzie = next(f for f in PLACE_FACTS if f["key"] == "elizabeth-line")
+    monkeypatch.setattr(tv, "place_fact", lambda n: lizzie)
+    fact = next(s for s in _build() if s["key"] == "fact:elizabeth-line")
+    lines = fact["lines"]
+    assert [l["label"] for l in lines] == ["Elizabeth line", "", ""] and {l["colour"] for l in lines} == {"#6950a1"}
+    assert lines[0]["points"][0] == [51.4588, -0.9718] and lines[0]["points"][-1] == [51.6309, 0.3299]   # Reading to Shenfield
+    assert fact["zoom"] < 10 and "marks" not in fact                       # the whole line in view, not one end ringed
+    first = next(f for f in PLACE_FACTS if f["key"] == "underground-1863")
+    monkeypatch.setattr(tv, "place_fact", lambda n: first)
+    fact = next(s for s in _build() if s["key"] == "fact:underground-1863")
+    assert fact["lines"][0]["label"].startswith("Metropolitan") and fact["marks"][0]["label"] == "Farringdon"
+    for line in LINES.values():                                            # every station is in Britain, in order along the line
+        for route in line["routes"]:
+            assert len(route) >= 2 and all(49.8 < lat < 61 and -8 < lon < 2 for lat, lon in route)
 
 
 def test_the_landmark_photo_is_an_openly_licensed_commons_picture(monkeypatch):
@@ -528,6 +548,8 @@ def test_a_station_fact_goes_to_the_station_and_a_national_one_stays_put():
     assert (station["lat"], station["zoom"], station["layers"], station["stay"]) == (51.503, 13.4, "t", False)
     assert station["list_title"] == "Next trains from London Waterloo" and "WAT" in boards
     assert country["stay"] and country["list"] == []
+    # The station is ringed and named on the map; the whole country rings nothing.
+    assert station["marks"] == [{"lat": 51.503, "lon": -0.113, "label": "London Waterloo", "tone": "place"}] and "marks" not in country
 
 
 def test_zoomed_out_scenes_for_the_whole_of_britain():
@@ -798,6 +820,21 @@ def test_rare_moves_card_counts_and_tags_them_on_the_map():
     assert not [s for s in _build(trains=trains[:5]) if s["key"] == "rare:now"]
 
 
+def test_a_test_train_reported_twice_is_tagged_and_counted_once():
+    from datetime import timedelta
+    now = datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc)
+    old, new = now - timedelta(minutes=20), now
+    trains = [_vehicle(id="old", headcode="1Q42", lat=53.09, lon=-2.43, last_updated=old, origin="CREWE", destination="CREWE"),
+              _vehicle(id="new", headcode="1Q42", lat=53.30, lon=-2.63, last_updated=new, origin="CREWE", destination="CREWE"),
+              _vehicle(id="far", headcode="2Q35", lat=55.87, lon=-3.95, last_updated=new),
+              _vehicle(id="dup", headcode="2Q35", lat=55.86, lon=-3.90, last_updated=old),
+              _vehicle(id="l1", headcode="0Z79", lat=52.9, lon=-1.3, last_updated=new),
+              _vehicle(id="else", headcode="1Q42", lat=51.0, lon=0.5, last_updated=new)]    # 300 km away: another train
+    card = next(s for s in _build(trains=trains) if s["key"] == "rare:now")
+    assert sorted((m["label"], m["lat"]) for m in card["marks"]) == [("0Z79", 52.9), ("1Q42", 51.0), ("1Q42", 53.30), ("2Q35", 55.87)]
+    assert card["stats"][0]["value"] == "3"
+
+
 def test_news_bar_leads_with_national_rails_incidents_then_roads_then_the_numbers():
     from app.tv import news, rail_news
     indicators = [
@@ -857,3 +894,29 @@ def test_an_airliner_with_no_operator_is_not_labelled_military():
     found = {s["key"]: s for s in _build(aircraft=[a380, raf])}
     assert found["plane:aircraft:896477"]["list"][0]["sub"] == ""
     assert found["plane:aircraft:43c39d"]["list"][0]["sub"] == "Royal Air Force"
+
+
+def test_an_airport_card_gives_heights_above_the_airport_and_says_when_a_plane_is_on_the_runway():
+    from app.tv import AIRPORTS, _airport_scene
+    stansted = next(a for a in AIRPORTS if a["place"] == "Stansted")
+    plane = lambda name, alt, lat=51.885, lon=0.235: _vehicle(id=name, type="aircraft", name=name, altitude_ft=alt, lat=lat, lon=lon,
+                                                              operator="Ryanair", aircraft_model="Boeing 737-800")
+    # Two read "300 ft" on the screen: both were on Stansted's runway, 348 ft above the sea.
+    scene = _airport_scene(stansted, [plane("RYR38TG", 325), plane("RYR1T", 350, lon=0.25), plane("RYR98KP", 1350, lat=51.95),
+                                      plane("FAR", 400, lat=52.05)])                       # low, but 18 km out: not on our runway
+    assert [r["value"] for r in scene["list"]] == ["On the runway", "On the runway", "100 ft up", "1,000 ft up"]
+    assert scene["stats"][2] == {"value": "2", "label": "on the runway now"}
+    airborne = _airport_scene(stansted, [plane("RYR98KP", 1350, lat=51.95)])
+    assert airborne["stats"][2] == {"value": "1,000 ft", "label": "lowest, above the airport"}
+
+
+def test_one_aircraft_from_two_feeds_is_one_data_block_not_two():
+    from app.tv import positions
+    heli = dict(type="aircraft", lat=52.66, lon=1.30, altitude_ft=1100, speed=71, heading=40)
+    items = [_vehicle(id="adsb", name="HLE85", **heli),
+             _vehicle(id="sar", **(heli | {"type": "sar", "lat": 52.6612}), name="HM Coastguard G-MCGY"),
+             _vehicle(id="other", name="EZY12", **(heli | {"altitude_ft": 9000, "speed": 300})),          # another plane overhead
+             _vehicle(id="p1", name="RYR1", type="aircraft", lat=51.88, lon=0.23, altitude_ft=350, speed=0),   # parked side by side:
+             _vehicle(id="p2", name="RYR2", type="aircraft", lat=51.8801, lon=0.2301, altitude_ft=350, speed=0)]   # both kept
+    rows = positions(items, (-8, 49, 2, 61), "a")
+    assert sorted(r[5] for r in rows) == ["Coastguard", "EZY12", "RYR1", "RYR2"]

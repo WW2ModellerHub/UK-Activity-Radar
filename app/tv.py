@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from datetime import datetime, timedelta
 
-from .tv_facts import MARKS, PHOTOS, TYPE_FACTS, place_fact
+from .tv_facts import LINES, MARKS, PHOTOS, TYPE_FACTS, place_fact
 
 MAX_POSITIONS = 6000
 LATE = 5                  # minutes: "late" everywhere on the site
@@ -51,13 +51,16 @@ PLACES = [
     {"place": "Aberdeen", "lat": 57.144, "lon": -2.099, "zoom": 10.8, "km": 14, "crs": "ABD"},
 ]
 AIRPORTS = [
-    {"place": "Heathrow", "lat": 51.470, "lon": -0.454, "zoom": 10.4, "km": 30},
-    {"place": "Gatwick", "lat": 51.153, "lon": -0.182, "zoom": 10.4, "km": 28},
-    {"place": "Manchester Airport", "lat": 53.354, "lon": -2.275, "zoom": 10.4, "km": 28},
-    {"place": "Stansted", "lat": 51.885, "lon": 0.235, "zoom": 10.4, "km": 26},
-    {"place": "Edinburgh Airport", "lat": 55.950, "lon": -3.372, "zoom": 10.4, "km": 26},
-    {"place": "Birmingham Airport", "lat": 52.454, "lon": -1.748, "zoom": 10.4, "km": 26},
+    # "feet": the airfield's height above the sea, which a plane's altitude
+    # counts from: a plane on Stansted's runway reads about 350 ft.
+    {"place": "Heathrow", "lat": 51.470, "lon": -0.454, "zoom": 10.4, "km": 30, "feet": 83},
+    {"place": "Gatwick", "lat": 51.153, "lon": -0.182, "zoom": 10.4, "km": 28, "feet": 202},
+    {"place": "Manchester Airport", "lat": 53.354, "lon": -2.275, "zoom": 10.4, "km": 28, "feet": 257},
+    {"place": "Stansted", "lat": 51.885, "lon": 0.235, "zoom": 10.4, "km": 26, "feet": 348},
+    {"place": "Edinburgh Airport", "lat": 55.950, "lon": -3.372, "zoom": 10.4, "km": 26, "feet": 135},
+    {"place": "Birmingham Airport", "lat": 52.454, "lon": -1.748, "zoom": 10.4, "km": 26, "feet": 341},
 ]
+ON_RUNWAY_FEET = 200        # this close above the airfield, and on it: taking off or touching down
 _MILITARY = ("military", "combat-aircraft", "bomber", "airborne-surveillance", "intelligence-aircraft", "maritime-patrol")
 
 
@@ -187,7 +190,27 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta")
             out.append(["b", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, (item.route or "")[:6]])
         if len(out) >= MAX_POSITIONS:
             break
-    return out
+    return _one_each(out)
+
+
+def _one_each(rows: list[list]) -> list[list]:
+    """One row per aircraft. The same aircraft can come from two feeds under
+    two names (a rescue helicopter as "HLE85" and as "Coastguard"): two
+    flying in the same spot at the same height and speed are one, and the
+    one with a flag or a name, not a bare callsign, is kept."""
+    planes = [r for r in rows if r[0] == "a"]
+    if len(planes) < 2:
+        return rows
+    drop = set()
+    for i, a in enumerate(planes):
+        if id(a) in drop or a[6] is None or not a[7] or a[7] < 30:      # parked planes sit side by side
+            continue
+        for b in planes[i + 1:]:
+            if (id(b) not in drop and b[6] is not None and b[7] and abs(a[6] - b[6]) <= 100 and abs(a[7] - b[7]) <= 3
+                    and _km(a[1], a[2], b[1], b[2]) <= 0.5):
+                named = lambda r: (bool(r[4]), " " in r[5] or not any(ch.isdigit() for ch in r[5]))
+                drop.add(id(a) if named(b) > named(a) else id(b))
+    return [r for r in rows if id(r) not in drop]
 
 
 # --- scenes ---------------------------------------------------------------
@@ -330,17 +353,29 @@ def _plane_scene(item) -> dict:
     }
 
 
+def _above_airport(a, airport: dict) -> str:
+    """A plane's height as people mean it near an airport: above the ground
+    there, not above the sea. On the airfield and barely above it, it is on
+    the runway."""
+    above = a.altitude_ft - airport.get("feet", 0)
+    if above <= ON_RUNWAY_FEET and _km(a.lat, a.lon, airport["lat"], airport["lon"]) <= 4:
+        return "On the runway"
+    return f"{_n(max(100, round(above, -2)))} ft up"
+
+
 def _airport_scene(airport: dict, aircraft: list) -> dict:
     near = _near(aircraft, airport["lat"], airport["lon"], airport["km"])
     low = sorted([a for a in near if a.altitude_ft and a.altitude_ft <= 8000], key=lambda a: a.altitude_ft)
     rows = [{"main": f"{a.name or ''}  {_plane_name(a).removeprefix('aircraft ')}".strip(), "sub": a.operator or "",
-             "value": _feet(a), "tone": ""} for a in low[:4]]
+             "value": _above_airport(a, airport), "tone": ""} for a in low[:4]]
+    runway = sum(1 for a in low if _above_airport(a, airport) == "On the runway")
     return {
         "key": f"airport:{airport['place']}", "kind": "airport", "place": airport["place"], "lat": airport["lat"],
         "lon": airport["lon"], "zoom": airport["zoom"], "layers": "a", "kicker": f"Airport · {airport['place']}",
         "why": f"{_plural(len(low), 'aircraft')} arriving and leaving {airport['place']}",
         "stats": [{"value": _n(len(low)), "label": "below 8,000 ft"}, {"value": _n(len(near)), "label": "aircraft in view"},
-                  {"value": _feet(low[0]) if low else "–", "label": "lowest"}],
+                  {"value": _n(runway), "label": "on the runway now"} if runway else
+                  {"value": _above_airport(low[0], airport).removesuffix(" up") if low else "–", "label": "lowest, above the airport"}],
         "list_title": "Lowest right now", "list": rows, "score": 10 + len(low), "count": len(low),
     }
 
@@ -782,11 +817,26 @@ TEST_TRAIN_FACT = ("Headcodes with a Q in them, like 1Q23, are Network Rail test
                    "New Measurement Train, which films and measures the track at up to 125 mph.")
 
 
+def _once_each(moving: list[tuple]) -> list[tuple]:
+    """A rare working reported twice (an old report left beside the new one)
+    is one train: a test train's headcode within 60 km of itself is the same
+    train, so the latest report of it is kept and the card counts it once."""
+    def when(t):
+        seen = getattr(t, "last_updated", None)
+        return seen.timestamp() if seen else 0
+    kept: list[tuple] = []
+    for t, kind in sorted(moving, key=lambda tk: -when(tk[0])):
+        if t.headcode and any(o.headcode == t.headcode and _km(o.lat, o.lon, t.lat, t.lon) <= 60 for o, _ in kept):
+            continue
+        kept.append((t, kind))
+    return kept
+
+
 def rare_scenes(trains: list) -> list[dict]:
     """A test train on the move, followed; and the rare workings across Britain
     on one card, each tagged with its headcode on the map."""
     from .rail_league import place as tidy
-    moving = [(t, kind) for t in trains if not getattr(t, "cancelled_at", None) and (kind := rare_working(t))]
+    moving = _once_each([(t, kind) for t in trains if not getattr(t, "cancelled_at", None) and (kind := rare_working(t))])
     found = []
     tests = sorted((t for t, kind in moving if kind == "test" and _route(t)), key=lambda t: -(getattr(t, "cool_score", 0) or 0))
     for item in tests[:1]:
@@ -840,9 +890,14 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
     }]
     # A fact about one spot rings it on the map; one about a region or the
     # whole country does not.
-    if fact["zoom"] >= 11:
+    if fact["zoom"] >= 11 and LINES.get(fact["key"], {}).get("zoom", 99) >= 11:   # a line drawn whole needs no ring on one end
         found[0]["marks"] = [{"lat": fact["lat"], "lon": fact["lon"], "label": MARKS.get(fact["key"], fact["place"]),
                               "tone": "place"}]
+    if fact["key"] in LINES:
+        line = LINES[fact["key"]]
+        found[0].update(lat=line["lat"], lon=line["lon"], zoom=line["zoom"], lines=[
+            {"points": [list(p) for p in route], "colour": line["colour"], "tone": "place", "label": line["label"] if i == 0 else ""}
+            for i, route in enumerate(line["routes"])])
     if fact["key"] in PHOTOS:
         found[0]["place_photo"] = fact["key"]
     # A fact about a station goes to the station and shows its next trains;
@@ -860,6 +915,9 @@ def fact_scenes(live: list, now: datetime) -> list[dict]:
             "kicker": "Did you know?", "why": pick.get("lede") or pick.get("big_label") or "",
             "stats": [{"value": pick.get("big") or "", "label": pick.get("big_label") or ""}] if pick.get("big") else [],
             "list_title": "", "list": [], "source": pick.get("source") or "", "score": 25,
+            # The station the fact is about is ringed and named: without a
+            # ring the screen pulls back to the whole region round it.
+            **({"marks": [{"lat": pick["lat"], "lon": pick["lon"], "label": pick.get("station") or "", "tone": "place"}]} if at else {}),
         })
     for fact in found:
         fact["card"] = True

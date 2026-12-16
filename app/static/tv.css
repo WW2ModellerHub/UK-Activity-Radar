@@ -263,6 +263,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 /* Road scenes: each problem glows and pulses, tagged with its road number. */
 .road-glow { animation: road-glow 1.8s ease-in-out infinite; }
 @keyframes road-glow { 50% { stroke-opacity: .08; stroke-width: 34px; } }
+/* The approach is drawn from the runway outwards: a rising offset moves the dots in towards the runway. */
+.approach-flow { animation: approach-flow 1.1s linear infinite; }
+@keyframes approach-flow { to { stroke-dashoffset: 18; } }
 .road-pulse { position: relative; width: 60px; height: 60px; }
 .road-pulse i, .road-pulse::before, .road-pulse::after { position: absolute; border-radius: 50%; content: ''; }
 .road-pulse i { inset: 21px; background: var(--tone); border: 3px solid #fff; box-shadow: 0 0 12px var(--tone); }

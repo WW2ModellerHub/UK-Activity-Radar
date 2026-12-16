@@ -36,6 +36,9 @@ def test_station_facts_are_true_to_the_figures_and_fit_on_x():
         assert fact["eyebrow"] == "DID YOU KNOW?" and fact["path"] == f"/did-you-know/{fact['key']}"
         assert _x_length(fact["post"]) <= POST_ROOM and fact["post"].endswith("#DidYouKnow #UKRail")
         assert fact["source"] and fact["rows"]
+    # Each fact about one station says which, so the TV map goes there.
+    assert facts["busiest-interchange"]["crs"] == "S00" and "Station 0" in facts["busiest-interchange"]["lede"]
+    assert all(facts[k].get("crs") for k in ("busiest-station", "quietest-station", "fastest-growing", "biggest-fall", "busiest-interchange"))
 
 
 def test_the_station_of_the_day_changes_each_day():

@@ -209,6 +209,9 @@ test('arrivals: each plane says when it lands in its own data block, with no fix
   });
   expect(side.right).toBeLessThanOrEqual(side.anchor);
   expect(await page.locator('.road-pulse.air').count()).toBe(0);              // no rings left where the planes were
+  // The approach is a flowing line of dots, not a glowing bar.
+  expect(await page.locator('path.approach-flow').count()).toBe(1);
+  expect(await page.locator('path.road-glow').count()).toBe(0);
   expect(await page.locator('.road-tag', { hasText: 'BAW117' }).count()).toBe(0);
   const blocks = await page.evaluate(() => {
     window.tvTest.view(51.47, -0.3, 10.6);

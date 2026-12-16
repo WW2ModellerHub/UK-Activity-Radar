@@ -32,6 +32,22 @@ from `scripts/shorts/stories.js` (tested in `e2e/shorts-stories.spec.js`); the
 look is `scripts/shorts/story.html`. Post them while they are true: the hook
 says the time.
 
+## Time-lapses and ride-alongs
+
+`scripts/shorts/lapse.js` records the live positions for a while, then films them sped up: real movements, never made up.
+
+```
+node scripts/shorts/lapse.js --mode gb --minutes 120 --every 20     # every train and plane, 2 hours in 30 s
+node scripts/shorts/lapse.js --mode pov --minutes 20                # ride along with the fastest express now
+node scripts/shorts/lapse.js --mode pov --follow BAW15 --minutes 20 # ...or a given train or plane
+node scripts/shorts/lapse.js --from shorts-output/<file>.ndjson     # film a recording again
+```
+
+- **gb**: trails behind every train and plane, a running clock, the counts, and a chart of trains running. The hook is chosen from what happened: "Watch Britain wake up" (best 04:30 to 08:30), "Watch Britain's railway go to sleep" (22:00 to 02:00), or the evening rush hour.
+- **pov**: the camera rides with one train or plane, with its path drawn behind it and its speed, delay and miles so far. Train positions come in steps as trains pass signals, so the ride glides between them.
+- The recording is saved one reading per line as it goes, so a run that stops can still be filmed with `--from`.
+- A site deploy restarts the server, and the train count is low for 10 to 15 minutes afterwards. Don't record a time-lapse across a deploy: the dip looks like a real one.
+
 ## Filming clips of the TV page
 
 ```

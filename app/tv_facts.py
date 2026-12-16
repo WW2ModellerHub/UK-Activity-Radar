@@ -141,6 +141,29 @@ MARKS = {
     "waterloo-platforms": "Waterloo",
 }
 
+# A fact about a line draws the line, through its stations, in its own colour,
+# and the map pulls back to show all of it.
+LINES = {
+    "elizabeth-line": {"label": "Elizabeth line", "colour": "#6950a1", "lat": 51.52, "lon": -0.32, "zoom": 9.5, "routes": [
+        # Reading to Shenfield, with the Heathrow and Abbey Wood branches.
+        [(51.4588, -0.9718), (51.5187, -0.7227), (51.5118, -0.5913), (51.5031, -0.4207), (51.5148, -0.3015), (51.5154, -0.1755),
+         (51.5142, -0.1494), (51.5165, -0.1310), (51.5203, -0.1053), (51.5178, -0.0823), (51.5195, -0.0596), (51.5419, -0.0034),
+         (51.5590, 0.0686), (51.5748, 0.1832), (51.6309, 0.3299)],
+        [(51.5031, -0.4207), (51.4713, -0.4541)],
+        [(51.5195, -0.0596), (51.5059, -0.0187), (51.5095, 0.0264), (51.4919, 0.0710), (51.4910, 0.1213)],
+    ]},
+    "underground-1863": {"label": "Metropolitan Railway, 1863", "colour": "#9b0058", "lat": 51.524, "lon": -0.141, "zoom": 13.0, "routes": [
+        # Paddington (Bishop's Road), Edgware Road, Baker Street, Portland Road,
+        # Gower Street, King's Cross, Farringdon Street.
+        [(51.5185, -0.1770), (51.5199, -0.1679), (51.5226, -0.1571), (51.5238, -0.1439), (51.5258, -0.1359), (51.5308, -0.1238),
+         (51.5203, -0.1053)],
+    ]},
+    "hs1": {"label": "High Speed 1", "colour": "#1a56db", "lat": 51.36, "lon": 0.50, "zoom": 8.9, "routes": [
+        # St Pancras, Stratford, Ebbsfleet, Ashford, the Channel Tunnel at Cheriton.
+        [(51.5320, -0.1260), (51.5448, -0.0087), (51.4430, 0.3209), (51.1435, 0.8754), (51.0940, 1.1370)],
+    ]},
+}
+
 # A photo of the landmark itself: the Commons search and the words it must
 # name, and the Wikipedia article whose lead photo is tried first.
 PHOTOS = {
