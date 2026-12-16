@@ -87,3 +87,17 @@ test('a feed that drops out for a few minutes does not empty the sky', () => {
   prepare({ mode: 'gb' }, samples);
   expect(samples.map((s) => s.planes)).toEqual(Array(40).fill(60));
 });
+
+test('a trains-only time-lapse leaves planes out and counts trains added since it began', () => {
+  const samples = [...Array(12).keys()].map((i) => ({
+    t: Date.UTC(2026, 11, 16, 5, 0) + i * 20 * 60000,
+    rows: [...[...Array(1000 + i * 100).keys()].map((k) => ['t', 52, k * 0.001, 0, `1A${k}`]), ['a', 52, 0, 90, '', 'BAW1', 30000, 400, 0]],
+  }));
+  prepare({ mode: 'gb', trainsOnly: true }, samples);
+  expect(samples.every((s) => s.rows.every((r) => r[0] === 't'))).toBe(true);
+  expect(samples[11].stats[1]).toEqual({ value: '+1,100', label: 'since 05:00' });
+  const story = gbStory(samples, true);
+  expect(story.hook.title).toBe('Watch Britain **wake up**');
+  expect(story.hud.kicker).toBe('Every train, live data');
+  expect(story.end.title).toBe('Every train in Britain');
+});

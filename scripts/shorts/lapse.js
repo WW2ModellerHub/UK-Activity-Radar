@@ -72,7 +72,7 @@ const hhmm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit',
 const hour = (ms) => Number(new Date(ms).toLocaleString('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }));
 
 // Words for a whole-of-Britain time-lapse, from what happened in it.
-function gbStory(samples) {
+function gbStory(samples, trainsOnly = false) {
   const first = samples[0], last = samples[samples.length - 1];
   const hours = (last.t - first.t) / 3600000;
   // Whole hours only when it was near enough that: 95 minutes is not "2 hours".
@@ -86,15 +86,18 @@ function gbStory(samples) {
   return {
     name: 'timelapse-britain',
     hook: { tag: `${span.toUpperCase()} IN 30 SECONDS`, title },
-    hud: { kicker: 'Every train and plane, live data', title: `${hhmm(first.t)} to ${hhmm(last.t)}` },
-    end: { title: 'Every train and plane in Britain', sub: 'Live, around the clock' },
+    hud: { kicker: trainsOnly ? 'Every train, live data' : 'Every train and plane, live data', title: `${hhmm(first.t)} to ${hhmm(last.t)}` },
+    end: { title: trainsOnly ? 'Every train in Britain' : 'Every train and plane in Britain', sub: 'Live, around the clock' },
   };
 }
 
-function gbStats(s) {
+// Trains only: how many more are running than when it began, in place of planes.
+function gbStats(s, first = null) {
   const late = s.known ? Math.round(100 * s.late / s.known) : null;
+  const more = first ? s.trains - first.trains : 0;
   return [{ value: s.trains.toLocaleString('en-GB'), label: 'trains running' },
-    { value: s.planes.toLocaleString('en-GB'), label: 'planes overhead' },
+    first ? { value: `${more >= 0 ? '+' : '−'}${Math.abs(more).toLocaleString('en-GB')}`, label: `since ${hhmm(first.t)}` }
+      : { value: s.planes.toLocaleString('en-GB'), label: 'planes overhead' },
     { value: late === null ? '–' : `${late}%`, label: '5+ min late' }];
 }
 
@@ -137,6 +140,7 @@ function povStats(samples, i, follow) {
 
 // Readings, made ready to film: counts, the followed one's fix and path, the stats.
 function prepare(header, samples) {
+  if (header.trainsOnly) samples.forEach((s) => { s.rows = s.rows.filter((r) => r[0] === 't'); });
   let miles = 0, last = null;
   for (const s of samples) {
     s.trains = s.rows.filter((r) => r[0] === 't').length;
@@ -153,7 +157,7 @@ function prepare(header, samples) {
   }
   mend(samples, 'trains'); mend(samples, 'planes');
   if (header.mode === 'pov') smooth(samples);
-  samples.forEach((s, i) => { s.stats = header.mode === 'pov' ? povStats(samples, i, header.follow) : gbStats(s); });
+  samples.forEach((s, i) => { s.stats = header.mode === 'pov' ? povStats(samples, i, header.follow) : gbStats(s, header.trainsOnly ? samples[0] : null); });
   return samples;
 }
 
@@ -322,9 +326,9 @@ async function main() {
   };
   const file = FROM ? path.resolve(FROM) : await record(get, OUT, MODE);
   const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const header = lines[0], samples = arrived(prepare(header, lines.slice(1)));
+  const header = { ...lines[0], trainsOnly: process.argv.includes('--trains-only') }, samples = arrived(prepare(header, lines.slice(1)));
   if (samples.length < 10) throw new Error(`only ${samples.length} readings: too few to film`);
-  const story = header.mode === 'pov' ? povStory(header.follow, header.info || {}, samples) : gbStory(samples);
+  const story = header.mode === 'pov' ? povStory(header.follow, header.info || {}, samples) : gbStory(samples, header.trainsOnly);
   if (header.mode === 'pov' && !samples.some((s) => s.me)) throw new Error('the followed one was never found');
   const recording = { mode: header.mode, follow: header.follow, story, tracks: tracks(samples).filter((t) => t.pts.length > 1),
     samples: samples.map(({ meRow, rows, ...s }) => s),
