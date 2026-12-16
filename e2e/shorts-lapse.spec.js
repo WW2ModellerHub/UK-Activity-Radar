@@ -105,5 +105,6 @@ test('a trains-only time-lapse leaves planes out and counts trains added since i
 test('a morning already busy with trains is the rush hour, or the skies filling up', () => {
   const at = (i, planes) => ({ t: Date.UTC(2026, 11, 16, 6, 45) + i * 20 * 60000, trains: 3000 + i * 10, planes });
   expect(gbStory([at(0, 230), at(5, 320)]).hook.title).toBe("Watch Britain's skies **fill up**");
+  expect(gbStory([at(0, 230), at(5, 320)]).chart).toBe('planes');
   expect(gbStory([at(0, 300), at(5, 320)]).hook.title).toBe("Britain's **morning rush hour**");
 });

@@ -87,6 +87,7 @@ function gbStory(samples, trainsOnly = false) {
         : `**${span}** of Britain on the move`;
   return {
     name: 'timelapse-britain',
+    chart: title.includes('skies') ? 'planes' : 'trains',
     hook: { tag: `${span.toUpperCase()} IN 30 SECONDS`, title },
     hud: { kicker: trainsOnly ? 'Every train, live data' : 'Every train and plane, live data', title: `${hhmm(first.t)} to ${hhmm(last.t)}` },
     end: { title: trainsOnly ? 'Every train in Britain' : 'Every train and plane in Britain', sub: 'Live, around the clock' },

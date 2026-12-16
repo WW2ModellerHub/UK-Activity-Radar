@@ -180,11 +180,11 @@ window.render = (t) => {
   $('clock-speed').textContent = `${R.speedup}× SPEED`;
   $('hud-stats').innerHTML = now.stats.map((s) => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('');
   if (R.mode === 'gb') {
-    const c = $('spark').getContext('2d'), W = 1500, H = 220, counts = R.samples.map((s) => s.trains);
+    const c = $('spark').getContext('2d'), W = 1500, H = 220, key = R.story.chart || 'trains', counts = R.samples.map((s) => s[key]);
     // Scaled to the range it moved through, so a fall from 2,100 to 1,150 looks like one.
     const top = Math.max(...counts), bottom = Math.min(...counts) * 0.9, range = (top - bottom) || 1;
     c.clearRect(0, 0, W, H);
-    const xy = (i) => [W * i / (n - 1), H - 10 - (H - 30) * (R.samples[i].trains - bottom) / range];
+    const xy = (i) => [W * i / (n - 1), H - 10 - (H - 30) * (R.samples[i][key] - bottom) / range];
     c.beginPath(); R.samples.forEach((_, i) => { const [x, y] = xy(i); i ? c.lineTo(x, y) : c.moveTo(x, y); });
     c.lineWidth = 6; c.strokeStyle = '#d6dde7'; c.stroke();
     c.beginPath(); for (let i = 0; i <= Math.round(f); i += 1) { const [x, y] = xy(i); i ? c.lineTo(x, y) : c.moveTo(x, y); }
