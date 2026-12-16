@@ -112,7 +112,7 @@
   // and redrawn at the new size.
   function dotsVisible(on) {
     const canvas = renderer._container;
-    if (canvas) { canvas.style.transition = 'opacity .35s'; canvas.style.opacity = on ? '1' : '0'; }
+    for (const c of [canvas, trailCanvas]) if (c) { c.style.transition = 'opacity .35s'; c.style.opacity = on ? '1' : '0'; }
     if (!on) headcodeLayer.clearLayers();   // redrawn where it lands
   }
   // The railway network under everything: the map is never an empty
@@ -505,6 +505,7 @@
       w: Math.max(-11.9, b.getWest()).toFixed(2), s: Math.max(48.1, b.getSouth()).toFixed(2),
       e: Math.min(5.9, b.getEast()).toFixed(2), n: Math.min(61.9, b.getNorth()).toFixed(2), kinds,
     });
+    if (kinds.includes('t') || kinds.includes('a')) q.set('trails', '1');     // the server leaves them out of a wide view
     const r = await fetch(`/api/tv/positions?${q}`, { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
     return (await r.json()).rows || [];
@@ -512,7 +513,12 @@
   function applyRows(rows) {
     drawDots(rows);
     drawHeadcodes(rows);
-    if (!planesPlaced) { drawPlanes(rows); planesPlaced = true; }
+    // A landing queue moves on every reading: the planes come in and touch down.
+    const live = scene && scene.kind === 'landings';
+    if (!planesPlaced || live) { drawPlanes(rows); planesPlaced = true; trailPlanes = rows.filter((r) => r[0] === 'a'); }
+    trailTrains = rows.filter((r) => r[0] === 't');
+    drawTrails();
+    for (const callsign of touchdowns(rows)) showTouchdown(callsign, scene);
     onScreen(rows);
     widenIfEmpty(rows);
   }
@@ -566,6 +572,214 @@
     if (el) el.hidden = !on;
   }
   setInterval(() => { if (!switching) loadPositions(); }, POSITIONS_SECONDS * 1000);
+
+
+  // --- light trails: a fading streak behind every train and plane, from the
+  // server's last few minutes of where each has been (trails=1), so the map
+  // reads as the country flowing, not dots ticking along. Its own canvas,
+  // under the dots and over the railway lines.
+  map.createPane('trails').style.zIndex = 380;
+  map.getPane('trails').style.pointerEvents = 'none';
+  const trailCanvas = L.DomUtil.create('canvas', 'trail-canvas', map.getPane('trails'));
+  const TRAIL_ZOOM = 8.5;                       // further out, a trail is a pixel or two: none
+  let trailTrains = [], trailPlanes = [];
+  const trailOf = (row) => { const t = row[row[0] === 't' ? 5 : 9]; return Array.isArray(t) ? t : null; };
+  // The trail as screen points, head last, cut to a length that reads as a streak, not a scribble.
+  function trailPoints(row, most) {
+    const flat = trailOf(row);
+    if (!flat || flat.length < 2) return [];
+    const pts = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) pts.push(map.latLngToContainerPoint([flat[i], flat[i + 1]]));
+    pts.push(map.latLngToContainerPoint([row[1], row[2]]));
+    let length = 0, from = pts.length - 1;
+    while (from > 0) {
+      const step = pts[from].distanceTo(pts[from - 1]);
+      if (step > most) break;                      // a jump across the map (a reset, a namesake): no trail through it
+      if (length + step > most) { const k = (most - length) / step; pts[from - 1] = pts[from].add(pts[from - 1].subtract(pts[from]).multiplyBy(k)); from -= 1; break; }
+      length += step;
+      from -= 1;
+    }
+    return pts.slice(from);
+  }
+  function drawTrails() {
+    const size = map.getSize(), ratio = Math.min(2, window.devicePixelRatio || 1);
+    L.DomUtil.setPosition(trailCanvas, map.containerPointToLayerPoint([0, 0]));
+    if (trailCanvas.width !== size.x * ratio || trailCanvas.height !== size.y * ratio) {
+      trailCanvas.width = size.x * ratio; trailCanvas.height = size.y * ratio;
+      trailCanvas.style.width = `${size.x}px`; trailCanvas.style.height = `${size.y}px`;
+    }
+    const g = trailCanvas.getContext('2d');
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, size.x, size.y);
+    if (map.getZoom() < TRAIL_ZOOM) return 0;
+    g.lineCap = 'round';
+    g.globalCompositeOperation = night ? 'lighter' : 'source-over';
+    const z = map.getZoom(), wide = z >= 10 ? 1.4 : 1;
+    let drawn = 0;
+    const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+    // One stroke per trail, fading from nothing at the tail to bright at the head.
+    const streak = (pts, colour, width) => {
+      const tail = pts[0], head = pts[pts.length - 1];
+      if (pts.length < 2 || tail.distanceTo(head) < 4) return;      // standing still: no streak
+      drawn += 1;
+      const path = () => { g.beginPath(); g.moveTo(tail.x, tail.y); for (let i = 1; i < pts.length; i += 1) g.lineTo(pts[i].x, pts[i].y); };
+      for (const [w, a] of [[width * 3.4, 0.22], [width, 0.95]]) {
+        const fade = g.createLinearGradient(tail.x, tail.y, head.x, head.y);
+        fade.addColorStop(0, rgba(colour, 0)); fade.addColorStop(0.6, rgba(colour, a * 0.45)); fade.addColorStop(1, rgba(colour, a));
+        g.strokeStyle = fade; g.lineWidth = w; g.lineJoin = 'round';
+        path(); g.stroke();
+      }
+    };
+    if (layers.includes('t')) for (const row of trailTrains) streak(trailPoints(row, 170 * wide), trainColour(row[3]), 3.2 * wide);
+    if (layers.includes('a')) for (const row of trailPlanes) streak(trailPoints(row, 240 * wide), planeColour(row[4]), 2.6 * wide);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    return drawn;
+  }
+  map.on('moveend zoomend resize', () => { drawTrails(); drawSun(); });
+
+  // --- touchdown: on a landings scene, the moment a queued plane reaches the
+  // runway the screen says so, with a flash on the runway. From the live
+  // data (on the ground, or gone from the feed just short of the runway),
+  // never from the countdown's guess.
+  let approaching = new Map(), landed = new Set();
+  const TOUCHDOWN_KM = 6;
+  const kmTo = (lat, lon, s) => Math.hypot(lat - s.lat, (lon - s.lon) * Math.cos((s.lat * Math.PI) / 180)) * 111.2;
+  function runwayOf(s) {
+    const line = (s.lines || []).find((l) => l.tone === 'air' && (l.points || []).length);
+    return line ? { lat: line.points[0][0], lon: line.points[0][1], label: line.label || '' } : { lat: s.lat, lon: s.lon, label: '' };
+  }
+  function touchdowns(rows, s = scene) {
+    if (!s || s.kind !== 'landings') return [];
+    const queued = new Set((s.marks || []).filter((m) => m.tone === 'air' && m.label).map((m) => m.label.split(' · ')[0].trim()));
+    const runway = runwayOf(s), now = [];
+    const seen = new Map(rows.filter((r) => r[0] === 'a' && queued.has(String(r[5] || '').trim())).map((r) => [String(r[5]).trim(), r]));
+    for (const callsign of queued) {
+      if (landed.has(callsign)) continue;
+      const r = seen.get(callsign), was = approaching.get(callsign);
+      const down = r && kmTo(r[1], r[2], runway) <= TOUCHDOWN_KM && ((r[6] !== null && r[6] !== undefined && r[6] <= 200) || (r[7] && r[7] < 90));
+      // Planes on the ground drop out of the feed: one last seen low and close, now gone, has landed.
+      const gone = !r && was && was[6] !== null && was[6] <= 1500 && kmTo(was[1], was[2], runway) <= 12;
+      if (down || gone) { landed.add(callsign); now.push(callsign); }
+      if (r) approaching.set(callsign, r);
+    }
+    return now;
+  }
+  let touchdownTimer = null;
+  function showTouchdown(callsign, s) {
+    const runway = runwayOf(s);
+    const item = (s.list || []).find((x) => String(x.main || '').trim().startsWith(callsign)) || {};
+    const type = String(item.main || '').slice(callsign.length).trim();
+    const from = String(item.sub || '').replace(/^From\s+/i, '');
+    const box = $('touchdown');
+    box.querySelector('b').textContent = `Touchdown${runway.label ? ` · ${runway.label.replace(/^Runway\s*/i, 'Runway ')}` : ` at ${s.place}`}`;
+    box.querySelector('span').textContent = [callsign, type, from ? `from ${from}` : ''].filter(Boolean).join(' · ');
+    box.querySelector('small').textContent = landed.size > 1 ? `${landed.size} landed while we've been watching` : 'Live from the landing queue';
+    box.hidden = false;
+    requestAnimationFrame(() => box.classList.add('show'));
+    L.marker([runway.lat, runway.lon], { interactive: false, keyboard: false, zIndexOffset: 800,
+      icon: L.divIcon({ className: '', html: '<div class="touchdown-flash"><i></i></div>', iconSize: [160, 160], iconAnchor: [80, 80] }) }).addTo(markLayer);
+    if (SOUND) tones([[660, 0], [990, 0.12], [1320, 0.24]]);
+    clearTimeout(touchdownTimer);
+    touchdownTimer = setTimeout(() => { box.classList.remove('show'); setTimeout(() => { box.hidden = true; }, 500); }, 7000);
+  }
+
+  // --- the sun: dawn sweeping west across Britain in the morning, dusk in
+  // the evening. A soft line of light where the sun is just rising or setting,
+  // the dark side shaded, and the place it has just reached.
+  map.createPane('sun').style.zIndex = 300;
+  map.getPane('sun').style.pointerEvents = 'none';
+  const sunCanvas = L.DomUtil.create('canvas', 'sun-canvas', map.getPane('sun'));
+  const sunLayer = L.layerGroup().addTo(map);
+  const RAD = Math.PI / 180;
+  // Where the sun is (NOAA's low-precision formulas): its declination, and
+  // the equation of time in minutes, for a moment.
+  function solar(date) {
+    const d = date.getTime() / 864e5 - 10957.5;    // days since 2000-01-01 12:00 UTC
+    const g = (357.529 + 0.98560028 * d) * RAD, q = 280.459 + 0.98564736 * d;
+    const lambda = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+    const e = (23.439 - 0.00000036 * d) * RAD;
+    const dec = Math.asin(Math.sin(e) * Math.sin(lambda));
+    const ra = Math.atan2(Math.cos(e) * Math.sin(lambda), Math.cos(lambda)) / RAD;
+    let eot = 4 * (((q - ra) % 360 + 540) % 360 - 180);
+    return { dec, eot };
+  }
+  // The longitudes where the sun is just rising and just setting at this
+  // latitude now (the sun's top on the horizon), or null in polar day or night.
+  function sunLine(lat, date) {
+    const { dec, eot } = solar(date);
+    const cosH = (Math.sin(-0.833 * RAD) - Math.sin(lat * RAD) * Math.sin(dec)) / (Math.cos(lat * RAD) * Math.cos(dec));
+    if (cosH < -1 || cosH > 1) return null;
+    const h = Math.acos(cosH) / RAD;
+    const minutes = date.getUTCHours() * 60 + date.getUTCMinutes() + date.getUTCSeconds() / 60;
+    const wrap = (x) => ((x + 540) % 360) - 180;
+    const base = 180 - (minutes + eot) / 4;
+    return { rise: wrap(base - h), set: wrap(base + h) };
+  }
+  const SUN_PLACES = [['Lowestoft', 52.48, 1.75], ['Norwich', 52.63, 1.3], ['Ipswich', 52.06, 1.16], ['Dover', 51.13, 1.31], ['Hull', 53.74, -0.33],
+    ['Newcastle', 54.97, -1.61], ['Aberdeen', 57.15, -2.09], ['Edinburgh', 55.95, -3.19], ['Glasgow', 55.86, -4.25], ['London', 51.51, -0.13],
+    ['Brighton', 50.82, -0.14], ['Cambridge', 52.2, 0.12], ['Leeds', 53.8, -1.55], ['York', 53.96, -1.08], ['Sheffield', 53.38, -1.47],
+    ['Manchester', 53.48, -2.24], ['Birmingham', 52.49, -1.9], ['Nottingham', 52.95, -1.15], ['Liverpool', 53.41, -2.98], ['Bristol', 51.45, -2.59],
+    ['Southampton', 50.9, -1.4], ['Cardiff', 51.48, -3.18], ['Exeter', 50.72, -3.53], ['Plymouth', 50.37, -4.14], ['Penzance', 50.12, -5.54],
+    ['Swansea', 51.62, -3.94], ['Aberystwyth', 52.41, -4.08], ['Inverness', 57.48, -4.22], ['Fort William', 56.82, -5.11], ['Stornoway', 58.21, -6.39],
+    ['Belfast', 54.6, -5.93], ['Carlisle', 54.89, -2.93], ['Lerwick', 60.15, -1.15]];
+  // Where the sun has just risen (or set): the place it reached most recently, within the last ten minutes.
+  function sunJustAt(date, which) {
+    let best = null;
+    for (const [name, lat, lon] of SUN_PLACES) {
+      const line = sunLine(lat, date);
+      if (!line) continue;
+      const behind = which === 'rise' ? lon - line.rise : line.set - lon;    // degrees since it passed: 1 degree is 4 minutes
+      // Set: the line has passed west of the place, so the place is now dark.
+      const ago = which === 'rise' ? behind : -behind;
+      if (ago >= 0 && ago <= 2.5 && (!best || ago < best.ago)) best = { name, lat, lon, ago };
+    }
+    return best;
+  }
+  function drawSun(date = new Date()) {
+    const size = map.getSize(), ratio = Math.min(2, window.devicePixelRatio || 1);
+    L.DomUtil.setPosition(sunCanvas, map.containerPointToLayerPoint([0, 0]));
+    if (sunCanvas.width !== size.x * ratio || sunCanvas.height !== size.y * ratio) {
+      sunCanvas.width = size.x * ratio; sunCanvas.height = size.y * ratio;
+      sunCanvas.style.width = `${size.x}px`; sunCanvas.style.height = `${size.y}px`;
+    }
+    const g = sunCanvas.getContext('2d');
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, size.x, size.y);
+    sunLayer.clearLayers();
+    const b = map.getBounds(), south = Math.max(-80, b.getSouth() - 1), north = Math.min(80, b.getNorth() + 1);
+    let shown = null;
+    for (const which of ['rise', 'set']) {
+      const pts = [];
+      for (let i = 0; i <= 40; i += 1) {
+        const lat = south + ((north - south) * i) / 40, line = sunLine(lat, date);
+        if (line) pts.push(map.latLngToContainerPoint([lat, line[which]]));
+      }
+      if (pts.length < 2 || !pts.some((p) => p.x > -200 && p.x < size.x + 200)) continue;
+      // The dark side: west of the dawn line, east of the dusk line.
+      const edge = which === 'rise' ? -50 : size.x + 50;
+      g.beginPath();
+      g.moveTo(edge, pts[0].y); pts.forEach((p) => g.lineTo(p.x, p.y)); g.lineTo(edge, pts[pts.length - 1].y); g.closePath();
+      g.fillStyle = 'rgba(8, 14, 34, 0.28)'; g.fill();
+      // The line of light: a wide warm glow, then a thin bright edge.
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      for (const [width, alpha] of [[90, 0.10], [36, 0.16], [10, 0.32], [3, 0.8]]) {
+        g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+        g.strokeStyle = `rgba(255, 179, 71, ${alpha})`; g.lineWidth = width; g.stroke();
+      }
+      const at = sunJustAt(date, which);
+      const where = at && b.contains([at.lat, at.lon]) ? at : null;
+      const anchor = where ? [where.lat, where.lon] : (() => { const lat = map.getCenter().lat, line = sunLine(lat, date); return line ? [lat, line[which]] : null; })();
+      if (!anchor || !b.contains(anchor)) continue;
+      const word = which === 'rise' ? 'Sunrise' : 'Sunset';
+      const text = where ? `${which === 'rise' ? "The sun's just risen over" : "The sun's just set over"} ${where.name}` : `${word} sweeping west`;
+      L.marker(anchor, { interactive: false, keyboard: false, zIndexOffset: 400,
+        icon: L.divIcon({ className: '', html: `<span class="sun-tag ${which}"><i></i><b>${esc(word)} · ${esc(clockFmt.format(date))}</b>${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(sunLayer);
+      shown = { which, place: where ? where.name : '' };
+    }
+    return shown;
+  }
+  setInterval(() => { if (!switching) drawSun(); }, 60000);
 
   // The radar is about a kilometre a pixel: blur it by as much as each of its
   // pixels is stretched on screen, so close up it reads as a soft wash of
@@ -953,6 +1167,9 @@
         switching = false;
         marks(s);
         showRain(Boolean(s.rain));
+        drawSun();
+        approaching = new Map(); landed = new Set();
+        trailPlanes = [];
         planesPlaced = false;
         dotsVisible(true);
         // The positions fetched while flying: on screen the moment it lands.
@@ -1201,7 +1418,11 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS };
+  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
+    trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
+    touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
+    sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)),
+    touchdown: (callsign, s) => showTouchdown(callsign, s) };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

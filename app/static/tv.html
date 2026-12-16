@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=32">
+<link rel="stylesheet" href="/static/tv.css?v=33">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -75,6 +75,7 @@
   </section>
 
   <div class="legend card" id="legend"></div>
+  <div class="touchdown card" id="touchdown" hidden><i></i><div><b></b><span></span><small></small></div></div>
   <div class="offline card" id="offline" hidden><i></i>Reconnecting to live data · showing the last positions</div>
   <div class="chat" id="chat" aria-live="polite"></div>
   <div class="subscribe card" id="subscribe" hidden>
@@ -92,6 +93,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=53"></script>
+<script src="/static/tv.js?v=54"></script>
 </body>
 </html>

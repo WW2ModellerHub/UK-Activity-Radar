@@ -1,0 +1,62 @@
+"""The last few minutes of where each train and plane has been, for the TV's
+light trails: a fading streak behind everything that moves, so the map reads
+as the country flowing rather than dots ticking along.
+
+Kept in memory only (a restart starts the trails again) and small: a point
+every half minute for six minutes, for trains and planes (not the ~11,000
+buses), about 4,000 vehicles at most.
+"""
+from __future__ import annotations
+
+import time
+from collections import deque
+
+STEP_SECONDS = 30          # at most one point per vehicle this often
+KEEP_SECONDS = 6 * 60      # how far back a trail goes
+POINTS = KEEP_SECONDS // STEP_SECONDS + 1
+MOVED_DEGREES = 0.0004     # about 40 m: closer than that is standing still, not a new point
+
+
+class TrailBook:
+    def __init__(self) -> None:
+        self._points: dict[str, deque] = {}
+        self._last_record = 0.0
+
+    def __len__(self) -> int:
+        return len(self._points)
+
+    def record(self, items, now: float | None = None) -> None:
+        """Add where each train and plane is now. Called every few seconds;
+        does the work at most once per STEP_SECONDS."""
+        now = time.time() if now is None else now
+        if now - self._last_record < STEP_SECONDS - 1:
+            return
+        self._last_record = now
+        for item in items:
+            if item.type not in {"train", "aircraft", "sar"} or item.lat is None or item.lon is None:
+                continue
+            trail = self._points.get(item.id)
+            if trail is None:
+                trail = self._points[item.id] = deque(maxlen=POINTS)
+            if trail and abs(trail[-1][1] - item.lat) < MOVED_DEGREES and abs(trail[-1][2] - item.lon) < MOVED_DEGREES:
+                trail[-1] = (now, trail[-1][1], trail[-1][2])     # still there: keep it fresh, no new point
+                continue
+            trail.append((now, round(item.lat, 4), round(item.lon, 4)))
+        cutoff = now - KEEP_SECONDS
+        for key in [k for k, t in self._points.items() if not t or t[-1][0] < cutoff]:
+            del self._points[key]
+
+    def trail(self, item_id: str, now: float | None = None) -> list[float]:
+        """Where a vehicle has been, oldest first, flattened [lat, lon, lat, lon, ...]."""
+        trail = self._points.get(item_id)
+        if not trail:
+            return []
+        cutoff = (time.time() if now is None else now) - KEEP_SECONDS
+        out: list[float] = []
+        for when, lat, lon in trail:
+            if when >= cutoff:
+                out += [lat, lon]
+        return out
+
+
+trails = TrailBook()

@@ -186,13 +186,17 @@ def plane_now(item, now: datetime) -> tuple[float, float] | None:
     return lat, lon
 
 
-def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta", now: datetime | None = None) -> list[list]:
+def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta", now: datetime | None = None,
+              trails=None) -> list[list]:
     """Vehicles inside ``bbox`` (west, south, east, north), compact rows:
 
     * train ``["t", lat, lon, delay or None, headcode]``
     * aircraft ``["a", lat, lon, heading, flag, callsign, altitude ft or None,
       ground speed kt or None, 1 climbing / -1 descending / 0 level]``
     * bus ``["b", lat, lon, delay or None, route]``
+
+    With ``trails`` (a tv_trails.TrailBook), each train and aircraft row ends
+    with where it has been: a flat [lat, lon, ...] list, oldest first.
     """
     west, south, east, north = bbox
     out: list[list] = []
@@ -203,6 +207,8 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta",
             if getattr(item, "cancelled_at", None):
                 continue
             out.append(["t", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, item.headcode or item.name or ""])
+            if trails is not None:
+                out[-1].append(trails.trail(item.id))
         elif item.type in {"aircraft", "sar"} and "a" in kinds:
             at = plane_now(item, now or datetime.now(timezone.utc))
             if at is None:
@@ -213,6 +219,8 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta",
                         _label(item.name), round(alt) if alt else None,
                         round(speed) if speed is not None and getattr(item, "speed_unit", "kt") in (None, "kt") else None,
                         1 if rate >= 400 else -1 if rate <= -400 else 0])
+            if trails is not None:
+                out[-1].append(trails.trail(item.id))
         elif item.type == "bus" and "b" in kinds:
             out.append(["b", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, (item.route or "")[:6]])
         if len(out) >= MAX_POSITIONS:

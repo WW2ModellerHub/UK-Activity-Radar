@@ -761,6 +761,19 @@ async def _history_loop() -> None:
         await asyncio.sleep(300)
 
 
+async def _trail_loop() -> None:
+    """The TV's light trails: where every train and plane was, every half minute."""
+    from .tv_trails import STEP_SECONDS, trails
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await asyncio.to_thread(lambda: trails.record(
+                state.all(max_age_minutes=20, include_buses=False, include_vessels=False, train_limit=None)))
+        except Exception:
+            pass
+        await asyncio.sleep(STEP_SECONDS)
+
+
 async def _photo_warm_loop() -> None:
     await asyncio.sleep(60)  # let the live feeds settle first
     while True:
@@ -1221,6 +1234,7 @@ async def lifespan(app: FastAPI):
 
     if settings.rain_radar_enabled and not settings.demo_mode:
         tasks.append(asyncio.create_task(_rain_radar_loop()))
+    tasks.append(asyncio.create_task(_trail_loop()))
     if not settings.demo_mode:
         tasks.append(asyncio.create_task(_journey_prebuild_loop()))
 
@@ -5628,8 +5642,13 @@ def tv_place_photo(request: Request, key: str):
 
 
 @app.get("/api/tv/positions")
-def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta"):
+def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta", trails: int = 0):
     """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy.
+
+    ``trails=1`` adds where each train and plane has been in the last few
+    minutes, as a last element of its row (a flat [lat, lon, ...] list,
+    oldest first), for the TV's light trails. Only for a view smaller than a
+    region: the whole country's trails would be a large answer nobody can see.
 
     On the map-tile budget, not the lookup one: a screen asks every few
     seconds, the answer is cached, and a refusal leaves the stream's map bare."""
@@ -5639,7 +5658,8 @@ def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds
     box = (math.floor(w * 2) / 2, math.floor(s * 2) / 2, math.ceil(e * 2) / 2, math.ceil(n * 2) / 2)
     if not (-12 <= box[0] < box[2] <= 6 and 48 <= box[1] < box[3] <= 62):
         raise HTTPException(status_code=400, detail="Outside the UK")
-    key = (*box, kinds)
+    trails = 1 if trails and (box[2] - box[0]) * (box[3] - box[1]) <= 60 else 0
+    key = (*box, kinds, trails)
     hit = _tv_positions.get(key)
     if hit is None or time.monotonic() - hit[0] > 8:
         # A buses-only view of the country shows every bus, not the newest 4,000.
@@ -5647,7 +5667,11 @@ def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds
                           include_vessels=False, bus_limit=12000 if kinds == "b" else 4000)
         # Planes are carried on from their last report to where they are now
         # (tv.plane_now), so a region read a few minutes ago keeps its sky.
-        hit = (time.monotonic(), positions(items, box, kinds))
+        if trails:
+            from .tv_trails import trails as book
+            hit = (time.monotonic(), positions(items, box, kinds, trails=book))
+        else:
+            hit = (time.monotonic(), positions(items, box, kinds))
         _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
         _tv_positions[key] = hit
     return {"box": box, "rows": hit[1]}
