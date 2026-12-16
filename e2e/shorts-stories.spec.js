@@ -127,3 +127,42 @@ test('a story says the right part of the day, and a close-up map gets a name peo
   expect(nearestCity(51.66, -3.9)[0]).toBe('Swansea');
   expect(nearestCity(58.9, -6.5)).toBeNull();   // out at sea: no name rather than a far one
 });
+
+test('the story camera never jolts: from start to end, no frame jumps the map', async ({ page }) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '..');
+  await page.setViewportSize({ width: 1080, height: 1920 });
+  await page.route('**/__story', (r) => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'scripts/shorts/story.html')) }));
+  await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'app/static/vendor/leaflet/leaflet.js')) }));
+  await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(root, 'app/static/vendor/leaflet/leaflet.css')) }));
+  await page.route(/tiles\.test/, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto('/__story');
+  const story = {
+    kinds: 't', hook: { tag: 'RIGHT NOW', title: 'Late' }, end: { title: 'End', sub: '' },
+    focus: { lat: 50.85, lon: -1.18, zoom: 11, tone: 'red', label: '1T49', match: '1T49' },
+    mark: { lat: 50.80, lon: -1.07, label: 'Portsmouth' },
+    cards: [{ big: '1T49', title: 'London Waterloo to Portsmouth Harbour' }, { kicker: 'Why is it late?', title: 'A signal fault' }],
+  };
+  await page.evaluate((s) => window.setup('https://tiles.test/{z}/{x}/{y}.png', [], { national: [], detail: [] }, s), story);
+  // Where the focus sits on screen, and the map's zoom, every frame of the 30 fps film.
+  const frames = await page.evaluate(() => {
+    const out = [];
+    for (let f = 0; f <= 24.5 * 30; f += 1) {
+      window.render(f / 30);
+      const p = map.latLngToContainerPoint([50.85, -1.18]);
+      out.push({ t: f / 30, x: p.x, y: p.y, z: map.getZoom() });
+    }
+    return out;
+  });
+  let worst = { d: 0 };
+  for (let i = 1; i < frames.length; i += 1) {
+    const a = frames[i - 1], b = frames[i];
+    const dz = Math.abs(b.z - a.z);
+    // Screen movement of the focus, not counting what the zoom itself carries it by.
+    const d = dz > 0.02 ? 0 : Math.hypot(b.x - a.x, b.y - a.y);
+    if (d > worst.d) worst = { d, t: b.t };
+    expect(dz, `zoom jump at ${b.t.toFixed(2)} s`).toBeLessThan(0.2);
+  }
+  expect(worst.d, `the focus jumps ${Math.round(worst.d)} px in one frame at ${worst.t && worst.t.toFixed(2)} s`).toBeLessThan(40);
+});
