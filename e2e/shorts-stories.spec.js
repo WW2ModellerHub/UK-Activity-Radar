@@ -1,6 +1,6 @@
 // The words of the story Shorts (scripts/shorts/stories.js): no browser needed.
 const { test, expect } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory, nice } = require('../scripts/shorts/stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, busesStory, rainStory, factStory, nice } = require('../scripts/shorts/stories');
 
 const NOW = new Date('2026-12-15T20:30:00Z');
 const NOTICE = {
@@ -165,4 +165,42 @@ test('the story camera never jolts: from start to end, no frame jumps the map', 
     expect(dz, `zoom jump at ${b.t.toFixed(2)} s`).toBeLessThan(0.2);
   }
   expect(worst.d, `the focus jumps ${Math.round(worst.d)} px in one frame at ${worst.t && worst.t.toFixed(2)} s`).toBeLessThan(40);
+});
+
+test('stories about many things: the landing queue, a city of buses, rain making trains late, a station fact', () => {
+  const now = new Date('2026-12-16T19:30:00Z');
+  const queue = landingsStory({ kind: 'landings', place: 'Heathrow', lat: 51.47, lon: -0.454, anchor: { lat: 51.465, lon: -0.117 }, count: 9,
+    stats: [{ value: '1 min', label: 'next touchdown' }, { value: '9', label: 'on the way in' }, { value: '27L and 27R', label: 'runway in use' }],
+    list: [{ main: 'BAW425  Airbus A320neo', sub: 'From AGP', value: '1 min' }] }, now);
+  expect(queue.hook.title).toBe('**9 planes** are lining up to land at Heathrow.');
+  expect(queue.cards[0].title).toBe('Landing on runway 27L and 27R');
+  expect(queue.cards[1].list[0]).toEqual({ main: 'BAW425 · Airbus A320neo', sub: 'From AGP', value: '1 min' });
+  expect(queue.mark.label).toBe('The queue');
+  expect(landingsStory({ kind: 'landings', place: 'Leeds', lat: 53.9, lon: -1.6, count: 2, stats: [] }, now)).toBeNull();   // two planes is no queue
+
+  const city = busesStory({ kind: 'buses', place: 'Newcastle', lat: 54.968, lon: -1.617, zoom: 11.2, count: 288,
+    stats: [{ value: '288', label: 'buses' }, { value: '112', label: 'routes running' }, { value: 'Route 301', label: 'busiest, 11 buses' }], list: [] }, now);
+  expect(city.hook.title).toBe('**288 buses** are on the road in Newcastle this evening.');
+  expect(city.kinds).toBe('b');
+  expect(city.cards[0].stats).toEqual([]);                       // no box saying the count again
+  // The bus feed is England's: "Great Britain" would claim Scotland and Wales.
+  const all = busesStory({ kind: 'buses', place: 'Great Britain', lat: 54, lon: -2, count: 12889, stats: [{ value: '12,889', label: 'buses tracked' }] }, now);
+  expect(all.hook.title).toBe('**12,889 buses** are on the road across England this evening.');
+  expect(all.name).toBe('buses-england');
+
+  const wet = { kind: 'rain', key: 'rain:Brighton', place: 'Brighton', lat: 50.83, lon: -0.14,
+    stats: [{ value: '12.2', label: 'mm/h at its heaviest' }, { value: '75%', label: 'of 82 trains on time' }, { value: '14', label: 'trains late' }],
+    list: [{ main: '1C54 to Portsmouth Harbour', sub: 'Southern', value: '+26 min' }] };
+  const rain = rainStory(wet, now);
+  expect(rain.hook.title).toBe('Heavy rain over Brighton is making **14 trains late**.');
+  expect(rain.rain).toBe(true);
+  expect(rainStory({ ...wet, stats: [{ value: '1.1', label: 'mm/h at its heaviest' }, { value: '14', label: 'trains late' }] }, now)).toBeNull();   // drizzle
+  expect(rainStory({ ...wet, key: 'national:rain', place: 'Great Britain' }, now)).toBeNull();
+
+  const fact = factStory({ kind: 'fact', key: 'fact:quietest-station', place: 'Reddish South', station: 'Reddish South', lat: 53.4, lon: -2.2, zoom: 13.4,
+    why: "Britain's quietest station is Reddish South: just 94 entries and exits in 2025-26.", stats: [{ value: '94', label: 'passengers a year' }],
+    list: [], source: 'Office of Rail and Road station usage' }, now);
+  expect(fact.hook.title).toBe("Britain's quietest station is **Reddish South**.");
+  expect(fact.cards[0]).toMatchObject({ big: '94', title: 'Reddish South', body: 'Just 94 entries and exits in 2025-26.' });
+  expect(factStory({ kind: 'fact', key: 'fact:trains-now', place: 'Great Britain', why: 'There are 1,671 trains running.' }, now)).toBeNull();   // no place to fly to
 });

@@ -320,4 +320,109 @@ function raceStory(scene, now = new Date()) {
   };
 }
 
-module.exports = { partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
+// ---- Stories about many things at once: a queue of planes, a city's buses, the rain, a fact.
+
+const EVERYTHING = { title: 'Britain moving. Live, 24/7.', sub: 'Every train, plane and bus, as it happens.' };
+const statOf = (scene, label) => ((scene.stats || []).find((s) => s.label === label) || {}).value || '';
+const rows = (scene, n = 4) => (scene.list || []).slice(0, n).map((r) => ({ main: String(r.main || '').replace(/\s{2,}/g, ' · '), sub: r.sub || '', value: r.value || '' }));
+const count = (text) => Number(String(text || '').replace(/[^\d]/g, '')) || 0;
+
+// The TV's "landings" scene: a line of aircraft on final approach to one airport.
+function landingsStory(scene, now = new Date()) {
+  const n = scene.count || count(statOf(scene, 'on the way in'));
+  if (n < 5) return null;
+  const runway = statOf(scene, 'runway in use');
+  const far = scene.anchor && kmBetween([scene.lat, scene.lon], [scene.anchor.lat, scene.anchor.lon]) > 5 ? scene.anchor : null;
+  return {
+    name: `landings-${String(scene.place).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    kinds: 'a',
+    near: false,
+    hook: { tag: `LOOK UP · ${clock(now)}`, title: `**${n} planes** are lining up to land at ${scene.place}.`, sub: 'One after another, right now.' },
+    focus: { lat: scene.lat, lon: scene.lon, zoom: 11.2, label: scene.place, tone: 'blue', icon: 'ring' },
+    mark: far ? { lat: far.lat, lon: far.lon, label: 'The queue', tone: 'amber' } : null,
+    cards: [
+      { chip: `${scene.place} arrivals`, big: String(n), badge: 'on the way in', title: runway ? `Landing on runway ${runway}` : `Coming in to ${scene.place}`,
+        stats: (scene.stats || []).filter((s) => s.label === 'next touchdown').map((s) => ({ value: s.value, label: s.label })) },
+      { kicker: scene.list_title || 'Next to land', list: rows(scene), source: 'Times to touchdown are estimates from live aircraft positions (ADS-B)' },
+    ],
+    places: [],
+    end: { title: 'Every plane over Britain. Live, 24/7.', sub: 'Giants, military jets, rescue helicopters and every train.' },
+  };
+}
+
+// The TV's "buses" scene: every bus in one city.
+function busesStory(scene, now = new Date()) {
+  const n = scene.count || count(statOf(scene, 'buses'));
+  if (n < 50) return null;
+  // The bus feed (England's Bus Open Data Service) has no Scotland or Wales.
+  const national = /great britain|^uk$/i.test(scene.place || '');
+  const where = national ? 'England' : scene.place;
+  return {
+    name: `buses-${String(where).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    kinds: 'b',
+    near: false,
+    hook: { tag: `ON THE ROAD · ${clock(now)}`, title: `**${n.toLocaleString('en-GB')} buses** are on the road ${national ? 'across' : 'in'} ${where} ${partOfDay(now)}.`, sub: 'Every dot is a real bus, live.' },
+    focus: { lat: scene.lat, lon: scene.lon, zoom: Math.min(12, scene.zoom || 11.4), label: '', tone: 'gold', icon: 'none' },
+    cards: [
+      { chip: `Buses · ${where}`, big: n.toLocaleString('en-GB'), badge: 'buses', title: `${statOf(scene, 'routes running') || 'Many'} routes running`,
+        stats: (scene.stats || []).filter((s) => !/buses|routes/.test(s.label)).map((s) => ({ value: s.value, label: s.label })) },
+      { kicker: scene.list_title || 'Busiest routes', list: rows(scene), source: 'Source: live bus locations (Bus Open Data Service)' },
+    ],
+    places: [],
+    end: EVERYTHING,
+  };
+}
+
+// The TV's "rain" scene for one city: heavy rain, and the trains running late in it.
+function rainStory(scene, now = new Date()) {
+  if (scene.key === 'national:rain' || !scene.place) return null;
+  const rate = Number(statOf(scene, 'mm/h at its heaviest')) || 0;
+  const late = count(statOf(scene, 'trains late'));
+  if (rate < 4 || late < 3) return null;
+  const onTime = (scene.stats || []).find((s) => /on time/.test(s.label));
+  return {
+    name: `rain-${String(scene.place).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    kinds: 't',
+    near: false,
+    rain: true,
+    hook: { tag: `WEATHER · ${clock(now)}`, title: `Heavy rain over ${scene.place} is making **${late} trains late**.`, sub: `Up to ${rate} mm an hour, ${partOfDay(now)}.` },
+    focus: { lat: scene.lat, lon: scene.lon, zoom: 10.6, label: scene.place, tone: 'blue', icon: 'ring' },
+    cards: [
+      { chip: `Weather · ${scene.place}`, big: `${rate} mm/h`, badge: 'heavy rain', title: `${late} trains running late nearby`,
+        stats: onTime ? [{ value: onTime.value, label: onTime.label }] : [] },
+      { kicker: scene.list_title || 'Late trains in the rain', list: rows(scene), source: 'Source: live rain radar and Network Rail train running' },
+    ],
+    places: [],
+    end: EVERYTHING,
+  };
+}
+
+// The TV's "fact" scenes: a station or place with something odd about it.
+function factStory(scene, now = new Date()) {
+  const where = scene.station || (scene.place !== 'Great Britain' ? scene.place : '');
+  if (!where) return null;
+  const text = String(scene.why || '');
+  const [head, ...tail] = text.split(/:\s+/);
+  const short = tail.length && head.length < 70;
+  const hook = short ? head.replace(where, `**${where}**`) : `Did you know about **${where}**?`;
+  const stat = (scene.stats || [])[0];
+  const body = short ? sentence(tail.join(': ')) : '';
+  const parts = split(text);
+  return {
+    name: `fact-${String(scene.key).replace(/^fact:/, '').replace(/[^a-z0-9]+/gi, '-')}`,
+    kinds: String(scene.layers || 't').includes('a') ? 'ta' : 't',
+    near: false,
+    hook: { tag: 'DID YOU KNOW?', title: `${hook.replace(/\.$/, '')}${/[?]$/.test(hook) ? '' : '.'}`, sub: '' },
+    focus: { lat: scene.lat, lon: scene.lon, zoom: Math.min(13, scene.zoom || 12), label: where, tone: 'amber', icon: 'ring' },
+    cards: [
+      stat ? { chip: 'Did you know?', big: stat.value, badge: '', title: where, body: body || sentence(text) }
+        : { chip: 'Did you know?', title: parts.title, body: parts.body },
+      (scene.list || []).length ? { kicker: scene.list_title || 'Right now', list: rows(scene), source: scene.source ? `Source: ${scene.source}` : '' }
+        : { kicker: 'Live, right now', title: 'Watch every train pass, live.', body: '', source: scene.source ? `Source: ${scene.source}` : '' },
+    ],
+    places: [],
+    end: END,
+  };
+}
+
+module.exports = { landingsStory, busesStory, rainStory, factStory, partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
