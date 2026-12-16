@@ -43,3 +43,15 @@ def test_positions_add_the_trail_to_train_rows_only_when_asked():
     rows = positions(items, box, "t", now=datetime.now(timezone.utc), trails=book)
     assert rows[0][:5] == ["t", 51.52, -0.1, 0, "1A01"]
     assert isinstance(rows[0][5], list)
+
+
+def test_a_plane_trail_follows_where_it_is_drawn_now_not_where_it_last_reported():
+    """The TV draws a plane carried on from its last report (tv.plane_now); its trail must lead there."""
+    book = TrailBook()
+    reported = datetime(2026, 12, 16, 21, 0, tzinfo=timezone.utc)
+    plane = SimpleNamespace(id="a1", type="aircraft", lat=51.3, lon=-1.0, last_updated=reported, speed=300, speed_unit="kt",
+                            bearing=90, heading=90)
+    later = reported.timestamp() + 120                    # two minutes on, no new report
+    book.record([plane], now=later)
+    lat, lon = book.trail("a1", now=later)
+    assert lat == 51.3 and lon > -0.85                    # about 18 km east of the report at 300 kt
