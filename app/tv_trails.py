@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from datetime import datetime, timezone
 
 STEP_SECONDS = 30          # at most one point per vehicle this often
 KEEP_SECONDS = 6 * 60      # how far back a trail goes
@@ -32,16 +33,27 @@ class TrailBook:
         if now - self._last_record < STEP_SECONDS - 1:
             return
         self._last_record = now
+        from .tv import plane_now
+        moment = datetime.fromtimestamp(now, timezone.utc)
         for item in items:
             if item.type not in {"train", "aircraft", "sar"} or item.lat is None or item.lon is None:
                 continue
+            lat, lon = item.lat, item.lon
+            if item.type != "train":
+                # A plane is drawn where it should be by now, carried on from its
+                # last report (tv.plane_now): its trail must lead there, not stop
+                # at the report and leave a gap the TV would not draw across.
+                at = plane_now(item, moment)
+                if at is None:
+                    continue
+                lat, lon = at
             trail = self._points.get(item.id)
             if trail is None:
                 trail = self._points[item.id] = deque(maxlen=POINTS)
-            if trail and abs(trail[-1][1] - item.lat) < MOVED_DEGREES and abs(trail[-1][2] - item.lon) < MOVED_DEGREES:
+            if trail and abs(trail[-1][1] - lat) < MOVED_DEGREES and abs(trail[-1][2] - lon) < MOVED_DEGREES:
                 trail[-1] = (now, trail[-1][1], trail[-1][2])     # still there: keep it fresh, no new point
                 continue
-            trail.append((now, round(item.lat, 4), round(item.lon, 4)))
+            trail.append((now, round(lat, 4), round(lon, 4)))
         cutoff = now - KEEP_SECONDS
         for key in [k for k, t in self._points.items() if not t or t[-1][0] < cutoff]:
             del self._points[key]
