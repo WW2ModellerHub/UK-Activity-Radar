@@ -133,25 +133,34 @@ window.render = (t) => {
     if (me) { const p = map.latLngToContainerPoint(me); g.lineTo(p.x, p.y); }
     g.lineWidth = 10; g.strokeStyle = '#ff4d43'; g.stroke();
   }
-  // Everything else: the last few readings fade behind each one, so motion shows as trails.
+  // Everything else, each gliding along its own track: on the map of Britain
+  // with a fading trail behind it, so the movement shows at that scale.
   const r = zz >= 10 ? 10 : zz >= 8 ? 6 : 2.6;
-  const trail = pov ? 0 : 5;
-  for (let back = trail; back >= 0; back -= 1) {
-    const s = at(f - back * 1.0);
-    const alpha = back ? 0.12 + 0.5 * (1 - back / (trail + 1)) * 0.5 : 1;
-    g.globalAlpha = alpha;
-    for (const row of s.rows) {
-      if (pov && R.follow.kind === row[0] && (row[4] === R.follow.id || row[5] === R.follow.id)) continue;
-      const p = map.latLngToContainerPoint([row[1], row[2]]);
-      if (p.x < -30 || p.y < -30 || p.x > 1110 || p.y > 1950) continue;
-      if (row[0] === 'a') {
-        if (back) { g.beginPath(); g.arc(p.x, p.y, r * 0.8, 0, 7); g.fillStyle = '#3b82f6'; g.fill(); }
-        else planeIcon(g, p.x, p.y, row[3], zz >= 8 ? 30 : 15, row[4] === 'm' ? '#c026d3' : '#3b82f6');
-        continue;
-      }
-      g.beginPath(); g.arc(p.x, p.y, back ? r * 0.8 : r, 0, 7); g.fillStyle = trainColour(row[3]); g.fill();
-      if (zz >= 8 && !back) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
+  const i0 = clamp(Math.floor(f), 0, n - 1), k = f - i0;
+  const tails = pov ? { t: 0, a: 0 } : { t: 45, a: 9 };
+  const dots = [];
+  for (const tr of R.tracks) {
+    const a = i0 - tr.from;
+    if (a < 0 || a >= tr.pts.length) continue;
+    if (pov && tr.kind === R.follow.kind && tr.id === R.follow.id) continue;
+    const p0 = tr.pts[a], p1 = tr.pts[Math.min(a + 1, tr.pts.length - 1)];
+    const ll = [p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k];
+    const p = map.latLngToContainerPoint(ll);
+    if (p.x < -60 || p.y < -60 || p.x > 1140 || p.y > 1980) continue;
+    const colour = tr.kind === 'a' ? (p0[3] === 'm' ? '#c026d3' : '#3b82f6') : trainColour(p0[2]);
+    const tail = tails[tr.kind];
+    if (tail && a > 0) {
+      g.beginPath(); g.moveTo(p.x, p.y);
+      for (let b = a; b >= Math.max(0, a - tail); b -= 3) { const q = map.latLngToContainerPoint([tr.pts[b][0], tr.pts[b][1]]); g.lineTo(q.x, q.y); }
+      g.globalAlpha = tr.kind === 'a' ? 0.45 : 0.35; g.lineWidth = tr.kind === 'a' ? 2.4 : 1.8; g.strokeStyle = colour; g.stroke();
     }
+    dots.push([tr, p, p0, colour]);
+  }
+  g.globalAlpha = 1;
+  for (const [tr, p, p0, colour] of dots) {
+    if (tr.kind === 'a') { planeIcon(g, p.x, p.y, p0[2], zz >= 8 ? 30 : 15, colour); continue; }
+    g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fillStyle = colour; g.fill();
+    if (zz >= 8) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
   }
   g.globalAlpha = 1;
   // The followed one, ringed.
