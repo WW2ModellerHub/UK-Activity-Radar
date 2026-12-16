@@ -37,6 +37,18 @@ test('a train reported in steps glides between them, with its speed and miles', 
   expect(story.hud.title).toBe("London King's Cross to Edinburgh");
 });
 
+test('a train reported back at an older place now and then never jumps backwards', () => {
+  const follow = { kind: 't', id: '1Y44' };
+  // Heading east 0.01 degrees a minute, but every third report repeats a place
+  // from three minutes before, as the real feed does.
+  const lons = [...Array(16).keys()].map((i) => (i % 3 === 2 && i > 3 ? (i - 3) * 0.01 : i * 0.01));
+  const samples = lons.map((lon, i) => ({ t: T0 + i * 60000, rows: [['t', 51.5, lon, 0, '1Y44']] }));
+  prepare({ mode: 'pov', follow }, samples);
+  for (let i = 1; i < samples.length; i += 1) expect(samples[i].me[1]).toBeGreaterThanOrEqual(samples[i - 1].me[1]);
+  expect(samples[15].me[1]).toBeCloseTo(0.15, 5);
+  expect(Math.round(samples[15].miles * 10) / 10).toBeCloseTo(6.5, 0);   // 0.15 degrees east, not the zig-zag
+});
+
 test('the time-lapse says what happened: the railway going to sleep, or waking up', () => {
   const lapse = (start, from, to) => prepare({ mode: 'gb' }, [...Array(20).keys()].map((i) => ({
     t: start + i * 6 * 60000,
