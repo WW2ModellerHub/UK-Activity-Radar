@@ -83,6 +83,17 @@ function followAt(f) {
   if (!a) return null;
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
 }
+// The camera trails the train a little, averaging a few seconds either side,
+// so the map glides rather than lurching at each new fix.
+function cameraAt(f) {
+  const w = Math.max(1, R.samples.length * 0.03);
+  let lat = 0, lon = 0, n = 0;
+  for (let k = -6; k <= 6; k += 1) {
+    const p = followAt(clamp(f + (k / 6) * w, 0, R.samples.length - 1));
+    if (p) { lat += p[0]; lon += p[1]; n += 1; }
+  }
+  return n ? [lat / n, lon / n] : null;
+}
 function planeIcon(g, x, y, heading, size, fill) {
   g.save(); g.translate(x, y); g.rotate((heading || 0) * Math.PI / 180); g.scale(size / 24, size / 24); g.translate(-12, -12);
   g.beginPath();
@@ -96,7 +107,7 @@ window.render = (t) => {
   const n = R.samples.length, f = (n - 1) * clamp(t / LAPSE);
   const now = at(f), pov = R.mode === 'pov';
   const me = pov ? followAt(f) : null;
-  if (pov && me) { map.setView(me, R.follow.zoom, { animate: false }); map.panBy([0, 260], { animate: false }); }
+  if (pov && me) { map.setView(cameraAt(f) || me, R.follow.zoom, { animate: false }); map.panBy([0, 260], { animate: false }); }
   // Great Britain filling the gap between the clock and the card.
   else if (!pov) map.setView([53.75, -3.3], 6.5 + 0.08 * clamp(t / LAPSE), { animate: false });
   if (t > LAPSE) map.setZoom(map.getZoom() - 0.5 * ease(span(t, LAPSE, LAPSE + 2.5)), { animate: false });

@@ -124,7 +124,10 @@ function povStats(samples, i, follow) {
       { value: row && row[6] ? `${Math.round(row[6]).toLocaleString('en-GB')}` : '–', label: 'feet up' },
       { value: `${Math.round(s.miles)}`, label: 'miles so far' }];
   }
-  const a = samples.slice(Math.max(0, i - 6), i + 1).find((x) => x.me), b = s.me ? s : null;
+  // Speed over three minutes around now: the fixes come in steps, so a
+  // shorter span reads the catch-up after a step as a burst of speed.
+  const near = samples.slice(Math.max(0, i - 9), i + 10).filter((x) => x.me);
+  const a = near[0], b = near[near.length - 1];
   const mph = a && b && b.t > a.t ? km(a.me, b.me) / ((b.t - a.t) / 3600000) / 1.609 : null;
   const delay = s.meRow && typeof s.meRow[3] === 'number' ? s.meRow[3] : null;
   return [{ value: mph === null || mph > 200 ? '–' : `${Math.round(mph)}`, label: 'mph' },
@@ -156,14 +159,35 @@ function prepare(header, samples) {
 // A train's place is reported in steps, as it passes signals and stations,
 // and then holds still: glide it between the places where it moved, so the
 // ride is steady rather than a jump every minute.
+// Feeds also repeat an older place now and then, so the train would flick
+// back a few miles and forward again: only a fix that brings it nearer where
+// the ride ends counts as a step forward.
+const STEP_KM = 0.2;
+function forward(fixes) {
+  if (fixes.length < 2) return fixes;
+  const end = fixes[fixes.length - 1].at;
+  const keys = [fixes[0]];
+  for (const f of fixes.slice(1)) {
+    const last = keys[keys.length - 1];
+    if (km(f.at, end) < km(last.at, end) - STEP_KM) keys.push(f);
+  }
+  const final = fixes[fixes.length - 1];
+  if (keys[keys.length - 1] !== final && km(keys[keys.length - 1].at, final.at) < 0.05) keys[keys.length - 1] = final;
+  return keys;
+}
+
 function smooth(samples) {
-  const keys = [];
+  const fixes = [];
   samples.forEach((s, i) => {
     if (!s.me) return;
-    const prev = keys[keys.length - 1];
-    if (!prev || prev.at[0] !== s.me[0] || prev.at[1] !== s.me[1]) keys.push({ i, t: s.t, at: s.me });
+    const prev = fixes[fixes.length - 1];
+    if (!prev || prev.at[0] !== s.me[0] || prev.at[1] !== s.me[1]) fixes.push({ i, t: s.t, at: s.me });
   });
+  const keys = forward(fixes);
   if (keys.length < 2) return;
+  const first = keys[0], lastKey = keys[keys.length - 1];
+  for (let i = 0; i < first.i; i += 1) if (samples[i].me) samples[i].me = first.at;
+  for (let i = lastKey.i; i < samples.length; i += 1) if (samples[i].me) samples[i].me = lastKey.at;
   for (let k = 0; k < keys.length - 1; k += 1) {
     const a = keys[k], b = keys[k + 1];
     for (let i = a.i; i < b.i; i += 1) {
@@ -179,7 +203,7 @@ function smooth(samples) {
   });
 }
 
-module.exports = { smooth, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km };
+module.exports = { smooth, forward, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km };
 
 // ---- recording and filming ------------------------------------------------
 
