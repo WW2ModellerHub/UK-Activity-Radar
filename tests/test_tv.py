@@ -920,3 +920,26 @@ def test_one_aircraft_from_two_feeds_is_one_data_block_not_two():
              _vehicle(id="p2", name="RYR2", type="aircraft", lat=51.8801, lon=0.2301, altitude_ft=350, speed=0)]   # both kept
     rows = positions(items, (-8, 49, 2, 61), "a")
     assert sorted(r[5] for r in rows) == ["Coastguard", "EZY12", "RYR1", "RYR2"]
+
+
+def test_a_plane_read_a_few_minutes_ago_is_carried_on_to_where_it_is_now(monkeypatch):
+    # The feed reads the UK in four regions in turn: a plane last read three
+    # minutes ago is still flying, so it stays on the map, moved on along its
+    # track at its speed; one silent for ten minutes has gone.
+    from datetime import timedelta
+    from app.tv import plane_now
+    client = _client(monkeypatch)
+    now = datetime.now(timezone.utc)
+    east = _vehicle(id="e", type="aircraft", lat=51.5, lon=-0.5, name="EAST1", bearing=90, speed=420, speed_unit="kt",
+                    last_updated=now - timedelta(minutes=3))
+    parked = _vehicle(id="p", type="aircraft", lat=51.47, lon=-0.45, name="PARK1", bearing=90, speed=5, speed_unit="kt",
+                      last_updated=now - timedelta(minutes=4))
+    gone = _vehicle(id="g", type="aircraft", lat=51.5, lon=-0.2, name="GONE1", last_updated=now - timedelta(minutes=10))
+    monkeypatch.setattr(main.state, "all", lambda **kw: [east, parked, gone])
+    monkeypatch.setattr(main, "_tv_positions", {})
+    rows = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "a"}).json()["rows"]
+    assert sorted(r[5] for r in rows) == ["EAST1", "PARK1"]
+    moved = next(r for r in rows if r[5] == "EAST1")
+    assert moved[1] == 51.5 and abs(moved[2] - 0.06) < 0.01   # 420 kt for 3 minutes: about 39 km east
+    assert next(r for r in rows if r[5] == "PARK1")[1:3] == [51.47, -0.45]   # taxiing: left where it was
+    assert plane_now(gone, now) is None

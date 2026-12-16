@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from .tv_facts import LINES, MARKS, PHOTOS, TYPE_FACTS, place_fact
 
@@ -162,7 +162,31 @@ def _label(name) -> str:
     return out or text[:16]
 
 
-def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta") -> list[list]:
+# The plane feed reads the UK in four regions, one after another, so a plane's
+# last report can be a few minutes old. Up to this age it is carried on along
+# its track at its speed to where it is now, rather than dropped from the sky.
+PLANE_CARRY_SECONDS = 300
+
+
+def plane_now(item, now: datetime) -> tuple[float, float] | None:
+    """Where a plane is now, from its last report; None when too old to show."""
+    updated = getattr(item, "last_updated", None)
+    if updated is None:
+        return item.lat, item.lon
+    age = (now - updated).total_seconds()
+    if age > PLANE_CARRY_SECONDS:
+        return None
+    speed = getattr(item, "speed", None)
+    track = item.bearing if getattr(item, "bearing", None) is not None else getattr(item, "heading", None)
+    if age <= 0 or not speed or speed < 60 or track is None or getattr(item, "speed_unit", "kt") not in (None, "kt"):
+        return item.lat, item.lon
+    km = speed * 1.852 * age / 3600
+    lat = item.lat + km / 111.2 * math.cos(math.radians(track))
+    lon = item.lon + km / (111.2 * max(0.2, math.cos(math.radians(item.lat)))) * math.sin(math.radians(track))
+    return lat, lon
+
+
+def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta", now: datetime | None = None) -> list[list]:
     """Vehicles inside ``bbox`` (west, south, east, north), compact rows:
 
     * train ``["t", lat, lon, delay or None, headcode]``
@@ -180,9 +204,12 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta")
                 continue
             out.append(["t", round(item.lat, 4), round(item.lon, 4), item.delay_minutes, item.headcode or item.name or ""])
         elif item.type in {"aircraft", "sar"} and "a" in kinds:
+            at = plane_now(item, now or datetime.now(timezone.utc))
+            if at is None:
+                continue
             alt = getattr(item, "altitude_ft", None)
             speed, rate = getattr(item, "speed", None), getattr(item, "vertical_rate_fpm", None) or 0
-            out.append(["a", round(item.lat, 4), round(item.lon, 4), round(item.heading or item.bearing or 0), _flag(item),
+            out.append(["a", round(at[0], 4), round(at[1], 4), round(item.heading or item.bearing or 0), _flag(item),
                         _label(item.name), round(alt) if alt else None,
                         round(speed) if speed is not None and getattr(item, "speed_unit", "kt") in (None, "kt") else None,
                         1 if rate >= 400 else -1 if rate <= -400 else 0])

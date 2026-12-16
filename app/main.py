@@ -5645,9 +5645,8 @@ def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds
         # A buses-only view of the country shows every bus, not the newest 4,000.
         items = state.all(max_age_minutes=20, bbox=box, include_trains="t" in kinds, include_buses="b" in kinds,
                           include_vessels=False, bus_limit=12000 if kinds == "b" else 4000)
-        # A plane's last report more than two minutes old is not where it is now.
-        fresh = datetime.now(timezone.utc) - timedelta(seconds=120)
-        items = [i for i in items if i.type not in {"aircraft", "sar"} or i.last_updated is None or i.last_updated >= fresh]
+        # Planes are carried on from their last report to where they are now
+        # (tv.plane_now), so a region read a few minutes ago keeps its sky.
         hit = (time.monotonic(), positions(items, box, kinds))
         _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
         _tv_positions[key] = hit
