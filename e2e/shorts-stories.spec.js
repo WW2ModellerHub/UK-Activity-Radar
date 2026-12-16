@@ -113,3 +113,17 @@ test('a 1Z parcels train is not passed off as a railtour', () => {
   const tour = trainStory({ ...scene, list_title: 'About this train · West Coast Railways', fact: 'A 1Z headcode marks a special passenger train.' }, NOW);
   expect(tour.cards[0]).toMatchObject({ chip: 'West Coast Railways', title: 'Wembley Inter City Depot → Mossend Loco Holding Sidings' });
 });
+
+test('a story says the right part of the day, and a close-up map gets a name people know', () => {
+  const { partOfDay, nearestCity } = require('../scripts/shorts/stories');
+  expect(partOfDay(new Date('2026-12-16T08:00:00Z'))).toBe('this morning');
+  expect(partOfDay(new Date('2026-12-16T12:56:00Z'))).toBe('this afternoon');
+  expect(partOfDay(new Date('2026-12-16T18:30:00Z'))).toBe('this evening');
+  expect(partOfDay(new Date('2026-12-16T23:30:00Z'))).toBe('tonight');
+  // Summer time: 07:30 UTC is 08:30 in London.
+  expect(partOfDay(new Date('2026-07-01T04:30:00Z'))).toBe('this morning');
+  const scene = { kind: 'rare', why: 'Test train: 1Q16 Landore Tmd to Derby Rtc', stats: [{ label: 'headcode', value: '1Q16' }], lat: 51.66, lon: -3.9, key: 'rare:1Q16' };
+  expect(trainStory(scene, new Date('2026-12-16T12:56:00Z')).hook.title).toBe('This **test train** is checking the track this afternoon.');
+  expect(nearestCity(51.66, -3.9)[0]).toBe('Swansea');
+  expect(nearestCity(58.9, -6.5)).toBeNull();   // out at sea: no name rather than a far one
+});
