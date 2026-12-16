@@ -97,7 +97,8 @@ window.render = (t) => {
   const now = at(f), pov = R.mode === 'pov';
   const me = pov ? followAt(f) : null;
   if (pov && me) { map.setView(me, R.follow.zoom, { animate: false }); map.panBy([0, 260], { animate: false }); }
-  else if (!pov) map.setView([54.6, -3.1], 6.15 + 0.08 * clamp(t / LAPSE), { animate: false });
+  // Great Britain filling the gap between the clock and the card.
+  else if (!pov) map.setView([53.75, -3.3], 6.5 + 0.08 * clamp(t / LAPSE), { animate: false });
   if (t > LAPSE) map.setZoom(map.getZoom() - 0.5 * ease(span(t, LAPSE, LAPSE + 2.5)), { animate: false });
 
   const g = $('ink').getContext('2d');
@@ -159,9 +160,11 @@ window.render = (t) => {
   $('clock-speed').textContent = `${R.speedup}× SPEED`;
   $('hud-stats').innerHTML = now.stats.map((s) => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('');
   if (R.mode === 'gb') {
-    const c = $('spark').getContext('2d'), W = 1500, H = 220, max = Math.max(...R.samples.map((s) => s.trains)) || 1;
+    const c = $('spark').getContext('2d'), W = 1500, H = 220, counts = R.samples.map((s) => s.trains);
+    // Scaled to the range it moved through, so a fall from 2,100 to 1,150 looks like one.
+    const top = Math.max(...counts), bottom = Math.min(...counts) * 0.9, range = (top - bottom) || 1;
     c.clearRect(0, 0, W, H);
-    const xy = (i) => [W * i / (n - 1), H - 10 - (H - 30) * R.samples[i].trains / max];
+    const xy = (i) => [W * i / (n - 1), H - 10 - (H - 30) * (R.samples[i].trains - bottom) / range];
     c.beginPath(); R.samples.forEach((_, i) => { const [x, y] = xy(i); i ? c.lineTo(x, y) : c.moveTo(x, y); });
     c.lineWidth = 6; c.strokeStyle = '#d6dde7'; c.stroke();
     c.beginPath(); for (let i = 0; i <= Math.round(f); i += 1) { const [x, y] = xy(i); i ? c.lineTo(x, y) : c.moveTo(x, y); }

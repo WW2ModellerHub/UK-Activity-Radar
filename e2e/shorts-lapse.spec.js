@@ -47,4 +47,6 @@ test('the time-lapse says what happened: the railway going to sleep, or waking u
   expect(night[0].stats).toEqual([{ value: '1,500', label: 'trains running' }, { value: '1', label: 'planes overhead' }, { value: '25%', label: '5+ min late' }]);
   expect(gbStory(lapse(Date.parse('2026-12-16T05:00:00Z'), 300, 1400)).hook.title).toBe('Watch Britain **wake up**');
   expect(gbStory(lapse(Date.parse('2026-12-16T12:00:00Z'), 1500, 1500)).hook.title).toBe('**2 hours** of Britain on the move');
+  const short = prepare({ mode: 'gb' }, [...Array(20).keys()].map((i) => ({ t: T0 + i * 5 * 60000, rows: [['t', 52, -1, 0, '1A00']] })));
+  expect(gbStory(short).hook.tag).toBe('95 MINUTES IN 30 SECONDS');                  // not rounded up to "2 hours"
 });

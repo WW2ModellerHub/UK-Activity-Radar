@@ -75,7 +75,9 @@ const hour = (ms) => Number(new Date(ms).toLocaleString('en-GB', { hour: 'numeri
 function gbStory(samples) {
   const first = samples[0], last = samples[samples.length - 1];
   const hours = (last.t - first.t) / 3600000;
-  const span = hours >= 1.5 ? `${Math.round(hours)} hours` : `${Math.round(hours * 60)} minutes`;
+  // Whole hours only when it was near enough that: 95 minutes is not "2 hours".
+  const minutes = Math.round(hours * 60), whole = Math.round(hours);
+  const span = whole >= 1 && Math.abs(minutes - whole * 60) <= 10 ? `${whole} hour${whole > 1 ? 's' : ''}` : `${minutes} minutes`;
   const h = hour(first.t), fewer = last.trains < first.trains * 0.7, more = last.trains > first.trains * 1.3;
   const title = more && h >= 3 && h < 9 ? 'Watch Britain **wake up**'
     : fewer && (h >= 20 || h < 3) ? "Watch Britain's railway **go to sleep**"
