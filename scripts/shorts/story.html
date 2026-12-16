@@ -173,7 +173,9 @@ window.render = (t) => {
     const upto = Math.max(2, Math.round(S.line.length * ease(span(t, 7.5, 11.5))));
     g.beginPath();
     S.line.slice(0, upto).forEach((ll, i) => { const p = map.latLngToContainerPoint(ll); i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); });
-    g.lineWidth = 10; g.strokeStyle = '#ff4d43'; g.stroke();
+    g.lineWidth = S.queue ? 6 : 10; g.strokeStyle = S.queue ? 'rgba(96,165,250,0.85)' : '#ff4d43';
+    if (S.queue) g.setLineDash([22, 14]);
+    g.stroke(); g.setLineDash([]);
   }
   // Everything else moving.
   const r = zz >= 10 ? 11 : zz >= 8 ? 6 : 3.2;

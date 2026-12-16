@@ -332,14 +332,15 @@ function landingsStory(scene, now = new Date()) {
   const n = scene.count || count(statOf(scene, 'on the way in'));
   if (n < 5) return null;
   const runway = statOf(scene, 'runway in use');
-  const far = scene.anchor && kmBetween([scene.lat, scene.lon], [scene.anchor.lat, scene.anchor.lon]) > 5 ? scene.anchor : null;
   return {
     name: `landings-${String(scene.place).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
     kinds: 'a',
     near: false,
     hook: { tag: `LOOK UP · ${clock(now)}`, title: `**${n} planes** are lining up to land at ${scene.place}.`, sub: 'One after another, right now.' },
     focus: { lat: scene.lat, lon: scene.lon, zoom: 11.2, label: scene.place, tone: 'blue', icon: 'ring' },
-    mark: far ? { lat: far.lat, lon: far.lon, label: 'The queue', tone: 'amber' } : null,
+    // Callsigns in the queue: placed from the same positions the video draws (queueLine), never from the scene's older ones.
+    queue: (scene.marks || []).filter((m) => m.tone === 'air').map((m) => String(m.label || '').split(' · ')[0].trim()).filter(Boolean),
+    mark: null,
     cards: [
       { chip: `${scene.place} arrivals`, big: String(n), badge: 'on the way in', title: runway ? `Landing on runway ${runway}` : `Coming in to ${scene.place}`,
         stats: (scene.stats || []).filter((s) => s.label === 'next touchdown').map((s) => ({ value: s.value, label: s.label })) },
@@ -347,6 +348,22 @@ function landingsStory(scene, now = new Date()) {
     ],
     places: [],
     end: { title: 'Every plane over Britain. Live, 24/7.', sub: 'Giants, military jets, rescue helicopters and every train.' },
+  };
+}
+
+// The queue as the video will draw it: a line from the runway out through each
+// queued plane, nearest first, and the ring on the one at the back.
+//   rows: live aircraft rows ['a', lat, lon, heading, flag, callsign, ...]
+function queueLine(story, rows) {
+  const want = new Set(story.queue || []);
+  const home = [story.focus.lat, story.focus.lon];
+  const planes = rows.filter((r) => r[0] === 'a' && want.has(String(r[5] || '').trim()))
+    .map((r) => [r[1], r[2], kmBetween(home, [r[1], r[2]]), String(r[5]).trim()]).filter((p) => p[2] < 80).sort((a, b) => a[2] - b[2]);
+  if (planes.length < 2) return { line: null, mark: null };
+  const back = planes[planes.length - 1];
+  return {
+    line: [home, ...planes.map((p) => [p[0], p[1]])],
+    mark: back[2] > 5 ? { lat: back[0], lon: back[1], label: 'Back of the queue', tone: 'amber' } : null,
   };
 }
 
@@ -425,4 +442,4 @@ function factStory(scene, now = new Date()) {
   };
 }
 
-module.exports = { landingsStory, busesStory, rainStory, factStory, partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
+module.exports = { queueLine, landingsStory, busesStory, rainStory, factStory, partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };

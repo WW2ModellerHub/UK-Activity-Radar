@@ -1,6 +1,6 @@
 // The words of the story Shorts (scripts/shorts/stories.js): no browser needed.
 const { test, expect } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, busesStory, rainStory, factStory, nice } = require('../scripts/shorts/stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, queueLine, busesStory, rainStory, factStory, nice } = require('../scripts/shorts/stories');
 
 const NOW = new Date('2026-12-15T20:30:00Z');
 const NOTICE = {
@@ -175,7 +175,7 @@ test('stories about many things: the landing queue, a city of buses, rain making
   expect(queue.hook.title).toBe('**9 planes** are lining up to land at Heathrow.');
   expect(queue.cards[0].title).toBe('Landing on runway 27L and 27R');
   expect(queue.cards[1].list[0]).toEqual({ main: 'BAW425 · Airbus A320neo', sub: 'From AGP', value: '1 min' });
-  expect(queue.mark.label).toBe('The queue');
+  expect(queue.mark).toBeNull();   // placed later, from the positions the video draws
   expect(landingsStory({ kind: 'landings', place: 'Leeds', lat: 53.9, lon: -1.6, count: 2, stats: [] }, now)).toBeNull();   // two planes is no queue
 
   const city = busesStory({ kind: 'buses', place: 'Newcastle', lat: 54.968, lon: -1.617, zoom: 11.2, count: 288,
@@ -203,4 +203,21 @@ test('stories about many things: the landing queue, a city of buses, rain making
   expect(fact.hook.title).toBe("Britain's quietest station is **Reddish South**.");
   expect(fact.cards[0]).toMatchObject({ big: '94', title: 'Reddish South', body: 'Just 94 entries and exits in 2025-26.' });
   expect(factStory({ kind: 'fact', key: 'fact:trains-now', place: 'Great Britain', why: 'There are 1,671 trains running.' }, now)).toBeNull();   // no place to fly to
+});
+
+test('the landing queue is drawn where the queued planes are in the video, with the ring on the one at the back', () => {
+  const story = landingsStory({ kind: 'landings', place: 'Heathrow', lat: 51.47, lon: -0.454, count: 6, stats: [],
+    marks: [{ label: 'BAW1 · 1 min', tone: 'air' }, { label: 'BAW2 · 2 min', tone: 'air' }, { label: 'BAW3 · 4 min', tone: 'air' }, { label: 'Heathrow', tone: 'place' }] });
+  expect(story.queue).toEqual(['BAW1', 'BAW2', 'BAW3']);
+  // Positions at filming time: the planes have moved on since the TV's scene was made.
+  const rows = [
+    ['a', 51.466, -0.10, 270, '', 'BAW3', 4000, 180, -700],
+    ['a', 51.468, -0.38, 270, '', 'BAW1 ', 1200, 140, -700],
+    ['a', 51.467, -0.25, 270, '', 'BAW2', 2500, 160, -700],
+    ['a', 52.0, -1.5, 90, '', 'EZY9', 35000, 450, 0],              // not in the queue
+  ];
+  const { line, mark } = queueLine(story, rows);
+  expect(line).toEqual([[51.47, -0.454], [51.468, -0.38], [51.467, -0.25], [51.466, -0.10]]);
+  expect(mark).toMatchObject({ lat: 51.466, lon: -0.10, label: 'Back of the queue' });
+  expect(queueLine(story, rows.slice(3))).toEqual({ line: null, mark: null });   // gone: no line rather than a wrong one
 });
