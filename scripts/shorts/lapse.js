@@ -78,7 +78,7 @@ function gbStory(samples) {
   // Whole hours only when it was near enough that: 95 minutes is not "2 hours".
   const minutes = Math.round(hours * 60), whole = Math.round(hours);
   const span = whole >= 1 && Math.abs(minutes - whole * 60) <= 10 ? `${whole} hour${whole > 1 ? 's' : ''}` : `${minutes} minutes`;
-  const h = hour(first.t), fewer = last.trains < first.trains * 0.7, more = last.trains > first.trains * 1.3;
+  const h = hour(first.t), fewer = last.trains < first.trains * 0.8, more = last.trains > first.trains * 1.25;
   const title = more && h >= 3 && h < 9 ? 'Watch Britain **wake up**'
     : fewer && (h >= 20 || h < 3) ? "Watch Britain's railway **go to sleep**"
       : h >= 15 && h < 19 ? 'Britain\'s **evening rush hour**'
@@ -151,29 +151,116 @@ function prepare(header, samples) {
       s.miles = miles;
     }
   }
+  mend(samples, 'trains'); mend(samples, 'planes');
   if (header.mode === 'pov') smooth(samples);
   samples.forEach((s, i) => { s.stats = header.mode === 'pov' ? povStats(samples, i, header.follow) : gbStats(s); });
   return samples;
 }
 
+// A feed that drops out for a few minutes would show the sky emptying or
+// half the trains vanishing: a count under half of what was around it is a
+// gap, filled in from the readings either side.
+function mend(samples, key) {
+  const good = samples.map((s, i) => {
+    const near = samples.slice(Math.max(0, i - 20), i + 21).map((x) => x[key]).sort((a, b) => a - b);
+    return s[key] >= near[Math.floor(near.length / 2)] * 0.5;
+  });
+  samples.forEach((s, i) => {
+    if (good[i]) return;
+    let a = i, b = i;
+    while (a >= 0 && !good[a]) a -= 1;
+    while (b < samples.length && !good[b]) b += 1;
+    const lo = a >= 0 ? samples[a][key] : samples[b][key], hi = b < samples.length ? samples[b][key] : lo;
+    s[key] = Math.round(lo + (hi - lo) * (i - a) / (b - a || 1));
+  });
+}
+
 // A train's place is reported in steps, as it passes signals and stations,
 // and then holds still: glide it between the places where it moved, so the
 // ride is steady rather than a jump every minute.
-// Feeds also repeat an older place now and then, so the train would flick
-// back a few miles and forward again: only a fix that brings it nearer where
-// the ride ends counts as a step forward.
-const STEP_KM = 0.2;
+// Feeds also repeat an older place now and then, so a train would flick back
+// a few miles and forward again: only a fix that brings it nearer where it is
+// ten minutes later counts as a step forward.
+const STEP_KM = 0.2, AHEAD_MS = 10 * 60000;
 function forward(fixes) {
   if (fixes.length < 2) return fixes;
-  const end = fixes[fixes.length - 1].at;
   const keys = [fixes[0]];
-  for (const f of fixes.slice(1)) {
-    const last = keys[keys.length - 1];
-    if (km(f.at, end) < km(last.at, end) - STEP_KM) keys.push(f);
+  let j = 0;
+  fixes.forEach((f, n) => {
+    if (!n) return;
+    while (j < fixes.length - 1 && fixes[j + 1].t <= f.t + AHEAD_MS) j += 1;
+    const ahead = fixes[Math.max(j, n)].at, last = keys[keys.length - 1];
+    if (km(f.at, ahead) < km(last.at, ahead) - STEP_KM || (n === fixes.length - 1 && km(f.at, last.at) < STEP_KM)) keys.push(f);
+  });
+  return pace(keys);
+}
+
+// A fix can come late, then the train has to make up miles in one reading:
+// it sets off earlier instead, no faster than 125 mph, so it never leaps.
+const TOP_KM_MS = 125 * 1.609 / 3600000;
+function pace(keys) {
+  const out = keys.map((k) => ({ ...k }));
+  for (let n = out.length - 2; n >= 0; n -= 1) {
+    const need = km(out[n].at, out[n + 1].at) / TOP_KM_MS;
+    const floor = n ? out[n - 1].t + 1 : -Infinity;
+    if (out[n + 1].t - out[n].t < need) out[n].t = Math.max(floor, out[n + 1].t - need);
   }
-  const final = fixes[fixes.length - 1];
-  if (keys[keys.length - 1] !== final && km(keys[keys.length - 1].at, final.at) < 0.05) keys[keys.length - 1] = final;
-  return keys;
+  return out;
+}
+
+// Where something is at each reading from its first fix to its last, gliding
+// between fixes (and over a reading or two it was missing from).
+function glide(keys, times, from, to) {
+  const out = [];
+  let k = 0;
+  for (let i = from; i <= to; i += 1) {
+    while (k < keys.length - 2 && keys[k + 1].t <= times[i]) k += 1;
+    const a = keys[k], b = keys[Math.min(k + 1, keys.length - 1)];
+    const f = b.t > a.t ? clamp01((times[i] - a.t) / (b.t - a.t)) : 0;
+    out.push([a.at[0] + (b.at[0] - a.at[0]) * f, a.at[1] + (b.at[1] - a.at[1]) * f]);
+  }
+  return out;
+}
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+// Every train and plane on a track of its own, so the film can glide each one
+// between readings instead of hopping it, and a reading the feed missed is
+// filled in. Same headcode or callsign, within reach of where it last was.
+const GAP = 15;
+function tracks(samples) {
+  const open = new Map(), all = [];
+  samples.forEach((s, i) => {
+    for (const row of s.rows) {
+      const id = row[0] === 't' ? row[4] : row[5];
+      if (!id) continue;
+      const key = row[0] + id, list = open.get(key) || [], at = [row[1], row[2]];
+      const reach = row[0] === 't' ? 2 : 6;   // km a reading, and some slack
+      let best = null, d = Infinity;
+      for (const c of list) {
+        if (c.lastI === i || i - c.lastI > GAP) continue;
+        const dd = km(c.last, at), limit = reach * (i - c.lastI) + (row[0] === 't' ? 6 : 10);
+        if (dd < limit && dd < d) { d = dd; best = c; }
+      }
+      if (!best) { best = { kind: row[0], id, fixes: [] }; list.push(best); open.set(key, list); all.push(best); }
+      best.last = at; best.lastI = i;
+      best.fixes.push({ i, t: s.t, at, row });
+    }
+  });
+  const times = samples.map((s) => s.t);
+  return all.map((tr) => {
+    const from = tr.fixes[0].i, to = tr.fixes[tr.fixes.length - 1].i;
+    const moved = tr.fixes.filter((f, n) => !n || f.at[0] !== tr.fixes[n - 1].at[0] || f.at[1] !== tr.fixes[n - 1].at[1]);
+    const keys = tr.kind === 't' ? forward(moved) : tr.fixes;
+    const at = glide(keys, times, from, to);
+    // What to show with each place: a train's delay, a plane's heading and flag.
+    let n = 0;
+    const extra = at.map((_, k) => {
+      while (n < tr.fixes.length - 1 && tr.fixes[n + 1].i <= from + k) n += 1;
+      const r = tr.fixes[n].row;
+      return tr.kind === 't' ? [r[3]] : [r[3], r[4]];
+    });
+    return { kind: tr.kind, id: tr.id, from, pts: at.map((p, k) => [+p[0].toFixed(4), +p[1].toFixed(4), ...extra[k]]) };
+  });
 }
 
 function smooth(samples) {
@@ -185,16 +272,9 @@ function smooth(samples) {
   });
   const keys = forward(fixes);
   if (keys.length < 2) return;
-  const first = keys[0], lastKey = keys[keys.length - 1];
-  for (let i = 0; i < first.i; i += 1) if (samples[i].me) samples[i].me = first.at;
-  for (let i = lastKey.i; i < samples.length; i += 1) if (samples[i].me) samples[i].me = lastKey.at;
-  for (let k = 0; k < keys.length - 1; k += 1) {
-    const a = keys[k], b = keys[k + 1];
-    for (let i = a.i; i < b.i; i += 1) {
-      const f = (samples[i].t - a.t) / (b.t - a.t);
-      samples[i].me = [a.at[0] + (b.at[0] - a.at[0]) * f, a.at[1] + (b.at[1] - a.at[1]) * f];
-    }
-  }
+  const first = samples.findIndex((s) => s.me), last = samples.length - 1 - [...samples].reverse().findIndex((s) => s.me);
+  const at = glide(keys, samples.map((s) => s.t), first, last);
+  for (let i = first; i <= last; i += 1) samples[i].me = at[i - first];
   let miles = 0;
   samples.forEach((s, i) => {
     const before = samples.slice(0, i).reverse().find((x) => x.me);
@@ -203,7 +283,16 @@ function smooth(samples) {
   });
 }
 
-module.exports = { smooth, forward, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km };
+// A ride ends when the train pulls in: the readings after it stood still at
+// the end are left out, bar a few seconds of it standing there.
+function arrived(samples) {
+  const at = samples.map((s) => s.me);
+  let last = at.length - 1;
+  while (last > 0 && (!at[last] || !at[last - 1] || km(at[last], at[last - 1]) < 0.01)) last -= 1;
+  return last > 0 && last < samples.length - 7 ? samples.slice(0, last + 7) : samples;
+}
+
+module.exports = { arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km };
 
 // ---- recording and filming ------------------------------------------------
 
@@ -233,11 +322,12 @@ async function main() {
   };
   const file = FROM ? path.resolve(FROM) : await record(get, OUT, MODE);
   const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const header = lines[0], samples = prepare(header, lines.slice(1));
+  const header = lines[0], samples = arrived(prepare(header, lines.slice(1)));
   if (samples.length < 10) throw new Error(`only ${samples.length} readings: too few to film`);
   const story = header.mode === 'pov' ? povStory(header.follow, header.info || {}, samples) : gbStory(samples);
   if (header.mode === 'pov' && !samples.some((s) => s.me)) throw new Error('the followed one was never found');
-  const recording = { mode: header.mode, follow: header.follow, story, samples: samples.map(({ meRow, ...s }) => s),
+  const recording = { mode: header.mode, follow: header.follow, story, tracks: tracks(samples).filter((t) => t.pts.length > 1),
+    samples: samples.map(({ meRow, rows, ...s }) => s),
     speedup: Math.round((samples[samples.length - 1].t - samples[0].t) / 1000 / LAPSE) };
   const rails = header.mode === 'pov' ? await railAlong(get, samples.filter((s) => s.me).map((s) => s.me))
     : (await get('/api/rail/lines/national')).lines.map((l) => l.points);
@@ -257,7 +347,8 @@ async function main() {
 }
 
 async function record(get, OUT, mode) {
-  const minutes = Number(option('minutes', mode === 'pov' ? 20 : 120));
+  // A ride is recorded until the train stops for good or leaves the feed.
+  const minutes = Number(option('minutes', mode === 'pov' ? 180 : 120));
   const every = Number(option('every', mode === 'pov' ? 10 : 20)) * 1000;
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   let follow = null, info = {};
@@ -292,7 +383,7 @@ async function record(get, OUT, mode) {
   fs.writeFileSync(file, `${JSON.stringify({ mode, follow, info, started: Date.now() })}\n`);
   console.log(`recording to ${file}`);
   const end = Date.now() + minutes * 60000;
-  let last = follow && follow.at, lost = 0;
+  let last = follow && follow.at, lost = 0, still = null;
   while (Date.now() < end) {
     const tick = Date.now();
     try {
@@ -300,7 +391,9 @@ async function record(get, OUT, mode) {
       const rows = (await get(`/api/tv/positions?${box}&kinds=${mode === 'pov' ? follow.kind : 'ta'}`)).rows.map(round);
       if (mode === 'pov') {
         const me = findMe(rows, follow, last);
-        if (me) { last = [me[1], me[2]]; lost = 0; } else if (++lost >= 12) { console.log('lost it: stopping'); break; }
+        if (me) { last = [me[1], me[2]]; lost = 0; } else if (++lost >= 30) { console.log('lost it: stopping'); break; }
+        if (me && (!still || km(still.at, last) > 0.3)) still = { at: last, since: tick };
+        if (still && tick - still.since > 8 * 60000) { console.log('it has stopped: done'); break; }
       }
       fs.appendFileSync(file, `${JSON.stringify({ t: tick, rows })}\n`);
     } catch (err) { console.log(`missed a reading: ${err.message}`); }

@@ -24,12 +24,12 @@ test('the followed train is the one with its headcode nearest where it was', () 
 
 test('a train reported in steps glides between them, with its speed and miles', () => {
   const follow = { kind: 't', id: '1S23' };
-  // Reported at 52.0 for a minute, then 52.1 (about 7 miles on): every 10 s.
-  const samples = [...Array(13).keys()].map((i) => ({ t: T0 + i * 10000, rows: [['t', i < 6 ? 52.0 : 52.1, -1.5, i < 6 ? 0 : 4, '1S23']] }));
+  // Reported at 52.0 for a minute, then 52.015 (about a mile on): every 10 s.
+  const samples = [...Array(13).keys()].map((i) => ({ t: T0 + i * 10000, rows: [['t', i < 6 ? 52.0 : 52.015, -1.5, i < 6 ? 0 : 4, '1S23']] }));
   prepare({ mode: 'pov', follow }, samples);
-  expect(samples[3].me[0]).toBeCloseTo(52.05, 5);                 // halfway between the two reports
-  expect(samples[12].me[0]).toBe(52.1);
-  expect(Math.round(samples[12].miles)).toBe(7);
+  expect(samples[3].me[0]).toBeCloseTo(52.0075, 5);               // halfway between the two reports
+  expect(samples[12].me[0]).toBe(52.015);
+  expect(Math.round(samples[12].miles * 10) / 10).toBe(1);
   expect(samples[12].stats[1]).toEqual({ value: '+4', label: 'min late' });
   expect(samples[0].stats[1]).toEqual({ value: 'On time', label: 'running' });
   const story = povStory(follow, { operator: 'LNER', origin: "LONDON KING'S CROSS", destination: 'EDINBURGH' }, samples);
@@ -61,4 +61,29 @@ test('the time-lapse says what happened: the railway going to sleep, or waking u
   expect(gbStory(lapse(Date.parse('2026-12-16T12:00:00Z'), 1500, 1500)).hook.title).toBe('**2 hours** of Britain on the move');
   const short = prepare({ mode: 'gb' }, [...Array(20).keys()].map((i) => ({ t: T0 + i * 5 * 60000, rows: [['t', 52, -1, 0, '1A00']] })));
   expect(gbStory(short).hook.tag).toBe('95 MINUTES IN 30 SECONDS');                  // not rounded up to "2 hours"
+});
+
+test('every other train glides along its own track, without flicking back or leaping', () => {
+  const { tracks } = require('../scripts/shorts/lapse');
+  // Two trains with the same headcode 200 km apart, read every 10 s: one heads
+  // east with a stale place repeated, the other comes in late after a gap.
+  const samples = [...Array(12).keys()].map((i) => ({
+    t: T0 + i * 10000,
+    rows: [['t', 51.5, i === 5 ? 0.001 : i * 0.002, 0, '2C10'], ['t', 53.3, i < 8 ? -1.5 : -1.47, 3, '2C10']],
+  }));
+  const all = tracks(samples);
+  expect(all).toHaveLength(2);
+  const east = all.find((t) => t.pts[0][0] === 51.5), north = all.find((t) => t.pts[0][0] === 53.3);
+  for (let i = 1; i < east.pts.length; i += 1) expect(east.pts[i][1]).toBeGreaterThanOrEqual(east.pts[i - 1][1]);
+  // 2 km made up in one reading: it sets off early, never above 125 mph.
+  for (let i = 1; i < north.pts.length; i += 1) expect(Math.abs(north.pts[i][1] - north.pts[i - 1][1])).toBeLessThan(0.006);
+  expect(north.pts[11][1]).toBeCloseTo(-1.47, 4);
+  expect(north.pts[0][2]).toBe(3);
+});
+
+test('a feed that drops out for a few minutes does not empty the sky', () => {
+  const planes = [...Array(40).keys()].map((i) => (i >= 20 && i < 26 ? 0 : 60));
+  const samples = planes.map((n, i) => ({ t: T0 + i * 20000, rows: [...Array(n).keys()].map((k) => ['a', 52, k * 0.1, 90, '', `AB${k}`, 30000, 400, 0]) }));
+  prepare({ mode: 'gb' }, samples);
+  expect(samples.map((s) => s.planes)).toEqual(Array(40).fill(60));
 });
