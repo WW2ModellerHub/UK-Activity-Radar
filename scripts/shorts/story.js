@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory } = require('./stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, nearestCity, nice } = require('./stories');
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -101,6 +101,7 @@ async function pick(get, find) {
     if (kind === 'test') { const s = scene('rare', (x) => x.key !== 'rare:now' && going(x)) || scene('rare', (x) => x.key !== 'rare:now'); story = s && trainStory(s, now); }
     if (kind === 'special') { const s = scene('special'); story = s && trainStory(s, now); }
     if (kind === 'race') { const s = scene('race'); story = s && raceStory(s, now); }
+    if (story && !(story.places || []).length && story.focus) story.places = await nearby(get, story);
     if (story) out.push(story); else console.log(`No ${kind} story right now.`);
   }
   return out;
@@ -140,6 +141,24 @@ async function incidents(get) {
     } catch (_) { /* gone since the list was made */ }
   }
   return out;
+}
+
+// Where a story is, for a close-up map that has no names: the nearest
+// station and city go in the first card ("Passing Pencoed, near Cardiff"),
+// and the city goes on the map too when it is in view and clear of the dot.
+async function nearby(get, story) {
+  const { lat, lon } = story.focus;
+  const city = nearestCity(lat, lon);
+  let station = null;
+  try {
+    const { place } = await get(`/api/places/nearest-rail?lat=${lat}&lon=${lon}`);
+    if (place && place.distance_km < 8) station = nice(place.name);
+  } catch (_) { /* no station near: the city will do */ }
+  const words = station && city && station !== city[0] ? `Passing ${station}, near ${city[0]}.` : station ? `Passing ${station}.` : city ? `Near ${city[0]}.` : '';
+  const card = (story.cards || [])[0];
+  if (words && card) card.body = [card.body, words].filter(Boolean).join(' ');
+  const inView = city && Math.abs(city[1] - lat) < 0.12 && Math.abs(city[2] - lon) < 0.25 && Math.hypot(city[1] - lat, (city[2] - lon) * 0.6) > 0.03;
+  return inView ? [city] : [];
 }
 
 // A station's place, nearest the train when names repeat.

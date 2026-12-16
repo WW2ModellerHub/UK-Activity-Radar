@@ -117,6 +117,43 @@ const realCallsign = (c) => (c && !/^0+$/.test(c) ? c : '');
 
 const kmBetween = (a, b) => 111 * Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos(a[0] * Math.PI / 180));
 
+// "this morning", "this afternoon", "this evening" or "tonight", in UK time.
+function partOfDay(date) {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }).format(date));
+  return h >= 5 && h < 12 ? 'this morning' : h >= 12 && h < 17 ? 'this afternoon' : h >= 17 && h < 21 ? 'this evening' : 'tonight';
+}
+
+// Cities and big towns, so a close-up map always has a name people know.
+const CITIES = [
+  ['London', 51.507, -0.128], ['Birmingham', 52.486, -1.890], ['Manchester', 53.480, -2.242], ['Leeds', 53.800, -1.549],
+  ['Glasgow', 55.864, -4.252], ['Edinburgh', 55.953, -3.189], ['Liverpool', 53.408, -2.992], ['Bristol', 51.455, -2.588],
+  ['Sheffield', 53.381, -1.470], ['Newcastle', 54.978, -1.618], ['Nottingham', 52.954, -1.158], ['Leicester', 52.637, -1.140],
+  ['Cardiff', 51.481, -3.179], ['Swansea', 51.621, -3.944], ['Newport', 51.588, -2.998], ['Southampton', 50.910, -1.404],
+  ['Portsmouth', 50.819, -1.088], ['Brighton', 50.823, -0.137], ['Reading', 51.454, -0.978], ['Oxford', 51.752, -1.258],
+  ['Cambridge', 52.205, 0.122], ['Norwich', 52.630, 1.297], ['Ipswich', 52.059, 1.155], ['Peterborough', 52.573, -0.248],
+  ['York', 53.960, -1.082], ['Hull', 53.745, -0.336], ['Doncaster', 53.523, -1.128], ['Derby', 52.922, -1.476],
+  ['Stoke-on-Trent', 53.003, -2.180], ['Crewe', 53.099, -2.441], ['Preston', 53.763, -2.703], ['Carlisle', 54.893, -2.934],
+  ['Lancaster', 54.047, -2.801], ['Coventry', 52.407, -1.512], ['Wolverhampton', 52.587, -2.129], ['Milton Keynes', 52.041, -0.759],
+  ['Northampton', 52.240, -0.903], ['Swindon', 51.556, -1.780], ['Bath', 51.381, -2.359], ['Exeter', 50.718, -3.534],
+  ['Plymouth', 50.375, -4.143], ['Gloucester', 51.864, -2.244], ['Worcester', 52.193, -2.221], ['Shrewsbury', 52.708, -2.754],
+  ['Chester', 53.193, -2.893], ['Aberdeen', 57.150, -2.094], ['Dundee', 56.462, -2.971], ['Inverness', 57.478, -4.224],
+  ['Perth', 56.396, -3.437], ['Stirling', 56.117, -3.937], ['Ayr', 55.458, -4.629], ['Middlesbrough', 54.574, -1.235],
+  ['Darlington', 54.524, -1.553], ['Sunderland', 54.906, -1.381], ['Bradford', 53.795, -1.759], ['Huddersfield', 53.646, -1.780],
+  ['Lincoln', 53.230, -0.540], ['Colchester', 51.896, 0.892], ['Chelmsford', 51.736, 0.469], ['Canterbury', 51.280, 1.079],
+  ['Ashford', 51.146, 0.875], ['Dover', 51.126, 1.313], ['Guildford', 51.236, -0.570], ['Basingstoke', 51.267, -1.087],
+  ['Bournemouth', 50.720, -1.880], ['Salisbury', 51.069, -1.795], ['Taunton', 51.015, -3.106], ['Truro', 50.263, -5.051],
+  ['Carmarthen', 51.857, -4.312], ['Aberystwyth', 52.415, -4.082], ['Bangor', 53.227, -4.129], ['Holyhead', 53.309, -4.633],
+  ['Blackpool', 53.817, -3.036], ['Bolton', 53.578, -2.429], ['Wigan', 53.545, -2.632], ['Warrington', 53.390, -2.597],
+  ['Luton', 51.879, -0.420], ['Watford', 51.656, -0.396], ['Stevenage', 51.902, -0.202], ['Bedford', 52.136, -0.467],
+  ['Kettering', 52.398, -0.726], ['Grantham', 52.912, -0.642], ['Newark', 53.076, -0.809], ['Scarborough', 54.283, -0.400],
+  ['Fort William', 56.820, -5.105], ['Oban', 56.415, -5.472], ['Kyle of Lochalsh', 57.280, -5.714], ['Thurso', 58.593, -3.522],
+];
+function nearestCity(lat, lon, withinKm = 45) {
+  const km = (c) => Math.hypot(c[1] - lat, (c[2] - lon) * Math.cos(lat * Math.PI / 180)) * 111.2;
+  const best = CITIES.map((c) => [km(c), c]).sort((a, b) => a[0] - b[0])[0];
+  return best && best[0] <= withinKm ? best[1] : null;
+}
+
 const clock = (date) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }).format(date);
 const day = (date) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' }).format(date);
 
@@ -245,8 +282,8 @@ function trainStory(scene, now = new Date()) {
   return {
     name: `${test ? 'test' : 'special'}-train-${headcode}`,
     kinds: 't',
-    hook: test ? { tag: `ON THE RAILS · ${clock(now)}`, title: `This **test train** is checking the track tonight.`, sub: 'Not one you can catch.' }
-      : { tag: `ON THE RAILS · ${clock(now)}`, title: `A **special train** is running tonight.`, sub: "It's not in the timetable." },
+    hook: test ? { tag: `ON THE RAILS · ${clock(now)}`, title: `This **test train** is checking the track ${partOfDay(now)}.`, sub: 'Not one you can catch.' }
+      : { tag: `ON THE RAILS · ${clock(now)}`, title: `A **special train** is running ${partOfDay(now)}.`, sub: "It's not in the timetable." },
     // A position from the signalling (td:) is the signal section, not the exact
     // spot: from further out it still sits on the line.
     focus: { lat: scene.lat, lon: scene.lon, zoom: String(scene.key).includes(':td:') ? 10.2 : 12, label: headcode, tone: 'gold', icon: 'train', match: headcode },
@@ -270,7 +307,7 @@ function raceStory(scene, now = new Date()) {
   return {
     name: `race-${String(from).toLowerCase()}-${String(to).toLowerCase()}`.replace(/[^a-z0-9-]+/g, '-'),
     kinds: 't',
-    hook: { tag: `LEAVE NOW · ${clock(now)}`, title: `${from} to ${to}: **train or car?**`, sub: 'We raced them on tonight\'s real times.' },
+    hook: { tag: `LEAVE NOW · ${clock(now)}`, title: `${from} to ${to}: **train or car?**`, sub: `We raced them on ${partOfDay(now) === 'tonight' ? "tonight's" : 'today\'s'} real times.` },
     focus: { lat: mid[0], lon: mid[1], zoom: 7.6, label: '', tone: 'red', icon: 'none' },
     line,
     cards: [
@@ -283,4 +320,4 @@ function raceStory(scene, now = new Date()) {
   };
 }
 
-module.exports = { lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
+module.exports = { partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
