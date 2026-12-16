@@ -31,7 +31,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, queueLine, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -67,6 +67,7 @@ async function main() {
         const me = rows.find((r) => r[0] === 'a' && r[5] === story.focus.match);
         if (me) Object.assign(story.focus, { lat: me[1], lon: me[2], heading: me[3] });
       }
+      if (story.queue) Object.assign(story, queueLine(story, rows));
       const detail = await railNear(get, story);
       await page.goto(`${BASE}/__story`);
       await page.evaluate(([u, r, rails, s]) => window.setup(u, r, rails, s), [config.night_tile_url || config.tile_url, rows, { national, detail }, story]);
