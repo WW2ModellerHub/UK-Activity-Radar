@@ -371,16 +371,22 @@
     const line3 = note ? `Lands in ${note}` : '';
     const w = Math.max(callsign.length, line2.length, line3.length) * 8.6 + 16, h = note ? 58 : 40;
     const at = map.latLngToContainerPoint([lat, lon]);
-    const box = ([sx, sy]) => {
-      const x = sx > 0 ? at.x + 30 : at.x - 30 - w, y = sy > 0 ? at.y + 14 : at.y - 14 - h;
+    // Four corners close in, then the same four a row further out along a
+    // longer leader line, for a plane in a crowd.
+    const box = ([sx, sy, out = 0]) => {
+      const x = sx > 0 ? at.x + 30 : at.x - 30 - w, y = sy > 0 ? at.y + 14 + out : at.y - 14 - h - out;
       return [x, y, x + w, y + h];
     };
-    const clear = (r) => !taken.some((t) => r[0] < t[2] && t[0] < r[2] && r[1] < t[3] && t[1] < r[3]);
-    const options = [away, [away[0], -away[1]], [-away[0], away[1]], [-away[0], -away[1]]];
-    const [side, lift] = options.find((o) => clear(box(o))) || away;
-    taken.push(box([side, lift]));
-    const bx = side * 30, by = lift * 26;
-    const where = `${side > 0 ? 'left' : 'right'}:${c + 30}px;${lift > 0 ? 'top' : 'bottom'}:${c + 26 - 12}px`;
+    // A few pixels of air between blocks, and none off the edge of the screen.
+    const GAP = 6;
+    const overlap = (r) => taken.reduce((sum, t) => sum + Math.max(0, Math.min(r[2], t[2]) + GAP - Math.max(r[0], t[0]))
+      * Math.max(0, Math.min(r[3], t[3]) + GAP - Math.max(r[1], t[1])), 0);
+    const near = [away, [away[0], -away[1]], [-away[0], away[1]], [-away[0], -away[1]]];
+    const options = [...near, ...near.map(([a, b]) => [a, b, h + GAP])];
+    const [side, lift, out = 0] = options.find((o) => !overlap(box(o))) || options.map((o) => [overlap(box(o)), o]).sort((a, b) => a[0] - b[0])[0][1];
+    taken.push(box([side, lift, out]));
+    const bx = side * 30, by = lift * (26 + out);
+    const where = `${side > 0 ? 'left' : 'right'}:${c + 30}px;${lift > 0 ? 'top' : 'bottom'}:${c + 26 - 12 + out}px`;
     return `<svg class="atc-lines" width="${ATC_SIZE}" height="${ATC_SIZE}" viewBox="0 0 ${ATC_SIZE} ${ATC_SIZE}">`
       + (ahead ? `<line x1="${c}" y1="${c}" x2="${(c + vx).toFixed(1)}" y2="${(c + vy).toFixed(1)}" stroke="${colour}" stroke-width="2.5" stroke-linecap="round"/>` : '')
       + `<line x1="${c + side * 9}" y1="${c + lift * 7}" x2="${c + bx}" y2="${c + by}" stroke="currentColor" stroke-width="1.2"/></svg>`
@@ -410,7 +416,10 @@
     const count = rows.filter((r) => r[0] === 'a').length;
     const labels = map.getZoom() >= 9 && layers === 'a' && count <= 45;   // more than that is clutter
     const small = map.getZoom() < 8;     // the whole country: small planes, no labels
-    const taken = panels();              // the cards on screen, then each block placed, so the next one goes where it is clear
+    // The cards on screen, the runway's tag and the screen's edges, then each
+    // block placed, so the next one goes where it is clear.
+    const size = map.getSize(), far = 1e5;
+    const taken = [...panels(), ...tagRects, [-far, -far, 0, far], [size.x, -far, far, far], [-far, -far, far, 0], [-far, size.y, far, far]];
     // "BAW117 · 2 min" on an arrivals scene: that plane's block says when it lands.
     const notes = new Map((scene && scene.marks || []).filter((m) => m.tone === 'air' && m.label)
       .map((m) => { const [who, ...rest] = m.label.split(' · '); return [who, rest.join(' · ')]; }));
@@ -797,8 +806,10 @@
       [fmt(values[worst], line.unit), `${line.unit === '%' ? 'worst' : 'quietest'}, ${at(worst)}`]].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
   }
 
+  let tagRects = [];   // where the scene's own tags sit, in map pixels
   function marks(s) {
     markLayer.clearLayers();
+    tagRects = [];
     ring = null;
     // Each problem pulses, glows and carries its road's number, over the
     // live buses: a road scene is never a few thin squiggles on a dark map.
@@ -826,7 +837,15 @@
         L.polyline(pts, { renderer: markSvg, color: '#fff', weight: 9, opacity: 0.22, lineCap: 'round', interactive: false }).addTo(markLayer);
         L.polyline(pts, { renderer: markSvg, className: 'approach-flow', color: line.colour, weight: 5, opacity: 1, dashArray: '2 16',
           lineCap: 'round', interactive: false }).addTo(markLayer);
-        tag(pts[0], line.label, tone, true, pts[1][1] > pts[0][1]);   // at the runway, on the side away from the planes
+        // At the runway, on the side away from the planes; if a card is
+        // there, the other side. Remembered, so no data block goes over it.
+        const at = map.latLngToContainerPoint(pts[0]), w = String(line.label || '').length * 11.5 + 26, h = 36;
+        const rect = (west) => (west ? [at.x - 14 - w, at.y + 14, at.x - 14, at.y + 14 + h] : [at.x + 14, at.y + 14, at.x + 14 + w, at.y + 14 + h]);
+        const hits = (r) => panels().some((t) => r[0] < t[2] && t[0] < r[2] && r[1] < t[3] && t[1] < r[3]) || r[0] < 0 || r[2] > map.getSize().x;
+        let west = pts[1][1] > pts[0][1];
+        if (hits(rect(west)) && !hits(rect(!west))) west = !west;
+        tagRects.push(rect(west));
+        tag(pts[0], line.label, tone, true, west);
         continue;
       }
       L.polyline(pts, { renderer: markSvg, className: 'road-glow', color: line.colour, weight: 24, opacity: 0.35,
