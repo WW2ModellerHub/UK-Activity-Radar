@@ -34,6 +34,13 @@
   .card .stats div { flex: 1; background: #f1f4f8; border-radius: 16px; padding: 16px 18px; }
   .card .stats b { display: block; font-size: 44px; font-weight: 900; }
   .card .stats span { font-size: 24px; font-weight: 700; color: #5b6b82; }
+  .card .list { margin-top: 18px; }
+  .card .list div { display: flex; align-items: center; gap: 18px; padding: 14px 0; border-top: 2px solid #e6ebf2; }
+  .card .list div:first-child { border-top: 0; }
+  .card .list span { flex: 1; min-width: 0; }
+  .card .list b { display: block; font-size: 34px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .list small { display: block; font-size: 24px; font-weight: 700; color: #5b6b82; }
+  .card .list em { font-style: normal; font-size: 34px; font-weight: 900; color: var(--tone-ink); white-space: nowrap; }
   .card .src { margin-top: 20px; font-size: 22px; font-weight: 600; color: #7a8699; }
   .end { position: absolute; left: 56px; right: 150px; top: 1000px; z-index: 600; }
   .end h2 { margin: 0; font-size: 84px; line-height: 1.02; font-weight: 900; letter-spacing: -.02em; text-shadow: 0 4px 30px #000; }
@@ -77,6 +84,7 @@ function cardHtml(c) {
     c.body ? `<p>${esc(c.body)}</p>` : '',
     c.extra ? `<div class="extra"><i>${esc(c.extra.tag)}</i>${esc(c.extra.text)}</div>` : '',
     c.stats && c.stats.length ? `<div class="stats">${c.stats.map((s) => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div>` : '',
+    c.list && c.list.length ? `<div class="list">${c.list.map((r) => `<div><span><b>${esc(r.main)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span><em>${esc(r.value)}</em></div>`).join('')}</div>` : '',
     c.source ? `<div class="src">${esc(c.source)}</div>` : '',
   ].join('');
 }
@@ -144,7 +152,9 @@ window.render = (t) => {
   else if (t < 20.2) { c = mid; z = MZ - 0.04 * (t - 15); }
   else [c, z] = towards(mid, [52.3, -1.3], MZ - 0.2, 6.4, ease(span(t, 20.2, 23)));
   map.setView(c, z, { animate: false });
-  if (t >= 8.2 && t < 20.2) map.panBy([0, 330], { animate: false });   // the subject up top, clear of the cards
+  // The subject rises up top, clear of the cards, and back down for the end: eased, never in one frame.
+  const lift = 330 * (ease(span(t, 6.2, 8.4)) - ease(span(t, 20.2, 22.6)));
+  if (lift > 0.5) map.panBy([0, lift], { animate: false });
 
   const g = $('ink').getContext('2d');
   g.clearRect(0, 0, 1080, 1920);
@@ -171,6 +181,7 @@ window.render = (t) => {
     if (S.focus.match && row[0] === S.kinds && (row[4] === S.focus.match || row[5] === S.focus.match)) continue;
     const p = map.latLngToContainerPoint([row[1], row[2]]);
     if (p.x < -30 || p.y < -30 || p.x > 1110 || p.y > 1950) continue;
+    if (row[0] === 'b') { g.beginPath(); g.arc(p.x, p.y, Math.max(3, r * 0.7), 0, 7); g.fillStyle = '#facc15'; g.fill(); if (zz >= 10) { g.lineWidth = 2; g.strokeStyle = '#3a2f00'; g.stroke(); } continue; }
     if (row[0] === 'a') { planeIcon(g, p.x, p.y, row[3], zz >= 8 ? 30 : 16, row[4] === 'm' ? '#c026d3' : '#3b82f6'); continue; }
     g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fillStyle = trainColour(row[3]); g.fill();
     if (zz >= 8) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
@@ -185,6 +196,7 @@ window.render = (t) => {
       g.beginPath(); g.arc(fp.x, fp.y, 26 + q * 90, 0, 7); g.lineWidth = 6 * (1 - q); g.strokeStyle = `rgba(${rgb},${0.9 * (1 - q)})`; g.stroke();
     }
     if (S.focus.icon === 'plane') planeIcon(g, fp.x, fp.y, S.focus.heading, zz >= 8 ? 64 : 40, bright);
+    else if (S.focus.icon === 'ring') { g.beginPath(); g.arc(fp.x, fp.y, 12, 0, 7); g.fillStyle = bright; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); }
     else { g.beginPath(); g.arc(fp.x, fp.y, Math.max(16, r + 7), 0, 7); g.fillStyle = bright; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); }
   }
   // The second place: a dashed amber ring.
@@ -194,6 +206,17 @@ window.render = (t) => {
     g.beginPath(); g.arc(mp.x, mp.y, 60 + 14 * Math.sin(t * 5), 0, 7); g.fillStyle = `rgba(240,164,0,${0.18 * markOn})`; g.fill();
     g.lineWidth = 7; g.strokeStyle = `rgba(240,164,0,${markOn})`; g.setLineDash([18, 12]); g.lineDashOffset = -t * 60; g.stroke(); g.setLineDash([]);
     g.beginPath(); g.arc(mp.x, mp.y, 60 + w * 120, 0, 7); g.lineWidth = 4 * (1 - w); g.strokeStyle = `rgba(240,164,0,${(1 - w) * markOn})`; g.stroke();
+  }
+  // Rain, falling over everything: the same streaks every render of a given t.
+  if (S.rain) {
+    g.strokeStyle = 'rgba(150,190,255,0.45)'; g.lineWidth = 3;
+    g.beginPath();
+    for (let i = 0; i < 260; i += 1) {
+      const x0 = (i * 397.3) % 1180 - 50, speed = 1400 + (i * 53) % 700;
+      const y = ((i * 211.7) + t * speed) % 2000 - 40, x = x0 - y * 0.18;
+      g.moveTo(x, y); g.lineTo(x - 9, y + 46);
+    }
+    g.stroke();
   }
   // Words.
   show('hook', ease(span(t, 0.15, 0.7)) * (1 - span(t, 5.4, 6.0)), -40);

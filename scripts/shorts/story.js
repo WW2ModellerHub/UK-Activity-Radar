@@ -13,6 +13,10 @@
 //   test      a Network Rail test train on the move
 //   special   a special passenger train (railtour, charter)
 //   race      train against car, leaving now
+//   landings  a line of planes on final approach to one airport
+//   buses     every bus on the road in one city
+//   rain      heavy rain over a city, and the trains it is making late
+//   fact      a station with something odd about it (a different one each day)
 //
 // Options:
 //   --base URL   the site (default https://activityradar.uk, or SHORTS_BASE_URL)
@@ -27,7 +31,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory, nearestCity, nice } = require('./stories');
+const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -76,7 +80,7 @@ async function main() {
 
 // Each wanted story that has something to say right now.
 async function pick(get, find) {
-  const wanted = WANT === 'all' ? ['late', 'plane', 'airliner', 'test', 'special', 'race'] : WANT.split(',');
+  const wanted = WANT === 'all' ? ['late', 'plane', 'airliner', 'test', 'special', 'race', 'landings', 'buses', 'rain', 'fact'] : WANT.split(',');
   const sky = (await get('/api/tv/positions?w=-8&s=49.8&e=2&n=61&kinds=a')).rows;
   const vertical = (s) => {
     const callsign = ((s.stats || []).find((x) => x.label === 'callsign') || {}).value;
@@ -88,6 +92,9 @@ async function pick(get, find) {
   const scene = (kind, test = () => true) => (tv.scenes || []).filter((s) => s.kind === kind && s.news !== false && test(s)).sort((a, b) => b.score - a.score)[0];
   // A test train going somewhere tells a better story than one round a depot.
   const going = (s) => { const [from, to] = String(s.why || '').replace(/^.*?:\s*/, '').split(/\s+to\s+/); return Boolean(to) && from.replace(/^\S+\s+/, '') !== to; };
+  // The biggest of a kind: the longest queue to land, the city with the most buses.
+  const most = (kind, build) => (tv.scenes || []).filter((x) => x.kind === kind).sort((a, b) => (b.count || 0) - (a.count || 0))
+    .map((x) => build(x, now)).find(Boolean) || null;
   const out = [];
   for (const kind of wanted) {
     let story = null;
@@ -101,7 +108,14 @@ async function pick(get, find) {
     if (kind === 'test') { const s = scene('rare', (x) => x.key !== 'rare:now' && going(x)) || scene('rare', (x) => x.key !== 'rare:now'); story = s && trainStory(s, now); }
     if (kind === 'special') { const s = scene('special'); story = s && trainStory(s, now); }
     if (kind === 'race') { const s = scene('race'); story = s && raceStory(s, now); }
-    if (story && !(story.places || []).length && story.focus) story.places = await nearby(get, story);
+    if (kind === 'landings') story = most('landings', landingsStory);
+    if (kind === 'buses') story = most('buses', busesStory);
+    if (kind === 'rain') story = (tv.scenes || []).filter((x) => x.kind === 'rain').map((x) => rainStory(x, now)).filter(Boolean)[0] || null;
+    if (kind === 'fact') {
+      const facts = (tv.scenes || []).filter((x) => x.kind === 'fact').map((x) => factStory(x, now)).filter(Boolean).sort((a, b) => (a.name < b.name ? -1 : 1));
+      story = facts.length ? facts[Math.floor(now / 864e5) % facts.length] : null;   // a different one each day
+    }
+    if (story && story.near !== false && !(story.places || []).length && story.focus) story.places = await nearby(get, story);
     if (story) out.push(story); else console.log(`No ${kind} story right now.`);
   }
   return out;
