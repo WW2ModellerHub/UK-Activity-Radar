@@ -2640,6 +2640,7 @@
   }
 
   const BUS_STOP_MIN_ZOOM=13;
+  let placeRetries=0, placeRetryTimer=null;
   let busStopZoomHinted=false;
   async function fetchPlaces() {
     const placeModeNow=effectivePlaceMode();
@@ -2655,9 +2656,27 @@
       const u=`/api/places?west=${encodeURIComponent(b.getWest())}&south=${encodeURIComponent(b.getSouth())}&east=${encodeURIComponent(b.getEast())}&north=${encodeURIComponent(b.getNorth())}&zoom=${encodeURIComponent(map.getZoom())}&mode=${encodeURIComponent(placeModeNow)}`;
       const r=await fetch(u,{cache:'no-store'}); if(!r.ok) throw new Error('places unavailable');
       const payload=await r.json(); if(seq!==placeFetchSeq)return;
+      if(payload.ready===false)throw new Error('places not ready');
+      placeRetries=0;
       places=(payload.places||[]).filter(place=>place.place_type!=='ferry_terminal'); renderPlaces(); return places;
-    } catch { if(seq===placeFetchSeq){places=[];renderPlaces();} return places; }
+    } catch {
+      // A phone waking up or on a weak signal can lose this one request: keep
+      // the stations already shown and ask again, rather than leave the map
+      // without stations until it is next moved.
+      if(seq===placeFetchSeq)retryPlacesSoon();
+      return places;
+    }
   }
+  function retryPlacesSoon(){
+    clearTimeout(placeRetryTimer);
+    if(placeRetries>=6)return;
+    const wait=[1500,3000,6000,12000,24000,48000][placeRetries++];
+    placeRetryTimer=setTimeout(()=>{if(effectivePlaceMode()!=='off')fetchPlaces();},wait);
+  }
+  // Back from the background or back online: the stations may have missed
+  // their last update, so fetch them again.
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&effectivePlaceMode()!=='off'){placeRetries=0;fetchPlaces();}});
+  window.addEventListener('online',()=>{if(effectivePlaceMode()!=='off'){placeRetries=0;fetchPlaces();}});
 
   function clearPlaceBoard() {
     clearTimeout(placeBoardRefreshTimer);

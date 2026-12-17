@@ -1837,6 +1837,19 @@ test('rail stations appear with the train layer and go when it is turned off', a
   await expect(page.locator('.station-marker')).toHaveCount(0);
 });
 
+test('a lost station request is tried again, so the stations still appear', async ({ page }) => {
+  // A phone on weak signal lost the one /api/places request and the map
+  // showed the railway at Hinckley with no station until it was moved.
+  let failed = 0;
+  await page.route(url => new URL(url).pathname === '/api/places', route => {
+    if (failed < 2) { failed += 1; return route.abort('failed'); }
+    return route.fallback();
+  });
+  await page.locator('[data-layer-chip="train"]').click();
+  await expect(page.locator('.station-marker').first()).toBeAttached({ timeout: 10000 });
+  expect(failed).toBe(2);
+});
+
 test('the train journey shows where the train is, platforms and expected times', async ({ page }) => {
   await page.route('**/api/activity/train-live-1/rail', route => route.fulfill({ json: { activity:'train-live-1', detail:{
     available:true, source:'Live railway and timetable data',
