@@ -110,7 +110,7 @@ test('a morning already busy with trains is the rush hour, or the skies filling 
 });
 
 test('an airport time-lapse counts its landings and take-offs, and smooths each plane\'s zig-zag', () => {
-  const { PLACES, airportMoves, areaStats, areaStory, tracks } = require('../scripts/shorts/lapse');
+  const { PLACES, airportMoves, areaStats, areaStory, flights } = require('../scripts/shorts/lapse');
   const lhr = PLACES.heathrow;
   // Every 8 s for an hour: BAW1 comes in from the east and lands; EZY2 takes off;
   // VIR3 passes over high. Each reading wobbles 200 m side to side.
@@ -131,12 +131,35 @@ test('an airport time-lapse counts its landings and take-offs, and smooths each 
   const story = areaStory(samples, lhr, moves);
   expect(story.hook).toEqual({ tag: '1 HOUR IN 30 SECONDS', title: 'Every plane into **Heathrow**, like ants' });
   expect(story.end.title).toBe('1 landings');
-  expect(story.hud.kicker).toBe('Recorded flight tracks, ADS-B');
+  expect(story.hud.kicker).toBe('Real flights, ADS-B, smoothed');
   // Steadied, the wobble is gone: each step is mostly along the way it flies.
-  const baw = tracks(samples, { steady: true }).find((t) => t.id === 'BAW1');
+  const baw = flights(samples).find((t) => t.id === 'BAW1');
   const sideways = baw.pts.slice(4, -4).map((p) => Math.abs(p[0] - 51.47));
   expect(Math.max(...sideways)).toBeLessThan(0.0005);
   expect(baw.pts[100][2]).toBe(270);                // heading from its track: west
+});
+
+test('an airport time-lapse flies each real plane at a steady speed, though its reports come unevenly', () => {
+  const { flights, km } = require('../scripts/shorts/lapse');
+  // A plane at a steady 250 knots west, read every 8 s, but the feed reports
+  // it every 8 or 16 s, held in between and sometimes a reading late: the raw
+  // places lurch (no move, then a double one). Out of the box for two minutes
+  // half way, it is two flights, not one dragged across the gap.
+  const t0 = Date.parse('2026-12-18T12:00:00Z'), KMS = 250 * 1.852 / 3600, DEG = 1 / (111.2 * Math.cos(51.47 * Math.PI / 180));
+  const reported = (i) => { const k = i % 5 === 2 ? i - 2 : i % 2 ? i - 1 : i; return k * 8 * KMS * DEG; };
+  const samples = [...Array(200).keys()].map((i) => ({ t: t0 + i * 8000,
+    rows: i >= 90 && i < 105 ? [] : [['a', 51.47, 0.3 - reported(i), 270, '', 'BAW1', 3000, 250, -1]] }));
+  const [one, two] = flights(samples);
+  expect([one.from, two.from]).toEqual([0, 105]);
+  expect(one.pts.length).toBeLessThan(91);
+  for (const f of [one, two]) {
+    const steps = f.pts.slice(5, -5).map((p, k, a) => (k ? km(a[k - 1], p) : null)).slice(1);
+    const want = 8 * KMS;
+    expect(Math.min(...steps)).toBeGreaterThan(want * 0.8);    // raw: 0 km, then twice the step
+    expect(Math.max(...steps)).toBeLessThan(want * 1.2);
+  }
+  // A plane reported only twice is too little to fly.
+  expect(flights([{ t: t0, rows: [['a', 51, 0, 0, '', 'X1', 3000, 200, 0]] }, { t: t0 + 8000, rows: [['a', 51.01, 0, 0, '', 'X1', 3000, 200, 0]] }])).toEqual([]);
 });
 
 test('an airport time-lapse shows the airport\'s own traffic, not airliners cruising over or planes parked', () => {
