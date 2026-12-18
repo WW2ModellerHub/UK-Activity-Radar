@@ -24,7 +24,7 @@ const { trainAt, sunAltitude, daylight, sunrise, sky, hhmm, dayName } = require(
 
 // The area read (south, west, north, east), sized to the tall frame, and the view.
 const CITIES = {
-  london: { name: 'London', box: [51.37, -0.27, 51.66, 0.03], center: [51.512, -0.12], zoom: 12.3 },
+  london: { name: 'London', box: [51.43, -0.25, 51.59, 0.0], center: [51.512, -0.125], zoom: 12.9 },
   birmingham: { name: 'Birmingham', box: [52.36, -2.03, 52.60, -1.74], center: [52.48, -1.89], zoom: 12.6 },
   manchester: { name: 'Manchester', box: [53.36, -2.39, 53.60, -2.10], center: [53.48, -2.24], zoom: 12.6 },
   leeds: { name: 'Leeds', box: [53.68, -1.69, 53.92, -1.40], center: [53.80, -1.55], zoom: 12.6 },
