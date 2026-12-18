@@ -440,3 +440,20 @@ test('the sun: the dawn and dusk lines are where the sun is rising and setting, 
   expect(await page.evaluate(() => window.tvTest.sun('2026-12-16T12:00:00Z'))).toBeNull();       // midday: no line over Britain
   await expect(page.locator('.sun-tag')).toHaveCount(0);
 });
+
+test('the sun: the line follows the camera every frame of a zoom, and its tag comes back when the camera stops', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-16T08:20:00Z'));   // sunrise over the Pennines, so the camera stopping finds the line again
+  await open(page);
+  await page.evaluate(() => window.tvTest.view(54.3, -2.6, 6));
+  expect(await page.evaluate(() => window.tvTest.sun('2026-12-16T08:20:00Z'))).toMatchObject({ which: 'rise' });
+  const before = await page.evaluate(() => window.tvTest.sunPicture());
+  // Part way through a fly-in: the map has moved but not stopped.
+  await page.evaluate(() => window.tvTest.moving(52.6, -1.2, 8));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const during = await page.evaluate(() => window.tvTest.sunPicture());
+  expect(during).not.toBe(before);                                                    // it moved with the map...
+  expect(during).toBe(await page.evaluate(() => { window.tvTest.sunNow(); return window.tvTest.sunPicture(); }));   // ...to where it belongs now
+  await expect(page.locator('.sun-tag')).toHaveCount(0);                              // no tag sliding about mid-move
+  await page.evaluate(() => window.tvTest.moved());
+  await expect(page.locator('.sun-tag')).toHaveCount(1);
+});

@@ -736,7 +736,11 @@
     }
     return best;
   }
-  function drawSun(date = new Date()) {
+  // labels: false while the camera is moving, redrawing every frame so the
+  // line moves with the map; the sunrise or sunset tag comes back when it stops.
+  let sunDate = new Date();
+  function drawSun(date = new Date(), labels = true) {
+    sunDate = date;
     const size = map.getSize(), ratio = Math.min(2, window.devicePixelRatio || 1);
     L.DomUtil.setPosition(sunCanvas, map.containerPointToLayerPoint([0, 0]));
     if (sunCanvas.width !== size.x * ratio || sunCanvas.height !== size.y * ratio) {
@@ -767,6 +771,7 @@
         g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
         g.strokeStyle = `rgba(255, 179, 71, ${alpha})`; g.lineWidth = width; g.stroke();
       }
+      if (!labels) continue;
       const at = sunJustAt(date, which);
       const where = at && b.contains([at.lat, at.lon]) ? at : null;
       const anchor = where ? [where.lat, where.lon] : (() => { const lat = map.getCenter().lat, line = sunLine(lat, date); return line ? [lat, line[which]] : null; })();
@@ -780,6 +785,14 @@
     return shown;
   }
   setInterval(() => { if (!switching) drawSun(); }, 60000);
+  // Following the camera: drawn only at the end of a move, the line stayed
+  // where it was on screen through the whole zoom, then jumped. Each frame
+  // redraws the moment already on screen, so only the camera changes it.
+  let sunFrame = 0;
+  map.on('move zoom', () => {
+    if (sunFrame) return;
+    sunFrame = requestAnimationFrame(() => { sunFrame = 0; drawSun(sunDate, false); });
+  });
 
   // The radar is about a kilometre a pixel: blur it by as much as each of its
   // pixels is stretched on screen, so close up it reads as a soft wash of
@@ -1421,7 +1434,8 @@
   if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
-    sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)),
+    sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
+    sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
     touchdown: (callsign, s) => showTouchdown(callsign, s) };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
