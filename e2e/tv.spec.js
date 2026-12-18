@@ -424,6 +424,33 @@ test('touchdown: a queued plane on the ground by the runway, or gone from the fe
   await expect(page.locator('#touchdown span')).toHaveText('BAW1 · Airbus A320 · from AGP');
 });
 
+test('landings: a plane on the ground has no data block or trail, and one that has landed loses "Lands in" and reads Landed on the card', async ({ page }) => {
+  await open(page);
+  const scene = { kind: 'landings', key: 'landings:Heathrow', place: 'Heathrow', lat: 51.47, lon: -0.4543,
+    lines: [{ tone: 'air', label: 'Runway 27L', points: [[51.4648, -0.4342], [51.465, -0.2]] }],
+    marks: [{ label: 'KLM61T · 1 min', tone: 'air' }, { label: 'QFA2 · 2 min', tone: 'air' }, { label: 'BAW9 · 4 min', tone: 'air' }],
+    list_title: 'Next to land',
+    list: [{ main: 'KLM61T  Boeing 737', value: '1 min', at: Date.now() / 1000 + 60 }, { main: 'BAW9  Airbus A320', value: '4 min', at: Date.now() / 1000 + 240 }] };
+  await page.evaluate((s) => { window.tvTest.scene(s); window.tvTest.fill(s); }, scene);
+  await page.evaluate(() => window.tvTest.view(51.47, -0.3, 10.6));
+  const rows = [
+    ['a', 51.4648, -0.42, 270, '', 'KLM61T', 0, 14, 0, [51.4648, -0.30, 51.4648, -0.38]],   // rolled out, taxiing
+    ['a', 51.4700, -0.45, 90, '', 'QFA2', null, 9, 0],                                      // on the ground, no height
+    ['a', 51.4650, -0.20, 270, '', 'BAW9', 3000, 160, -1, [51.465, -0.10, 51.465, -0.15]],
+  ];
+  const blocks = await page.evaluate((r) => { window.tvTest.planes(r); return [...document.querySelectorAll('.atc-block')].map((b) => b.innerText.replace(/\s+/g, ' ')); }, rows);
+  expect(blocks).toEqual(['BAW9 3000ft↓ 160kt Lands in 4 min']);
+  expect(await page.evaluate((r) => window.tvTest.trails(r), rows)).toBe(1);   // BAW9's, not one down the runway
+  expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [rows, scene])).toEqual(['KLM61T', 'QFA2']);
+  await page.evaluate((s) => window.tvTest.touchdown('KLM61T', s), scene);
+  await expect(page.locator('#list .row.landed b')).toHaveText('Landed');
+  await expect(page.locator('#list .row.landed b')).not.toHaveAttribute('data-at', /./);
+  await expect(page.locator('#list .row:not(.landed) b')).toHaveText(/min/);
+  // A landed plane back in the air feed (say a go-around read late) is not told it lands soon.
+  const again = await page.evaluate(() => { window.tvTest.planes([['a', 51.4648, -0.30, 270, '', 'KLM61T', 600, 140, -1]]); return document.querySelector('#stage').innerText; });
+  expect(again).not.toContain('Lands in');
+});
+
 test('the sun: the dawn and dusk lines are where the sun is rising and setting, and name the place it just reached', async ({ page }) => {
   await open(page);
   // London, 16 December 2026: sunrise 08:01, sunset 15:53 (GMT), from NOAA's full method.

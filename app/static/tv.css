@@ -250,6 +250,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .stage.night .fact { background: #0e2b28; color: #a7f3d0; }
 .stage.night .plane-label { background: rgba(17, 25, 38, .92); color: var(--ink); }
 .stage.night .atc-block { background: rgba(17, 25, 38, .92); color: var(--ink); }
+/* At night the plane's blue on navy cannot be read: the words go white. */
+.stage.night .atc-block span { color: #c7d2e0; }
+.stage.night .atc-block em { color: #fff; }
+#list .row.landed .main { opacity: .55; }
+#list .row b.landed { color: var(--muted); }
 .stage.night .card-chart line { stroke: #263447; }
 .stage.night .card-chart text, .stage.night #w-chart text { fill: #9aa8bb; }
 .stage.night .card-chart .ring-value { fill: var(--ink); }
