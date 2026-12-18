@@ -99,3 +99,94 @@ def test_stop_prediction_keeps_scheduled_time_delay_and_confidence():
     assert rows[0]["delay_minutes"] == 6
     assert rows[0]["prediction_confidence"] == "operator_live"
     assert rows[0]["status"] == "Live • 6 min late"
+
+
+def _siri(vehicle_ref: str, line: str, lat: float, lon: float, destination: str = "Loughborough") -> bytes:
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<Siri xmlns="http://www.siri.org.uk/siri" version="2.0"><ServiceDelivery><VehicleMonitoringDelivery>
+<VehicleActivity><RecordedAtTime>2026-12-18T10:00:00Z</RecordedAtTime><MonitoredVehicleJourney>
+<LineRef>{line}</LineRef><PublishedLineName>{line}</PublishedLineName><OperatorRef>KBUS</OperatorRef>
+<OriginName>Shepshed</OriginName><DestinationName>{destination}</DestinationName>
+<VehicleLocation><Longitude>{lon}</Longitude><Latitude>{lat}</Latitude></VehicleLocation>
+<VehicleRef>{vehicle_ref}</VehicleRef></MonitoredVehicleJourney></VehicleActivity>
+</VehicleMonitoringDelivery></ServiceDelivery></Siri>'''.encode()
+
+
+def _routeless(vehicle_ref: str, lat: float = 52.77, lon: float = -1.20):
+    from app.models import Vehicle
+    return Vehicle(id=f"bus:{vehicle_ref}", type="bus", name="Bus", subtitle="DfT BODS GTFS-RT",
+                   lat=lat, lon=lon, route=None, vehicle_ref=vehicle_ref, source="DfT Bus Open Data Service",
+                   last_updated=datetime.now(timezone.utc))
+
+
+def test_vehicle_refs_match_across_feeds_by_fleet_number_or_registration():
+    from app.collectors.bods import vehicle_ref_keys
+    assert vehicle_ref_keys("3105_-_YH75_RUW") == {"3105YH75RUW", "3105", "YH75RUW"}
+    assert vehicle_ref_keys("YH75 RUW") == {"YH75RUW"}
+
+
+def test_a_bus_sent_without_a_route_gets_the_route_siri_gave_for_it():
+    """GTFS-RT sends some buses with no trip, so the map said only "Bus"."""
+    from app.collectors.bods import RouteFill
+    fill = RouteFill()
+    gtfs = [_routeless("3105_-_YH75_RUW"), _routeless("0337_-_YX25_OFJ")]
+    cell = fill.next_area(gtfs, now=100.0)
+    assert cell == RouteFill.cell_of(52.77, -1.20)
+    assert RouteFill.box_of(cell) == "-1.5,52.5,-1,53"
+    fill.learn(cell, parse_siri_vm(_siri("YH75RUW", "2", 52.771, -1.201)), now=100.0)
+    assert fill.apply(gtfs, now=110.0) == 1
+    assert gtfs[0].route == "2" and gtfs[0].name == "Bus 2"
+    assert gtfs[0].destination == "Loughborough" and gtfs[0].subtitle == "To Loughborough"
+    assert gtfs[1].route is None
+    # The same area is not asked again straight away; it is once the answer is old.
+    assert fill.next_area(gtfs, now=120.0) is None
+    assert fill.next_area(gtfs, now=100.0 + 6 * 60) == cell
+
+
+def test_a_route_is_not_borrowed_from_a_far_away_bus_or_kept_for_ever():
+    from app.collectors.bods import RouteFill
+    fill = RouteFill()
+    cell = RouteFill.cell_of(52.77, -1.20)
+    fill.learn(cell, parse_siri_vm(_siri("646", "127", 52.48, -1.90)), now=0.0)  # Birmingham's 646
+    far = _routeless("646")
+    assert fill.apply([far], now=10.0) == 0 and far.route is None
+    fill.learn(cell, parse_siri_vm(_siri("646", "9", 52.772, -1.199)), now=0.0)
+    late = _routeless("646")
+    assert fill.apply([late], now=13 * 60.0) == 0 and late.route is None
+    soon = _routeless("646")
+    assert fill.apply([soon], now=60.0) == 1 and soon.route == "9"
+
+
+def test_a_bus_with_a_route_is_left_as_it_is():
+    from app.collectors.bods import RouteFill
+    fill = RouteFill()
+    bus = _routeless("YB75OSC")
+    bus.route, bus.name = "12", "Bus 12"
+    fill.learn(RouteFill.cell_of(bus.lat, bus.lon), parse_siri_vm(_siri("YB75OSC", "99", bus.lat, bus.lon)), now=0.0)
+    assert fill.next_area([bus], now=0.0) is None
+    assert fill.apply([bus], now=1.0) == 0 and bus.route == "12"
+
+
+def test_the_collector_asks_siri_for_one_small_area_off_the_poll_thread():
+    from types import SimpleNamespace
+    from app.collectors.bods import BODSCollector
+
+    asked = []
+
+    class Session:
+        headers = {}
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            asked.append(params)
+            return SimpleNamespace(content=_siri("YH75RUW", "2", 52.771, -1.201), headers={"content-type": "application/xml"},
+                                   raise_for_status=lambda: None)
+
+    collector = BODSCollector(SimpleNamespace(bods_api_key="k", bods_siri_url="https://example.invalid/datafeed/"), state=None)
+    collector._session = Session()
+    buses = [_routeless("3105_-_YH75_RUW")]
+    collector.fill_routes_in_background(buses)
+    collector._filler.join(5)
+    assert asked == [{"api_key": "k", "boundingBox": "-1.5,52.5,-1,53"}]
+    collector.fill_routes_in_background(buses)   # too soon for another look-up
+    assert collector._filler.join(5) is None and len(asked) == 1
+    assert collector.route_fill.apply(buses) == 1 and buses[0].route == "2"

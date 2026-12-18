@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 
 import requests
 
+from .. import bus_interest
 from ..error_safety import public_error
 from ..models import SourceStatus, Vehicle
 
@@ -497,6 +498,116 @@ def parse_bods_payload(payload: bytes, content_type: str = "") -> list[Vehicle]:
 
 IDLE_POLL_SECONDS = 60
 
+# Buses that GTFS-RT sends with no trip have no route: the map can only say
+# "Bus". BODS' SIRI-VM feed still carries the operator's own line and
+# destination for most of them, so ask it for one small area at a time.
+SIRI_FILL_SECONDS = 20          # at most one area look-up this often
+SIRI_FILL_CELL = 0.5            # degrees: an area is a half-degree square
+SIRI_FILL_KEEP = 12 * 60        # how long a looked-up route is trusted
+SIRI_FILL_AREA_AGAIN = 6 * 60   # an area is not asked again sooner than this
+SIRI_FILL_NEAR_KM = 10.0        # a looked-up bus must be near the live one
+
+
+def vehicle_ref_keys(ref: str | None) -> set[str]:
+    """Ways one bus is named across feeds: "3105_-_YH75_RUW" -> itself, 3105, YH75RUW."""
+    text = str(ref or "").upper()
+    parts = [text, *re.split(r"_-_|\s+-\s+|\s*/\s*", text)]
+    keys = {re.sub(r"[^A-Z0-9]", "", part) for part in parts}
+    return {key for key in keys if key}
+
+
+def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    import math
+    dy = (lat2 - lat1) * 111.2
+    dx = (lon2 - lon1) * 111.2 * math.cos(math.radians((lat1 + lat2) / 2))
+    return math.hypot(dx, dy)
+
+
+class RouteFill:
+    """Route, destination and origin from SIRI-VM for buses GTFS-RT left without one."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._known: dict[str, dict] = {}     # vehicle ref key -> what SIRI said
+        self._asked: dict[tuple, float] = {}  # area -> when it was last asked
+        self.stats = {"asked": 0, "learned": 0, "filled": 0, "failed": 0}
+
+    @staticmethod
+    def cell_of(lat: float, lon: float) -> tuple[float, float]:
+        import math
+        return (math.floor(lat / SIRI_FILL_CELL) * SIRI_FILL_CELL,
+                math.floor(lon / SIRI_FILL_CELL) * SIRI_FILL_CELL)
+
+    @staticmethod
+    def box_of(cell: tuple[float, float]) -> str:
+        lat, lon = cell
+        return f"{lon:g},{lat:g},{lon + SIRI_FILL_CELL:g},{lat + SIRI_FILL_CELL:g}"
+
+    def next_area(self, vehicles: Iterable[Vehicle], now: float | None = None) -> tuple[float, float] | None:
+        """The area with the most route-less buses not already known, if one is due."""
+        now = time.monotonic() if now is None else now
+        counts: dict[tuple, int] = {}
+        for vehicle in vehicles:
+            if vehicle.route or self.lookup(vehicle, count=False):
+                continue
+            cell = self.cell_of(vehicle.lat, vehicle.lon)
+            counts[cell] = counts.get(cell, 0) + 1
+        due = [(n, cell) for cell, n in counts.items() if now - self._asked.get(cell, -1e9) >= SIRI_FILL_AREA_AGAIN]
+        if not due:
+            return None
+        return max(due)[1]
+
+    def learn(self, cell: tuple[float, float], siri: list[Vehicle], now: float | None = None) -> int:
+        now = time.monotonic() if now is None else now
+        learned = 0
+        with self._lock:
+            self._asked[cell] = now
+            for bus in siri:
+                if not bus.route or bus.route == "Bus":
+                    continue
+                row = {"route": bus.route, "destination": bus.destination, "origin": bus.origin,
+                       "operator": bus.operator if bus.operator != "Unknown operator" else None,
+                       "lat": bus.lat, "lon": bus.lon, "at": now}
+                for key in vehicle_ref_keys(bus.vehicle_ref):
+                    self._known[key] = row
+                learned += 1
+            # Forget what is too old to trust, and areas long since asked.
+            self._known = {k: v for k, v in self._known.items() if now - v["at"] < SIRI_FILL_KEEP}
+            self._asked = {k: t for k, t in self._asked.items() if now - t < SIRI_FILL_KEEP}
+        self.stats["asked"] += 1
+        self.stats["learned"] += learned
+        return learned
+
+    def lookup(self, vehicle: Vehicle, now: float | None = None, count: bool = True) -> dict | None:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            for key in sorted(vehicle_ref_keys(vehicle.vehicle_ref), key=len, reverse=True):
+                row = self._known.get(key)
+                if (row and now - row["at"] < SIRI_FILL_KEEP
+                        and _km(vehicle.lat, vehicle.lon, row["lat"], row["lon"]) <= SIRI_FILL_NEAR_KM):
+                    return row
+        return None
+
+    def apply(self, vehicles: Iterable[Vehicle], now: float | None = None) -> int:
+        """Give route-less buses the route SIRI-VM reported for them."""
+        filled = 0
+        for vehicle in vehicles:
+            if vehicle.route:
+                continue
+            row = self.lookup(vehicle, now)
+            if not row:
+                continue
+            vehicle.route = row["route"]
+            vehicle.name = f"Bus {row['route']}"
+            vehicle.destination = vehicle.destination or row["destination"]
+            vehicle.origin = vehicle.origin or row["origin"]
+            vehicle.operator = vehicle.operator or row["operator"]
+            if vehicle.destination and not vehicle.subtitle.startswith("To ") and "→" not in vehicle.subtitle:
+                vehicle.subtitle = f"To {vehicle.destination}"
+            filled += 1
+        self.stats["filled"] += filled
+        return filled
+
 
 class BODSCollector:
     def __init__(self, settings, state):
@@ -514,6 +625,9 @@ class BODSCollector:
         self._towns_by_destination: dict = {}
         self._trip_labels: dict = {}
         self._learner: threading.Thread | None = None
+        self.route_fill = RouteFill()
+        self._filler: threading.Thread | None = None
+        self._fill_at = 0.0
 
     @property
     def url(self) -> str:
@@ -723,6 +837,37 @@ class BODSCollector:
                 # "Nuneaton Bus Station → Co-operative Store, Nuneaton": which bus station, both ends.
                 vehicle.subtitle = f"{with_town(vehicle.origin, start) or vehicle.origin} → {with_town(vehicle.destination, town) or vehicle.destination}"
 
+    def fill_routes_in_background(self, vehicles: list[Vehicle]) -> None:
+        """Ask SIRI-VM, one area at a time, for buses GTFS-RT sent with no route."""
+        if not self.settings.bods_api_key or (self._filler and self._filler.is_alive()):
+            return
+        now = time.monotonic()
+        if now - self._fill_at < SIRI_FILL_SECONDS:
+            return
+        cell = self.route_fill.next_area(vehicles, now)
+        if cell is None:
+            return
+        self._fill_at = now
+        self._filler = threading.Thread(target=self._fill_area, args=(cell,), name="bods-route-fill", daemon=True)
+        self._filler.start()
+
+    def _fill_area(self, cell: tuple[float, float]) -> None:
+        try:
+            response = self._session.get(
+                getattr(self.settings, "bods_siri_url", "https://data.bus-data.dft.gov.uk/api/v1/datafeed/"),
+                params={"api_key": self.settings.bods_api_key, "boundingBox": RouteFill.box_of(cell)},
+                headers={"Accept": "application/xml, text/xml, */*"},
+                timeout=(10, 30),
+            )
+            response.raise_for_status()
+            payload = response.content
+            siri = parse_bods_payload(payload, response.headers.get("content-type", ""))
+            self.route_fill.learn(cell, siri)
+        except Exception:
+            # Not asked again for a while: a failing area must not be retried every poll.
+            self.route_fill.learn(cell, [])
+            self.route_fill.stats["failed"] += 1
+
     def learn_in_background(self, vehicles: list[Vehicle]) -> None:
         """Look up labels and towns for buses not yet known, off the poll thread."""
         if (self.trip_label is None and self.destination_town is None) or (self._learner and self._learner.is_alive()):
@@ -815,10 +960,15 @@ class BODSCollector:
                 fresh = [v for v in vehicles if (now - v.last_updated).total_seconds() <= self.settings.bods_max_age_seconds]
                 # Only what is already known: publishing buses never waits on look-ups.
                 self.label_from_timetable(fresh, lookups=False)
+                # Route numbers SIRI-VM gave for buses GTFS-RT sent without one.
+                if used_mode == "gtfs-rt":
+                    self.route_fill.apply(fresh)
                 for vehicle in fresh:
                     # Parsed fresh this poll; the learner below works on its own copies.
                     self.state.upsert(vehicle, owned=True)
                 self.learn_in_background(fresh)
+                if used_mode == "gtfs-rt" and bus_interest.watched():
+                    self.fill_routes_in_background(fresh)
 
                 self._messages_seen += len(fresh)
                 stale = len(vehicles) - len(fresh)
@@ -865,7 +1015,6 @@ class BODSCollector:
             # Avoid downloading the national bulk SIRI archive every 15s when
             # an installation has no BODS key. GTFS-RT remains genuinely live.
             poll_seconds = self.settings.bods_poll_seconds if last_mode == "gtfs-rt" else max(60, self.settings.bods_poll_seconds)
-            from .. import bus_interest
             if not bus_interest.watched():
                 # Nobody looking at buses: once a minute (3.6 MB a poll) is plenty.
                 poll_seconds = max(poll_seconds, IDLE_POLL_SECONDS)

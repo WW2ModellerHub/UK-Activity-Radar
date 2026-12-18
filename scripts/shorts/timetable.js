@@ -79,7 +79,7 @@ function trainAt(train, moment) {
 }
 
 const hhmm = (s) => new Date(s * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
-const dayName = (s) => new Date(s * 1000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' });
+const dayName = (s) => new Date(s * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' }).replace(',', '');
 
 // A recording in the shape lapse.html films: samples every STEP seconds of
 // the window, each train a track of places, the counts at each sample.
@@ -132,7 +132,7 @@ function recording(data, startS, endS) {
       name: 'timetable-london',
       brand: 'UK Activity Radar · TIMETABLE',
       hook: { tag: `${hhmm(startS)} TO ${hhmm(endS)} IN 30 SECONDS`, title: `How many trains end in **London** by ${hhmm(endS).replace(/^0/, '')}?` },
-      hud: { kicker: 'Booked timetable, Network Rail', title: `${dayName(startS)}, ${hhmm(startS)} to ${hhmm(endS)}` },
+      hud: { kicker: 'Booked timetable, Network Rail', title: `${dayName(startS)} · ${hhmm(startS)}–${hhmm(endS)}` },
       end: { title: `${total.toLocaleString('en-GB')} trains`, sub: `booked into London's terminals, ${hhmm(startS)} to ${hhmm(endS)}. ${busiest}` },
     },
     total,
