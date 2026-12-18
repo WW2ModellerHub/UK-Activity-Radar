@@ -409,6 +409,10 @@
     }).filter((r) => r[2] > r[0] && r[3] > r[1]);
   }
 
+  // On the ground: taxiing, or rolling out after landing. No data block (a
+  // queue of them piles up on the runway), and no "Lands in" once down.
+  const grounded = (alt, speed) => (typeof speed === 'number' && speed < 50)
+    || (alt === 0 && (typeof speed !== 'number' || speed < 100));
   let lastPlanes = null;
   function drawPlanes(rows) {
     lastPlanes = rows;
@@ -428,15 +432,17 @@
       const [, lat, lon, heading, flag, callsign, alt, speed, trend] = row;
       const key = callsign || `${lat.toFixed(2)},${lon.toFixed(2)}`;
       seen.add(key);
-      const tagged = callsign && !small && (labels || flag || notes.has(callsign));
+      const down = grounded(alt, speed);
+      const note = down || landed.has(callsign) ? '' : notes.get(callsign);
+      const tagged = callsign && !small && !down && (labels || flag || Boolean(note));
       if (tagged && map.getZoom() >= ATC_ZOOM) {
-        const html = atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken, notes.get(callsign));
+        const html = atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken, note);
         const icon = L.divIcon({ className: '', html, iconSize: [ATC_SIZE, ATC_SIZE], iconAnchor: [ATC_SIZE / 2, ATC_SIZE / 2] });
         place(key, lat, lon, icon, html);
         continue;
       }
       const label = tagged ? `<span class="plane-label">${esc(callsign)}${alt ? `<small>${Math.round(alt / 100) * 100 >= 1000 ? `${Math.round(alt / 100) / 10}k ft` : `${alt} ft`}</small>` : ''}</span>` : '';
-      const size = small ? (flag ? 18 : map.getZoom() < 7 ? 11 : 14) : 30;
+      const size = small ? (flag ? 18 : map.getZoom() < 7 ? 11 : 14) : down ? 18 : 30;
       const html = `<div class="plane" style="width:${size}px;height:${size}px;transform:rotate(${heading || 0}deg)">${PLANE(planeColour(flag))}</div>${label}`;
       place(key, lat, lon, L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), html);
     }
@@ -631,7 +637,8 @@
       }
     };
     if (layers.includes('t')) for (const row of trailTrains) streak(trailPoints(row, 170 * wide), trainColour(row[3]), 3.2 * wide);
-    if (layers.includes('a')) for (const row of trailPlanes) streak(trailPoints(row, 240 * wide), planeColour(row[4]), 2.6 * wide);
+    // A plane on the ground leaves none: a queue rolling out drew one bright bar down the runway.
+    if (layers.includes('a')) for (const row of trailPlanes) if (!grounded(row[6], row[7])) streak(trailPoints(row, 240 * wide), planeColour(row[4]), 2.6 * wide);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     return drawn;
@@ -665,8 +672,20 @@
     }
     return now;
   }
+  // The card's "Next to land" row for a plane that is down says so, in place
+  // of a countdown to a landing that has already happened.
+  function markLanded(callsign) {
+    document.querySelectorAll('#list .row').forEach((row) => {
+      const main = row.querySelector('.main');
+      if (!main || !main.textContent.trim().startsWith(callsign)) return;
+      row.classList.add('landed');
+      const b = row.querySelector('b');
+      if (b) { b.removeAttribute('data-at'); b.className = 'landed'; b.textContent = 'Landed'; }
+    });
+  }
   let touchdownTimer = null;
   function showTouchdown(callsign, s) {
+    markLanded(callsign);
     const runway = runwayOf(s);
     const item = (s.list || []).find((x) => String(x.main || '').trim().startsWith(callsign)) || {};
     const type = String(item.main || '').slice(callsign.length).trim();
