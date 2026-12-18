@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from .railway_graph import distance_km
+from .track_graph import simplify_path
 from .timeutils import london_tz
 
 # London's terminals, by station code.
@@ -80,13 +81,17 @@ def build(store, stations: list[str], service_date: date, start: datetime, end: 
         tips = sorted(terminal)
         day = service_date.isoformat()
         uids = {str(r[0]).strip() for r in con.execute(
-            f"""SELECT DISTINCT s.train_uid FROM schedule_calls c JOIN schedules s ON s.id=c.schedule_id
-                WHERE c.tiploc IN ({','.join('?' for _ in tips)})
+            """SELECT DISTINCT s.train_uid FROM schedule_calls c JOIN schedules s ON s.id=c.schedule_id
+                WHERE c.tiploc IN ({marks}) AND s.destination_tiploc IN ({marks})
                   AND (s.start_date IS NULL OR s.start_date='' OR s.start_date<=?)
-                  AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)""",
-            (*tips, day, day)) if r[0]}
+                  AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)""".format(marks=','.join('?' for _ in tips)),
+            (*tips, *tips, day, day)) if r[0]}
     picked: list[tuple[Any, list[dict], int]] = []
-    for row in store.effective_rows(service_date, train_uids=uids):
+    # Read in batches: the server runs close to its memory limit, and each
+    # schedule carries its whole calling pattern.
+    ordered = sorted(uids)
+    for row in (row for chunk in range(0, len(ordered), 400)
+                for row in store.effective_rows(service_date, train_uids=ordered[chunk:chunk + 400])):
         locations = store.timed_locations(row, service_date)
         if len(locations) < 2 or not _is_passenger(row, locations):
             continue
@@ -144,7 +149,7 @@ def build(store, stations: list[str], service_date: date, start: datetime, end: 
             "from": row["origin_name"],
             "to": terminal[last_code],
             "points": [[round(p[0], 5), round(p[1], 5), int(m.timestamp())] for _, p, moments in kept for m in moments],
-            "path": [[round(p[0], 5), round(p[1], 5)] for p in path],
+            "path": [[round(p[0], 5), round(p[1], 5)] for p in simplify_path(path, max_points=120)],
         })
     trains.sort(key=lambda train: train["points"][-1][2])
     counts: dict[str, int] = {}

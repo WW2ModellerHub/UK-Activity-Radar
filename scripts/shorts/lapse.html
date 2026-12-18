@@ -41,7 +41,7 @@
 <div id="map"></div>
 <canvas id="ink" width="1080" height="1920"></canvas>
 <div id="dim"></div><div class="shade top"></div><div class="shade bottom"></div>
-<div class="brand"><i></i>UK Activity Radar · LIVE</div>
+<div class="brand"><i></i><span id="brand">UK Activity Radar · LIVE</span></div>
 <div class="hook" id="hook"><small id="hook-tag"></small><h1 id="hook-title"></h1></div>
 <div class="clock" id="clock"><b id="clock-time"></b><span id="clock-speed"></span></div>
 <div class="hud" id="hud"><div class="k" id="hud-k"></div><h2 id="hud-title"></h2><div class="stats" id="hud-stats"></div><canvas id="spark" width="1500" height="220"></canvas></div>
@@ -63,6 +63,7 @@ let R = null, rails = [], LAPSE = 30;
 window.setup = (tileUrl, recording, railLines, lapseSeconds) => {
   R = recording; rails = railLines; LAPSE = lapseSeconds;
   L.tileLayer(tileUrl, { tileSize: 512, zoomOffset: -1, maxZoom: 18, crossOrigin: true, keepBuffer: 2 }).addTo(map);
+  if (R.story.brand) $('brand').textContent = R.story.brand;
   $('hook-tag').textContent = R.story.hook.tag;
   $('hook-title').innerHTML = esc(R.story.hook.title).replace(/\*\*(.+?)\*\*/g, '<em>$1</em>');
   $('hud-k').textContent = R.story.hud.kicker;
@@ -103,12 +104,43 @@ function planeIcon(g, x, y, heading, size, fill) {
   g.fillStyle = fill; g.fill(); g.lineWidth = 1.4; g.strokeStyle = '#fff'; g.stroke(); g.restore();
 }
 
+// Labels for the busiest terminals, pushed out from the middle of the group on
+// leader lines so they never sit on each other: a name and its count so far.
+function drawLabels(g, now, on) {
+  if (on <= 0) return;
+  const pts = R.labels.map((l) => ({ l, p: map.latLngToContainerPoint(l.at) }));
+  const cx = pts.reduce((a, x) => a + x.p.x, 0) / pts.length, cy = pts.reduce((a, x) => a + x.p.y, 0) / pts.length;
+  const angles = pts.map((x) => Math.atan2(x.p.y - cy, x.p.x - cx)).map((a, i) => ({ a, i })).sort((x, y) => x.a - y.a);
+  for (let pass = 0; pass < 20; pass += 1) {
+    for (let k = 0; k < angles.length; k += 1) {
+      const next = angles[(k + 1) % angles.length];
+      let gap = next.a - angles[k].a; if (k === angles.length - 1) gap += 2 * Math.PI;
+      if (gap < 1.2) { angles[k].a -= (1.2 - gap) / 2; next.a += (1.2 - gap) / 2; }
+    }
+  }
+  g.save(); g.globalAlpha = on; g.font = '900 38px Inter, system-ui, sans-serif'; g.textBaseline = 'middle';
+  for (const { a, i } of angles) {
+    const { l, p } = pts[i];
+    const x = p.x + Math.cos(a) * 230, y = p.y + Math.sin(a) * 200;
+    const text = `${l.name} · ${(now.counts && now.counts[l.crs]) || 0}`;
+    const w = g.measureText(text).width + 40, h = 64;
+    const bx = Math.max(24, Math.min(1080 - 24 - w, x - w / 2)), by = y - h / 2;
+    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(bx + w / 2, y); g.lineWidth = 4; g.strokeStyle = l.hot ? '#facc15' : '#ffffffcc'; g.stroke();
+    g.beginPath(); g.arc(p.x, p.y, 11, 0, 7); g.fillStyle = l.hot ? '#facc15' : '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#191a1a'; g.stroke();
+    g.beginPath(); g.roundRect(bx, by, w, h, 14); g.fillStyle = l.hot ? '#facc15' : '#ffffff'; g.fill();
+    g.fillStyle = '#17202e'; g.fillText(text, bx + 20, y + 2);
+  }
+  g.restore();
+}
+
 window.render = (t) => {
   const n = R.samples.length, f = (n - 1) * clamp(t / LAPSE);
   const now = at(f), pov = R.mode === 'pov';
   const me = pov ? followAt(f) : null;
   if (pov && me) { map.setView(cameraAt(f) || me, R.follow.zoom, { animate: false }); map.panBy([0, 260], { animate: false }); }
   // Great Britain filling the gap between the clock and the card.
+  // A city: held on it, easing in a touch over the time-lapse.
+  else if (R.view) map.setView(R.view.center, R.view.zoom + R.view.drift * ease(clamp(t / LAPSE)), { animate: false });
   else if (!pov) map.setView([53.75, -3.3], 6.5 + 0.08 * clamp(t / LAPSE), { animate: false });
   if (t > LAPSE) map.setZoom(map.getZoom() - 0.5 * ease(span(t, LAPSE, LAPSE + 2.5)), { animate: false });
 
@@ -137,7 +169,7 @@ window.render = (t) => {
   // with a fading trail behind it, so the movement shows at that scale.
   const r = zz >= 10 ? 10 : zz >= 8 ? 6 : 2.6;
   const i0 = clamp(Math.floor(f), 0, n - 1), k = f - i0;
-  const tails = pov ? { t: 0, a: 0 } : { t: 45, a: 9 };
+  const tails = pov ? { t: 0, a: 0 } : { t: R.tail || 45, a: 9 };
   const dots = [];
   for (const tr of R.tracks) {
     const a = i0 - tr.from;
@@ -147,7 +179,7 @@ window.render = (t) => {
     const ll = [p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k];
     const p = map.latLngToContainerPoint(ll);
     if (p.x < -60 || p.y < -60 || p.x > 1140 || p.y > 1980) continue;
-    const colour = tr.kind === 'a' ? (p0[3] === 'm' ? '#c026d3' : '#3b82f6') : trainColour(p0[2]);
+    const colour = tr.colour || (tr.kind === 'a' ? (p0[3] === 'm' ? '#c026d3' : '#3b82f6') : trainColour(p0[2]));
     const tail = tails[tr.kind];
     if (tail && a > 0) {
       g.beginPath(); g.moveTo(p.x, p.y);
@@ -163,6 +195,16 @@ window.render = (t) => {
     if (zz >= 8) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
   }
   g.globalAlpha = 1;
+  // A ring where each train pulls in, and the busiest terminals named.
+  if (R.pulses) {
+    for (const [lat, lon, i] of R.pulses) {
+      const q = (f - i) / 24;
+      if (q < 0 || q > 1) continue;
+      const p = map.latLngToContainerPoint([lat, lon]);
+      g.beginPath(); g.arc(p.x, p.y, 8 + q * 46, 0, 7); g.lineWidth = 5 * (1 - q); g.strokeStyle = `rgba(250,204,21,${0.9 * (1 - q)})`; g.stroke();
+    }
+  }
+  if (R.labels) drawLabels(g, now, span(t, 1.2, 2) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)));
   // The followed one, ringed.
   if (pov && me) {
     const fp = map.latLngToContainerPoint(me);

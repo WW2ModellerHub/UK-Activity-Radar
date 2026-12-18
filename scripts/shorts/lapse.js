@@ -299,7 +299,7 @@ function arrived(samples) {
   return last > 0 && last < samples.length - 7 ? samples.slice(0, last + 7) : samples;
 }
 
-module.exports = { arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km };
+module.exports = { arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
 
 // ---- recording and filming ------------------------------------------------
 
