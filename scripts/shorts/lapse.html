@@ -71,6 +71,7 @@ const mix = (a, b, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(
 const trainColour = (d) => (typeof d !== 'number' ? '#8a97a8' : d >= 15 ? '#ff4d43' : d >= 5 ? '#f0a400' : '#22c55e');
 const map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0, fadeAnimation: false, zoomAnimation: false, inertia: false });
 map.setView([54, -2.5], 6);
+const EDGE_DEG = 0.08;   // about 9 km
 let R = null, rails = [], LAPSE = 30, dayLayer = null, lightNow = 0;
 
 window.setup = (tileUrl, recording, railLines, lapseSeconds) => {
@@ -213,7 +214,10 @@ window.render = (t) => {
     const colour = tr.colour || (tr.kind === 'a' ? (p0[3] === 'm' ? '#c026d3' : '#3b82f6') : trainColour(p0[2]));
     // Fading in where it joins the map and out as it leaves, instead of popping.
     // (Not at the very start or end of the film: those are on the map throughout.)
-    const fade = R.fade ? clamp(Math.min(tr.from > 0 ? a + k : R.fade, tr.from + tr.pts.length < n ? tr.pts.length - 1 - a - k : R.fade) / R.fade) : 1;
+    // R.box, the area recorded (an airport's), can end inside the picture:
+    // planes thin out towards its edge rather than vanish at a line nobody can see.
+    const edge = R.box ? clamp(Math.min(ll[0] - R.box.s, R.box.n - ll[0], (ll[1] - R.box.w) * 0.62, (R.box.e - ll[1]) * 0.62) / EDGE_DEG) : 1;
+    const fade = (R.fade ? clamp(Math.min(tr.from > 0 ? a + k : R.fade, tr.from + tr.pts.length < n ? tr.pts.length - 1 - a - k : R.fade) / R.fade) : 1) * edge;
     if (fade <= 0) continue;
     const tail = tails[tr.kind];
     if (tail && a > 0) {

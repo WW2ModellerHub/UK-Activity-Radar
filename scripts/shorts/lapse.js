@@ -372,6 +372,25 @@ function fit(fixes, t) {
   const den = W * Wuu - Wu * Wu;
   return den > 1e-9 ? [(Wa * Wuu - Wu * Wua) / den, (Wb * Wuu - Wu * Wub) / den] : [Wa / W, Wb / W];
 }
+// The feed now and then puts a plane kilometres off its track for a report
+// or two (a light aircraft "at" 6,000 km/h): a report it would have had to
+// fly to and back from far faster than it says it was going is dropped.
+const FASTEST_KMH = 1000;
+function sane(fixes) {
+  const kmh = (a, b) => km(a.at, b.at) / Math.max(1, b.t - a.t) * 3600000;
+  const limit = (f) => Math.max(400, Math.min(FASTEST_KMH, 2 * 1.852 * (f.knots || 250)));
+  let out = fixes;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const keep = out.filter((f, n) => {
+      const a = out[n - 1], b = out[n + 1], cap = limit(f);
+      const into = a ? kmh(a, f) > cap : false, away = b ? kmh(f, b) > cap : false;
+      return !((into && away) || (into && !b) || (away && !a));
+    });
+    if (keep.length === out.length) break;
+    out = keep;
+  }
+  return out;
+}
 function flights(samples) {
   const open = new Map(), all = [];
   samples.forEach((s, i) => {
@@ -383,10 +402,11 @@ function flights(samples) {
         f = { id: r[5], fixes: [], from: i };
         open.set(r[5], f); all.push(f);
       }
-      if (moved) f.fixes.push({ i, t: s.t, at: [r[1], r[2]] });
+      if (moved) f.fixes.push({ i, t: s.t, at: [r[1], r[2]], knots: r[7] });
       f.seen = s.t;
     }
   });
+  all.forEach((f) => { f.fixes = sane(f.fixes); });
   return all.filter((f) => f.fixes.length >= 3).map((f) => {
     // From the first report to the last one where it had moved: a place
     // repeated after that is the feed holding on, not the plane stopping.
@@ -474,7 +494,7 @@ async function main() {
   if (place) {
     // Landing planes in our mint, the ones leaving in white, the rest grey.
     recording.tracks.forEach((tr) => { tr.colour = moves.landed.has(tr.id) ? '#54d7a5' : moves.left.has(tr.id) ? '#ffffff' : '#8a97a8'; });
-    Object.assign(recording, { mode: 'area', theme: 'brand', view: { center: place.center, zoom: place.zoom, drift: 0.12 }, tailA: 40,
+    Object.assign(recording, { mode: 'area', theme: 'brand', view: { center: place.center, zoom: place.zoom, drift: 0.12 }, tailA: 40, fade: 4, box: place.box,
       pulses: [...moves.landed.values()].map((m) => [m.at[0], m.at[1], m.i]) });
   }
   const rails = place ? [] : header.mode === 'pov' ? await railAlong(get, samples.filter((s) => s.me).map((s) => s.me))

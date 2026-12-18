@@ -158,6 +158,10 @@ test('an airport time-lapse flies each real plane at a steady speed, though its 
     expect(Math.min(...steps)).toBeGreaterThan(want * 0.8);    // raw: 0 km, then twice the step
     expect(Math.max(...steps)).toBeLessThan(want * 1.2);
   }
+  // A report kilometres off the track (the feed's glitch) is dropped, not flown to and back.
+  const glitch = samples.map((x, i) => ({ ...x, rows: x.rows.map((r) => (i === 40 ? [r[0], r[1] + 0.05, ...r.slice(2)] : r)) }));
+  const off = flights(glitch)[0].pts.map((p) => Math.abs(p[0] - 51.47));
+  expect(Math.max(...off)).toBeLessThan(0.002);
   // A plane reported only twice is too little to fly.
   expect(flights([{ t: t0, rows: [['a', 51, 0, 0, '', 'X1', 3000, 200, 0]] }, { t: t0 + 8000, rows: [['a', 51.01, 0, 0, '', 'X1', 3000, 200, 0]] }])).toEqual([]);
 });
