@@ -44,6 +44,7 @@
   body.brand-theme .end .live i { background: #071019; }
   body.brand-theme .hook h1 em { color: #54d7a5; }
   body.brand-theme .hud { border-top: 10px solid #54d7a5; }
+  body.brand-theme .tag { background: #54d7a5; color: #071019; }
   body.brand-theme .hud .k { color: #0f8a62; }
   body.brand-theme .shade.top { background: linear-gradient(#071019ee, #071019aa 45%, #07101900); }
   body.brand-theme .shade.bottom { background: linear-gradient(#07101900, #071019dd 55%); }
@@ -71,6 +72,7 @@ const mix = (a, b, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(
 const trainColour = (d) => (typeof d !== 'number' ? '#8a97a8' : d >= 15 ? '#ff4d43' : d >= 5 ? '#f0a400' : '#22c55e');
 const map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0, fadeAnimation: false, zoomAnimation: false, inertia: false });
 map.setView([54, -2.5], 6);
+const EDGE_DEG = 0.08;   // about 9 km
 let R = null, rails = [], LAPSE = 30, dayLayer = null, lightNow = 0;
 
 window.setup = (tileUrl, recording, railLines, lapseSeconds) => {
@@ -160,7 +162,7 @@ window.render = (t) => {
   const n = R.samples.length, f = (n - 1) * clamp(t / LAPSE);
   const now = at(f), pov = R.mode === 'pov';
   const me = pov ? followAt(f) : null;
-  if (pov && me) { map.setView(cameraAt(f) || me, R.follow.zoom, { animate: false }); map.panBy([0, 260], { animate: false }); }
+  if (pov && me && !R.view) { map.setView(cameraAt(f) || me, R.follow.zoom, { animate: false }); map.panBy([0, 260], { animate: false }); }
   // Great Britain filling the gap between the clock and the card.
   // A city: held on it, easing in a touch over the time-lapse.
   else if (R.view) map.setView(R.view.center, R.view.zoom + R.view.drift * ease(clamp(t / LAPSE)), { animate: false });
@@ -185,6 +187,12 @@ window.render = (t) => {
     line.forEach((ll, i) => { const p = map.latLngToContainerPoint(ll); i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); });
     g.stroke();
   }
+  // R.route: the whole way it is booked to go, faint, so the journey ahead shows.
+  if (R.route) {
+    g.beginPath();
+    R.route.forEach((ll, i) => { const p = map.latLngToContainerPoint(ll); i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); });
+    g.setLineDash([2, 14]); g.lineWidth = 6; g.strokeStyle = 'rgba(214,221,231,0.55)'; g.stroke(); g.setLineDash([]);
+  }
   // The followed one's path so far.
   if (pov) {
     g.beginPath(); let started = false;
@@ -193,7 +201,7 @@ window.render = (t) => {
       const p = map.latLngToContainerPoint(m); started ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); started = true;
     }
     if (me) { const p = map.latLngToContainerPoint(me); g.lineTo(p.x, p.y); }
-    g.lineWidth = 10; g.strokeStyle = '#ff4d43'; g.stroke();
+    g.lineWidth = 10; g.strokeStyle = R.followColour || '#ff4d43'; g.stroke();
   }
   // Everything else, each gliding along its own track: on the map of Britain
   // with a fading trail behind it, so the movement shows at that scale.
@@ -213,7 +221,10 @@ window.render = (t) => {
     const colour = tr.colour || (tr.kind === 'a' ? (p0[3] === 'm' ? '#c026d3' : '#3b82f6') : trainColour(p0[2]));
     // Fading in where it joins the map and out as it leaves, instead of popping.
     // (Not at the very start or end of the film: those are on the map throughout.)
-    const fade = R.fade ? clamp(Math.min(tr.from > 0 ? a + k : R.fade, tr.from + tr.pts.length < n ? tr.pts.length - 1 - a - k : R.fade) / R.fade) : 1;
+    // R.box, the area recorded (an airport's), can end inside the picture:
+    // planes thin out towards its edge rather than vanish at a line nobody can see.
+    const edge = R.box ? clamp(Math.min(ll[0] - R.box.s, R.box.n - ll[0], (ll[1] - R.box.w) * 0.62, (R.box.e - ll[1]) * 0.62) / EDGE_DEG) : 1;
+    const fade = (R.fade ? clamp(Math.min(tr.from > 0 ? a + k : R.fade, tr.from + tr.pts.length < n ? tr.pts.length - 1 - a - k : R.fade) / R.fade) : 1) * edge;
     if (fade <= 0) continue;
     const tail = tails[tr.kind];
     if (tail && a > 0) {
@@ -249,10 +260,12 @@ window.render = (t) => {
     const fp = map.latLngToContainerPoint(me);
     for (const off of [0, 0.5]) {
       const q = (t * 0.9 + off) % 1;
-      g.beginPath(); g.arc(fp.x, fp.y, 26 + q * 90, 0, 7); g.lineWidth = 6 * (1 - q); g.strokeStyle = `rgba(255,77,67,${0.9 * (1 - q)})`; g.stroke();
+      g.beginPath(); g.arc(fp.x, fp.y, 26 + q * 90, 0, 7); g.lineWidth = 6 * (1 - q); g.strokeStyle = R.followColour || '#ff4d43'; g.globalAlpha = 0.9 * (1 - q); g.stroke(); g.globalAlpha = 1;
     }
     if (R.follow.kind === 'a') planeIcon(g, fp.x, fp.y, (now.meHeading ?? 0), 64, '#ff4d43');
-    else { g.beginPath(); g.arc(fp.x, fp.y, 20, 0, 7); g.fillStyle = '#ff4d43'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); }
+    else { g.beginPath(); g.arc(fp.x, fp.y, 20, 0, 7); g.fillStyle = R.followColour || '#ff4d43'; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); }
+    // A sample's tag: the station it is calling at, as it gets there.
+    if (now.tag !== undefined) $('tag').textContent = now.tag || R.follow.label;
     $('tag').style.left = `${fp.x}px`; $('tag').style.top = `${fp.y - 44}px`;
   }
 

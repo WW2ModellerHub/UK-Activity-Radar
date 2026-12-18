@@ -4934,6 +4934,21 @@ def rail_timetable_arrivals(request: Request, start: str, end: str, stations: st
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/rail/timetable/longest")
+def rail_timetable_longest(request: Request, date: str | None = None):
+    """The longest passenger journeys booked on a day, and the longest one
+    whole, with its path and calls (for timetable videos). Worked out in the
+    background: ``ready`` is false until it is done."""
+    from . import timetable_window
+    _enforce_public_budget(request, lookup_request_budget)
+    if date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(status_code=400, detail="date is YYYY-MM-DD")
+    try:
+        return timetable_window.longest(schedules, date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/bus/timetable/window")
 def bus_timetable_window_api(request: Request, bbox: str, start: str, end: str, date: str | None = None):
     """Every bus booked to run through an area (bbox south,west,north,east)

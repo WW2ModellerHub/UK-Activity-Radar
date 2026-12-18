@@ -111,47 +111,8 @@ def build(store, stations: list[str], service_date: date, start: datetime, end: 
     use_track = bool(graph is not None and graph.available)
     legs: dict[tuple[str, str], list[list[float]]] = {}
 
-    trains = []
-    for row, locations, _ in picked:
-        mapped = []   # (code, [lat, lon], [moments])
-        for loc in locations:
-            code = str(loc.get("tiploc_code") or "").strip().upper()
-            point = geo.get(code)
-            moments = _times(loc)
-            if not point or point.get("lat") is None or point.get("lon") is None or not moments:
-                continue
-            mapped.append((code, [float(point["lat"]), float(point["lon"])], moments))
-        if len(mapped) < 2:
-            continue
-        # Keep the last LEAD_KM km of the run, measured back from the end.
-        kept = [mapped[-1]]
-        travelled = 0.0
-        for item in reversed(mapped[:-1]):
-            travelled += distance_km(tuple(item[1]), tuple(kept[0][1]))
-            kept.insert(0, item)
-            if travelled >= LEAD_KM:
-                break
-        path: list[list[float]] = []
-        for (first_code, first, _), (second_code, second, _) in zip(kept, kept[1:]):
-            key = (first_code, second_code)
-            if key not in legs:
-                routed = graph.route([first, second], max_points=64) if use_track else []
-                straight = distance_km(tuple(first), tuple(second))
-                # A route much longer than the gap is a wrong turn: go straight.
-                legs[key] = routed if len(routed) >= 2 and _length(routed) <= straight * 1.8 + 0.5 else [first, second]
-            for point in legs[key]:
-                if not path or point != path[-1]:
-                    path.append(point)
-        last_code = kept[-1][0]
-        trains.append({
-            "uid": row["train_uid"],
-            "headcode": row["signalling_id"],
-            "operator": row["atoc_code"],
-            "from": row["origin_name"],
-            "to": terminal[last_code],
-            "points": [[round(p[0], 5), round(p[1], 5), int(m.timestamp())] for _, p, moments in kept for m in moments],
-            "path": [[round(p[0], 5), round(p[1], 5)] for p in simplify_path(path, max_points=120)],
-        })
+    trains = [shaped for row, locations, _ in picked
+              if (shaped := _shape(row, locations, geo, graph if use_track else None, legs, terminal=terminal, lead_km=LEAD_KM))]
     trains.sort(key=lambda train: train["points"][-1][2])
     counts: dict[str, int] = {}
     for train in trains:
@@ -165,6 +126,60 @@ def build(store, stations: list[str], service_date: date, start: datetime, end: 
                      for crs in stations if crs in names},
         "trains": trains,
     }
+
+
+def _shape(row, locations: list[dict], geo: dict, graph, legs: dict, *, terminal: dict | None = None,
+           lead_km: float | None = LEAD_KM, max_points: int = 120, calls: bool = False) -> dict | None:
+    """One train as timed points and a path along the track: over its last
+    ``lead_km`` km, or (None) the whole run. ``calls``: also the stations it
+    stops at for passengers, with their names and times."""
+    mapped = []   # (code, [lat, lon], [moments], location)
+    for loc in locations:
+        code = str(loc.get("tiploc_code") or "").strip().upper()
+        point = geo.get(code)
+        moments = _times(loc)
+        if not point or point.get("lat") is None or point.get("lon") is None or not moments:
+            continue
+        mapped.append((code, [float(point["lat"]), float(point["lon"])], moments, loc))
+    if len(mapped) < 2:
+        return None
+    kept = mapped
+    if lead_km is not None:
+        # Keep the last lead_km km of the run, measured back from the end.
+        kept = [mapped[-1]]
+        travelled = 0.0
+        for item in reversed(mapped[:-1]):
+            travelled += distance_km(tuple(item[1]), tuple(kept[0][1]))
+            kept.insert(0, item)
+            if travelled >= lead_km:
+                break
+    path: list[list[float]] = []
+    for (first_code, first, _, _), (second_code, second, _, _) in zip(kept, kept[1:]):
+        key = (first_code, second_code)
+        if key not in legs:
+            routed = graph.route([first, second], max_points=64) if graph is not None else []
+            straight = distance_km(tuple(first), tuple(second))
+            # A route much longer than the gap is a wrong turn: go straight.
+            legs[key] = routed if len(routed) >= 2 and _length(routed) <= straight * 1.8 + 0.5 else [first, second]
+        for point in legs[key]:
+            if not path or point != path[-1]:
+                path.append(point)
+    last_code = kept[-1][0]
+    out = {
+        "uid": row["train_uid"],
+        "headcode": row["signalling_id"],
+        "operator": row["atoc_code"],
+        "from": row["origin_name"],
+        "to": (terminal or {}).get(last_code, row["destination_name"]),
+        "points": [[round(p[0], 5), round(p[1], 5), int(m.timestamp())] for _, p, moments, _ in kept for m in moments],
+        "path": [[round(p[0], 5), round(p[1], 5)] for p in simplify_path(path, max_points=max_points)],
+    }
+    if lead_km is None:
+        out["km"] = round(_length(path), 1)          # along the track, where it is routed
+    if calls:
+        out["calls"] = [[round(p[0], 5), round(p[1], 5), str(geo.get(code, {}).get("name") or code), int(moments[0].timestamp())]
+                        for code, p, moments, loc in kept if loc.get("public_arrival") or loc.get("public_departure")]
+    return out
 
 
 def _station_point(geo: dict, terminal: dict, crs: str) -> dict:
@@ -195,6 +210,11 @@ def window(store, stations: list[str], day: str | None, start_clock: str, end_cl
     if (end - start) > timedelta(minutes=MAX_WINDOW_MINUTES):
         raise ValueError(f"The window can be at most {MAX_WINDOW_MINUTES} minutes")
     key = (tuple(sorted(s.upper() for s in stations)), service_date.isoformat(), start_clock, end_clock)
+    return _in_background(key, lambda: build(store, list(stations), service_date, start, end))
+
+
+def _in_background(key: tuple, work_out) -> dict:
+    """The answer kept for ``key``, or start working it out (one at a time)."""
     now = time.monotonic()
     with _lock:
         for old in [k for k, v in _results.items() if v["_at"] < now - _KEEP_SECONDS]:
@@ -210,7 +230,7 @@ def window(store, stations: list[str], day: str | None, start_clock: str, end_cl
 
     def work() -> None:
         try:
-            result = build(store, list(stations), service_date, start, end)
+            result = work_out()
         except Exception as error:  # noqa: BLE001 - reported to the caller
             result = {"ready": True, "error": f"{type(error).__name__}", "trains": []}
         with _lock:
@@ -220,3 +240,80 @@ def window(store, stations: list[str], day: str | None, start_clock: str, end_cl
                 _results[key] = result
     threading.Thread(target=work, name="timetable-window", daemon=True).start()
     return {"ready": False, "note": "Working it out: ask again in a few seconds."}
+
+
+# ---- the longest journeys of the day --------------------------------------
+
+LONGEST_CANDIDATES = 60
+PASSENGER_CLASSES = ("1", "2", "9")
+
+
+def build_longest(store, service_date: date, top: int = 5) -> dict:
+    """The longest passenger journeys booked to start on a day, by distance
+    along their timing points, and the longest one whole: every timed point,
+    its path along the track, and the stations it calls at.
+
+    Every schedule valid that day is read for its two ends only (streamed, as
+    the server runs close to its memory limit); the furthest-apart ends are
+    then read in full and measured along their calling points, so a train on
+    a roundabout route between nearer ends is still weighed fairly.
+    """
+    if not store.ready():
+        return {"ready": False, "note": "The timetable is still loading."}
+    day = service_date.isoformat()
+    valid = """(start_date IS NULL OR start_date='' OR start_date<=?) AND (end_date IS NULL OR end_date='' OR end_date>=?)
+               AND substr(TRIM(COALESCE(signalling_id,'')),1,1) IN ({classes})""".format(classes=",".join("?" for _ in PASSENGER_CLASSES))
+    with sqlite3.connect(store.db_path) as con:
+        ends = {str(r[0]).strip().upper() for r in con.execute(
+            f"SELECT DISTINCT origin_tiploc FROM schedules WHERE {valid} UNION SELECT DISTINCT destination_tiploc FROM schedules WHERE {valid}",
+            (day, day, *PASSENGER_CLASSES, day, day, *PASSENGER_CLASSES)) if r[0]}
+        geo = store.location_geography(ends)
+        apart: dict[str, float] = {}
+        for uid, origin, destination in con.execute(
+                f"SELECT DISTINCT train_uid, origin_tiploc, destination_tiploc FROM schedules WHERE {valid}", (day, day, *PASSENGER_CLASSES)):
+            a, b = geo.get(str(origin or "").strip().upper()), geo.get(str(destination or "").strip().upper())
+            if not uid or not a or not b or a.get("lat") is None or b.get("lat") is None:
+                continue
+            gap = distance_km((float(a["lat"]), float(a["lon"])), (float(b["lat"]), float(b["lon"])))
+            if gap > apart.get(uid, -1.0):
+                apart[uid] = gap
+    candidates = sorted(apart, key=lambda uid: -apart[uid])[:LONGEST_CANDIDATES]
+    runs = []
+    for row in store.effective_rows(service_date, train_uids=candidates):
+        locations = store.timed_locations(row, service_date)
+        if len(locations) < 2 or not _is_passenger(row, locations):
+            continue
+        runs.append((row, locations))
+    codes = {str(loc.get("tiploc_code") or "").strip().upper() for _, locs in runs for loc in locs} - {""}
+    geo = store.location_geography(codes)
+    measured = []
+    for row, locations in runs:
+        points = [(float(g["lat"]), float(g["lon"])) for loc in locations
+                  if (g := geo.get(str(loc.get("tiploc_code") or "").strip().upper())) and g.get("lat") is not None]
+        moments = [m for loc in locations for m in _times(loc)]
+        if len(points) < 2 or len(moments) < 2:
+            continue
+        length = sum(distance_km(a, b) for a, b in zip(points, points[1:]))
+        measured.append((length, min(moments), max(moments), row, locations))
+    measured.sort(key=lambda item: -item[0])
+    journeys = [{"uid": row["train_uid"], "headcode": row["signalling_id"], "operator": row["atoc_code"],
+                 "from": row["origin_name"], "to": row["destination_name"], "km": round(length, 1),
+                 "depart": int(first.timestamp()), "arrive": int(last.timestamp())}
+                for length, first, last, row, _ in measured[:top]]
+    train = None
+    if measured:
+        _, _, _, row, locations = measured[0]
+        graph = getattr(store, "_physical_routing_graph", None)
+        train = _shape(row, locations, geo, graph if graph is not None and graph.available else None, {},
+                       lead_km=None, max_points=900, calls=True)
+    return {"ready": True, "source": "Network Rail published timetable", "date": day, "journeys": journeys, "train": train}
+
+
+def longest(store, day: str | None) -> dict:
+    """The longest journeys on a day (yesterday, today or tomorrow), worked out in the background."""
+    today = datetime.now(london_tz()).date()
+    service_date = date.fromisoformat(day) if day else today
+    if abs((service_date - today).days) > 1:
+        raise ValueError("Only yesterday, today or tomorrow")
+    return _in_background(("longest", service_date.isoformat()), lambda: build_longest(store, service_date))
+

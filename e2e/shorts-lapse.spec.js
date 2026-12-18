@@ -110,7 +110,7 @@ test('a morning already busy with trains is the rush hour, or the skies filling 
 });
 
 test('an airport time-lapse counts its landings and take-offs, and smooths each plane\'s zig-zag', () => {
-  const { PLACES, airportMoves, areaStats, areaStory, tracks } = require('../scripts/shorts/lapse');
+  const { PLACES, airportMoves, areaStats, areaStory, flights } = require('../scripts/shorts/lapse');
   const lhr = PLACES.heathrow;
   // Every 8 s for an hour: BAW1 comes in from the east and lands; EZY2 takes off;
   // VIR3 passes over high. Each reading wobbles 200 m side to side.
@@ -131,10 +131,54 @@ test('an airport time-lapse counts its landings and take-offs, and smooths each 
   const story = areaStory(samples, lhr, moves);
   expect(story.hook).toEqual({ tag: '1 HOUR IN 30 SECONDS', title: 'Every plane into **Heathrow**, like ants' });
   expect(story.end.title).toBe('1 landings');
-  expect(story.hud.kicker).toBe('Recorded flight tracks, ADS-B');
+  expect(story.hud.kicker).toBe('Real flights, ADS-B, smoothed');
   // Steadied, the wobble is gone: each step is mostly along the way it flies.
-  const baw = tracks(samples, { steady: true }).find((t) => t.id === 'BAW1');
+  const baw = flights(samples).find((t) => t.id === 'BAW1');
   const sideways = baw.pts.slice(4, -4).map((p) => Math.abs(p[0] - 51.47));
   expect(Math.max(...sideways)).toBeLessThan(0.0005);
   expect(baw.pts[100][2]).toBe(270);                // heading from its track: west
+});
+
+test('an airport time-lapse flies each real plane at a steady speed, though its reports come unevenly', () => {
+  const { flights, km } = require('../scripts/shorts/lapse');
+  // A plane at a steady 250 knots west, read every 8 s, but the feed reports
+  // it every 8 or 16 s, held in between and sometimes a reading late: the raw
+  // places lurch (no move, then a double one). Out of the box for two minutes
+  // half way, it is two flights, not one dragged across the gap.
+  const t0 = Date.parse('2026-12-18T12:00:00Z'), KMS = 250 * 1.852 / 3600, DEG = 1 / (111.2 * Math.cos(51.47 * Math.PI / 180));
+  const reported = (i) => { const k = i % 5 === 2 ? i - 2 : i % 2 ? i - 1 : i; return k * 8 * KMS * DEG; };
+  const samples = [...Array(200).keys()].map((i) => ({ t: t0 + i * 8000,
+    rows: i >= 90 && i < 105 ? [] : [['a', 51.47, 0.3 - reported(i), 270, '', 'BAW1', 3000, 250, -1]] }));
+  const [one, two] = flights(samples);
+  expect([one.from, two.from]).toEqual([0, 105]);
+  expect(one.pts.length).toBeLessThan(91);
+  for (const f of [one, two]) {
+    const steps = f.pts.slice(5, -5).map((p, k, a) => (k ? km(a[k - 1], p) : null)).slice(1);
+    const want = 8 * KMS;
+    expect(Math.min(...steps)).toBeGreaterThan(want * 0.8);    // raw: 0 km, then twice the step
+    expect(Math.max(...steps)).toBeLessThan(want * 1.2);
+  }
+  // A report kilometres off the track (the feed's glitch) is dropped, not flown to and back.
+  const glitch = samples.map((x, i) => ({ ...x, rows: x.rows.map((r) => (i === 40 ? [r[0], r[1] + 0.05, ...r.slice(2)] : r)) }));
+  const off = flights(glitch)[0].pts.map((p) => Math.abs(p[0] - 51.47));
+  expect(Math.max(...off)).toBeLessThan(0.002);
+  // A helicopter hovering, drifting a few metres each way, does not spin round.
+  const hover = [...Array(60).keys()].map((i) => ({ t: t0 + i * 8000, rows: [['a', 51.5 + (i % 3) * 0.0004, -0.1 + ((i * 7) % 5) * 0.0004, 0, '', 'LDG1', 900, 5, 0]] }));
+  const turns = flights(hover)[0].pts.map((p, k, a) => (k ? Math.abs(((p[2] - a[k - 1][2] + 540) % 360) - 180) : 0));
+  expect(Math.max(...turns)).toBeLessThanOrEqual(24);
+  // A plane reported only twice is too little to fly.
+  expect(flights([{ t: t0, rows: [['a', 51, 0, 0, '', 'X1', 3000, 200, 0]] }, { t: t0 + 8000, rows: [['a', 51.01, 0, 0, '', 'X1', 3000, 200, 0]] }])).toEqual([]);
+});
+
+test('an airport time-lapse shows the airport\'s own traffic, not airliners cruising over or planes parked', () => {
+  const { airportTraffic } = require('../scripts/shorts/lapse');
+  const samples = [{ rows: [
+    ['a', 51.47, -0.30, 270, '', 'BAW1', 3000, 160, -1],       // on approach: kept
+    ['a', 51.60, -0.50, 90, '', 'VIR3', 36000, 450, 0],         // cruising over: left out
+    ['a', 51.4700, -0.4543, 0, '', 'AFR4', null, 8, 0],          // taxiing: left out
+    ['t', 51.5, -0.1, 0, '1A01'],                                // not a plane: left out
+  ] }, { rows: [['a', 51.47, -0.35, 270, '', 'BAW1', 2000, 150, -1], ['a', 51.62, -0.40, 90, '', 'VIR3', 36000, 450, 0]] }];
+  airportTraffic(samples);
+  expect(samples.map((s) => s.rows.map((r) => r[5]))).toEqual([['BAW1'], ['BAW1']]);
+  expect(samples[0].planes).toBe(1);
 });

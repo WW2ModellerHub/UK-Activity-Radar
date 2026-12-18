@@ -46,7 +46,20 @@ function busRecording(data, city, { dawn = false } = {}) {
   const times = [];
   for (let s = startS; s <= endS; s += STEP) times.push(s);
   const tracks = [];
-  data.buses.forEach((bus, n) => {
+  // A journey can be in the timetable twice (two overlapping versions of a
+  // route's timetable, both running today): the same route, from the same
+  // stop at the same time, to the same stop at the same time. Counted once.
+  const seen = new Set();
+  const buses = data.buses.filter((bus) => {
+    const a = bus.points[0], b = bus.points[bus.points.length - 1];
+    const key = [bus.route, ...a, ...b].join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const routeCounts = {};
+  for (const bus of buses) if (bus.route) routeCounts[bus.route] = (routeCounts[bus.route] || 0) + 1;
+  buses.forEach((bus, n) => {
     const train = { points: bus.points, path: (data.shapes && data.shapes[bus.shape]) || [] };
     let from = -1;
     const pts = [];
@@ -74,7 +87,7 @@ function busRecording(data, city, { dawn = false } = {}) {
     };
   });
   const total = tracks.length;
-  const topRoute = Object.entries(data.routes || {}).sort((a, b) => b[1] - a[1])[0];
+  const topRoute = Object.entries(routeCounts).sort((a, b) => b[1] - a[1])[0];
   const rise = dawn ? sunrise(startS, endS, city.center[0], city.center[1]) : null;
   return {
     mode: 'area',
@@ -123,7 +136,8 @@ async function main() {
   };
   const url = `/api/bus/timetable/window?bbox=${city.box.join(',')}&start=${START}&end=${END}${DATE ? `&date=${DATE}` : ''}`;
   let data = null;
-  for (let tries = 0; tries < 90; tries += 1) {
+  // A big city's first answer can take ten minutes, on a cold disk.
+  for (let tries = 0; tries < 240; tries += 1) {
     data = await get(url);
     if (data.ready) break;
     console.log(data.note || 'waiting for the timetable');

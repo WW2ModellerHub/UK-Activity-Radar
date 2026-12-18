@@ -84,8 +84,8 @@ const PLACES = {
   manchester: { name: 'Manchester', airport: [53.3537, -2.2750], box: { w: -3.0, s: 52.9, e: -1.6, n: 53.8 }, center: [53.36, -2.27], zoom: 9.9 },
 };
 
-// Which planes landed or took off, and when: low over the airport (under
-// 1,000 ft within 6 km), going down or coming up.
+// Which planes landed or took off, and when: coming down under 1,000 ft
+// within 6 km, or climbing away under 3,000 ft within 10 km.
 function airportMoves(samples, place) {
   const landed = new Map(), left = new Map();
   samples.forEach((s, i) => {
@@ -94,10 +94,32 @@ function airportMoves(samples, place) {
       const near = km([r[1], r[2]], place.airport) < 6, low = typeof r[6] === 'number' && r[6] <= 1000;
       if (!near || !low) continue;
       if (r[8] === -1 && !landed.has(r[5]) && !left.has(r[5])) landed.set(r[5], { i, at: [r[1], r[2]] });
-      if (r[8] === 1 && !left.has(r[5]) && !landed.has(r[5])) left.set(r[5], { i, at: [r[1], r[2]] });
+    }
+    // Leaving: climbing away, still under 3,000 ft within 10 km (a climb is
+    // fast, so it may be seen only once that low).
+    for (const r of s.rows) {
+      if (r[0] !== 'a' || !r[5] || r[8] !== 1 || landed.has(r[5]) || left.has(r[5])) continue;
+      if (typeof r[6] === 'number' && r[6] <= 3000 && km([r[1], r[2]], place.airport) < 10) left.set(r[5], { i, at: [r[1], r[2]] });
     }
   });
   return { landed, left };
+}
+
+// The airport's own traffic: planes that come below 10,000 ft somewhere in
+// the box (approaches, holding stacks, departures), not the airliners
+// cruising over; and none standing or taxiing on the ground.
+const LOW_FT = 10000;
+function airportTraffic(samples) {
+  const lowest = new Map();
+  for (const s of samples) for (const r of s.rows) {
+    if (r[0] === 'a' && r[5] && typeof r[6] === 'number') lowest.set(r[5], Math.min(lowest.get(r[5]) ?? Infinity, r[6]));
+  }
+  const ground = (r) => (r[6] == null || r[6] < 150) && (r[7] == null || r[7] < 60);
+  for (const s of samples) {
+    s.rows = s.rows.filter((r) => r[0] === 'a' && r[5] && (lowest.get(r[5]) ?? Infinity) <= LOW_FT && !ground(r));
+    s.planes = s.rows.length;
+  }
+  return samples;
 }
 
 // Words and counts for an airport's hour, from what happened in it.
@@ -110,7 +132,7 @@ function areaStory(samples, place, moves) {
     name: `approach-${place.name.toLowerCase()}`,
     brand: 'UK Activity Radar',
     hook: { tag: `${span.toUpperCase()} IN 30 SECONDS`, title: `Every plane into **${place.name}**, like ants` },
-    hud: { kicker: 'Recorded flight tracks, ADS-B', title: `${dayName(first.t)} · ${hhmm(first.t)}–${hhmm(last.t)}` },
+    hud: { kicker: 'Real flights, ADS-B, smoothed', title: `${dayName(first.t)} · ${hhmm(first.t)}–${hhmm(last.t)}` },
     end: { title: `${n.toLocaleString('en-GB')} landings`, sub: `at ${place.name} in ${span}${every ? `: one every ${every} seconds` : ''}, and ${moves.left.size.toLocaleString('en-GB')} take-offs.` },
   };
 }
@@ -288,7 +310,7 @@ const clamp01 = (x) => Math.max(0, Math.min(1, x));
 // between readings instead of hopping it, and a reading the feed missed is
 // filled in. Same headcode or callsign, within reach of where it last was.
 const GAP = 15;
-function tracks(samples, { steady = false } = {}) {
+function tracks(samples) {
   const open = new Map(), all = [];
   samples.forEach((s, i) => {
     for (const row of s.rows) {
@@ -311,16 +333,8 @@ function tracks(samples, { steady = false } = {}) {
   return all.map((tr) => {
     const from = tr.fixes[0].i, to = tr.fixes[tr.fixes.length - 1].i;
     const moved = tr.fixes.filter((f, n) => !n || f.at[0] !== tr.fixes[n - 1].at[0] || f.at[1] !== tr.fixes[n - 1].at[1]);
-    const keys = tr.kind === 't' ? forward(moved) : steady ? average(moved) : tr.fixes;
+    const keys = tr.kind === 't' ? forward(moved) : tr.fixes;
     const at = glide(keys, times, from, to);
-    if (steady && tr.kind === 'a') {
-      // Heading from where it is going, so the icon turns with its track.
-      return { kind: tr.kind, id: tr.id, from, pts: at.map((p, k) => {
-        const q = at[Math.min(k + 2, at.length - 1)], o = at[Math.max(0, Math.min(k + 2, at.length - 1) - 4)];
-        const heading = (Math.atan2((q[1] - o[1]) * Math.cos(p[0] * Math.PI / 180), q[0] - o[0]) * 180 / Math.PI + 360) % 360;
-        return [+p[0].toFixed(4), +p[1].toFixed(4), Math.round(heading), ''];
-      }) };
-    }
     // What to show with each place: a train's delay, a plane's heading and flag.
     let n = 0;
     const extra = at.map((_, k) => {
@@ -332,15 +346,88 @@ function tracks(samples, { steady = false } = {}) {
   });
 }
 
-// A plane's reported place is carried forward between reports and then
-// corrected when the next one comes, so it zig-zags a little: a centred
-// average over a few readings either side takes that out (the ends kept).
-const STEADY = 3;
-function average(fixes) {
-  return fixes.map((f, n) => {
-    const reach = Math.min(STEADY, n, fixes.length - 1 - n);
-    const near = fixes.slice(n - reach, n + reach + 1);
-    return { ...f, at: [near.reduce((a, x) => a + x.at[0], 0) / near.length, near.reduce((a, x) => a + x.at[1], 0) / near.length] };
+// An airport's hour, rebuilt from the real flights: each plane's reports
+// (every 8 to 16 seconds, arriving unevenly) are fitted with one smooth path
+// through time, a local straight-line fit weighted over about half a minute
+// either side, so every plane flies at a steady, believable speed where the
+// raw reports made it lurch. A plane gone from the feed for over 90 seconds
+// (out of the box and back) starts a new flight rather than being dragged
+// across the gap; a few minutes apart, the callsign is a new flight anyway.
+const FIT_MS = 30000, LOST_MS = 90000, NEW_FLIGHT_MS = 5 * 60000;
+function fit(fixes, t) {
+  let W = 0, Wu = 0, Wuu = 0, Wa = 0, Wb = 0, Wua = 0, Wub = 0;
+  for (const x of fixes) {
+    const d = (x.t - t) / FIT_MS;
+    if (Math.abs(d) > 3) continue;
+    const w = Math.exp(-d * d / 2), u = (x.t - t) / 1000;
+    W += w; Wu += w * u; Wuu += w * u * u; Wa += w * x.at[0]; Wb += w * x.at[1]; Wua += w * u * x.at[0]; Wub += w * u * x.at[1];
+  }
+  if (W < 0.05) {
+    // A quiet spell between reports: straight from one to the next.
+    let k = 0;
+    while (k < fixes.length - 2 && fixes[k + 1].t <= t) k += 1;
+    const a = fixes[k], b = fixes[k + 1], g = clamp01((t - a.t) / (b.t - a.t || 1));
+    return [a.at[0] + (b.at[0] - a.at[0]) * g, a.at[1] + (b.at[1] - a.at[1]) * g];
+  }
+  const den = W * Wuu - Wu * Wu;
+  return den > 1e-9 ? [(Wa * Wuu - Wu * Wua) / den, (Wb * Wuu - Wu * Wub) / den] : [Wa / W, Wb / W];
+}
+// The feed now and then puts a plane kilometres off its track for a report
+// or two (a light aircraft "at" 6,000 km/h): a report it would have had to
+// fly to and back from far faster than it says it was going is dropped.
+const FASTEST_KMH = 1000, HOVER_KM = 0.4, TURN_DEG = 24;   // 4 readings, 32 s: about 45 km/h; 3 degrees a second for 8 s
+function sane(fixes) {
+  const kmh = (a, b) => km(a.at, b.at) / Math.max(1, b.t - a.t) * 3600000;
+  const limit = (f) => Math.max(400, Math.min(FASTEST_KMH, 2 * 1.852 * (f.knots || 250)));
+  let out = fixes;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const keep = out.filter((f, n) => {
+      const a = out[n - 1], b = out[n + 1], cap = limit(f);
+      const into = a ? kmh(a, f) > cap : false, away = b ? kmh(f, b) > cap : false;
+      return !((into && away) || (into && !b) || (away && !a));
+    });
+    if (keep.length === out.length) break;
+    out = keep;
+  }
+  return out;
+}
+function flights(samples) {
+  const open = new Map(), all = [];
+  samples.forEach((s, i) => {
+    for (const r of s.rows) {
+      if (r[0] !== 'a' || !r[5]) continue;
+      let f = open.get(r[5]);
+      const last = f && f.fixes[f.fixes.length - 1], moved = !last || last.at[0] !== r[1] || last.at[1] !== r[2];
+      if (!f || s.t - f.seen > NEW_FLIGHT_MS || (moved && s.t - last.t > LOST_MS)) {
+        f = { id: r[5], fixes: [], from: i };
+        open.set(r[5], f); all.push(f);
+      }
+      if (moved) f.fixes.push({ i, t: s.t, at: [r[1], r[2]], knots: r[7] });
+      f.seen = s.t;
+    }
+  });
+  all.forEach((f) => { f.fixes = sane(f.fixes); });
+  return all.filter((f) => f.fixes.length >= 3).map((f) => {
+    // From the first report to the last one where it had moved: a place
+    // repeated after that is the feed holding on, not the plane stopping.
+    const to = f.fixes[f.fixes.length - 1].i;
+    const at = samples.slice(f.from, to + 1).map((s) => fit(f.fixes, s.t));
+    // Heading from where it is going, turning no faster than a standard-rate
+    // turn (3 degrees a second): a helicopter hovering would otherwise spin
+    // with every few metres of drift. Hovering (under about 45 km/h across the
+    // half-minute), it keeps facing the way it was.
+    let heading = null;
+    const pts = at.map((p, k) => {
+      const q = at[Math.min(k + 2, at.length - 1)], o = at[Math.max(0, Math.min(k + 2, at.length - 1) - 4)];
+      const want = (Math.atan2((q[1] - o[1]) * Math.cos(p[0] * Math.PI / 180), q[0] - o[0]) * 180 / Math.PI + 360) % 360;
+      if (heading === null) heading = want;
+      else if (km(o, q) > HOVER_KM) {
+        const turn = ((want - heading + 540) % 360) - 180;
+        heading = (heading + Math.max(-TURN_DEG, Math.min(TURN_DEG, turn)) + 360) % 360;
+      }
+      return [+p[0].toFixed(4), +p[1].toFixed(4), Math.round(heading), ''];
+    });
+    return { kind: 'a', id: f.id, from: f.from, pts };
   });
 }
 
@@ -373,7 +460,7 @@ function arrived(samples) {
   return last > 0 && last < samples.length - 7 ? samples.slice(0, last + 7) : samples;
 }
 
-module.exports = { PLACES, airportMoves, areaStory, areaStats, average, arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
+module.exports = { PLACES, flights, airportTraffic, airportMoves, areaStory, areaStats, arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
 
 // ---- recording and filming ------------------------------------------------
 
@@ -406,18 +493,19 @@ async function main() {
   const header = { ...lines[0], trainsOnly: process.argv.includes('--trains-only') }, samples = arrived(prepare(header, lines.slice(1)));
   if (samples.length < 10) throw new Error(`only ${samples.length} readings: too few to film`);
   const place = header.mode === 'area' ? PLACES[header.place] : null;
+  if (place) airportTraffic(samples);
   const moves = place ? airportMoves(samples, place) : null;
   if (place) areaStats(samples, moves);
   const story = place ? areaStory(samples, place, moves)
     : header.mode === 'pov' ? povStory(header.follow, header.info || {}, samples) : gbStory(samples, header.trainsOnly);
   if (header.mode === 'pov' && !samples.some((s) => s.me)) throw new Error('the followed one was never found');
-  const recording = { mode: header.mode, follow: header.follow, story, tracks: tracks(samples, { steady: !!place }).filter((t) => t.pts.length > 1),
+  const recording = { mode: header.mode, follow: header.follow, story, tracks: (place ? flights(samples) : tracks(samples)).filter((t) => t.pts.length > 1),
     samples: samples.map(({ meRow, rows, ...s }) => s),
     speedup: Math.round((samples[samples.length - 1].t - samples[0].t) / 1000 / LAPSE) };
   if (place) {
     // Landing planes in our mint, the ones leaving in white, the rest grey.
     recording.tracks.forEach((tr) => { tr.colour = moves.landed.has(tr.id) ? '#54d7a5' : moves.left.has(tr.id) ? '#ffffff' : '#8a97a8'; });
-    Object.assign(recording, { mode: 'area', theme: 'brand', view: { center: place.center, zoom: place.zoom, drift: 0.12 }, tailA: 40,
+    Object.assign(recording, { mode: 'area', theme: 'brand', view: { center: place.center, zoom: place.zoom, drift: 0.12 }, tailA: 40, fade: 4, box: place.box,
       pulses: [...moves.landed.values()].map((m) => [m.at[0], m.at[1], m.i]) });
   }
   const rails = place ? [] : header.mode === 'pov' ? await railAlong(get, samples.filter((s) => s.me).map((s) => s.me))

@@ -202,3 +202,13 @@ test('buses like ants: every booked bus glides along its own route line, counted
   expect(rec.story.end.title).toBe('3 buses');
   expect(rec.story.end.sub).toContain('route 11 ran most, 2 times');
 });
+
+test('a bus journey listed twice in the timetable is counted once', () => {
+  const { busRecording, CITIES } = require('../scripts/shorts/buses');
+  const day = (hhmm) => Date.parse(`2026-12-18T${hhmm}:00Z`) / 1000;
+  const bus = (route, at) => ({ route, shape: '', points: [[51.5131, -0.1589, day(at)], [51.5133, -0.0890, day(at) + 1320]] });
+  const data = { start: day('08:00'), end: day('09:00'), shapes: {}, buses: [bus('279', '08:00'), bus('279', '08:00'), bus('279', '08:05'), bus('11', '08:00')] };
+  const rec = busRecording(data, CITIES.london);
+  expect(rec.total).toBe(3);
+  expect(rec.story.end.sub).toContain('route 279 ran most, 2 times');
+});
