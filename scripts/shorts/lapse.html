@@ -109,15 +109,21 @@ function planeIcon(g, x, y, heading, size, fill) {
 function drawLabels(g, now, on) {
   if (on <= 0) return;
   const pts = R.labels.map((l) => ({ l, p: map.latLngToContainerPoint(l.at) }));
-  const cx = pts.reduce((a, x) => a + x.p.x, 0) / pts.length, cy = pts.reduce((a, x) => a + x.p.y, 0) / pts.length;
-  const angles = pts.map((x) => Math.atan2(x.p.y - cy, x.p.x - cx)).map((a, i) => ({ a, i })).sort((x, y) => x.a - y.a);
-  for (let pass = 0; pass < 20; pass += 1) {
-    for (let k = 0; k < angles.length; k += 1) {
-      const next = angles[(k + 1) % angles.length];
-      let gap = next.a - angles[k].a; if (k === angles.length - 1) gap += 2 * Math.PI;
-      if (gap < 1.2) { angles[k].a -= (1.2 - gap) / 2; next.a += (1.2 - gap) / 2; }
+  // Where each label sits is worked out once: worked out every frame, the
+  // terminals a few pixels apart made the labels shake as the map eased in.
+  if (!R._labelAngles) {
+    const cx = pts.reduce((a, x) => a + x.p.x, 0) / pts.length, cy = pts.reduce((a, x) => a + x.p.y, 0) / pts.length;
+    const angles = pts.map((x) => Math.atan2(x.p.y - cy, x.p.x - cx)).map((a, i) => ({ a, i })).sort((x, y) => x.a - y.a);
+    for (let pass = 0; pass < 20; pass += 1) {
+      for (let k = 0; k < angles.length; k += 1) {
+        const next = angles[(k + 1) % angles.length];
+        let gap = next.a - angles[k].a; if (k === angles.length - 1) gap += 2 * Math.PI;
+        if (gap < 1.2) { angles[k].a -= (1.2 - gap) / 2; next.a += (1.2 - gap) / 2; }
+      }
     }
+    R._labelAngles = angles;
   }
+  const angles = R._labelAngles;
   g.save(); g.globalAlpha = on; g.font = '900 38px Inter, system-ui, sans-serif'; g.textBaseline = 'middle';
   for (const { a, i } of angles) {
     const { l, p } = pts[i];
@@ -180,16 +186,21 @@ window.render = (t) => {
     const p = map.latLngToContainerPoint(ll);
     if (p.x < -60 || p.y < -60 || p.x > 1140 || p.y > 1980) continue;
     const colour = tr.colour || (tr.kind === 'a' ? (p0[3] === 'm' ? '#c026d3' : '#3b82f6') : trainColour(p0[2]));
+    // Fading in where it joins the map and out as it leaves, instead of popping.
+    // (Not at the very start or end of the film: those are on the map throughout.)
+    const fade = R.fade ? clamp(Math.min(tr.from > 0 ? a + k : R.fade, tr.from + tr.pts.length < n ? tr.pts.length - 1 - a - k : R.fade) / R.fade) : 1;
+    if (fade <= 0) continue;
     const tail = tails[tr.kind];
     if (tail && a > 0) {
       g.beginPath(); g.moveTo(p.x, p.y);
       for (let b = a; b >= Math.max(0, a - tail); b -= 3) { const q = map.latLngToContainerPoint([tr.pts[b][0], tr.pts[b][1]]); g.lineTo(q.x, q.y); }
-      g.globalAlpha = tr.kind === 'a' ? 0.45 : 0.35; g.lineWidth = tr.kind === 'a' ? 2.4 : 1.8; g.strokeStyle = colour; g.stroke();
+      g.globalAlpha = (tr.kind === 'a' ? 0.45 : 0.35) * fade; g.lineWidth = tr.kind === 'a' ? 2.4 : 1.8; g.strokeStyle = colour; g.stroke();
     }
-    dots.push([tr, p, p0, colour]);
+    dots.push([tr, p, p0, colour, fade]);
   }
   g.globalAlpha = 1;
-  for (const [tr, p, p0, colour] of dots) {
+  for (const [tr, p, p0, colour, fade] of dots) {
+    g.globalAlpha = fade;
     if (tr.kind === 'a') { planeIcon(g, p.x, p.y, p0[2], zz >= 8 ? 30 : 15, colour); continue; }
     g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fillStyle = colour; g.fill();
     if (zz >= 8) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
