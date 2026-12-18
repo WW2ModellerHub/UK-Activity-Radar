@@ -133,14 +133,15 @@ function arrival(rnd, stackName, land, n) {
   if (stack.side === 'north') wps.push([4 + jitter(2), 13 + jitter(2)], [base - 3, 12 + jitter(1.5)], [base, 5]);
   else if (stack.side === 'south') wps.push([8 + jitter(2), -11 + jitter(2)], [base - 3, -10 + jitter(1.5)], [base, -3.5]);
   else wps.push([base + 4 + jitter(2), S[1] > 0 ? 9 + jitter(2) : -7 + jitter(2)]);
-  wps.push([intercept, LAND.y], [LAND.threshold, LAND.y], [-1.6, LAND.y], [-2.1, LAND.y - 0.45]);
+  // Down, braking, and off the runway at a turn-off about a kilometre along.
+  wps.push([intercept, LAND.y], [LAND.threshold, LAND.y], [-0.1, LAND.y], [-0.5, LAND.y - 0.45]);
   const route = bend(wps, 3);
   // Where it lands, and how far it flies before.
   let touchdown = 0;
   for (let i = route.pts.length - 1; i >= 0; i -= 1) if (route.pts[i][0] >= LAND.touchdown && Math.abs(route.pts[i][1] - LAND.y) < 0.01) { touchdown = route.dist[i]; break; }
   const speed = (s) => {
     const togo = touchdown - s;
-    if (togo < 0) return Math.max(15, 138 - (-togo) * 105);      // braking on the runway
+    if (togo < 0) return Math.max(30, 138 - (-togo) * 105);      // braking on the runway, to taxiing speed
     return togo > 45 ? 255 : togo > 25 ? lerp(210, 255, (togo - 25) / 20) : togo > 12 ? lerp(170, 210, (togo - 12) / 13) : togo > 4 ? lerp(145, 170, (togo - 4) / 8) : lerp(138, 145, togo / 4);
   };
   const flight = timed(route, speed, touchdown, land);
