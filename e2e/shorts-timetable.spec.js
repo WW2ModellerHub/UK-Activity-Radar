@@ -123,3 +123,56 @@ test('the terminal labels hold still while the map eases in', async ({ page }) =
     boxes[f].forEach(([x, y], i) => expect(Math.hypot(x - boxes[f - 1][i][0], y - boxes[f - 1][i][1])).toBeLessThan(2));
   }
 });
+
+test('night into day: the map lightens with the real sky over London, in our own colours', () => {
+  const { sunAltitude, sunrise, daylight } = require('../scripts/shorts/timetable');
+  // London, 18 December: sunrise about 08:03, the sun near 15 degrees at noon.
+  const day = (hhmm) => Date.parse(`2026-12-18T${hhmm}:00Z`) / 1000;
+  expect(new Date(sunrise(day('07:00'), day('09:00'), 51.507, -0.128) * 1000).toISOString().slice(11, 16)).toMatch(/^08:0[1-4]$/);
+  expect(sunAltitude(day('12:00'), 51.507, -0.128)).toBeGreaterThan(14);
+  expect(sunAltitude(day('12:00'), 51.507, -0.128)).toBeLessThan(16);
+  expect(daylight(-20)).toBe(0);
+  expect(daylight(5)).toBe(1);
+  const data = { start: day('06:15'), end: day('09:30'), trains: [train()], stations: { WAT: { name: 'LONDON WATERLOO', lat: 51.5031, lon: -0.1132 } } };
+  const rec = recording(data, day('06:15'), day('09:30'), { dawn: true });
+  const light = rec.samples.map((s) => s.light);
+  expect(light[0]).toBe(0);
+  expect(light[light.length - 1]).toBe(1);
+  for (let i = 1; i < light.length; i += 1) expect(light[i]).toBeGreaterThanOrEqual(light[i - 1]);   // only ever lighter
+  expect(rec.theme).toBe('brand');
+  expect(rec.tracks[0].colour).toBe('#54d7a5');
+  expect(rec.samples[0].stats[2]).toEqual({ value: 'Night', label: 'the sky' });
+  expect(rec.samples[rec.samples.length - 1].stats[2]).toEqual({ value: 'Daylight', label: 'the sky' });
+  expect(rec.story.hook.title).toContain('**night to day**');
+  expect(rec.story.hud.title).toMatch(/sunrise 08:0[1-4]/);
+  // The plain London Short is as it was.
+  expect(recording(data, day('06:15'), day('09:30')).samples[0].light).toBeUndefined();
+});
+
+test('the light map fades in over the dark one as the sky lightens', async ({ page }) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '..');
+  await page.setViewportSize({ width: 1080, height: 1920 });
+  await page.route('**/__lapse', (r) => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'scripts/shorts/lapse.html')) }));
+  await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'app/static/vendor/leaflet/leaflet.js')) }));
+  await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(root, 'app/static/vendor/leaflet/leaflet.css')) }));
+  await page.route(/tiles\.test/, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto('/__lapse');
+  const day = (hhmm) => Date.parse(`2026-12-18T${hhmm}:00Z`) / 1000;
+  const data = { start: day('06:15'), end: day('09:30'), trains: [train()], stations: { WAT: { name: 'LONDON WATERLOO', lat: 51.5031, lon: -0.1132 } } };
+  const { totals, ...sent } = recording(data, day('06:15'), day('09:30'), { dawn: true });
+  sent.dayTiles = 'https://tiles.test/day/{z}/{x}/{y}.png';
+  await page.evaluate((r) => window.setup('https://tiles.test/night/{z}/{x}/{y}.png', r, [], 30), sent);
+  const look = await page.evaluate(() => [0.5, 15, 29.5].map((t) => {
+    window.render(t);
+    const panes = [...document.querySelectorAll('.leaflet-layer')];
+    return { day: Number(getComputedStyle(panes[1]).opacity), branded: document.body.classList.contains('brand-theme'),
+      logo: getComputedStyle(document.querySelector('.brand img')).display };
+  }));
+  expect(look[0].day).toBeLessThan(0.05);
+  expect(look[1].day).toBeGreaterThan(0.05);
+  expect(look[1].day).toBeLessThan(look[2].day);
+  expect(look[2].day).toBeGreaterThan(0.95);
+  expect(look[0]).toMatchObject({ branded: true, logo: 'block' });
+});

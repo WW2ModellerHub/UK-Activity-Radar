@@ -36,12 +36,23 @@
   .end .live i { width: 18px; height: 18px; border-radius: 50%; background: #fff; }
   .end .url { margin-top: 22px; font-size: 44px; font-weight: 900; }
   .tag { position: absolute; z-index: 550; white-space: nowrap; font-size: 34px; font-weight: 900; padding: 10px 18px; border-radius: 14px; color: #fff; background: #d7372f; transform: translate(-50%, -100%); }
+  /* Our own colours (R.theme 'brand'): the radar logo, mint and navy. */
+  body.brand-theme .brand i { display: none; }
+  body.brand-theme .brand img { display: block; }
+  .brand img { display: none; width: 52px; height: 52px; border-radius: 12px; box-shadow: 0 6px 24px #0008; }
+  body.brand-theme .hook small, body.brand-theme .end .live { background: #54d7a5; color: #071019; }
+  body.brand-theme .end .live i { background: #071019; }
+  body.brand-theme .hook h1 em { color: #54d7a5; }
+  body.brand-theme .hud { border-top: 10px solid #54d7a5; }
+  body.brand-theme .hud .k { color: #0f8a62; }
+  body.brand-theme .shade.top { background: linear-gradient(#071019ee, #071019aa 45%, #07101900); }
+  body.brand-theme .shade.bottom { background: linear-gradient(#07101900, #071019dd 55%); }
 </style></head>
 <body>
 <div id="map"></div>
 <canvas id="ink" width="1080" height="1920"></canvas>
 <div id="dim"></div><div class="shade top"></div><div class="shade bottom"></div>
-<div class="brand"><i></i><span id="brand">UK Activity Radar · LIVE</span></div>
+<div class="brand"><i></i><img alt="" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%2354d7a5%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2721%27 fill=%27none%27 stroke=%27%23071019%27 stroke-width=%277%27/%3E%3Cline x1=%2732%27 y1=%2732%27 x2=%2748%27 y2=%2716%27 stroke=%27%23071019%27 stroke-width=%277%27 stroke-linecap=%27round%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%277%27 fill=%27%23071019%27/%3E%3C/svg%3E"><span id="brand">UK Activity Radar · LIVE</span></div>
 <div class="hook" id="hook"><small id="hook-tag"></small><h1 id="hook-title"></h1></div>
 <div class="clock" id="clock"><b id="clock-time"></b><span id="clock-speed"></span></div>
 <div class="hud" id="hud"><div class="k" id="hud-k"></div><h2 id="hud-title"></h2><div class="stats" id="hud-stats"></div><canvas id="spark" width="1500" height="220"></canvas></div>
@@ -55,14 +66,19 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const ease = (x) => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 const span = (t, a, b) => clamp((t - a) / (b - a));
+// Between two #rrggbb colours.
+const mix = (a, b, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
 const trainColour = (d) => (typeof d !== 'number' ? '#8a97a8' : d >= 15 ? '#ff4d43' : d >= 5 ? '#f0a400' : '#22c55e');
 const map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0, fadeAnimation: false, zoomAnimation: false, inertia: false });
 map.setView([54, -2.5], 6);
-let R = null, rails = [], LAPSE = 30;
+let R = null, rails = [], LAPSE = 30, dayLayer = null, lightNow = 0;
 
 window.setup = (tileUrl, recording, railLines, lapseSeconds) => {
   R = recording; rails = railLines; LAPSE = lapseSeconds;
   L.tileLayer(tileUrl, { tileSize: 512, zoomOffset: -1, maxZoom: 18, crossOrigin: true, keepBuffer: 2 }).addTo(map);
+  // Night into day: the light map over the dark one, as clear as the sky is light.
+  dayLayer = R.dayTiles ? L.tileLayer(R.dayTiles, { tileSize: 512, zoomOffset: -1, maxZoom: 18, crossOrigin: true, keepBuffer: 2, opacity: 0 }).addTo(map) : null;
+  document.body.classList.toggle('brand-theme', R.theme === 'brand');
   if (R.story.brand) $('brand').textContent = R.story.brand;
   $('hook-tag').textContent = R.story.hook.tag;
   $('hook-title').innerHTML = esc(R.story.hook.title).replace(/\*\*(.+?)\*\*/g, '<em>$1</em>');
@@ -131,9 +147,10 @@ function drawLabels(g, now, on) {
     const text = `${l.name} · ${(now.counts && now.counts[l.crs]) || 0}`;
     const w = g.measureText(text).width + 40, h = 64;
     const bx = Math.max(24, Math.min(1080 - 24 - w, x - w / 2)), by = y - h / 2;
-    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(bx + w / 2, y); g.lineWidth = 4; g.strokeStyle = l.hot ? '#facc15' : '#ffffffcc'; g.stroke();
-    g.beginPath(); g.arc(p.x, p.y, 11, 0, 7); g.fillStyle = l.hot ? '#facc15' : '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#191a1a'; g.stroke();
-    g.beginPath(); g.roundRect(bx, by, w, h, 14); g.fillStyle = l.hot ? '#facc15' : '#ffffff'; g.fill();
+    const hot = R.theme === 'brand' ? '#54d7a5' : '#facc15';
+    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(bx + w / 2, y); g.lineWidth = 4; g.strokeStyle = l.hot ? hot : R.theme === 'brand' ? mix('#ffffff', '#071019', lightNow) + 'cc' : '#ffffffcc'; g.stroke();
+    g.beginPath(); g.arc(p.x, p.y, 11, 0, 7); g.fillStyle = l.hot ? hot : '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#191a1a'; g.stroke();
+    g.beginPath(); g.roundRect(bx, by, w, h, 14); g.fillStyle = l.hot ? hot : '#ffffff'; g.fill();
     g.fillStyle = '#17202e'; g.fillText(text, bx + 20, y + 2);
   }
   g.restore();
@@ -150,6 +167,13 @@ window.render = (t) => {
   else if (!pov) map.setView([53.75, -3.3], 6.5 + 0.08 * clamp(t / LAPSE), { animate: false });
   if (t > LAPSE) map.setZoom(map.getZoom() - 0.5 * ease(span(t, LAPSE, LAPSE + 2.5)), { animate: false });
 
+  // How light the sky is now, between samples so the dawn never steps.
+  const light = R.samples[0].light === undefined ? 0 : (() => {
+    const i = clamp(Math.floor(f), 0, n - 1), j = Math.min(i + 1, n - 1);
+    return R.samples[i].light + (R.samples[j].light - R.samples[i].light) * (f - i);
+  })();
+  if (dayLayer) dayLayer.setOpacity(light);
+  lightNow = light;
   const g = $('ink').getContext('2d');
   g.clearRect(0, 0, 1080, 1920);
   const zz = map.getZoom();
@@ -203,7 +227,8 @@ window.render = (t) => {
     g.globalAlpha = fade;
     if (tr.kind === 'a') { planeIcon(g, p.x, p.y, p0[2], zz >= 8 ? 30 : 15, colour); continue; }
     g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fillStyle = colour; g.fill();
-    if (zz >= 8) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
+    // White ring on the dark map, navy on the light one.
+    if (zz >= 8) { g.lineWidth = 3; g.strokeStyle = light > 0 ? mix('#ffffff', '#071019', light) : '#fff'; g.stroke(); }
   }
   g.globalAlpha = 1;
   // A ring where each train pulls in, and the busiest terminals named.
@@ -212,7 +237,9 @@ window.render = (t) => {
       const q = (f - i) / 24;
       if (q < 0 || q > 1) continue;
       const p = map.latLngToContainerPoint([lat, lon]);
-      g.beginPath(); g.arc(p.x, p.y, 8 + q * 46, 0, 7); g.lineWidth = 5 * (1 - q); g.strokeStyle = `rgba(250,204,21,${0.9 * (1 - q)})`; g.stroke();
+      g.beginPath(); g.arc(p.x, p.y, 8 + q * 46, 0, 7); g.lineWidth = 5 * (1 - q);
+      // A yellow ring; in our colours, white on the dark map turning navy by day.
+      g.strokeStyle = R.theme === 'brand' ? mix('#ffffff', '#071019', light) + Math.round(230 * (1 - q)).toString(16).padStart(2, '0') : `rgba(250,204,21,${0.9 * (1 - q)})`; g.stroke();
     }
   }
   if (R.labels) drawLabels(g, now, span(t, 1.2, 2) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)));
