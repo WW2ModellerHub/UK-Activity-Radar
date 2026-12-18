@@ -786,14 +786,17 @@ class SmartPlacesService:
         service_dates=(now.date()-timedelta(days=1),now.date(),now.date()+timedelta(days=1))
         with sqlite3.connect(self.schedules.db_path) as con:
             con.row_factory=sqlite3.Row
-            tiplocs=[r[0] for r in con.execute("SELECT tiploc FROM tiplocs WHERE crs=?",(crs,)).fetchall()]
+            # Every timing point with this station's code: a big terminal has
+            # many (Waterloo, Victoria), and its trains may use any of them.
+            # Only the first six were searched, so their boards came up empty.
+            tiplocs=sorted(str(r[0]) for r in con.execute("SELECT tiploc FROM tiplocs WHERE crs=?",(crs,)).fetchall())[:40]
             if not tiplocs:
                 return {"departures":[],"arrivals":[]}
             indexed=self.schedules.call_index_ready()
             candidates: dict[date,set[str]]={day:set() for day in service_dates}
-            version=self.schedules.calls_version(tiplocs[:6]) if hasattr(self.schedules,'calls_version') else None
+            version=self.schedules.calls_version(tiplocs) if hasattr(self.schedules,'calls_version') else None
             if indexed:
-                placeholders=','.join('?' for _ in tiplocs[:6])
+                placeholders=','.join('?' for _ in tiplocs)
                 for day in service_dates:
                     day_text=day.isoformat()
                     held=self._station_candidates.get((crs,day_text)) if version is not None else None
@@ -806,7 +809,7 @@ class SmartPlacesService:
                             WHERE c.tiploc IN ({placeholders})
                               AND (s.start_date IS NULL OR s.start_date='' OR s.start_date<=?)
                               AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)""",
-                        (*tiplocs[:6],day_text,day_text),
+                        (*tiplocs,day_text,day_text),
                     ) if str(row[0] or '').strip())
                     if version is not None:
                         if len(self._station_candidates)>6000:
@@ -815,7 +818,7 @@ class SmartPlacesService:
             else:
                 for day in service_dates:
                     day_text=day.isoformat()
-                    for tip in tiplocs[:6]:
+                    for tip in tiplocs:
                         candidates[day].update(str(row[0]).strip() for row in con.execute(
                             """SELECT DISTINCT train_uid FROM schedules
                                WHERE (start_date IS NULL OR start_date='' OR start_date<=?)

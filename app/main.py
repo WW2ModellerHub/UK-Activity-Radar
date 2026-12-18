@@ -4914,6 +4914,25 @@ def rail_schedule(request: Request, train_uid: str, headcode: str | None = None,
     return {"train_uid": train_uid, "detail": smart_places.scheduled_train_detail(train_uid, headcode, service_date)}
 
 
+@app.get("/api/rail/timetable/arrivals")
+def rail_timetable_arrivals(request: Request, start: str, end: str, stations: str = "london", date: str | None = None):
+    """Every passenger train booked to end at these stations between two clock
+    times, with its timetabled path along the track (for timetable videos).
+    Worked out in the background: ``ready`` is false until it is done."""
+    from . import timetable_window
+    _enforce_public_budget(request, lookup_request_budget)
+    codes = list(timetable_window.LONDON_TERMINALS) if stations.strip().lower() == "london" else [
+        code for code in stations.upper().split(",") if re.fullmatch(r"[A-Z]{3}", code.strip())]
+    if not codes or not all(re.fullmatch(r"\d{2}:\d{2}", clock) for clock in (start, end)):
+        raise HTTPException(status_code=400, detail="Give stations (or london) and start/end as HH:MM")
+    if date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(status_code=400, detail="date is YYYY-MM-DD")
+    try:
+        return timetable_window.window(schedules, codes, date, start, end)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 _RAIL_LINE_CACHE = "public, max-age=86400, stale-while-revalidate=604800"
 
 
