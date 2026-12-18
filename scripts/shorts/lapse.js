@@ -375,7 +375,7 @@ function fit(fixes, t) {
 // The feed now and then puts a plane kilometres off its track for a report
 // or two (a light aircraft "at" 6,000 km/h): a report it would have had to
 // fly to and back from far faster than it says it was going is dropped.
-const FASTEST_KMH = 1000, HOVER_KM = 0.8, TURN_DEG = 24;   // 4 readings, 32 s: about 90 km/h; 3 degrees a second for 8 s
+const FASTEST_KMH = 1000, HOVER_KM = 0.4, TURN_DEG = 24;   // 4 readings, 32 s: about 45 km/h; 3 degrees a second for 8 s
 function sane(fixes) {
   const kmh = (a, b) => km(a.at, b.at) / Math.max(1, b.t - a.t) * 3600000;
   const limit = (f) => Math.max(400, Math.min(FASTEST_KMH, 2 * 1.852 * (f.knots || 250)));
@@ -414,7 +414,7 @@ function flights(samples) {
     const at = samples.slice(f.from, to + 1).map((s) => fit(f.fixes, s.t));
     // Heading from where it is going, turning no faster than a standard-rate
     // turn (3 degrees a second): a helicopter hovering would otherwise spin
-    // with every few metres of drift. Hovering (under about 90 km/h across the
+    // with every few metres of drift. Hovering (under about 45 km/h across the
     // half-minute), it keeps facing the way it was.
     let heading = null;
     const pts = at.map((p, k) => {
