@@ -241,7 +241,7 @@ function dawnStory(startS, endS, total, busiest) {
   };
 }
 
-module.exports = { sunAltitude, daylight, sunrise, along, pointAt, easing, trainAt, recording, NAMES };
+module.exports = { sunAltitude, daylight, sunrise, sky, hhmm, dayName, along, pointAt, easing, trainAt, recording, NAMES };
 
 // ---- fetching and filming -------------------------------------------------
 

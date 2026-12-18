@@ -5,11 +5,15 @@
 //   node scripts/shorts/lapse.js --mode gb --minutes 120 --every 20     # all of Britain, 2 hours in 30 s
 //   node scripts/shorts/lapse.js --mode pov --minutes 20                # ride along with a fast express
 //   node scripts/shorts/lapse.js --mode pov --follow 1S23 --minutes 20  # ...this train (or a plane's callsign)
+//   node scripts/shorts/lapse.js --mode area --place heathrow --minutes 60   # an airport's planes, like ants
 //   node scripts/shorts/lapse.js --from shorts-output/xxx.ndjson        # film a recording again
 //
 // gb:  every train and plane in Britain, with trails, a running clock, the
 //      counts and a chart of trains running. Best over a change: 04:30-08:30
 //      (Britain wakes up), 16:00-19:00 (rush hour), 22:00-02:00 (it sleeps).
+// area: one airport's sky (heathrow, gatwick, manchester): every plane with a
+//      long trail, landings in mint and take-offs in white, counted as they go.
+//      Recorded real tracks, replayed and smoothed: not live, and not made up.
 // pov: the camera rides with one train or plane, its path drawn behind it,
 //      with its speed and delay. Without --follow, the fastest express now.
 //
@@ -33,7 +37,8 @@ const km = (a, b) => {
   const r = Math.PI / 180, x = (b[1] - a[1]) * r * Math.cos(((a[0] + b[0]) / 2) * r), y = (b[0] - a[0]) * r;
   return 6371 * Math.hypot(x, y);
 };
-const round = (row) => row.map((v, i) => (i === 1 || i === 2 ? Math.round(v * 1000) / 1000 : v));
+// Places to 3 decimals (about 100 m), or 4 for a close-up of one area.
+const round = (row, scale = 1000) => row.map((v, i) => (i === 1 || i === 2 ? Math.round(v * scale) / scale : v));
 
 // ---- pure builders (tested in e2e/shorts-stories.spec.js) -----------------
 
@@ -69,6 +74,55 @@ function fastest(readings, seconds) {
 }
 
 const hhmm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+const dayName = (ms) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' }).replace(',', '');
+
+// Airports for the area time-lapse: the box recorded (the holding stacks and
+// the approaches in it) and the view.
+const PLACES = {
+  heathrow: { name: 'Heathrow', airport: [51.4700, -0.4543], box: { w: -1.1, s: 51.15, e: 0.35, n: 51.85 }, center: [51.49, -0.36], zoom: 9.9 },
+  gatwick: { name: 'Gatwick', airport: [51.1537, -0.1821], box: { w: -0.9, s: 50.75, e: 0.5, n: 51.5 }, center: [51.16, -0.15], zoom: 9.9 },
+  manchester: { name: 'Manchester', airport: [53.3537, -2.2750], box: { w: -3.0, s: 52.9, e: -1.6, n: 53.8 }, center: [53.36, -2.27], zoom: 9.9 },
+};
+
+// Which planes landed or took off, and when: low over the airport (under
+// 1,000 ft within 6 km), going down or coming up.
+function airportMoves(samples, place) {
+  const landed = new Map(), left = new Map();
+  samples.forEach((s, i) => {
+    for (const r of s.rows) {
+      if (r[0] !== 'a' || !r[5]) continue;
+      const near = km([r[1], r[2]], place.airport) < 6, low = typeof r[6] === 'number' && r[6] <= 1000;
+      if (!near || !low) continue;
+      if (r[8] === -1 && !landed.has(r[5]) && !left.has(r[5])) landed.set(r[5], { i, at: [r[1], r[2]] });
+      if (r[8] === 1 && !left.has(r[5]) && !landed.has(r[5])) left.set(r[5], { i, at: [r[1], r[2]] });
+    }
+  });
+  return { landed, left };
+}
+
+// Words and counts for an airport's hour, from what happened in it.
+function areaStory(samples, place, moves) {
+  const first = samples[0], last = samples[samples.length - 1];
+  const minutes = Math.round((last.t - first.t) / 60000);
+  const span = Math.abs(minutes - 60) <= 5 ? '1 hour' : minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`;
+  const n = moves.landed.size, every = n ? Math.round(minutes * 60 / n) : 0;
+  return {
+    name: `approach-${place.name.toLowerCase()}`,
+    brand: 'UK Activity Radar',
+    hook: { tag: `${span.toUpperCase()} IN 30 SECONDS`, title: `Every plane into **${place.name}**, like ants` },
+    hud: { kicker: 'Recorded flight tracks, ADS-B', title: `${dayName(first.t)} · ${hhmm(first.t)}–${hhmm(last.t)}` },
+    end: { title: `${n.toLocaleString('en-GB')} landings`, sub: `at ${place.name} in ${span}${every ? `: one every ${every} seconds` : ''}, and ${moves.left.size.toLocaleString('en-GB')} take-offs.` },
+  };
+}
+
+function areaStats(samples, moves) {
+  const landedAt = [...moves.landed.values()].map((m) => m.i), leftAt = [...moves.left.values()].map((m) => m.i);
+  samples.forEach((s, i) => {
+    s.stats = [{ value: landedAt.filter((x) => x <= i).length.toLocaleString('en-GB'), label: 'landed' },
+      { value: leftAt.filter((x) => x <= i).length.toLocaleString('en-GB'), label: 'took off' },
+      { value: s.planes.toLocaleString('en-GB'), label: 'in the sky' }];
+  });
+}
 const hour = (ms) => Number(new Date(ms).toLocaleString('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }));
 
 // Words for a whole-of-Britain time-lapse, from what happened in it.
@@ -234,7 +288,7 @@ const clamp01 = (x) => Math.max(0, Math.min(1, x));
 // between readings instead of hopping it, and a reading the feed missed is
 // filled in. Same headcode or callsign, within reach of where it last was.
 const GAP = 15;
-function tracks(samples) {
+function tracks(samples, { steady = false } = {}) {
   const open = new Map(), all = [];
   samples.forEach((s, i) => {
     for (const row of s.rows) {
@@ -257,8 +311,16 @@ function tracks(samples) {
   return all.map((tr) => {
     const from = tr.fixes[0].i, to = tr.fixes[tr.fixes.length - 1].i;
     const moved = tr.fixes.filter((f, n) => !n || f.at[0] !== tr.fixes[n - 1].at[0] || f.at[1] !== tr.fixes[n - 1].at[1]);
-    const keys = tr.kind === 't' ? forward(moved) : tr.fixes;
+    const keys = tr.kind === 't' ? forward(moved) : steady ? average(moved) : tr.fixes;
     const at = glide(keys, times, from, to);
+    if (steady && tr.kind === 'a') {
+      // Heading from where it is going, so the icon turns with its track.
+      return { kind: tr.kind, id: tr.id, from, pts: at.map((p, k) => {
+        const q = at[Math.min(k + 2, at.length - 1)], o = at[Math.max(0, Math.min(k + 2, at.length - 1) - 4)];
+        const heading = (Math.atan2((q[1] - o[1]) * Math.cos(p[0] * Math.PI / 180), q[0] - o[0]) * 180 / Math.PI + 360) % 360;
+        return [+p[0].toFixed(4), +p[1].toFixed(4), Math.round(heading), ''];
+      }) };
+    }
     // What to show with each place: a train's delay, a plane's heading and flag.
     let n = 0;
     const extra = at.map((_, k) => {
@@ -267,6 +329,18 @@ function tracks(samples) {
       return tr.kind === 't' ? [r[3]] : [r[3], r[4]];
     });
     return { kind: tr.kind, id: tr.id, from, pts: at.map((p, k) => [+p[0].toFixed(4), +p[1].toFixed(4), ...extra[k]]) };
+  });
+}
+
+// A plane's reported place is carried forward between reports and then
+// corrected when the next one comes, so it zig-zags a little: a centred
+// average over a few readings either side takes that out (the ends kept).
+const STEADY = 3;
+function average(fixes) {
+  return fixes.map((f, n) => {
+    const reach = Math.min(STEADY, n, fixes.length - 1 - n);
+    const near = fixes.slice(n - reach, n + reach + 1);
+    return { ...f, at: [near.reduce((a, x) => a + x.at[0], 0) / near.length, near.reduce((a, x) => a + x.at[1], 0) / near.length] };
   });
 }
 
@@ -299,7 +373,7 @@ function arrived(samples) {
   return last > 0 && last < samples.length - 7 ? samples.slice(0, last + 7) : samples;
 }
 
-module.exports = { arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
+module.exports = { PLACES, airportMoves, areaStory, areaStats, average, arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
 
 // ---- recording and filming ------------------------------------------------
 
@@ -331,12 +405,22 @@ async function main() {
   const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const header = { ...lines[0], trainsOnly: process.argv.includes('--trains-only') }, samples = arrived(prepare(header, lines.slice(1)));
   if (samples.length < 10) throw new Error(`only ${samples.length} readings: too few to film`);
-  const story = header.mode === 'pov' ? povStory(header.follow, header.info || {}, samples) : gbStory(samples, header.trainsOnly);
+  const place = header.mode === 'area' ? PLACES[header.place] : null;
+  const moves = place ? airportMoves(samples, place) : null;
+  if (place) areaStats(samples, moves);
+  const story = place ? areaStory(samples, place, moves)
+    : header.mode === 'pov' ? povStory(header.follow, header.info || {}, samples) : gbStory(samples, header.trainsOnly);
   if (header.mode === 'pov' && !samples.some((s) => s.me)) throw new Error('the followed one was never found');
-  const recording = { mode: header.mode, follow: header.follow, story, tracks: tracks(samples).filter((t) => t.pts.length > 1),
+  const recording = { mode: header.mode, follow: header.follow, story, tracks: tracks(samples, { steady: !!place }).filter((t) => t.pts.length > 1),
     samples: samples.map(({ meRow, rows, ...s }) => s),
     speedup: Math.round((samples[samples.length - 1].t - samples[0].t) / 1000 / LAPSE) };
-  const rails = header.mode === 'pov' ? await railAlong(get, samples.filter((s) => s.me).map((s) => s.me))
+  if (place) {
+    // Landing planes in our mint, the ones leaving in white, the rest grey.
+    recording.tracks.forEach((tr) => { tr.colour = moves.landed.has(tr.id) ? '#54d7a5' : moves.left.has(tr.id) ? '#ffffff' : '#8a97a8'; });
+    Object.assign(recording, { mode: 'area', theme: 'brand', view: { center: place.center, zoom: place.zoom, drift: 0.12 }, tailA: 40,
+      pulses: [...moves.landed.values()].map((m) => [m.at[0], m.at[1], m.i]) });
+  }
+  const rails = place ? [] : header.mode === 'pov' ? await railAlong(get, samples.filter((s) => s.me).map((s) => s.me))
     : (await get('/api/rail/lines/national')).lines.map((l) => l.points);
   const config = await get('/api/map/config');
 
@@ -355,8 +439,12 @@ async function main() {
 
 async function record(get, OUT, mode) {
   // A ride is recorded until the train stops for good or leaves the feed.
-  const minutes = Number(option('minutes', mode === 'pov' ? 180 : 120));
-  const every = Number(option('every', mode === 'pov' ? 10 : 20)) * 1000;
+  const minutes = Number(option('minutes', mode === 'pov' ? 180 : mode === 'area' ? 60 : 120));
+  // (Area: the server keeps its answer 8 s, so a reading more often than that repeats.)
+  const every = Number(option('every', mode === 'pov' ? 10 : mode === 'area' ? 8 : 20)) * 1000;
+  const placeName = mode === 'area' ? String(option('place', 'heathrow')).toLowerCase() : null;
+  const place = placeName ? PLACES[placeName] : null;
+  if (mode === 'area' && !place) throw new Error(`no such place: try ${Object.keys(PLACES).join(', ')}`);
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   let follow = null, info = {};
   if (mode === 'pov') {
@@ -386,16 +474,17 @@ async function record(get, OUT, mode) {
       info = { operator: t.operator || '', origin: t.origin || '', destination: t.destination || '' };
     }
   }
-  const file = path.join(OUT, `${stamp}-${mode}${follow ? `-${follow.id}` : ''}.ndjson`);
-  fs.writeFileSync(file, `${JSON.stringify({ mode, follow, info, started: Date.now() })}\n`);
+  const file = path.join(OUT, `${stamp}-${mode}${follow ? `-${follow.id}` : ''}${placeName ? `-${placeName}` : ''}.ndjson`);
+  fs.writeFileSync(file, `${JSON.stringify({ mode, follow, info, place: placeName, started: Date.now() })}\n`);
   console.log(`recording to ${file}`);
   const end = Date.now() + minutes * 60000;
   let last = follow && follow.at, lost = 0, still = null;
   while (Date.now() < end) {
     const tick = Date.now();
     try {
-      const box = mode === 'pov' ? `w=${last[1] - 1.2}&s=${last[0] - 0.6}&e=${last[1] + 1.2}&n=${last[0] + 0.6}` : GB;
-      const rows = (await get(`/api/tv/positions?${box}&kinds=${mode === 'pov' ? follow.kind : 'ta'}`)).rows.map(round);
+      const box = mode === 'pov' ? `w=${last[1] - 1.2}&s=${last[0] - 0.6}&e=${last[1] + 1.2}&n=${last[0] + 0.6}`
+        : place ? `w=${place.box.w}&s=${place.box.s}&e=${place.box.e}&n=${place.box.n}` : GB;
+      const rows = (await get(`/api/tv/positions?${box}&kinds=${mode === 'pov' ? follow.kind : place ? 'a' : 'ta'}`)).rows.map((r) => round(r, place ? 10000 : 1000));
       if (mode === 'pov') {
         const me = findMe(rows, follow, last);
         if (me) { last = [me[1], me[2]]; lost = 0; } else if (++lost >= 30) { console.log('lost it: stopping'); break; }
