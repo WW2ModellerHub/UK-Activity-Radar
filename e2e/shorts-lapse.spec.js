@@ -138,3 +138,16 @@ test('an airport time-lapse counts its landings and take-offs, and smooths each 
   expect(Math.max(...sideways)).toBeLessThan(0.0005);
   expect(baw.pts[100][2]).toBe(270);                // heading from its track: west
 });
+
+test('an airport time-lapse shows the airport\'s own traffic, not airliners cruising over or planes parked', () => {
+  const { airportTraffic } = require('../scripts/shorts/lapse');
+  const samples = [{ rows: [
+    ['a', 51.47, -0.30, 270, '', 'BAW1', 3000, 160, -1],       // on approach: kept
+    ['a', 51.60, -0.50, 90, '', 'VIR3', 36000, 450, 0],         // cruising over: left out
+    ['a', 51.4700, -0.4543, 0, '', 'AFR4', null, 8, 0],          // taxiing: left out
+    ['t', 51.5, -0.1, 0, '1A01'],                                // not a plane: left out
+  ] }, { rows: [['a', 51.47, -0.35, 270, '', 'BAW1', 2000, 150, -1], ['a', 51.62, -0.40, 90, '', 'VIR3', 36000, 450, 0]] }];
+  airportTraffic(samples);
+  expect(samples.map((s) => s.rows.map((r) => r[5]))).toEqual([['BAW1'], ['BAW1']]);
+  expect(samples[0].planes).toBe(1);
+});
