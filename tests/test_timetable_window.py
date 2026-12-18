@@ -89,3 +89,69 @@ def test_only_days_the_timetable_index_covers(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         timetable_window.window(_store(tmp_path), ["WAT"], (DAY - timedelta(days=3)).isoformat(), "07:00", "08:00")
+
+
+def _long_store(tmp_path: Path) -> ScheduleStore:
+    store = ScheduleStore(tmp_path / "long.sqlite")
+    with store._connect() as con:
+        for tip, crs, name, lat, lon in [
+            ("ABRDEEN", "ABD", "ABERDEEN", 57.1435, -2.0981),
+            ("EDINBUR", "EDB", "EDINBURGH", 55.9521, -3.1890),
+            ("YORK", "YRK", "YORK", 53.9580, -1.0931),
+            ("BHAMNWS", "BHM", "BIRMINGHAM NEW STREET", 52.4778, -1.8990),
+            ("BRSTLTM", "BRI", "BRISTOL TEMPLE MEADS", 51.4491, -2.5813),
+            ("PENZNCE", "PNZ", "PENZANCE", 50.1218, -5.5323),
+            ("WOKING", "WOK", "WOKING", 51.3185, -0.5569),
+        ]:
+            con.execute("INSERT INTO tiplocs(tiploc,stanox,crs,description,lat,lon) VALUES(?,?,?,?,?,?)", (tip, None, crs, name, lat, lon))
+
+        def add(uid, headcode, stops, start=DAY, end=DAY):
+            locs = []
+            for tip, arrive, leave, public in stops:
+                loc = {"tiploc_code": tip}
+                if arrive:
+                    loc.update(scheduled_arrival=arrive, public_arrival=arrive if public else None)
+                if leave:
+                    loc.update(scheduled_departure=leave, public_departure=leave if public else None)
+                if not public:
+                    loc = {"tiploc_code": tip, "scheduled_pass": arrive or leave}
+                locs.append(loc)
+            con.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,
+                           origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (uid, start.isoformat(), end.isoformat(), "1111111", "P", "XC", headcode, stops[0][0], stops[-1][0],
+                         stops[0][0].title(), stops[-1][0].title(), json.dumps(locs)))
+
+        add("L00001", "1V60", [("ABRDEEN", None, "0820", True), ("EDINBUR", "1050", "1055", True), ("YORK", None, "1300", False),
+                               ("BHAMNWS", "1530", "1540", True), ("BRSTLTM", "1710", "1715", True), ("PENZNCE", "2140", None, True)])
+        add("L00002", "1V52", [("EDINBUR", None, "0900", True), ("BHAMNWS", "1330", "1340", True), ("PENZNCE", "1740", None, True)])
+        add("L00003", "6V99", [("ABRDEEN", None, "0100", True), ("PENZNCE", "1800", None, True)])                  # freight: left out
+        add("L00004", "1V61", [("ABRDEEN", None, "0700", True), ("PENZNCE", "2000", None, True)],
+            start=DAY - timedelta(days=30), end=DAY - timedelta(days=1))                                             # not running today
+        add("L00005", "2W10", [("WOKING", None, "0700", True), ("BHAMNWS", "0900", None, True)])
+    return store
+
+
+def test_the_longest_journeys_of_the_day_and_the_longest_one_whole(tmp_path):
+    out = timetable_window.build_longest(_long_store(tmp_path), DAY)
+    assert out["ready"] and out["date"] == DAY.isoformat()
+    # Longest first, by distance through its calling points; freight and a
+    # train not running today are left out.
+    assert [j["headcode"] for j in out["journeys"]] == ["1V60", "1V52", "2W10"]
+    first = out["journeys"][0]
+    assert 900 < first["km"] < 1000                # straight between its six timing points, here
+    tz = london_tz()
+    assert [datetime.fromtimestamp(first[k], tz).strftime("%H:%M") for k in ("depart", "arrive")] == ["08:20", "21:40"]
+    train = out["train"]
+    assert train["headcode"] == "1V60"
+    assert train["km"] >= first["km"]
+    # The whole run, not only its last 45 km.
+    assert train["points"][0][:2] == [57.1435, -2.0981] and train["points"][-1][:2] == [50.1218, -5.5323]
+    # The stations it calls at for passengers, named and timed (not York, which it passes).
+    assert [c[2] for c in train["calls"]] == ["ABERDEEN", "EDINBURGH", "BIRMINGHAM NEW STREET", "BRISTOL TEMPLE MEADS", "PENZANCE"]
+    assert datetime.fromtimestamp(train["calls"][1][3], tz).strftime("%H:%M") == "10:50"
+
+
+def test_the_longest_journeys_only_for_yesterday_today_or_tomorrow(tmp_path):
+    import pytest
+    with pytest.raises(ValueError):
+        timetable_window.longest(_long_store(tmp_path), (DAY + timedelta(days=3)).isoformat())
