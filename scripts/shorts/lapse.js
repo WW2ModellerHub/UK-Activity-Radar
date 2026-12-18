@@ -30,6 +30,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { encode } = require('./encode.js');
 
 const GB = 'w=-8&s=49.8&e=2&n=61';
 const HEADCODE = /^\d[A-Z]\d{2}$/;
@@ -74,6 +75,14 @@ function fastest(readings, seconds) {
 }
 
 const hhmm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+// "every 85 seconds", "every 2.3 minutes": how often, read at a glance.
+const howOften = (seconds) => (seconds < 120 ? `${seconds} seconds` : `${+(seconds / 60).toFixed(1)} minutes`);
+// How long a stretch of time was: "40 minutes", "3 hours", "2.5 hours".
+const lasting = (seconds) => {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 120 && minutes % 60) return `${minutes} minutes`;
+  return minutes % 60 ? `${+(minutes / 60).toFixed(1)} hours` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
+};
 const dayName = (ms) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' }).replace(',', '');
 
 // Airports for the area time-lapse: the box recorded (the holding stacks and
@@ -131,9 +140,10 @@ function areaStory(samples, place, moves) {
   return {
     name: `approach-${place.name.toLowerCase()}`,
     brand: 'UK Activity Radar',
-    hook: { tag: `${span.toUpperCase()} IN 30 SECONDS`, title: `Every plane into **${place.name}**, like ants` },
+    // The best number first: the pace of landings, said on the first frame.
+    hook: { tag: `${span.toUpperCase()} IN 30 SECONDS`, title: every && every <= 300 ? `A plane lands at **${place.name}** every ${howOften(every)}` : `Every plane into **${place.name}**, like ants` },
     hud: { kicker: 'Real flights, ADS-B, smoothed', title: `${dayName(first.t)} · ${hhmm(first.t)}–${hhmm(last.t)}` },
-    end: { title: `${n.toLocaleString('en-GB')} landings`, sub: `at ${place.name} in ${span}${every ? `: one every ${every} seconds` : ''}, and ${moves.left.size.toLocaleString('en-GB')} take-offs.` },
+    end: { title: `${n.toLocaleString('en-GB')} landings`, sub: `at ${place.name} in ${span}, and ${moves.left.size.toLocaleString('en-GB')} take-offs.` },
   };
 }
 
@@ -155,12 +165,14 @@ function gbStory(samples, trainsOnly = false) {
   const minutes = Math.round(hours * 60), whole = Math.round(hours);
   const span = whole >= 1 && Math.abs(minutes - whole * 60) <= 10 ? `${whole} hour${whole > 1 ? 's' : ''}` : `${minutes} minutes`;
   const h = hour(first.t), fewer = last.trains < first.trains * 0.8, more = last.trains > first.trains * 1.25;
-  const title = more && h >= 3 && h < 9 ? 'Watch Britain **wake up**'
-    : fewer && (h >= 20 || h < 3) ? "Watch Britain's railway **go to sleep**"
-      : h >= 5 && h < 10 && last.planes > first.planes * 1.25 ? "Watch Britain's skies **fill up**"
-        : h >= 6 && h < 10 ? 'Britain\'s **morning rush hour**'
-          : h >= 15 && h < 19 ? 'Britain\'s **evening rush hour**'
-        : `**${span}** of Britain on the move`;
+  // The number first, on the first frame: how far the count moved, or its peak.
+  const n = (x) => x.toLocaleString('en-GB'), peak = Math.max(...samples.map((s) => s.trains));
+  const title = more && h >= 3 && h < 9 ? `**${n(first.trains)} to ${n(last.trains)} trains**: watch Britain wake up`
+    : fewer && (h >= 20 || h < 3) ? `**${n(first.trains)} to ${n(last.trains)} trains**: watch Britain's railway go to sleep`
+      : h >= 5 && h < 10 && last.planes > first.planes * 1.25 ? `**${n(first.planes)} to ${n(last.planes)} planes**: watch Britain's skies fill up`
+        : h >= 6 && h < 10 ? `**${n(peak)} trains** at once in Britain's morning rush hour`
+          : h >= 15 && h < 19 ? `**${n(peak)} trains** at once in Britain's evening rush hour`
+        : `**${n(peak)} trains** at once: ${span} of Britain on the move`;
   return {
     name: 'timelapse-britain',
     chart: title.includes('skies') ? 'planes' : 'trains',
@@ -186,11 +198,11 @@ const title = (x) => String(x).toLowerCase().replace(/\b([a-z])/g, (c) => c.toUp
 function povStory(follow, info, samples) {
   const first = samples.find((s) => s.me), last = [...samples].reverse().find((s) => s.me);
   const minutes = Math.round((last.t - first.t) / 60000);
-  const plane = follow.kind === 'a';
+  const plane = follow.kind === 'a', miles = Math.round(last.miles || 0);
   const route = info.origin && info.destination ? `${title(info.origin)} to ${title(info.destination)}` : '';
   return {
     name: `pov-${follow.id.toLowerCase()}`,
-    hook: { tag: `POV · ${minutes} MINUTES IN 30 SECONDS`, title: `Ride along with **${follow.id}**` },
+    hook: { tag: `POV · ${minutes} MINUTES IN 30 SECONDS`, title: miles >= 5 ? `**${miles} miles** riding along with ${follow.id}` : `Ride along with **${follow.id}**` },
     hud: { kicker: info.operator || (plane ? 'Flight' : 'Train'), title: route || (plane ? `Flight ${follow.id}` : `Train ${follow.id}`) },
     end: { title: plane ? 'Every plane over Britain, live' : 'Every train in Britain, live', sub: 'Follow any of them on our map' },
   };
@@ -460,7 +472,7 @@ function arrived(samples) {
   return last > 0 && last < samples.length - 7 ? samples.slice(0, last + 7) : samples;
 }
 
-module.exports = { PLACES, flights, airportTraffic, airportMoves, areaStory, areaStats, arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
+module.exports = { howOften, lasting, PLACES, flights, airportTraffic, airportMoves, areaStory, areaStats, arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
 
 // ---- recording and filming ------------------------------------------------
 
@@ -626,8 +638,7 @@ async function film(page, story, OUT, LAPSE, stills) {
         `[2]adelay=${(LAPSE + 1) * 1000}|${(LAPSE + 1) * 1000},volume=0.8[a2]`,
         `[a0][a1][a2]amix=inputs=3:normalize=0,alimiter=limit=0.9,atrim=0:${SECONDS},aformat=channel_layouts=stereo[out]`].join(';'),
       '-map', '[out]', '-c:a', 'pcm_s16le', sound]);
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'), '-i', sound,
-      '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', name]);
+    encode({ frames, sound, out: name, fps: FPS, seconds: SECONDS });
   }
   fs.rmSync(frames, { recursive: true, force: true });
   return name;

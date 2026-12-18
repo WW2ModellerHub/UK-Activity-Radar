@@ -220,7 +220,7 @@ function recording(data, startS, endS, { dawn = false } = {}) {
     story: dawn ? dawnStory(startS, endS, total, busiest) : {
       name: 'timetable-london',
       brand: 'UK Activity Radar · TIMETABLE',
-      hook: { tag: `${hhmm(startS)} TO ${hhmm(endS)} IN 30 SECONDS`, title: `How many trains end in **London** by ${hhmm(endS).replace(/^0/, '')}?` },
+      hook: { tag: `${hhmm(startS)} TO ${hhmm(endS)} IN 30 SECONDS`, title: `**${total.toLocaleString('en-GB')} trains** pour into London by ${hhmm(endS).replace(/^0/, '')}` },
       hud: { kicker: 'Booked timetable, Network Rail', title: `${dayName(startS)} · ${hhmm(startS)}–${hhmm(endS)}` },
       end: { title: `${total.toLocaleString('en-GB')} trains`, sub: `booked into London's terminals, ${hhmm(startS)} to ${hhmm(endS)}. ${busiest}` },
     },
@@ -235,7 +235,7 @@ function dawnStory(startS, endS, total, busiest) {
   return {
     name: 'timetable-london-dawn',
     brand: 'UK Activity Radar',
-    hook: { tag: `${hhmm(startS)} TO ${hhmm(endS)} IN 30 SECONDS`, title: 'Watch London go from **night to day**, one train at a time' },
+    hook: { tag: `${hhmm(startS)} TO ${hhmm(endS)} IN 30 SECONDS`, title: `**${total.toLocaleString('en-GB')} trains** carry London from **night to day**` },
     hud: { kicker: 'Booked timetable, Network Rail', title: `${dayName(startS)} · ${rise ? `sunrise ${hhmm(rise)}` : `${hhmm(startS)}–${hhmm(endS)}`}` },
     end: { title: `${total.toLocaleString('en-GB')} trains`, sub: `into London's terminals between ${hhmm(startS)} and ${hhmm(endS)}, dark to daylight. ${busiest}` },
   };

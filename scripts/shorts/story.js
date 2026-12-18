@@ -32,6 +32,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
 const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, placeQueue, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
+const { encode } = require('./encode.js');
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -226,8 +227,7 @@ async function film(page, story) {
   } else {
     const sound = path.join(frames, 'sound.wav');
     soundBed(sound);
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(frames, '%05d.jpg'), '-i', sound,
-      '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', name]);
+    encode({ frames, sound, out: name, fps: FPS, seconds: SECONDS });
   }
   fs.rmSync(frames, { recursive: true, force: true });
   return name;

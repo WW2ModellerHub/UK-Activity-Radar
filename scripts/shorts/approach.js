@@ -21,7 +21,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { film } = require('./lapse.js');
+const { film, howOften } = require('./lapse.js');
 
 // Each airport in its own frame, in kilometres: x along the runways (the
 // way arrivals come from, so they land heading towards -x), y to the left of
@@ -309,9 +309,10 @@ function approachRecording(sim, { seed = 1 } = {}) {
     story: {
       name: `approach-${ap.key}-${seed}`,
       brand: 'UK Activity Radar',
-      hook: { tag: '1 HOUR IN 30 SECONDS', title: `A busy hour at **${ap.name}**, like ants` },
+      // The best number first: the pace of landings, said on the first frame.
+      hook: { tag: '1 HOUR IN 30 SECONDS', title: `A plane lands at **${ap.name}** every ${howOften(every)}` },
       hud: { kicker: `Built from ${ap.name}'s real routes`, title: `${ap.name} · ${hhmm(start)}–${hhmm(end)}` },
-      end: { title: `${landings.length} landings`, sub: `and ${takeoffs.length} take-offs: one landing every ${every} seconds, in a busy hour at ${ap.name}.` },
+      end: { title: `${landings.length} landings`, sub: `and ${takeoffs.length} take-offs, in one busy hour at ${ap.name}.` },
     },
     landings: landings.length, takeoffs: takeoffs.length,
   };

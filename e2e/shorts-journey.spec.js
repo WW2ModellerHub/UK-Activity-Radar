@@ -21,7 +21,7 @@ test('the longest journey, start to finish: the miles, the time on board and the
   expect(rec.to).toBe('Penzance');
   expect(Math.round(rec.miles)).toBe(721);                          // 1,160 km of track
   expect(rec.hours).toBe('13h 20m');
-  expect(rec.story.hook).toEqual({ tag: '13 HOURS 20 MIN IN 30 SECONDS', title: "Britain's **longest** train journey" });
+  expect(rec.story.hook).toEqual({ tag: '13 HOURS 20 MIN IN 30 SECONDS', title: "**721 miles** on one train: Britain's longest journey" });
   expect(rec.story.hud).toEqual({ kicker: 'CrossCountry · booked timetable, Network Rail', title: 'Aberdeen → Penzance' });
   expect(rec.story.end.title).toBe('721 miles');
   expect(rec.story.end.sub).toBe('Aberdeen to Penzance in 13h 20m, calling at 3 stations on the way: the longest journey in the timetable on Fri 18 Dec.');

@@ -198,7 +198,7 @@ test('buses like ants: every booked bus glides along its own route line, counted
   // On the route line, not cutting across: halfway between stops it is near the line.
   const tr = rec.tracks.find((t) => t.route === '11');
   for (const p of tr.pts) expect(Math.min(...line.map((q) => km(q, p)))).toBeLessThan(1.6);
-  expect(rec.story.hook.title).toBe('Every bus in **London**, like ants');
+  expect(rec.story.hook.title).toBe('**3 buses** through London in 1 hour, like ants');
   expect(rec.story.end.title).toBe('3 buses');
   expect(rec.story.end.sub).toContain('route 11 ran most, 2 times');
 });

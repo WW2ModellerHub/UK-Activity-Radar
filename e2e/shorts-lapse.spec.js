@@ -55,10 +55,10 @@ test('the time-lapse says what happened: the railway going to sleep, or waking u
     rows: [...Array(Math.round(from + (to - from) * i / 19)).keys()].map((k) => ['t', 52, -1, k % 4 ? 0 : 9, '1A00']).concat([['a', 52, -1, 0, '', 'X']]),
   })));
   const night = lapse(T0, 1500, 600);
-  expect(gbStory(night).hook).toEqual({ tag: '2 HOURS IN 30 SECONDS', title: "Watch Britain's railway **go to sleep**" });
+  expect(gbStory(night).hook).toEqual({ tag: '2 HOURS IN 30 SECONDS', title: "**1,500 to 600 trains**: watch Britain's railway go to sleep" });
   expect(night[0].stats).toEqual([{ value: '1,500', label: 'trains running' }, { value: '1', label: 'planes overhead' }, { value: '25%', label: '5+ min late' }]);
-  expect(gbStory(lapse(Date.parse('2026-12-16T05:00:00Z'), 300, 1400)).hook.title).toBe('Watch Britain **wake up**');
-  expect(gbStory(lapse(Date.parse('2026-12-16T12:00:00Z'), 1500, 1500)).hook.title).toBe('**2 hours** of Britain on the move');
+  expect(gbStory(lapse(Date.parse('2026-12-16T05:00:00Z'), 300, 1400)).hook.title).toBe('**474 to 1,400 trains**: watch Britain wake up');   // the first reading mended, as the chart shows it
+  expect(gbStory(lapse(Date.parse('2026-12-16T12:00:00Z'), 1500, 1500)).hook.title).toBe('**1,500 trains** at once: 2 hours of Britain on the move');
   const short = prepare({ mode: 'gb' }, [...Array(20).keys()].map((i) => ({ t: T0 + i * 5 * 60000, rows: [['t', 52, -1, 0, '1A00']] })));
   expect(gbStory(short).hook.tag).toBe('95 MINUTES IN 30 SECONDS');                  // not rounded up to "2 hours"
 });
@@ -97,16 +97,16 @@ test('a trains-only time-lapse leaves planes out and counts trains added since i
   expect(samples.every((s) => s.rows.every((r) => r[0] === 't'))).toBe(true);
   expect(samples[11].stats[1]).toEqual({ value: '+1,100', label: 'since 05:00' });
   const story = gbStory(samples, true);
-  expect(story.hook.title).toBe('Watch Britain **wake up**');
+  expect(story.hook.title).toBe('**1,000 to 2,100 trains**: watch Britain wake up');
   expect(story.hud.kicker).toBe('Every train, live data');
   expect(story.end.title).toBe('Every train in Britain');
 });
 
 test('a morning already busy with trains is the rush hour, or the skies filling up', () => {
   const at = (i, planes) => ({ t: Date.UTC(2026, 11, 16, 6, 45) + i * 20 * 60000, trains: 3000 + i * 10, planes });
-  expect(gbStory([at(0, 230), at(5, 320)]).hook.title).toBe("Watch Britain's skies **fill up**");
+  expect(gbStory([at(0, 230), at(5, 320)]).hook.title).toBe("**230 to 320 planes**: watch Britain's skies fill up");
   expect(gbStory([at(0, 230), at(5, 320)]).chart).toBe('planes');
-  expect(gbStory([at(0, 300), at(5, 320)]).hook.title).toBe("Britain's **morning rush hour**");
+  expect(gbStory([at(0, 300), at(5, 320)]).hook.title).toBe("**3,050 trains** at once in Britain's morning rush hour");
 });
 
 test('an airport time-lapse counts its landings and take-offs, and smooths each plane\'s zig-zag', () => {
