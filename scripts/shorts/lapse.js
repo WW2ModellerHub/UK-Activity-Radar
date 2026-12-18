@@ -84,8 +84,8 @@ const PLACES = {
   manchester: { name: 'Manchester', airport: [53.3537, -2.2750], box: { w: -3.0, s: 52.9, e: -1.6, n: 53.8 }, center: [53.36, -2.27], zoom: 9.9 },
 };
 
-// Which planes landed or took off, and when: low over the airport (under
-// 1,000 ft within 6 km), going down or coming up.
+// Which planes landed or took off, and when: coming down under 1,000 ft
+// within 6 km, or climbing away under 3,000 ft within 10 km.
 function airportMoves(samples, place) {
   const landed = new Map(), left = new Map();
   samples.forEach((s, i) => {
@@ -94,10 +94,32 @@ function airportMoves(samples, place) {
       const near = km([r[1], r[2]], place.airport) < 6, low = typeof r[6] === 'number' && r[6] <= 1000;
       if (!near || !low) continue;
       if (r[8] === -1 && !landed.has(r[5]) && !left.has(r[5])) landed.set(r[5], { i, at: [r[1], r[2]] });
-      if (r[8] === 1 && !left.has(r[5]) && !landed.has(r[5])) left.set(r[5], { i, at: [r[1], r[2]] });
+    }
+    // Leaving: climbing away, still under 3,000 ft within 10 km (a climb is
+    // fast, so it may be seen only once that low).
+    for (const r of s.rows) {
+      if (r[0] !== 'a' || !r[5] || r[8] !== 1 || landed.has(r[5]) || left.has(r[5])) continue;
+      if (typeof r[6] === 'number' && r[6] <= 3000 && km([r[1], r[2]], place.airport) < 10) left.set(r[5], { i, at: [r[1], r[2]] });
     }
   });
   return { landed, left };
+}
+
+// The airport's own traffic: planes that come below 10,000 ft somewhere in
+// the box (approaches, holding stacks, departures), not the airliners
+// cruising over; and none standing or taxiing on the ground.
+const LOW_FT = 10000;
+function airportTraffic(samples) {
+  const lowest = new Map();
+  for (const s of samples) for (const r of s.rows) {
+    if (r[0] === 'a' && r[5] && typeof r[6] === 'number') lowest.set(r[5], Math.min(lowest.get(r[5]) ?? Infinity, r[6]));
+  }
+  const ground = (r) => (r[6] == null || r[6] < 150) && (r[7] == null || r[7] < 60);
+  for (const s of samples) {
+    s.rows = s.rows.filter((r) => r[0] === 'a' && r[5] && (lowest.get(r[5]) ?? Infinity) <= LOW_FT && !ground(r));
+    s.planes = s.rows.length;
+  }
+  return samples;
 }
 
 // Words and counts for an airport's hour, from what happened in it.
@@ -373,7 +395,7 @@ function arrived(samples) {
   return last > 0 && last < samples.length - 7 ? samples.slice(0, last + 7) : samples;
 }
 
-module.exports = { PLACES, airportMoves, areaStory, areaStats, average, arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
+module.exports = { PLACES, airportTraffic, airportMoves, areaStory, areaStats, average, arrived, smooth, forward, tracks, findMe, fastest, gbStory, gbStats, povStory, povStats, prepare, km, film: (...a) => film(...a), railAlong: (...a) => railAlong(...a) };
 
 // ---- recording and filming ------------------------------------------------
 
@@ -406,6 +428,7 @@ async function main() {
   const header = { ...lines[0], trainsOnly: process.argv.includes('--trains-only') }, samples = arrived(prepare(header, lines.slice(1)));
   if (samples.length < 10) throw new Error(`only ${samples.length} readings: too few to film`);
   const place = header.mode === 'area' ? PLACES[header.place] : null;
+  if (place) airportTraffic(samples);
   const moves = place ? airportMoves(samples, place) : null;
   if (place) areaStats(samples, moves);
   const story = place ? areaStory(samples, place, moves)
