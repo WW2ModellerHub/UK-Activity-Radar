@@ -162,6 +162,10 @@ test('an airport time-lapse flies each real plane at a steady speed, though its 
   const glitch = samples.map((x, i) => ({ ...x, rows: x.rows.map((r) => (i === 40 ? [r[0], r[1] + 0.05, ...r.slice(2)] : r)) }));
   const off = flights(glitch)[0].pts.map((p) => Math.abs(p[0] - 51.47));
   expect(Math.max(...off)).toBeLessThan(0.002);
+  // A helicopter hovering, drifting a few metres each way, does not spin round.
+  const hover = [...Array(60).keys()].map((i) => ({ t: t0 + i * 8000, rows: [['a', 51.5 + (i % 3) * 0.0004, -0.1 + ((i * 7) % 5) * 0.0004, 0, '', 'LDG1', 900, 5, 0]] }));
+  const turns = flights(hover)[0].pts.map((p, k, a) => (k ? Math.abs(((p[2] - a[k - 1][2] + 540) % 360) - 180) : 0));
+  expect(Math.max(...turns)).toBeLessThanOrEqual(24);
   // A plane reported only twice is too little to fly.
   expect(flights([{ t: t0, rows: [['a', 51, 0, 0, '', 'X1', 3000, 200, 0]] }, { t: t0 + 8000, rows: [['a', 51.01, 0, 0, '', 'X1', 3000, 200, 0]] }])).toEqual([]);
 });

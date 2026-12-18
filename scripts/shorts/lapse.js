@@ -375,7 +375,7 @@ function fit(fixes, t) {
 // The feed now and then puts a plane kilometres off its track for a report
 // or two (a light aircraft "at" 6,000 km/h): a report it would have had to
 // fly to and back from far faster than it says it was going is dropped.
-const FASTEST_KMH = 1000;
+const FASTEST_KMH = 1000, HOVER_KM = 0.8, TURN_DEG = 24;   // 4 readings, 32 s: about 90 km/h; 3 degrees a second for 8 s
 function sane(fixes) {
   const kmh = (a, b) => km(a.at, b.at) / Math.max(1, b.t - a.t) * 3600000;
   const limit = (f) => Math.max(400, Math.min(FASTEST_KMH, 2 * 1.852 * (f.knots || 250)));
@@ -412,11 +412,22 @@ function flights(samples) {
     // repeated after that is the feed holding on, not the plane stopping.
     const to = f.fixes[f.fixes.length - 1].i;
     const at = samples.slice(f.from, to + 1).map((s) => fit(f.fixes, s.t));
-    return { kind: 'a', id: f.id, from: f.from, pts: at.map((p, k) => {
+    // Heading from where it is going, turning no faster than a standard-rate
+    // turn (3 degrees a second): a helicopter hovering would otherwise spin
+    // with every few metres of drift. Hovering (under about 90 km/h across the
+    // half-minute), it keeps facing the way it was.
+    let heading = null;
+    const pts = at.map((p, k) => {
       const q = at[Math.min(k + 2, at.length - 1)], o = at[Math.max(0, Math.min(k + 2, at.length - 1) - 4)];
-      const heading = (Math.atan2((q[1] - o[1]) * Math.cos(p[0] * Math.PI / 180), q[0] - o[0]) * 180 / Math.PI + 360) % 360;
+      const want = (Math.atan2((q[1] - o[1]) * Math.cos(p[0] * Math.PI / 180), q[0] - o[0]) * 180 / Math.PI + 360) % 360;
+      if (heading === null) heading = want;
+      else if (km(o, q) > HOVER_KM) {
+        const turn = ((want - heading + 540) % 360) - 180;
+        heading = (heading + Math.max(-TURN_DEG, Math.min(TURN_DEG, turn)) + 360) % 360;
+      }
       return [+p[0].toFixed(4), +p[1].toFixed(4), Math.round(heading), ''];
-    }) };
+    });
+    return { kind: 'a', id: f.id, from: f.from, pts };
   });
 }
 
