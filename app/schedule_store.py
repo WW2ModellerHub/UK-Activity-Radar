@@ -181,6 +181,26 @@ class ScheduleStore:
                 return value or None
         return None
 
+    @staticmethod
+    def tiplocs_for_crs_on(conn: sqlite3.Connection, crs: str, limit: int = 40) -> list[str]:
+        """Every timing point of a station: those carrying its code, and those
+        at the same STANOX with no code of their own.
+
+        The timetable leaves the code off the timing points most trains at
+        London Victoria (VICTRIC, VICTRIE), London Bridge (LNDNBDC, LNDNBDE)
+        and Waterloo (WATRLMN) use, so their boards came up empty.
+        """
+        code = str(crs or "").strip().upper()
+        rows = conn.execute(
+            """SELECT tiploc FROM tiplocs WHERE crs=?
+               UNION
+               SELECT t2.tiploc FROM tiplocs t1 JOIN tiplocs t2 ON t2.stanox=t1.stanox
+               WHERE t1.crs=? AND t1.stanox IS NOT NULL AND t1.stanox<>''
+                 AND (t2.crs IS NULL OR t2.crs='' OR t2.crs=?)""",
+            (code, code, code),
+        ).fetchall()
+        return sorted({str(row[0]).strip().upper() for row in rows if str(row[0] or "").strip()})[:limit]
+
     def tiplocs_for_stanox(self, stanox: str | None) -> frozenset[str]:
         code = str(stanox or "").strip()
         if not code:

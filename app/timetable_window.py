@@ -69,13 +69,14 @@ def build(store, stations: list[str], service_date: date, start: datetime, end: 
     if not store.ready() or not store.call_index_ready():
         return {"ready": False, "note": "The timetable is still loading."}
     with sqlite3.connect(store.db_path) as con:
-        rows = con.execute(
-            f"SELECT tiploc,crs,description FROM tiplocs WHERE crs IN ({','.join('?' for _ in stations)})", stations,
-        ).fetchall()
-        terminal = {str(tip).upper(): str(crs).upper() for tip, crs, _ in rows}
+        terminal: dict[str, str] = {}
         names: dict[str, str] = {}
-        for _tip, crs, name in rows:
-            names.setdefault(str(crs).upper(), str(name or crs))
+        for crs in stations:
+            for tip in store.tiplocs_for_crs_on(con, crs):
+                terminal.setdefault(tip, crs)
+            row = con.execute("SELECT description FROM tiplocs WHERE crs=? LIMIT 1", (crs,)).fetchone()
+            if row:
+                names[crs] = str(row[0] or crs)
         if not terminal:
             return {"ready": True, "trains": [], "stations": {}}
         tips = sorted(terminal)
