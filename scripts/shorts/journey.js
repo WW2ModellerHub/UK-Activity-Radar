@@ -87,7 +87,7 @@ function journeyRecording(data) {
     story: {
       name: `journey-${train.headcode.toLowerCase()}`,
       brand: 'UK Activity Radar',
-      hook: { tag: `${hours.replace('h ', ' HOURS ').replace('m', ' MIN')} IN 30 SECONDS`, title: `Britain's **longest** train journey` },
+      hook: { tag: `${hours.replace('h ', ' HOURS ').replace('m', ' MIN')} IN 30 SECONDS`, title: `**${Math.round(miles).toLocaleString('en-GB')} miles** on one train: Britain's longest journey` },
       hud: { kicker: `${operator ? `${operator} · ` : ''}booked timetable, Network Rail`, title: `${from} → ${to}` },
       end: { title: `${Math.round(miles).toLocaleString('en-GB')} miles`, sub: `${from} to ${to} in ${hours}, calling at ${Math.max(0, calls.length - 2)} stations on the way: the longest journey in the timetable on ${dayName(startS)}.` },
     },

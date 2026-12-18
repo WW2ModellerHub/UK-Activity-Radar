@@ -286,7 +286,8 @@ window.render = (t) => {
     const [x, y] = xy(Math.round(f)); c.beginPath(); c.arc(x, y, 14, 0, 7); c.fillStyle = '#16a34a'; c.fill();
   }
   const style = (id, on, rise = 40) => { const el = $(id); el.style.opacity = on; el.style.transform = `translateY(${(1 - on) * rise}px)`; };
-  style('hook', ease(span(t, 0.15, 0.7)) * (1 - span(t, 3.6, 4.2)), -40);
+  // The words are on the very first frame: most watch muted, and decide in a second.
+  style('hook', 1 - span(t, 3.6, 4.2), -40);
   style('clock', ease(span(t, 4.0, 4.6)) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)));
   style('hud', ease(span(t, 0.6, 1.2)) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)));
   $('tag').style.opacity = pov ? span(t, 1, 1.6) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)) : 0;

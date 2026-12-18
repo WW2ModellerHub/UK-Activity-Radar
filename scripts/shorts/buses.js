@@ -19,7 +19,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { film } = require('./lapse.js');
+const { film, lasting } = require('./lapse.js');
 const { trainAt, sunAltitude, daylight, sunrise, sky, hhmm, dayName } = require('./timetable.js');
 
 // The area read (south, west, north, east), sized to the tall frame, and the view.
@@ -98,7 +98,7 @@ function busRecording(data, city, { dawn = false } = {}) {
     story: {
       name: `buses-${city.name.toLowerCase()}${dawn ? '-dawn' : ''}`,
       brand: 'UK Activity Radar',
-      hook: { tag: `${hhmm(startS)} TO ${hhmm(endS)} IN 30 SECONDS`, title: `Every bus in **${city.name}**, like ants` },
+      hook: { tag: `${hhmm(startS)} TO ${hhmm(endS)} IN 30 SECONDS`, title: `**${total.toLocaleString('en-GB')} buses** through ${city.name} in ${lasting(endS - startS)}, like ants` },
       hud: { kicker: 'Booked bus timetable, BODS', title: `${dayName(startS)} · ${rise ? `sunrise ${hhmm(rise)}` : `${hhmm(startS)}–${hhmm(endS)}`}` },
       end: { title: `${total.toLocaleString('en-GB')} buses`, sub: `booked through ${city.name}, ${hhmm(startS)} to ${hhmm(endS)}. Up to ${busiest.toLocaleString('en-GB')} at once${topRoute ? `; route ${topRoute[0]} ran most, ${topRoute[1]} times` : ''}.` },
     },

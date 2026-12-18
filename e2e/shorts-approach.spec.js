@@ -65,9 +65,10 @@ test('simulated arrivals land on 27R heading west, and departures leave from 27L
 
 test('the film says what it is built from, and claims no particular day', () => {
   const { story } = approachRecording(simulate({ airport: 'gatwick', seed: 1, start: START }));
-  expect(story.hook.title).toBe('A busy hour at **Gatwick**, like ants');
+  // The best number on the first frame: how often a plane lands.
+  expect(story.hook.title).toMatch(/^A plane lands at \*\*Gatwick\*\* every (\d+ seconds|\d+(\.\d)? minutes)$/);
   expect(story.hud).toEqual({ kicker: "Built from Gatwick's real routes", title: 'Gatwick · 16:00–17:00' });
-  expect(story.end.sub).toMatch(/^and \d+ take-offs: one landing every \d+ seconds, in a busy hour at Gatwick\.$/);
+  expect(story.end.sub).toMatch(/^and \d+ take-offs, in one busy hour at Gatwick\.$/);
   expect(JSON.stringify(story)).not.toMatch(/Dec|2026|live|recorded/i);
 });
 

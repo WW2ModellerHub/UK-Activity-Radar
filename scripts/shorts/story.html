@@ -221,8 +221,9 @@ window.render = (t) => {
     g.stroke();
   }
   // Words.
-  show('hook', ease(span(t, 0.15, 0.7)) * (1 - span(t, 5.4, 6.0)), -40);
-  $('hook-sub').style.opacity = ease(span(t, 1.0, 1.6));
+  // The words are on the very first frame: most watch muted, and decide in a second.
+  show('hook', 1 - span(t, 5.4, 6.0), -40);
+  $('hook-sub').style.opacity = 1;
   show('card0', ease(span(t, 8.2, 8.8)) * (1 - span(t, 12.2, 12.7)));
   show('card1', ease(span(t, 13.2, 13.9)) * (1 - span(t, 20.0, 20.5)));
   show('end', ease(span(t, 21.0, 21.7)));

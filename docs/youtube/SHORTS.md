@@ -10,6 +10,24 @@ Useful kinds: `landings` (Heathrow arrivals), `late` and `trains` (delays),
 `planes` and `sky` (notable aircraft), `board` (a station's departures),
 `roads`, `fact`, `special`, `race`, `overview`.
 
+## Rules every Short follows
+
+Built into both renderers (`story.html`, `lapse.html`) and the encoder
+(`encode.js`), so every new Short gets them:
+
+1. **The words are on the very first frame.** No fade-in: most viewers watch
+   muted and decide in a second whether to swipe.
+2. **The best number comes first.** The hook says the payoff ("A plane lands
+   at Gatwick every 2.3 minutes", "721 miles on one train"); the film shows it.
+3. **It loops.** The last half second fades into the first frame, so a
+   rewatch has no seam.
+4. **One format, repeated with a new twist.** "[Place] right now" for live
+   stories; "like ants" for time-lapses. When one does 3x the channel's usual
+   views, make the next five like it.
+5. **As long as the story needs**, no longer (about 24 to 34 seconds).
+6. **True to the data.** Never a made-up number; a built-up film says what it
+   is built from.
+
 ## Story Shorts (the ones that work)
 
 A 24-second video about one thing happening right now: a hook ("This train
