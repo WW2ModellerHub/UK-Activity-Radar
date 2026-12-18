@@ -4934,6 +4934,31 @@ def rail_timetable_arrivals(request: Request, start: str, end: str, stations: st
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/bus/timetable/window")
+def bus_timetable_window_api(request: Request, bbox: str, start: str, end: str, date: str | None = None):
+    """Every bus booked to run through an area (bbox south,west,north,east)
+    between two clock times, with its booked stop times and route lines (for
+    timetable videos). Worked out in the background: ``ready`` is false until
+    it is done."""
+    from . import bus_timetable_window
+    _enforce_public_budget(request, lookup_request_budget)
+    try:
+        box = tuple(float(part) for part in bbox.split(","))
+    except ValueError:
+        box = ()
+    if len(box) != 4 or not all(re.fullmatch(r"\d{2}:\d{2}", clock) for clock in (start, end)):
+        raise HTTPException(status_code=400, detail="Give bbox as south,west,north,east and start/end as HH:MM")
+    if date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(status_code=400, detail="date is YYYY-MM-DD")
+    store = getattr(smart_places, "bus_timetables", None) if smart_places is not None else None
+    if store is None:
+        raise HTTPException(status_code=503, detail="Bus timetables are not available")
+    try:
+        return bus_timetable_window.window(store, box, date, start, end)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 _RAIL_LINE_CACHE = "public, max-age=86400, stale-while-revalidate=604800"
 
 

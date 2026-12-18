@@ -108,3 +108,33 @@ test('a morning already busy with trains is the rush hour, or the skies filling 
   expect(gbStory([at(0, 230), at(5, 320)]).chart).toBe('planes');
   expect(gbStory([at(0, 300), at(5, 320)]).hook.title).toBe("Britain's **morning rush hour**");
 });
+
+test('an airport time-lapse counts its landings and take-offs, and smooths each plane\'s zig-zag', () => {
+  const { PLACES, airportMoves, areaStats, areaStory, tracks } = require('../scripts/shorts/lapse');
+  const lhr = PLACES.heathrow;
+  // Every 8 s for an hour: BAW1 comes in from the east and lands; EZY2 takes off;
+  // VIR3 passes over high. Each reading wobbles 200 m side to side.
+  const samples = [...Array(450).keys()].map((i) => {
+    const wobble = (i % 2 ? 1 : -1) * 0.0018;
+    const rows = [];
+    if (i < 200) rows.push(['a', 51.47 + wobble, -0.4543 + 0.4 * (1 - i / 199), 270, '', 'BAW1', Math.round(4000 * (1 - i / 199)), 150, -1]);
+    if (i > 250 && i < 400) rows.push(['a', 51.47 + wobble, -0.4543 - 0.4 * ((i - 251) / 148), 270, '', 'EZY2', Math.round(4000 * (i - 251) / 148), 160, 1]);
+    rows.push(['a', 51.6, -0.9 + i / 450, 90, '', 'VIR3', 36000, 450, 0]);
+    return { t: Date.parse('2026-12-18T12:00:00Z') + i * 8000, rows, planes: rows.length };
+  });
+  const moves = airportMoves(samples, lhr);
+  expect([...moves.landed.keys()]).toEqual(['BAW1']);
+  expect([...moves.left.keys()]).toEqual(['EZY2']);
+  areaStats(samples, moves);
+  expect(samples[449].stats).toEqual([{ value: '1', label: 'landed' }, { value: '1', label: 'took off' }, { value: '1', label: 'in the sky' }]);
+  expect(samples[100].stats[0].value).toBe('0');
+  const story = areaStory(samples, lhr, moves);
+  expect(story.hook).toEqual({ tag: '1 HOUR IN 30 SECONDS', title: 'Every plane into **Heathrow**, like ants' });
+  expect(story.end.title).toBe('1 landings');
+  expect(story.hud.kicker).toBe('Recorded flight tracks, ADS-B');
+  // Steadied, the wobble is gone: each step is mostly along the way it flies.
+  const baw = tracks(samples, { steady: true }).find((t) => t.id === 'BAW1');
+  const sideways = baw.pts.slice(4, -4).map((p) => Math.abs(p[0] - 51.47));
+  expect(Math.max(...sideways)).toBeLessThan(0.0005);
+  expect(baw.pts[100][2]).toBe(270);                // heading from its track: west
+});

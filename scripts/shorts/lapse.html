@@ -197,9 +197,10 @@ window.render = (t) => {
   }
   // Everything else, each gliding along its own track: on the map of Britain
   // with a fading trail behind it, so the movement shows at that scale.
-  const r = zz >= 10 ? 10 : zz >= 8 ? 6 : 2.6;
+  // R.dot: a set size, for crowds (a city's buses) where the usual dots would merge.
+  const r = R.dot || (zz >= 10 ? 10 : zz >= 8 ? 6 : 2.6);
   const i0 = clamp(Math.floor(f), 0, n - 1), k = f - i0;
-  const tails = pov ? { t: 0, a: 0 } : { t: R.tail || 45, a: 9 };
+  const tails = pov ? { t: 0, a: 0 } : { t: R.tail || 45, a: R.tailA || 9 };
   const dots = [];
   for (const tr of R.tracks) {
     const a = i0 - tr.from;
@@ -228,7 +229,7 @@ window.render = (t) => {
     if (tr.kind === 'a') { planeIcon(g, p.x, p.y, p0[2], zz >= 8 ? 30 : 15, colour); continue; }
     g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fillStyle = colour; g.fill();
     // White ring on the dark map, navy on the light one.
-    if (zz >= 8) { g.lineWidth = 3; g.strokeStyle = light > 0 ? mix('#ffffff', '#071019', light) : '#fff'; g.stroke(); }
+    if (zz >= 8 && !R.dot) { g.lineWidth = 3; g.strokeStyle = light > 0 ? mix('#ffffff', '#071019', light) : '#fff'; g.stroke(); }
   }
   g.globalAlpha = 1;
   // A ring where each train pulls in, and the busiest terminals named.

@@ -176,3 +176,29 @@ test('the light map fades in over the dark one as the sky lightens', async ({ pa
   expect(look[2].day).toBeGreaterThan(0.95);
   expect(look[0]).toMatchObject({ branded: true, logo: 'block' });
 });
+
+test('buses like ants: every booked bus glides along its own route line, counted as it goes', () => {
+  const { busRecording, CITIES } = require('../scripts/shorts/buses');
+  const day = (hhmm) => Date.parse(`2026-12-18T${hhmm}:00Z`) / 1000;
+  // Route 11 along Oxford Street, twice; a 9 with no route line of its own.
+  const line = [[51.5131, -0.1589], [51.5152, -0.1418], [51.5174, -0.1200], [51.5133, -0.0890]];
+  const bus = (route, at, shape) => ({ route, shape, points: [[51.5131, -0.1589, day(at)], [51.5152, -0.1418, day(at) + 360],
+    [51.5152, -0.1418, day(at) + 420], [51.5133, -0.0890, day(at) + 1320]] });
+  const data = { start: day('08:00'), end: day('09:00'), shapes: { s1: line },
+    buses: [bus('11', '08:00', 's1'), bus('11', '08:20', 's1'), bus('9', '08:10', '')], routes: { 11: 2, 9: 1 } };
+  const rec = busRecording(data, CITIES.london);
+  expect(rec.total).toBe(3);
+  expect(rec.tracks.every((tr) => tr.colour === '#54d7a5')).toBe(true);
+  expect(rec).toMatchObject({ theme: 'brand', dot: 4.5, mode: 'area' });
+  // At 08:21 all three are out; by 08:50 the last is in.
+  const at = (hhmm) => rec.samples[Math.round((day(hhmm) - day('08:00')) / 15)];
+  expect(at('08:21').stats.slice(0, 2)).toEqual([{ value: '3', label: 'buses on the road' }, { value: '2', label: 'routes running' }]);
+  expect(at('08:50').buses).toBe(0);
+  expect(at('08:40').buses).toBe(1);
+  // On the route line, not cutting across: halfway between stops it is near the line.
+  const tr = rec.tracks.find((t) => t.route === '11');
+  for (const p of tr.pts) expect(Math.min(...line.map((q) => km(q, p)))).toBeLessThan(1.6);
+  expect(rec.story.hook.title).toBe('Every bus in **London**, like ants');
+  expect(rec.story.end.title).toBe('3 buses');
+  expect(rec.story.end.sub).toContain('route 11 ran most, 2 times');
+});
