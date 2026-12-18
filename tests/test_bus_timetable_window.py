@@ -100,3 +100,26 @@ def test_a_window_is_checked_and_worked_out_in_the_background(tmp_path, monkeypa
     with pytest.raises(ValueError):
         btw.window(Store(), box, "2020-01-01", "08:00", "09:00")                  # not in the timetable's reach
     assert btw.window(Store(), (53.40, -2.30, 53.50, -2.20), None, "08:00", "09:00")["ready"] is False   # Manchester's not loaded
+
+
+def test_the_underground_in_the_london_bundle_is_not_counted_as_buses():
+    con = _timetable()
+    con.executescript("""
+        CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
+        INSERT INTO agencies VALUES('a','London Buses'); INSERT INTO agencies VALUES('lu','London Underground (TfL)');
+        INSERT INTO routes VALUES('rC','lu','Central','');
+        INSERT INTO routes VALUES('rD','a','District','');
+        INSERT INTO trips VALUES('tube','rC','weekdays','Bank','0','');
+        INSERT INTO trips VALUES('dist','rD','weekdays','Bank','0','');
+        INSERT INTO stop_times VALUES('A','tube','08:05:00','08:05:00',1); INSERT INTO stop_times VALUES('D','tube','08:15:00','08:15:00',2);
+        INSERT INTO stop_times VALUES('A','dist','08:05:00','08:05:00',1); INSERT INTO stop_times VALUES('D','dist','08:15:00','08:15:00',2);
+    """)
+    build_plan_tables(con)
+    result = btw.build(con, (51.49, -0.20, 51.54, -0.07), DAY, 8 * 60, 9 * 60)
+    assert result["routes"] == {"11": 2}
+
+
+def test_an_area_with_too_many_buses_is_refused_rather_than_cut(monkeypatch):
+    monkeypatch.setattr(btw, "MAX_BUSES", 1)
+    with pytest.raises(btw.TooManyBuses):
+        btw.build(_timetable(), (51.49, -0.20, 51.54, -0.07), DAY, 8 * 60, 9 * 60)

@@ -13,6 +13,7 @@ request and the answer is kept for a few hours.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 import time
@@ -27,7 +28,17 @@ MAX_WINDOW_MINUTES = 240
 MAX_LAT_SPAN = 0.30          # about 33 km north to south
 MAX_LON_SPAN = 0.45          # about 31 km east to west in England
 MARGIN = 0.03                # calls this far outside the area too, so buses drive in rather than appear
-MAX_BUSES = 5000
+MAX_BUSES = 8000
+# Some regional bundles carry more than buses: London's has the Underground,
+# DLR, trams and river boats. Left out by operator and by line name.
+NOT_BUS_OPERATOR = re.compile(r"underground|\bdlr\b|docklands|tram|overground|elizabeth line|river|cable car|clipper|\brail", re.I)
+NOT_BUS_LINE = {"bakerloo", "central", "circle", "district", "hammersmith & city", "jubilee", "metropolitan", "northern",
+                "piccadilly", "victoria", "waterloo & city", "dlr", "tram", "elizabeth", "london overground", "liberty",
+                "lioness", "mildmay", "suffragette", "weaver", "windrush", "ifs cloud cable car", "emirates air line"}
+
+
+class TooManyBuses(ValueError):
+    pass
 SHAPE_POINTS = 150
 _KEEP_SECONDS = 3 * 3600
 _KEEP_RESULTS = 3
@@ -70,15 +81,27 @@ def build(con: sqlite3.Connection, bbox: tuple[float, float, float, float], serv
     keep = {trip: sorted(found) for trip, found in calls.items()
             if any(inside(c[3], c[4]) for c in found) and found and min(c[1] for c in found) <= end_min
             and max(c[2] for c in found) >= start_min}
-    trips = sorted(keep, key=lambda trip: min(c[1] for c in keep[trip]))[:MAX_BUSES]
+    trips = sorted(keep, key=lambda trip: min(c[1] for c in keep[trip]))
+    in_london = 51.2 <= (south + north) / 2 <= 51.8 and -0.6 <= (west + east) / 2 <= 0.4
+    has_agencies = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='agencies'").fetchone())
     info: dict[int, tuple] = {}
     for chunk in range(0, len(trips), 400):
         part = trips[chunk:chunk + 400]
-        for trip, shape, short in con.execute(
-                f"""SELECT p.trip, tr.shape_id, r.short_name FROM plan_trip_ids p
-                    LEFT JOIN trips tr ON tr.trip_id=p.trip_id LEFT JOIN routes r ON r.route_id=p.route_id
+        operator = "a.name" if has_agencies else "NULL"
+        join = "LEFT JOIN agencies a ON a.agency_id=r.agency_id" if has_agencies else ""
+        for trip, shape, short, agency in con.execute(
+                f"""SELECT p.trip, tr.shape_id, r.short_name, {operator} FROM plan_trip_ids p
+                    LEFT JOIN trips tr ON tr.trip_id=p.trip_id LEFT JOIN routes r ON r.route_id=p.route_id {join}
                     WHERE p.trip IN ({','.join('?' * len(part))})""", part):
-            info[int(trip)] = (str(shape or ""), str(short or "").strip())
+            short = str(short or "").strip()
+            # (The line names only in London: a bus elsewhere may be called "Central".)
+            if NOT_BUS_OPERATOR.search(str(agency or "")) or (in_london and short.lower() in NOT_BUS_LINE):
+                continue
+            info[int(trip)] = (str(shape or ""), short)
+    trips = [trip for trip in trips if trip in info]
+    # Never quietly cut: a film missing half its buses would tell a false story.
+    if len(trips) > MAX_BUSES:
+        raise TooManyBuses(f"{len(trips)} buses: choose a smaller area or a shorter window (at most {MAX_BUSES})")
     shapes: dict[str, list] = {}
     buses = []
     for trip in trips:
@@ -88,7 +111,7 @@ def build(con: sqlite3.Connection, bbox: tuple[float, float, float, float], serv
                 points.append([round(lat, 5), round(lon, 5), _epoch(service_date, minute)])
         if len(points) < 2:
             continue
-        shape_id, route = info.get(trip, ("", ""))
+        shape_id, route = info[trip]
         if shape_id and shape_id not in shapes:
             row = con.execute("SELECT points FROM shape_lines WHERE shape_id=?", (shape_id,)).fetchone()
             line = _unpack_shape(row[0]) if row else []
@@ -154,6 +177,8 @@ def window(store, bbox: tuple[float, float, float, float], day: str | None, star
         try:
             with sqlite3.connect(f"file:{store._db(region)}?mode=ro", uri=True, timeout=30) as con:
                 result = build(con, (south, west, north, east), service_date, start_min, end_min)
+        except TooManyBuses as error:
+            result = {"ready": True, "error": str(error), "buses": [], "shapes": {}}
         except Exception as error:  # noqa: BLE001 - reported to the caller
             result = {"ready": True, "error": f"{type(error).__name__}", "buses": [], "shapes": {}}
         with _lock:
