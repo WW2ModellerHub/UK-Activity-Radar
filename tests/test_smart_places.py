@@ -613,3 +613,26 @@ def test_a_terminal_with_many_timing_points_still_has_a_board(tmp_path: Path, mo
     store.ensure_call_index()
     board=SmartPlacesService(tmp_path,store,FakeState())._scheduled_station_calls('WAT',10)
     assert [row['train_uid'] for row in board['arrivals']]==['W00001']
+
+
+def test_victoria_board_finds_trains_at_timing_points_without_its_code(tmp_path: Path, monkeypatch):
+    # Network Rail's timetable leaves the station code off VICTRIC and
+    # VICTRIE, which most Victoria trains use; only VICTRIA carries VIC.
+    # They share STANOX 87201, which is how they are found.
+    from app import smart_places
+    from tests.noon import pin_noon
+    now=pin_noon(monkeypatch,smart_places)
+    store=ScheduleStore(tmp_path/'schedule.sqlite')
+    today=now.date().isoformat()
+    with store._connect() as con:
+        for tip, crs, stanox in [('VICTRIA','VIC','87201'),('VICTRIC',None,'87201'),('VICTRIE',None,'87201'),('VICTLUL','ZVI','87201'),('CLPHMJM','CLJ','87219')]:
+            con.execute("INSERT INTO tiplocs(tiploc,stanox,crs,description,lat,lon) VALUES(?,?,?,?,?,?)",(tip,stanox,crs,'LONDON VICTORIA',51.4952,-0.1445))
+        at=(now+timedelta(minutes=20)).strftime('%H%M')
+        locs=[{'tiploc_code':'CLPHMJM','scheduled_departure':(now+timedelta(minutes=10)).strftime('%H%M'),'public_departure':(now+timedelta(minutes=10)).strftime('%H%M')},
+              {'tiploc_code':'VICTRIC','scheduled_arrival':at,'public_arrival':at}]
+        con.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",('V00001',today,today,'1111111','P','SN','1H19','CLPHMJM','VICTRIC','Clapham Junction','London Victoria',json.dumps(locs)))
+        assert ScheduleStore.tiplocs_for_crs_on(con,'VIC')==['VICTRIA','VICTRIC','VICTRIE']   # not the Underground's ZVI
+    store.ensure_call_index()
+    board=SmartPlacesService(tmp_path,store,FakeState())._scheduled_station_calls('VIC',10)
+    assert [row['train_uid'] for row in board['arrivals']]==['V00001']

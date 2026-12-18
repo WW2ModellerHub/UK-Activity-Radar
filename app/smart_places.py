@@ -786,10 +786,9 @@ class SmartPlacesService:
         service_dates=(now.date()-timedelta(days=1),now.date(),now.date()+timedelta(days=1))
         with sqlite3.connect(self.schedules.db_path) as con:
             con.row_factory=sqlite3.Row
-            # Every timing point with this station's code: a big terminal has
-            # many (Waterloo, Victoria), and its trains may use any of them.
-            # Only the first six were searched, so their boards came up empty.
-            tiplocs=sorted(str(r[0]) for r in con.execute("SELECT tiploc FROM tiplocs WHERE crs=?",(crs,)).fetchall())[:40]
+            # Every timing point of the station: a big terminal has many, some
+            # without its code, and its trains may use any of them.
+            tiplocs=self.schedules.tiplocs_for_crs_on(con,crs)
             if not tiplocs:
                 return {"departures":[],"arrivals":[]}
             indexed=self.schedules.call_index_ready()
