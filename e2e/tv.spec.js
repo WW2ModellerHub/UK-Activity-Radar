@@ -318,6 +318,29 @@ test('kind words in the chat get a thank-you by name, once, after the message it
   expect(await page.locator('.chat-msg.thanks').count()).toBeLessThanOrEqual(1);
 });
 
+test('airline badges: the airline\'s colours and code beside its callsigns, on the map and the card, the text unchanged', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const blocks = await page.evaluate(() => {
+    window.tvTest.view(51.45, -0.4, 9.8);
+    window.tvTest.planes([['a', 51.47, -0.62, 90, 's', 'BAW117', 3500, 160, -1], ['a', 51.35, -0.15, 200, 's', 'GABCD', 2000, 90, 0]]);
+    return [...document.querySelectorAll('.atc-block')].map((b) => {
+      const i = b.querySelector('.air-badge');
+      return [b.querySelector('b').innerText, i ? [i.dataset.code, getComputedStyle(i).backgroundColor] : null];
+    }).sort();
+  });
+  expect(blocks).toEqual([['BAW117', ['BA', 'rgb(7, 27, 61)']], ['GABCD', null]]);
+  await page.evaluate(() => window.tvTest.fill({ key: 'landings:x', kind: 'landings', kicker: 'x', why: 'x',
+    stats: [{ value: 'EZY12', label: 'callsign' }], list_title: 'Next to land',
+    list: [{ main: 'UAE1  Airbus A380', sub: 'From Dubai' }, { main: '1A00 to London Kings Cross', sub: 'LNER' }] }));
+  expect(await page.locator('#list .air-badge').evaluateAll((els) => els.map((e) => e.dataset.code))).toEqual(['EK']);
+  await expect(page.locator('#list .row').first()).toHaveText(/^UAE1\s+Airbus A380/);
+  await expect(page.locator('#stats .stat b')).toHaveText('EZY12');                  // the callsign as big as ever
+  expect(await page.locator('#stats .air-badge').getAttribute('data-code')).toBe('U2');
+  expect(await page.evaluate(() => [window.tvTest.airline('RYR8XY'), window.tvTest.airline('G-ABCD'), window.tvTest.airline('ZZZ123')]))
+    .toEqual([['FR', '#073590', '#f1c933'], null, null]);
+});
+
 test('Shorts: a tall 1080 x 1920 stage, the map on top and the card below it, clear of the apps\' buttons', async ({ page }) => {
   await page.setViewportSize({ width: 540, height: 960 });
   await open(page, null, 'test=1&shorts=1');
