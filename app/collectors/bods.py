@@ -506,6 +506,8 @@ SIRI_FILL_CELL = 0.5            # degrees: an area is a half-degree square
 SIRI_FILL_KEEP = 12 * 60        # how long a looked-up route is trusted
 SIRI_FILL_AREA_AGAIN = 6 * 60   # an area is not asked again sooner than this
 SIRI_FILL_NEAR_KM = 10.0        # a looked-up bus must be near the live one
+SIRI_FILL_TAP_AGAIN = 60        # a tapped bus's area: asked again no sooner than this
+SIRI_FILL_TAP_WAIT = 6.0        # how long a tapped bus's panel waits for its area's answer
 
 
 def vehicle_ref_keys(ref: str | None) -> set[str]:
@@ -530,7 +532,7 @@ class RouteFill:
         self._lock = threading.Lock()
         self._known: dict[str, dict] = {}     # vehicle ref key -> what SIRI said
         self._asked: dict[tuple, float] = {}  # area -> when it was last asked
-        self.stats = {"asked": 0, "learned": 0, "filled": 0, "failed": 0}
+        self.stats = {"asked": 0, "learned": 0, "filled": 0, "failed": 0, "tapped": 0}
 
     @staticmethod
     def cell_of(lat: float, lon: float) -> tuple[float, float]:
@@ -543,8 +545,26 @@ class RouteFill:
         lat, lon = cell
         return f"{lon:g},{lat:g},{lon + SIRI_FILL_CELL:g},{lat + SIRI_FILL_CELL:g}"
 
-    def next_area(self, vehicles: Iterable[Vehicle], now: float | None = None) -> tuple[float, float] | None:
-        """The area with the most route-less buses not already known, if one is due."""
+    @classmethod
+    def cells_in_view(cls, areas: Iterable[tuple]) -> set[tuple[float, float]]:
+        """The areas under the maps people have open: every one a small map
+        covers, or for a wide one just the area at its middle."""
+        import math
+        cells: set[tuple[float, float]] = set()
+        for west, south, east, north in areas:
+            rows = range(math.floor(south / SIRI_FILL_CELL), math.floor(north / SIRI_FILL_CELL) + 1)
+            cols = range(math.floor(west / SIRI_FILL_CELL), math.floor(east / SIRI_FILL_CELL) + 1)
+            if len(rows) * len(cols) <= 4:
+                cells.update((r * SIRI_FILL_CELL, c * SIRI_FILL_CELL) for r in rows for c in cols)
+            else:
+                cells.add(cls.cell_of((south + north) / 2, (west + east) / 2))
+        return cells
+
+    def next_area(self, vehicles: Iterable[Vehicle], now: float | None = None,
+                  areas: Iterable[tuple] = ()) -> tuple[float, float] | None:
+        """The area with the most route-less buses not already known, if one is
+        due: one on someone's screen before any other. (By count alone, the
+        biggest cities won every turn and a town like Hinckley never had one.)"""
         now = time.monotonic() if now is None else now
         counts: dict[tuple, int] = {}
         for vehicle in vehicles:
@@ -552,10 +572,16 @@ class RouteFill:
                 continue
             cell = self.cell_of(vehicle.lat, vehicle.lon)
             counts[cell] = counts.get(cell, 0) + 1
-        due = [(n, cell) for cell, n in counts.items() if now - self._asked.get(cell, -1e9) >= SIRI_FILL_AREA_AGAIN]
+        seen = self.cells_in_view(areas)
+        due = [(cell in seen, n, cell) for cell, n in counts.items() if now - self._asked.get(cell, -1e9) >= SIRI_FILL_AREA_AGAIN]
         if not due:
             return None
-        return max(due)[1]
+        return max(due)[2]
+
+    def asked_within(self, cell: tuple[float, float], seconds: float, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            return now - self._asked.get(cell, -1e9) < seconds
 
     def learn(self, cell: tuple[float, float], siri: list[Vehicle], now: float | None = None) -> int:
         now = time.monotonic() if now is None else now
@@ -565,9 +591,11 @@ class RouteFill:
             for bus in siri:
                 if not bus.route or bus.route == "Bus":
                     continue
+                # The journey reference too: without one the timetable cannot
+                # match the bus to its trip, and its panel has no stops.
                 row = {"route": bus.route, "destination": bus.destination, "origin": bus.origin,
                        "operator": bus.operator if bus.operator != "Unknown operator" else None,
-                       "lat": bus.lat, "lon": bus.lon, "at": now}
+                       "journey_ref": bus.journey_ref, "lat": bus.lat, "lon": bus.lon, "at": now}
                 for key in vehicle_ref_keys(bus.vehicle_ref):
                     self._known[key] = row
                 learned += 1
@@ -588,6 +616,17 @@ class RouteFill:
                     return row
         return None
 
+    @staticmethod
+    def fill(vehicle: Vehicle, row: dict) -> None:
+        vehicle.route = row["route"]
+        vehicle.name = f"Bus {row['route']}"
+        vehicle.destination = vehicle.destination or row["destination"]
+        vehicle.origin = vehicle.origin or row["origin"]
+        vehicle.operator = vehicle.operator or row["operator"]
+        vehicle.journey_ref = vehicle.journey_ref or row.get("journey_ref")
+        if vehicle.destination and not vehicle.subtitle.startswith("To ") and "→" not in vehicle.subtitle:
+            vehicle.subtitle = f"To {vehicle.destination}"
+
     def apply(self, vehicles: Iterable[Vehicle], now: float | None = None) -> int:
         """Give route-less buses the route SIRI-VM reported for them."""
         filled = 0
@@ -597,13 +636,7 @@ class RouteFill:
             row = self.lookup(vehicle, now)
             if not row:
                 continue
-            vehicle.route = row["route"]
-            vehicle.name = f"Bus {row['route']}"
-            vehicle.destination = vehicle.destination or row["destination"]
-            vehicle.origin = vehicle.origin or row["origin"]
-            vehicle.operator = vehicle.operator or row["operator"]
-            if vehicle.destination and not vehicle.subtitle.startswith("To ") and "→" not in vehicle.subtitle:
-                vehicle.subtitle = f"To {vehicle.destination}"
+            self.fill(vehicle, row)
             filled += 1
         self.stats["filled"] += filled
         return filled
@@ -628,6 +661,7 @@ class BODSCollector:
         self.route_fill = RouteFill()
         self._filler: threading.Thread | None = None
         self._fill_at = 0.0
+        self._fill_lock = threading.Lock()
 
     @property
     def url(self) -> str:
@@ -844,14 +878,43 @@ class BODSCollector:
         now = time.monotonic()
         if now - self._fill_at < SIRI_FILL_SECONDS:
             return
-        cell = self.route_fill.next_area(vehicles, now)
+        cell = self.route_fill.next_area(vehicles, now, bus_interest.areas())
         if cell is None:
             return
         self._fill_at = now
         self._filler = threading.Thread(target=self._fill_area, args=(cell,), name="bods-route-fill", daemon=True)
         self._filler.start()
 
+    def fill_for(self, vehicle: Vehicle, wait: float = SIRI_FILL_TAP_WAIT) -> Vehicle:
+        """A bus someone has tapped that the feed sent with no route: its area
+        is asked now, not when its turn comes, so its panel can show its route
+        and stops. Gives back the bus with what was found (and stores it)."""
+        if vehicle.type != "bus" or vehicle.route or not self.settings.bods_api_key:
+            return vehicle
+        row = self.route_fill.lookup(vehicle)
+        if row is None:
+            cell = RouteFill.cell_of(vehicle.lat, vehicle.lon)
+            if not self.route_fill.asked_within(cell, SIRI_FILL_TAP_AGAIN):
+                self.route_fill.stats["tapped"] += 1
+                asker = threading.Thread(target=self._fill_area, args=(cell,), name="bods-route-tap", daemon=True)
+                asker.start()
+                asker.join(wait)
+                row = self.route_fill.lookup(vehicle)
+        if row is None:
+            return vehicle
+        filled = vehicle.model_copy()
+        RouteFill.fill(filled, row)
+        self.state.upsert(filled, owned=True)
+        return filled
+
     def _fill_area(self, cell: tuple[float, float]) -> None:
+        # One area asked at a time: a tapped bus's area waits for the one in hand.
+        with self._fill_lock:
+            if self.route_fill.asked_within(cell, 15):
+                return                          # just answered (a tap and its turn together)
+            self._ask_area(cell)
+
+    def _ask_area(self, cell: tuple[float, float]) -> None:
         try:
             response = self._session.get(
                 getattr(self.settings, "bods_siri_url", "https://data.bus-data.dft.gov.uk/api/v1/datafeed/"),

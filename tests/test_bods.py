@@ -190,3 +190,59 @@ def test_the_collector_asks_siri_for_one_small_area_off_the_poll_thread():
     collector.fill_routes_in_background(buses)   # too soon for another look-up
     assert collector._filler.join(5) is None and len(asked) == 1
     assert collector.route_fill.apply(buses) == 1 and buses[0].route == "2"
+
+
+def _siri_journey(vehicle_ref: str, line: str, lat: float, lon: float, journey: str) -> bytes:
+    return _siri(vehicle_ref, line, lat, lon).replace(
+        b"<VehicleRef>", f"<FramedVehicleJourneyRef><DatedVehicleJourneyRef>{journey}</DatedVehicleJourneyRef></FramedVehicleJourneyRef><VehicleRef>".encode())
+
+
+def test_the_area_on_someones_screen_is_asked_before_a_busier_one():
+    """By count alone Nottingham or London won every turn: a bus in Hinckley never had its route."""
+    from app.collectors.bods import RouteFill
+    fill = RouteFill()
+    nottingham = [_routeless(f"N{i}", lat=52.95, lon=-1.15) for i in range(40)]
+    hinckley = [_routeless("2319", lat=52.54, lon=-1.37)]
+    assert fill.next_area(nottingham + hinckley, now=0.0) == RouteFill.cell_of(52.95, -1.15)
+    on_screen = [(-1.40, 52.52, -1.33, 52.56)]                     # a phone's map over Hinckley
+    assert fill.next_area(nottingham + hinckley, now=0.0, areas=on_screen) == RouteFill.cell_of(52.54, -1.37)
+    # A map of half the country counts only the area at its middle.
+    assert RouteFill.cells_in_view([(-4.0, 51.0, 1.0, 54.0)]) == {RouteFill.cell_of(52.5, -1.5)}
+
+
+def test_a_route_from_siri_brings_its_journey_so_the_timetable_can_find_the_stops():
+    from app.collectors.bods import RouteFill
+    fill = RouteFill()
+    bus = _routeless("2319", lat=52.54, lon=-1.37)
+    fill.learn(RouteFill.cell_of(bus.lat, bus.lon), parse_siri_vm(_siri_journey("2319", "158", 52.541, -1.371, "VJ_1234")), now=0.0)
+    assert fill.apply([bus], now=5.0) == 1
+    assert bus.route == "158" and bus.journey_ref == "VJ_1234"
+
+
+def test_a_tapped_bus_with_no_route_has_its_area_asked_at_once():
+    from types import SimpleNamespace
+    from app.collectors.bods import BODSCollector
+    asked, stored = [], []
+
+    class Session:
+        headers = {}
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            asked.append(params)
+            return SimpleNamespace(content=_siri_journey("2319", "158", 52.541, -1.371, "VJ_1234"),
+                                   headers={"content-type": "application/xml"}, raise_for_status=lambda: None)
+
+    state = SimpleNamespace(upsert=lambda v, owned=False: stored.append(v))
+    collector = BODSCollector(SimpleNamespace(bods_api_key="k", bods_siri_url="https://example.invalid/datafeed/"), state=state)
+    collector._session = Session()
+    bus = _routeless("2319", lat=52.54, lon=-1.37)
+    found = collector.fill_for(bus)
+    assert asked == [{"api_key": "k", "boundingBox": "-1.5,52.5,-1,53"}]
+    assert found.route == "158" and found.journey_ref == "VJ_1234" and found.name == "Bus 158"
+    assert bus.route is None                                   # the live one is left alone; a filled copy is stored
+    assert stored == [found]
+    # Tapped again: what was learned is used, the area is not asked again.
+    assert collector.fill_for(_routeless("2319", lat=52.54, lon=-1.37)).route == "158" and len(asked) == 1
+    # A bus SIRI does not know either: its area was just asked, so it is not asked again for a minute.
+    other = _routeless("9999", lat=52.55, lon=-1.36)
+    assert collector.fill_for(other) is other and len(asked) == 1
