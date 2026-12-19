@@ -335,14 +335,16 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
    down the right: the card is raised and shorter, and the breaking alert and
    the touchdown banner sit at the top, under a line inviting chat commands. */
 .invite { display: none; }
+/* A navy panel, not bare white text: by day the map is pale and the words vanished. */
 .vlive .invite { display: block; position: absolute; z-index: 600; left: 40px; right: 140px; top: 244px;
-  font-size: 30px; font-weight: 700; color: #f2f5fa; text-shadow: 0 2px 12px rgba(0, 0, 0, .8); }
+  padding: 14px 22px; border-radius: 18px; background: rgba(7, 16, 25, .86);
+  font-size: 30px; font-weight: 700; line-height: 1.3; color: #f2f5fa; }
 .vlive .invite[hidden] { display: none; }
 .vlive .invite b { color: #54d7a5; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .vlive .scene { bottom: 560px; max-height: 560px; }
 .vlive .credit { bottom: 530px; }
-.vlive .alert { top: 300px; bottom: auto; left: 40px; right: 140px; }
-.vlive .touchdown { top: 330px; }
+.vlive .alert { top: 380px; bottom: auto; left: 40px; right: 140px; }
+.vlive .touchdown { top: 400px; }   /* below the invite */
 
 /* Headcodes beside the trains, zoomed in: rare workings (test trains, light
    engines, freight) in yellow, the rest in their lateness colour. */

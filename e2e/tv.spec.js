@@ -287,8 +287,12 @@ test('vertical live stream: the tall stage, alerts on, the card raised clear of 
   // A breaking alert shows (a Short leaves them out), at the top of the screen.
   const alert = page.locator('#alert');
   await expect(alert).toHaveClass(/show/);
-  const box = await page.evaluate(() => { const a = document.getElementById('alert'); return { top: a.offsetTop, bottom: a.offsetTop + a.offsetHeight }; });
+  const box = await page.evaluate(() => {
+    const a = document.getElementById('alert'), i = document.getElementById('invite');
+    return { top: a.offsetTop, bottom: a.offsetTop + a.offsetHeight, invite: i.offsetTop + i.offsetHeight };
+  });
   expect(box.bottom).toBeLessThan(700);
+  expect(box.invite).toBeLessThanOrEqual(box.top);           // the alert never covers the invite
   // The card rests clear of the bottom 540 px, and no taller than 560.
   const drop = await page.evaluate(() => {
     const s = { key: 'trains:x', kind: 'trains', lat: 52.48, lon: -1.9, zoom: 10, score: 50, kicker: 'Late trains', why: 'Trains late around Birmingham',
