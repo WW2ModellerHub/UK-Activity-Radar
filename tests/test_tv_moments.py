@@ -145,7 +145,7 @@ def test_a_screen_never_waits_on_a_rebuild(monkeypatch):
     started, release = threading.Event(), threading.Event()
     builds = []
 
-    def slow_build():
+    def slow_build(quick=False):
         builds.append(1)
         started.set()
         release.wait(5)
@@ -167,7 +167,7 @@ def test_a_screen_never_waits_on_a_rebuild(monkeypatch):
 
 def test_a_failed_rebuild_keeps_the_last_picture(monkeypatch):
     import time
-    monkeypatch.setattr(main, "_tv_build", lambda: 1 / 0)
+    monkeypatch.setattr(main, "_tv_build", lambda quick=False: 1 / 0)
     monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
     main._tv_refresh()
     assert main._tv_cache[1]["scenes"][0]["key"] == "old"

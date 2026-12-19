@@ -1436,6 +1436,7 @@ async def lifespan(app: FastAPI):
     if "PYTEST_CURRENT_TEST" not in os.environ:   # our driving router's roads: download in the background
         road_journey_planner.start()
         threading.Thread(target=_tv_race_loop, name="tv-races", daemon=True).start()
+        threading.Thread(target=_tv_warm, name="tv-warm", daemon=True).start()
         if tv_youtube.configured:
             threading.Thread(target=tv_youtube.run_forever, name="tv-youtube", daemon=True).start()
 
@@ -5332,15 +5333,18 @@ def tv_page():
 _tv_cache: tuple[float, dict] = (-1e9, {})
 _tv_building = threading.Lock()
 TV_FRESH_SECONDS = 25
+TV_WARM_VEHICLES = 300       # the start-up build waits for this many trains, planes and buses (or two minutes)
 
 
-def _tv_refresh() -> None:
-    """Build one snapshot; only one build runs at a time, however many screens ask."""
+def _tv_refresh(quick: bool = False) -> None:
+    """Build one snapshot; only one build runs at a time, however many screens ask.
+    ``quick``: leave out the parts that are slow on a cold start (today's
+    specials, the station boards, the facts), for a first snapshot in seconds."""
     global _tv_cache
     if not _tv_building.acquire(blocking=False):
         return
     try:
-        _tv_cache = (time.monotonic(), _tv_build())
+        _tv_cache = (time.monotonic(), _tv_build(quick=quick))
     except Exception as exc:                     # keep showing the last snapshot; the next poll tries again
         _tv_cache = (time.monotonic() - TV_FRESH_SECONDS + 5, {**_tv_cache[1], "error": f"{type(exc).__name__}"})
     finally:
@@ -5353,11 +5357,14 @@ def tv_snapshot(request: Request):
     snapshot and builds the next one in the background, so a screen never waits
     on the build (which reads every live feed and can take many seconds)."""
     _enforce_public_budget(request, tile_request_budget)
-    if not _tv_cache[1]:                         # nothing yet: the first screen waits for the first build
+    if not _tv_cache[1]:                         # nothing yet: the first screen waits for a quick first build
         with _tv_building:
             pass
         if not _tv_cache[1]:
-            _tv_refresh()
+            _tv_refresh(quick=True)
+            first = _tv_cache[1]
+            threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
+            return first
     elif time.monotonic() - _tv_cache[0] > TV_FRESH_SECONDS and not _tv_building.locked():
         threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
     return _tv_cache[1]
@@ -5372,6 +5379,7 @@ def _with_stations(facts: list[dict]) -> list[dict]:
 
 _tv_history = None
 _tv_airports = None
+_tv_watch = None
 _tv_weather = None
 _tv_races = None
 RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minutes
@@ -5571,13 +5579,32 @@ def _tv_asks() -> list[dict]:
     return rows
 
 
-def _tv_build() -> dict:
-    global _tv_history, _tv_airports, _tv_weather
+def _tv_warm(wait: float = 120, every: float = 5) -> None:
+    """At start-up: a quick snapshot first, then the full one, before any
+    screen asks. After a deploy the first full build took over a minute and a
+    half (cold databases), and the screens waited on it. It waits (up to two
+    minutes) for the live feeds' first trains, so the first picture is not an
+    empty country."""
+    waited = 0.0
+    while waited < wait and len(state.all(max_age_minutes=20, include_vessels=False)) < TV_WARM_VEHICLES:
+        time.sleep(every)
+        waited += every
+    try:
+        if not _tv_cache[1]:
+            _tv_refresh(quick=True)
+        _tv_refresh()
+    except Exception:
+        pass
+
+
+def _tv_build(quick: bool = False) -> dict:
+    global _tv_history, _tv_airports, _tv_weather, _tv_watch
     from zoneinfo import ZoneInfo
 
     from .city_weather import CityWeather
     from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, news, operator_bars, scenes,
                      sky_widget, stations_widget, weather_widget)
+    from .tv_breaking import BreakingWatch
     if _tv_history is None:
         _tv_history = DayHistory(DATA_DIR / "tv-history.json")
     if _tv_airports is None:
@@ -5612,12 +5639,12 @@ def _tv_build() -> dict:
     trains = _live_trains()
     took("trains")
     try:
-        specials = _specials_today()
+        specials = [] if quick else _specials_today()
     except Exception:
         specials = []
     took("specials")
     try:
-        facts = _did_you_know()
+        facts = [] if quick else _did_you_know()
     except Exception:
         facts = []
     took("facts")
@@ -5628,10 +5655,10 @@ def _tv_build() -> dict:
     except Exception:
         cameras = []
     took("cameras")
-    boards = _tv_boards(board, now)
+    boards = [] if quick else _tv_boards(board, now)
     took("boards")
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
-                   events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=board, now=now,
+                   events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=None if quick else board, now=now,
                    specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
                    airports=_tv_airports.widget(now), cameras=cameras,
                    races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [], boards=boards)
@@ -5646,6 +5673,10 @@ def _tv_build() -> dict:
     _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0)
     if len(_tv_history.recent(now)) < 6:                    # a graph needs half an hour of the day first
         found = [s for s in found if s["key"] != "data:today"]
+    if _tv_watch is None:
+        _tv_watch = BreakingWatch()
+    clock = time.monotonic()
+    found = _tv_watch.scenes(found, clock)                  # nothing breaking goes out until seen twice
     _tv_airports.observe(aircraft, now, time.monotonic())
     widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
                "operators": operators, "sky": sky_widget(sky),
@@ -5656,7 +5687,7 @@ def _tv_build() -> dict:
     return {"at": now.isoformat(timespec="seconds"), "night": is_night(now), "scenes": found, "timings_ms": timings,
             "widgets": widgets, "asks": _tv_asks(),
             "headlines": headlines(rail, sky, _now("uk")),
-            "news": news(rail, sky, _now("uk"), _tv_rail_news()),
+            "news": _tv_watch.news(news(rail, sky, _now("uk"), _tv_rail_news()), clock),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
                          "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
 
