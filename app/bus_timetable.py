@@ -29,6 +29,9 @@ from .timeutils import london_tz
 USER_AGENT = "UKActivityRadar/1.4.0 BODS-GTFS"
 BODS_GTFS = "https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{region}/"
 BODS_CACHE_MAX_AGE_SECONDS = 36 * 3600
+# BODS makes each region's timetable once a day, dated about 05:45 London
+# time: a file built before this the same morning is from the day before's.
+BODS_DAILY_READY = (6, 30)
 # Bus journeys looked up (with their route lines): each entry can be tens of
 # KB, and it was never trimmed, so it grew all day with every bus viewed.
 JOURNEY_CACHE_MAX = 3000
@@ -837,6 +840,13 @@ class BusTimetableService:
                 continue
         return out
 
+    def build_status(self) -> dict[str, str]:
+        """What each region being fetched or built is doing, and why the last attempt failed."""
+        out = {region: str(error) for region, error in self._index_errors.items()}
+        for region in sorted(self._building):
+            out[region] = self._progress.get(region) or "building"
+        return out
+
     def needs_refresh(self, region: str) -> bool:
         db = self._db(region)
         if not db.exists():
@@ -848,7 +858,16 @@ class BusTimetableService:
                     trip_columns = {str(row[1]) for row in con.execute("PRAGMA table_info(trips)")}
                     if "shape_id" not in trip_columns:
                         return True
-            return max(0.0, datetime.now().timestamp() - db.stat().st_mtime) >= BODS_CACHE_MAX_AGE_SECONDS
+            built = db.stat().st_mtime
+            if max(0.0, datetime.now().timestamp() - built) >= BODS_CACHE_MAX_AGE_SECONDS:
+                return True
+            # Built from an earlier day's files than this morning's: refreshed
+            # once a day, not every day and a half. Arriva Midlands' Hinckley
+            # routes changed overnight on 19 December 2026 and the server kept
+            # matching buses against the day before's timetable until evening.
+            now = datetime.now(tz=london_tz())
+            published = now.replace(hour=BODS_DAILY_READY[0], minute=BODS_DAILY_READY[1], second=0, microsecond=0)
+            return now >= published and built < published.timestamp()
         except (OSError, sqlite3.Error):
             return True
 
@@ -895,6 +914,10 @@ class BusTimetableService:
             # Being converted or indexed: its table is briefly away, which
             # must not look like a missing region and start a download.
             if region in self._building or region in self._indexing:
+                return
+            # A refresh waits while another region builds: every region comes
+            # due at the same time each morning, and the old file serves meanwhile.
+            if self._building and self.ready(region):
                 return
             if self.no_room(region):
                 return
@@ -951,8 +974,10 @@ class BusTimetableService:
                                 self._status(region, f"BODS timetable • {region.replace('_',' ')} {got/1048576:.0f} MB")
             with self._index_slot:
                 self._index_zip(region, tmp_zip, tmp_db)
+            self._index_errors.pop(region, None)
         except Exception as exc:
             self._status(region, f"BODS timetable error ({region.replace('_',' ')}): {type(exc).__name__}: {exc}", mode="error", connected=False)
+            self._index_errors[region] = f"Build failed: {type(exc).__name__}: {exc}"[:200]
         finally:
             with self._lock:
                 self._building.discard(region)
@@ -1507,23 +1532,36 @@ class BusTimetableService:
                 route_ids = [str(row[0]) for row in con.execute(
                     "SELECT route_id FROM routes WHERE short_name=? UNION SELECT route_id FROM routes WHERE route_id=?",
                     (route, route))] if route and near_ids else []
+                # Which of the route's services run today or yesterday, before
+                # any trips are read: a busy route has hundreds of journeys
+                # near one place across its weekday, Saturday, Sunday and
+                # school timetables, and a cap on them before this filter
+                # could leave out every one running now.
+                route_services = {str(row[0]) for row in con.execute(
+                    f"SELECT DISTINCT service_id FROM trips WHERE route_id IN ({','.join('?' for _ in route_ids)})",
+                    route_ids)} if route_ids else set()
+                active_by_date = {
+                    now.date() - timedelta(days=1): _service_ids_subset(con, now.date() - timedelta(days=1), route_services),
+                    now.date(): _service_ids_subset(con, now.date(), route_services),
+                }
+                running = sorted(set().union(*active_by_date.values()))
+                near_sql = f"""FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
+                               JOIN routes r ON r.route_id=t.route_id
+                               LEFT JOIN agencies a ON a.agency_id=r.agency_id
+                               WHERE st.stop_id IN ({",".join("?" for _ in near_ids)})
+                                 AND t.route_id IN ({",".join("?" for _ in route_ids)})"""
                 candidates = con.execute(
                     f"""SELECT DISTINCT t.trip_id,t.service_id,t.headsign,t.direction_id,t.route_id,{shape_select},
-                              r.short_name,r.long_name,a.name AS agency_name
-                       FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
-                       JOIN routes r ON r.route_id=t.route_id
-                       LEFT JOIN agencies a ON a.agency_id=r.agency_id
-                       WHERE st.stop_id IN ({",".join("?" for _ in near_ids)})
-                         AND t.route_id IN ({",".join("?" for _ in route_ids)}) LIMIT 240""",
+                              r.short_name,r.long_name,a.name AS agency_name {near_sql}
+                         AND t.service_id IN ({",".join("?" for _ in running)}) LIMIT 240""",
+                    (*near_ids, *route_ids, *running),
+                ).fetchall() if route_ids and running else []
+                # The route's journeys here on any day: none today but some
+                # on other days is a gap in the operator's published times.
+                on_route = candidates or (con.execute(
+                    f"SELECT DISTINCT a.name AS agency_name {near_sql} LIMIT 1",
                     (*near_ids, *route_ids),
-                ).fetchall() if route_ids else []
-                candidate_services = {str(row["service_id"]) for row in candidates}
-                active_by_date = {
-                    now.date() - timedelta(days=1): _service_ids_subset(con, now.date() - timedelta(days=1), candidate_services),
-                    now.date(): _service_ids_subset(con, now.date(), candidate_services),
-                }
-                on_route = candidates
-                candidates = [row for row in candidates if any(str(row["service_id"]) in ids for ids in active_by_date.values())]
+                ).fetchall() if route_ids else [])
                 if on_route and not candidates:
                     # The route is in the timetable here, but with no journeys
                     # today: the operator's published times have a gap (Arriva
@@ -1601,7 +1639,7 @@ class BusTimetableService:
                         # What the search found, for working out why from outside:
                         # stops near the bus, the route's ids, its journeys there, those running today.
                         "searched": {"stops_near": len(near_ids), "route_ids": len(route_ids),
-                                     "journeys_near": len(on_route), "running_today": len(candidates)},
+                                     "journeys_near": bool(on_route), "running_today": len(candidates)},
                     }
                     with self._lock:
                         now = datetime.now().timestamp()
