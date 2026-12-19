@@ -7,19 +7,27 @@ A request from the YouTube chat (``app.youtube_live``) names what to show:
 * ``board``: a station: its next departures;
 * ``plane``: a callsign (BAW117): that flight, followed;
 * ``delay``: a place: the trains running late around it, and why, from
-  National Rail's own incident notices for its stations.
+  National Rail's own incident notices for its stations;
+* ``steam``: a steam train on the main line now, or the specials booked later;
+* ``rare``: the rarest thing moving now: steam, a railtour, a test train, a
+  military or unusual aircraft;
+* ``weather``: the weather at a place (or across Britain): rain from the radar,
+  the temperature, the Met Office's warnings;
+* ``race``: train against car, from a place if one is named.
 
 Each scene is the screen's own kind (trains, special, board, planes) with
 ``request`` set and who asked, so the screen shows it next and says so. A
 request that finds nothing (a place outside Britain, a train not running)
-makes no scene: the chat carries on and nothing on screen goes wrong.
+makes no scene: ``missed_note`` says why in a few words, for the screen.
 """
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Callable
 
-from .tv import LATE, _lateness, _near, _nearest_place, _plane_scene, _route, _train_scene, passenger
+from .tv import (GB, LATE, PLACES, RAIN_ZOOM, _flag, _km, _lateness, _n, _near, _nearest_place, _plane_scene, _route,
+                 _train_scene, _worth_a_scene, passenger, rare_scenes, special_train_scenes, sun_line)
 
 GB_BOX = (49.8, -8.7, 61.0, 2.1)         # south, west, north, east: Great Britain and its islands
 HEADCODE = re.compile(r"\d[A-Z]\d\d")
@@ -29,6 +37,8 @@ HELP = [("!show Leeds", "Fly to any town, city, station or postcode"),
         ("!board York", "A station's next departures"),
         ("!plane BAW117", "Follow a flight by its callsign"),
         ("!delay Glasgow", "The late trains there, and why")]
+# The ones with nothing to type after them, on one line of the card.
+HELP_MORE = ("!steam  !rare  !weather  !race", "Steam on the main line, the rarest thing moving, the rain, train v car")
 DELAY_KM = 15            # the trains counted as "around" a place
 
 
@@ -91,6 +101,127 @@ def _plane(value: str, aircraft: list) -> dict | None:
     if item is None:
         return None
     return {**_plane_scene(item), "kicker": f"You asked · {sign}"}
+
+
+def _steam(trains: list, specials: list, now: datetime) -> dict | None:
+    """A steam train on the main line now; with none moving, the specials
+    booked later today (often steam), said plainly as that."""
+    from .tv import _special_kind
+    found = special_train_scenes([t for t in trains if _special_kind(t) == "steam"], [], now)
+    if found:
+        return {**found[0], "kicker": "You asked · Steam"}
+    later = special_train_scenes([], specials, now)
+    return {**later[0], "kicker": "You asked · No steam moving now · Specials today"} if later else None
+
+
+def _rare(trains: list, aircraft: list, specials: list, now: datetime) -> dict | None:
+    """The rarest thing on the move: steam and railtours, a test train, the
+    rare workings across Britain, a military or unusual aircraft."""
+    found = [s for s in special_train_scenes(trains, specials, now) if s["key"] != "specials:today"]
+    found += rare_scenes(trains)
+    planes = sorted((a for a in aircraft if _flag(a) in {"m", "s"} and _worth_a_scene(a) and _in_gb(a.lat, a.lon)),
+                    key=lambda a: -(a.cool_score or 0))
+    found += [_plane_scene(a) for a in planes[:1]]
+    if not found:
+        return None
+    best = max(found, key=lambda s: s["score"])
+    return {**best, "kicker": f"You asked · Rare · {best['kicker']}"}
+
+
+def _rain_words(rate: float | None, where: str) -> str:
+    if rate is None:
+        return f"The weather around {where}"
+    if rate >= 8:
+        return f"Heavy rain over {where}: up to {rate:g} mm an hour"
+    if rate >= 0.5:
+        return f"Rain around {where}: up to {rate:g} mm an hour"
+    return f"Dry over {where} right now"
+
+
+def _warning_rows(warnings: list, lat: float | None = None, lon: float | None = None, km: float = 150) -> list[dict]:
+    from .uk_now import _COLOURS, _weather_kind
+    rank = {c: n for n, c in enumerate(_COLOURS)}
+    near = [w for w in warnings if str(w.severity).title() in rank
+            and (lat is None or _km(w.lat, w.lon, lat, lon) <= km)]
+    near.sort(key=lambda w: rank[str(w.severity).title()])
+    return [{"main": f"{str(w.severity).title()} warning: {_weather_kind(w)}", "sub": _short(w.subtitle or "", 110),
+             "value": "", "tone": "bad" if str(w.severity).title() != "Yellow" else "late"} for w in near[:3]]
+
+
+def _weather(value: str, find_place: Callable[[str], list[dict]], rain_near, warnings: list,
+             temperature: Callable[[float, float], dict | None] | None, now: datetime | None) -> dict | None:
+    """The weather where they asked, or across Britain: the radar's rain, the
+    nearest big city's temperature, and any Met Office warning near."""
+    if not value:
+        wet = sorted(((r["max_mm_h"], p["place"]) for p in PLACES
+                      if rain_near and (r := rain_near(p["lat"], p["lon"], 15)) and r["max_mm_h"] >= 0.5), reverse=True)
+        temps = [(t["temp_c"], p["place"]) for p in PLACES if temperature and (t := temperature(p["lat"], p["lon"]))
+                 and t.get("place") == p["place"]]
+        rows = _warning_rows(warnings) + [{"main": place, "sub": "Raining now", "value": f"{mm:g} mm/h",
+                                           "tone": "bad" if mm >= 4 else "late" if mm >= 1 else ""} for mm, place in wet[:4]]
+        why = (f"Raining in {len(wet)} of {len(PLACES)} big cities right now" if wet
+               else "Dry in every big city in Britain right now" if rain_near else "The weather across Britain")
+        stats = [{"value": _n(len(wet)), "label": "big cities in the rain", "tone": "late" if wet else "good"},
+                 {"value": _n(len(warnings)), "label": "Met Office warnings", "tone": "late" if warnings else "good"}]
+        if temps:
+            warm, cold = max(temps), min(temps)
+            stats.append({"value": f"{warm[0]}°C / {cold[0]}°C", "label": f"{warm[1]} / {cold[1]}"})
+        return {**GB, "zoom": 5.8, "key": "weather:britain", "kind": "rain", "layers": "t", "rain": True,
+                "kicker": "You asked · Weather across Britain", "why": why, "stats": stats,
+                "list_title": "Warnings and rain" if rows else "", "list": rows[:5], "score": 60}
+    found = next((p for p in find_place(value) or [] if _in_gb(p.get("lat"), p.get("lon"))), None)
+    if not found:
+        return None
+    name, lat, lon = found["name"], float(found["lat"]), float(found["lon"])
+    rain = rain_near(lat, lon, 20) if rain_near else None
+    rate = rain["max_mm_h"] if rain else None
+    temp = temperature(lat, lon) if temperature else None
+    why = _rain_words(rate, name) + (f", {temp['temp_c']}°C" if temp else "")
+    stats = [{"value": f"{temp['temp_c']}°C", "label": f"at {temp['place']}" if temp.get("place") else "now"} if temp else None,
+             {"value": f"{rate:g} mm/h", "label": "heaviest rain within 20 km",
+              "tone": "bad" if rate >= 8 else "late" if rate >= 0.5 else "good"} if rate is not None else None,
+             {"value": f"{round(100 * rain['share'])}%", "label": "of the area wet"} if rain else None,
+             {"value": sun_line(lat, lon, now).split(" ", 1)[-1], "label": sun_line(lat, lon, now).split(" ", 1)[0].lower()}
+             if now and sun_line(lat, lon, now) else None]
+    rows = _warning_rows(warnings, lat, lon)
+    return {"key": f"weather:{name}", "kind": "rain", "place": name, "lat": lat, "lon": lon, "zoom": RAIN_ZOOM,
+            "layers": "t", "rain": True, "kicker": f"You asked · Weather in {name}", "why": why,
+            "stats": [x for x in stats if x][:3], "list_title": "Met Office warnings near" if rows else "", "list": rows,
+            "source": "Rain from the Met Office radar" if rain else "", "score": 60}
+
+
+def _race(value: str, races: list, find_place: Callable[[str], list[dict]]) -> dict | None:
+    """Train against car: one from (or to) the place they named, else the best race on now."""
+    if not races:
+        return None
+    if not value:
+        pick = max(races, key=lambda r: r.get("score", 0))
+    else:
+        want = value.casefold()
+        named = [r for r in races if want in str(r.get("place") or "").casefold()
+                 or want in str((r.get("anchor") or {}).get("place") or "").casefold()]
+        if not named:                          # "!race Wakefield": the race nearest to it
+            spot = next((p for p in find_place(value) or [] if _in_gb(p.get("lat"), p.get("lon"))), None)
+            named = [r for r in races if spot and _km(r["lat"], r["lon"], float(spot["lat"]), float(spot["lon"])) <= 40]
+        if not named:
+            return None
+        pick = named[0]
+    return {**pick, "kicker": f"You asked · {pick['kicker']}"}
+
+
+def missed_note(request: dict) -> str:
+    """What the screen says when a request found nothing, in a few words."""
+    what, value = request.get("what"), str(request.get("value") or "")[:30]
+    return {"show": f"couldn't find {value} in Britain",
+            "train": f"{value.upper()} isn't running right now",
+            "board": f"no station called {value}",
+            "plane": f"{value.upper()} isn't flying over Britain right now",
+            "delay": f"couldn't find {value} in Britain",
+            "steam": "no steam or specials on the move right now",
+            "rare": "nothing rare on the move right now",
+            "weather": f"couldn't find {value} in Britain",
+            "race": f"no train v car race from {value} right now" if value else "no train v car race ready right now",
+            }.get(what, "couldn't do that one")
 
 
 def _short(text: str, limit: int) -> str:
@@ -156,8 +287,13 @@ def _delay(value: str, trains: list, find_place: Callable[[str], list[dict]],
 def request_scene(request: dict, *, trains: list, aircraft: list, find_place: Callable[[str], list[dict]],
                   board: Callable[[str], dict | None],
                   stations_near: Callable[[float, float], list[tuple[str, str]]] | None = None,
-                  notices: Callable[[str], list[dict]] | None = None) -> dict | None:
-    """The scene for one chat request, or None when it finds nothing."""
+                  notices: Callable[[str], list[dict]] | None = None,
+                  specials: list = (), races: list = (), rain_near=None, warnings: list = (),
+                  temperature: Callable[[float, float], dict | None] | None = None,
+                  now: datetime | None = None) -> dict | None:
+    """The scene for one chat request, or None when it finds nothing.
+    ``temperature(lat, lon)`` gives {"place", "temp_c"} for the big city near
+    there, or None."""
     what, value = request.get("what"), str(request.get("value") or "")
     if what == "show":
         scene = _show(value, trains, find_place)
@@ -169,6 +305,14 @@ def request_scene(request: dict, *, trains: list, aircraft: list, find_place: Ca
         scene = _plane(value, aircraft)
     elif what == "delay":
         scene = _delay(value, trains, find_place, stations_near, notices)
+    elif what == "steam" and now is not None:
+        scene = _steam(trains, list(specials), now)
+    elif what == "rare" and now is not None:
+        scene = _rare(trains, aircraft, list(specials), now)
+    elif what == "weather":
+        scene = _weather(value, find_place, rain_near, list(warnings), temperature, now)
+    elif what == "race":
+        scene = _race(value, list(races), find_place)
     else:
         scene = None
     if not scene:
@@ -183,7 +327,7 @@ def help_scene() -> dict:
         "key": "chat:help", "kind": "chat", "place": "Great Britain", "lat": 54.3, "lon": -2.6, "zoom": 6.0, "stay": True,
         "card": True, "layers": "ta", "kicker": "Steer the map", "why": "Type in the live chat and the map goes there",
         "stats": [], "list_title": "Try typing",
-        "list": [{"main": cmd, "sub": what, "value": "", "tone": ""} for cmd, what in HELP]
+        "list": [{"main": cmd, "sub": what, "value": "", "tone": ""} for cmd, what in (*HELP, HELP_MORE)]
         + [{"main": "One request each, every few minutes", "sub": "It comes on screen within about two minutes", "value": "", "tone": ""}],
         "fact": "",
         "score": 40, "news": False, "link": "/",

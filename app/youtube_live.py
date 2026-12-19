@@ -18,8 +18,12 @@ have a chat each, both chats read, taking turns: each is read half as often, so
 the day's quota stays the same.
 
 Viewers steer the screen from the chat: ``!show Leeds``, ``!train 1Q15``,
-``!board York``, ``!plane BAW117``. Each becomes a request the screen shows
-next (``requests()``), one per person every few minutes, at most a few waiting.
+``!board York``, ``!plane BAW117``, and with nothing more to type ``!steam``,
+``!rare``, ``!weather`` (or ``!weather Leeds``) and ``!race``. Each becomes a
+request the screen shows next (``requests()``), one per person every few
+minutes, at most a few waiting. Once on screen it gives up its place in the
+queue; one that finds nothing (``missed()``) gives it up at once, and the screen
+says so, so the viewer is never left wondering.
 """
 from __future__ import annotations
 
@@ -46,20 +50,34 @@ _BLOCKED = re.compile(r"\b(fuck\w*|shit\w*|cunt\w*|wank\w*|twat\w*|bastard\w*|bo
 # Chat commands: the word after "!", then what to show (a place, a headcode, a station, a callsign).
 COMMANDS = {"show": "show", "go": "show", "fly": "show", "map": "show", "train": "train", "follow": "train",
             "board": "board", "departures": "board", "plane": "plane", "flight": "plane",
-            "delay": "delay", "delays": "delay", "late": "delay", "why": "delay"}
-_COMMAND = re.compile(r"^!([a-z]+)\s+(.{2,60})$", re.I)
+            "delay": "delay", "delays": "delay", "late": "delay", "why": "delay",
+            "steam": "steam", "rare": "rare", "weather": "weather", "rain": "weather", "race": "race"}
+# Commands that need nothing after them; !weather and !race can name a place too.
+BARE = {"steam", "rare", "weather", "race"}
+TAKES_A_PLACE = {"weather", "race"}
+_COMMAND = re.compile(r"^!([a-z]+)(?:\s+(.{2,60}))?$", re.I)
 PER_PERSON = 180          # seconds between one viewer's requests
 HOLD = 600                # a request is kept this long for the screen to show it
+# Once its scene is in the feed, every screen has it on within about three
+# minutes (a request goes on next, after the ones before it, 44 seconds each):
+# then it gives up its place in the queue, so three requests never block the
+# chat for ten minutes.
+SHOWN = 300
 MOST_WAITING = 3          # more than this and the newest wait their turn in the chat
+MISSED_SHOWN = 90         # how long the screen says a request found nothing
 
 
 def command(text: str) -> tuple[str, str] | None:
-    """("show", "Leeds") from "!show Leeds", or None if it is not a command."""
+    """("show", "Leeds") from "!show Leeds", ("steam", "") from "!steam", or
+    None if it is not a command."""
     found = _COMMAND.match(" ".join(str(text or "").split()))
     if not found or found.group(1).lower() not in COMMANDS:
         return None
-    what = found.group(2).strip(" .,!?\"'")
-    return (COMMANDS[found.group(1).lower()], what) if len(what) >= 2 else None
+    what = COMMANDS[found.group(1).lower()]
+    value = (found.group(2) or "").strip(" .,!?\"'")
+    if what in BARE:
+        return what, value if what in TAKES_A_PLACE and len(value) >= 2 else ""
+    return (what, value) if len(value) >= 2 else None
 
 
 def clean(text: str, limit: int = 140) -> str | None:
@@ -94,6 +112,7 @@ class YouTubeLive:
         self._lock = threading.Lock()
         self._requests: deque[dict] = deque()
         self._asked_at: dict[str, float] = {}
+        self._missed: deque[dict] = deque()
 
     @property
     def configured(self) -> bool:
@@ -259,14 +278,40 @@ class YouTubeLive:
         if any(r["what"] == what and r["value"].casefold() == value.casefold() for r in self._requests):
             return False
         self._asked_at[who] = now
-        self._requests.append({"id": str(message_id), "name": name, "what": what, "value": value, "at": now})
+        self._requests.append({"id": str(message_id), "name": name, "what": what, "value": value, "at": now, "served": None})
         return True
 
     def _expire(self, now: float) -> None:
-        while self._requests and now - self._requests[0]["at"] > HOLD:
-            self._requests.popleft()
+        kept = [r for r in self._requests if now - r["at"] <= HOLD and (r["served"] is None or now - r["served"] <= SHOWN)]
+        if len(kept) != len(self._requests):
+            self._requests = deque(kept)
+        while self._missed and now - self._missed[0]["at"] > MISSED_SHOWN:
+            self._missed.popleft()
         for who in [w for w, at in self._asked_at.items() if now - at > PER_PERSON]:
             del self._asked_at[who]
+
+    def served(self, request_id: str) -> None:
+        """Its scene is in the screen's feed: it gives up its place once shown."""
+        with self._lock:
+            for r in self._requests:
+                if r["id"] == request_id and r["served"] is None:
+                    r["served"] = self._clock()
+
+    def miss(self, request_id: str, note: str) -> None:
+        """It found nothing: off the queue at once, and the screen says why for a minute or so."""
+        with self._lock:
+            gone = next((r for r in self._requests if r["id"] == request_id), None)
+            if gone is None:
+                return
+            self._requests.remove(gone)
+            self._missed.append({"id": gone["id"], "name": gone["name"], "what": gone["what"], "value": gone["value"],
+                                 "note": note, "at": self._clock()})
+
+    def missed(self) -> list[dict]:
+        """Requests that found nothing, lately, with what to say about each."""
+        with self._lock:
+            self._expire(self._clock())
+            return [{k: r[k] for k in ("id", "name", "what", "value", "note")} for r in self._missed] if self.live else []
 
     def requests(self) -> list[dict]:
         """Viewers' requests from the chat, oldest first, while the stream is live."""

@@ -277,6 +277,9 @@ def test_the_tv_feed_carries_requests_and_the_how_to_card_while_live(monkeypatch
 
         def requests(self):
             return [{"id": "m9", "name": "Sam", "what": "train", "value": "1Q15"}]
+
+        def served(self, request_id):
+            pass
     monkeypatch.setattr(main, "tv_youtube", Live())
     monkeypatch.setattr(main, "_tv_request_scenes", {})
     found = main._tv_chat_scenes([_train()], [], lambda crs: None, datetime(2026, 12, 15, 10, 0))
