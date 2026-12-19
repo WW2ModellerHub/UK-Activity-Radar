@@ -6298,6 +6298,13 @@ def activity_bus(request: Request, activity_id: str, limit: int = 30):
     if smart_places is None:
         raise HTTPException(status_code=503, detail="Bus intelligence is not ready")
     started = time.perf_counter()
+    if not item.route and bods_collector is not None:
+        # The feed sent this bus with no route (so no stops): its area is
+        # asked of SIRI-VM now, not when its turn comes round.
+        try:
+            item = bods_collector.fill_for(item)
+        except Exception:
+            pass
     detail = smart_places.bus_vehicle_journey(item, limit=max(3, min(int(limit), 30)))
     journey_ms = round((time.perf_counter() - started) * 1000)
     if isinstance(detail, dict) and detail.get("operator") and history_store is not None:
@@ -6864,8 +6871,9 @@ async def websocket_updates(websocket: WebSocket):
             include_trains = all_types or "train" in visible_types
             include_buses = (all_types or "bus" in visible_types) and zoom >= settings.bus_min_map_zoom
             if include_buses:
-                # Buses drawn (on, and zoomed in enough): the feed at full rate.
-                _bus_interest.note("map")
+                # Buses drawn (on, and zoomed in enough): the feed at full rate,
+                # and route look-ups for this part of the map first.
+                _bus_interest.note("map", viewport.get("bbox"))
             include_vessels = (all_types or bool({"vessel", "sar"} & visible_types)) and zoom >= settings.maritime_min_map_zoom
             # At regional zooms clusters communicate density better than
             # thousands of individual records. Raise the caps as the user
