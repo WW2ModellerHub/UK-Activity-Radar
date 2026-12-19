@@ -54,9 +54,10 @@ _BLOCKED = re.compile(r"\b(fuck\w*|shit\w*|cunt\w*|wank\w*|twat\w*|bastard\w*|bo
 COMMANDS = {"show": "show", "go": "show", "fly": "show", "map": "show", "train": "train", "follow": "train",
             "board": "board", "departures": "board", "plane": "plane", "flight": "plane",
             "delay": "delay", "delays": "delay", "late": "delay", "why": "delay",
-            "steam": "steam", "rare": "rare", "weather": "weather", "rain": "weather", "race": "race"}
+            "steam": "steam", "rare": "rare", "weather": "weather", "rain": "weather", "race": "race",
+            "london": "london", "airports": "london"}
 # Commands that need nothing after them; !weather and !race can name a place too.
-BARE = {"steam", "rare", "weather", "race"}
+BARE = {"steam", "rare", "weather", "race", "london"}
 TAKES_A_PLACE = {"weather", "race"}
 _COMMAND = re.compile(r"^!([a-z]+)(?:\s+(.{2,60}))?$", re.I)
 PER_PERSON = 180          # seconds between one viewer's requests
@@ -68,6 +69,10 @@ HOLD = 600                # a request is kept this long for the screen to show i
 SHOWN = 300
 MOST_WAITING = 3          # more than this and the newest wait their turn in the chat
 MISSED_SHOWN = 90         # how long the screen says a request found nothing
+# A tour (!london) is several scenes one after another: kept in the feed long
+# enough for all of them to be shown, behind the requests before it.
+TOURS = {"london"}
+TOUR_SHOWN = 600
 
 # Kind words in the chat ("love this!", "brilliant stream") get a thank-you on
 # screen, by name: once per viewer every two hours, one at a time. Anything
@@ -303,7 +308,8 @@ class YouTubeLive:
         if any(r["what"] == what and r["value"].casefold() == value.casefold() for r in self._requests):
             return False
         self._asked_at[who] = now
-        self._requests.append({"id": str(message_id), "name": name, "what": what, "value": value, "at": now, "served": None})
+        self._requests.append({"id": str(message_id), "name": name, "what": what, "value": value, "at": now, "served": None,
+                               "keep": TOUR_SHOWN if what in TOURS else SHOWN})
         return True
 
     def _thank(self, message_id, who: str, name: str) -> bool:
@@ -320,7 +326,8 @@ class YouTubeLive:
         return True
 
     def _expire(self, now: float) -> None:
-        kept = [r for r in self._requests if now - r["at"] <= HOLD and (r["served"] is None or now - r["served"] <= SHOWN)]
+        kept = [r for r in self._requests
+                if now - r["at"] <= HOLD and (r["served"] is None or now - r["served"] <= r.get("keep", SHOWN))]
         if len(kept) != len(self._requests):
             self._requests = deque(kept)
         while self._missed and now - self._missed[0]["at"] > MISSED_SHOWN:

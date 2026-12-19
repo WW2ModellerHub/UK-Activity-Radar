@@ -82,7 +82,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .news-tag.engineering, .news-tag.roads { background: #d98a00; }
 .news-tag.floods, .news-tag.weather { background: #0e7490; }
 .news-tag.trains { background: #129b55; }
-.news-tag.sky { background: #1a56db; }
+.news-tag.sky, .news-tag.highest, .news-tag.fastest, .news-tag.long-haul { background: #1a56db; }
+.news-tag.chat { background: var(--brand); }
 /* A breaking story's takeover: a red band sweeps across the screen, with a
    sting, while the camera flies there; then it hands over to the card. */
 .takeover { position: absolute; inset: 0; z-index: 720; pointer-events: none; display: flex; align-items: center; }

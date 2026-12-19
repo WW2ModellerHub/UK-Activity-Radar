@@ -13,7 +13,9 @@ A request from the YouTube chat (``app.youtube_live``) names what to show:
   military or unusual aircraft;
 * ``weather``: the weather at a place (or across Britain): rain from the radar,
   the temperature, the Met Office's warnings;
-* ``race``: train against car, from a place if one is named.
+* ``race``: train against car, from a place if one is named;
+* ``london``: a tour of London's five airports, one after another: what is
+  arriving and leaving each, lowest first.
 
 Each scene is the screen's own kind (trains, special, board, planes) with
 ``request`` set and who asked, so the screen shows it next and says so. A
@@ -26,7 +28,7 @@ import re
 from datetime import datetime
 from typing import Callable
 
-from .tv import (GB, LATE, PLACES, RAIN_ZOOM, _flag, _km, _lateness, _n, _near, _nearest_place, _plane_scene, _route,
+from .tv import (GB, LATE, PLACES, RAIN_ZOOM, _airport_scene, _flag, _km, _lateness, _n, _near, _nearest_place, _plane_scene, _route,
                  _train_scene, _worth_a_scene, passenger, rare_scenes, special_train_scenes, sun_line)
 
 GB_BOX = (49.8, -8.7, 61.0, 2.1)         # south, west, north, east: Great Britain and its islands
@@ -38,7 +40,8 @@ HELP = [("!show Leeds", "Fly to any town, city, station or postcode"),
         ("!plane BAW117", "Follow a flight by its callsign"),
         ("!delay Glasgow", "The late trains there, and why")]
 # The ones with nothing to type after them, on one line of the card.
-HELP_MORE = ("!steam  !rare  !weather  !race", "Steam on the main line, the rarest thing moving, the rain, train v car")
+HELP_MORE = ("!steam  !rare  !weather  !race  !london",
+             "Steam on the main line, the rarest thing moving, the rain, train v car, London's five airports")
 DELAY_KM = 15            # the trains counted as "around" a place
 
 
@@ -209,6 +212,29 @@ def _race(value: str, races: list, find_place: Callable[[str], list[dict]]) -> d
     return {**pick, "kicker": f"You asked · {pick['kicker']}"}
 
 
+# !london: the five airports, each "feet" above the sea as in tv.AIRPORTS, and
+# "km" the circle counted (London City's small, to keep Heathrow's out).
+LONDON_AIRPORTS = [
+    {"place": "Heathrow", "lat": 51.470, "lon": -0.454, "zoom": 10.4, "km": 30, "feet": 83},
+    {"place": "Gatwick", "lat": 51.153, "lon": -0.182, "zoom": 10.4, "km": 28, "feet": 202},
+    {"place": "London City", "lat": 51.505, "lon": 0.055, "zoom": 11.2, "km": 10, "feet": 19},
+    {"place": "Stansted", "lat": 51.885, "lon": 0.235, "zoom": 10.4, "km": 26, "feet": 348},
+    {"place": "Luton", "lat": 51.875, "lon": -0.368, "zoom": 10.6, "km": 20, "feet": 526},
+]
+
+
+def _london(aircraft: list) -> list[dict]:
+    """A stop at each of London's airports, in turn, with what is coming and
+    going. None at all with no aircraft (the feed is down)."""
+    if not aircraft:
+        return []
+    stops = []
+    for n, airport in enumerate(LONDON_AIRPORTS, 1):
+        scene = _airport_scene(airport, aircraft)
+        stops.append({**scene, "kicker": f"London's airports · {n} of {len(LONDON_AIRPORTS)} · {airport['place']}"})
+    return stops
+
+
 def missed_note(request: dict) -> str:
     """What the screen says when a request found nothing, in a few words."""
     what, value = request.get("what"), str(request.get("value") or "")[:30]
@@ -221,6 +247,7 @@ def missed_note(request: dict) -> str:
             "rare": "nothing rare on the move right now",
             "weather": f"couldn't find {value} in Britain",
             "race": f"no train v car race from {value} right now" if value else "no train v car race ready right now",
+            "london": "the aircraft feed is down right now",
             }.get(what, "couldn't do that one")
 
 
@@ -290,8 +317,9 @@ def request_scene(request: dict, *, trains: list, aircraft: list, find_place: Ca
                   notices: Callable[[str], list[dict]] | None = None,
                   specials: list = (), races: list = (), rain_near=None, warnings: list = (),
                   temperature: Callable[[float, float], dict | None] | None = None,
-                  now: datetime | None = None) -> dict | None:
-    """The scene for one chat request, or None when it finds nothing.
+                  now: datetime | None = None) -> dict | list[dict] | None:
+    """The scene for one chat request (a list of them for a tour), or None
+    when it finds nothing.
     ``temperature(lat, lon)`` gives {"place", "temp_c"} for the big city near
     there, or None."""
     what, value = request.get("what"), str(request.get("value") or "")
@@ -313,12 +341,16 @@ def request_scene(request: dict, *, trains: list, aircraft: list, find_place: Ca
         scene = _weather(value, find_place, rain_near, list(warnings), temperature, now)
     elif what == "race":
         scene = _race(value, list(races), find_place)
+    elif what == "london":
+        scene = _london(aircraft)
     else:
         scene = None
     if not scene:
         return None
-    return {**scene, "key": f"request:{request['id']}", "request": True, "asked_by": str(request.get("name") or "")[:40],
-            "news": True, "score": 99}
+    asked = {"request": True, "asked_by": str(request.get("name") or "")[:40], "news": True, "score": 99}
+    if isinstance(scene, list):     # a tour: its stops one after another, each shown once
+        return [{**stop, **asked, "key": f"request:{request['id']}" + (f":{n}" if n > 1 else "")} for n, stop in enumerate(scene, 1)]
+    return {**scene, **asked, "key": f"request:{request['id']}"}
 
 
 def help_scene() -> dict:

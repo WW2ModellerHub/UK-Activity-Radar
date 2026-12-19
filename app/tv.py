@@ -1101,6 +1101,28 @@ def news(rail: dict, sky: dict, uk: dict, rail_items: list[dict] | None = None) 
     return items
 
 
+def sky_news(sky: dict, longest: dict | None = None, live: bool = False) -> list[dict]:
+    """The news bar's lines about the sky, each with its own tag: the highest,
+    the fastest, the longest flight over Britain (a journey from tv_journey),
+    and while the stream is live, how to steer the map from the chat."""
+    from .sky_league import describe
+    items = []
+    high, fast = sky.get("highest"), sky.get("fastest")
+    if high:
+        items.append({"tag": "HIGHEST", "text": f"{describe(high)}, at {_n(high['altitude_ft'])} ft over {high['region']}"})
+    if fast:
+        items.append({"tag": "FASTEST", "text": f"{describe(fast)}, at {fast['speed_kt']} knots over the ground "
+                                                f"(about {_n(round(fast['speed_kt'] * 1.15078))} mph)"})
+    if longest:
+        total = longest["flown_mi"] + longest["to_go_mi"]
+        items.append({"tag": "LONG-HAUL", "text": f"{longest['callsign']}, {longest['from']['name']} to {longest['to']['name']}: "
+                                                  f"{_n(total)} miles, {_n(longest['to_go_mi'])} still to go"})
+    if live:
+        items.append({"tag": "CHAT", "text": "Steer the map from the live chat: !show Leeds, !plane BAW117, "
+                                             "!london for a tour of London's airports, !steam, !weather"})
+    return items
+
+
 # --- widgets: always on screen, down the left ------------------------------
 
 def operator_bars(rows: list[dict], limit: int = 6) -> list[dict]:
@@ -1116,18 +1138,29 @@ def operator_bars(rows: list[dict], limit: int = 6) -> list[dict]:
     return sorted(found, key=lambda r: (r["on_time"], -r["running"]))[:limit]
 
 
-def sky_widget(sky: dict) -> dict:
+def sky_widget(sky: dict, national: dict | None = None) -> dict:
+    """The "In the sky" panel. With ``national`` (tv_national: the next
+    touchdown, landings today, people on board), those come first: the
+    highest and fastest are in the news bar too."""
     def model(plane):
         return (plane or {}).get("model_name") or (plane or {}).get("model") or ""
+    from .tv_national import about
     highest, fastest, airline = sky.get("highest"), sky.get("fastest"), sky.get("busiest_airline")
-    return {
-        "up": sky.get("up") or 0, "military": sky.get("military") or 0, "rescue": sky.get("rescue") or 0,
-        "rows": [r for r in (
-            {"label": "Highest", "value": f"{_n(highest['altitude_ft'])} ft", "detail": model(highest)} if highest else None,
-            {"label": "Fastest", "value": f"{_n(fastest['speed_kt'])} kt", "detail": model(fastest)} if fastest else None,
-            {"label": "Busiest airline", "value": _n(airline["count"]), "detail": airline["operator"]} if airline else None,
-        ) if r],
-    }
+    national = national or {}
+    landing = national.get("next")
+    rows = [r for r in (
+        {"label": "Next touchdown", "value": landing["in"], "detail": f"{landing['callsign']} at {landing['airport']}",
+         "at": landing["at"]} if landing else None,
+        {"label": "Landed today", "value": _n(national["landed"]), "detail": "at six big airports, since midnight"}
+        if national.get("landed") else None,
+        {"label": "People on board", "value": about(national["people"]), "detail": "estimated from each airliner's seats"}
+        if national.get("people") else None,
+        {"label": "Highest", "value": f"{_n(highest['altitude_ft'])} ft", "detail": model(highest)} if highest else None,
+        {"label": "Fastest", "value": f"{_n(fastest['speed_kt'])} kt", "detail": model(fastest)} if fastest else None,
+        {"label": "Busiest airline", "value": _n(airline["count"]), "detail": airline["operator"]} if airline else None,
+    ) if r]
+    return {"up": sky.get("up") or 0, "military": sky.get("military") or 0, "rescue": sky.get("rescue") or 0,
+            "rows": rows[:3]}
 
 
 def weather_widget(events: list, rain_near=None) -> dict:
@@ -1166,15 +1199,17 @@ class DayHistory:
             except (OSError, ValueError):
                 self.samples = []
 
-    def add(self, now: datetime, on_time, trains: int, aircraft: int) -> None:
+    def add(self, now: datetime, on_time, trains: int, aircraft: int, landed: int | None = None) -> None:
         if on_time is None or not trains:
             return
         if self.samples:
             last = datetime.fromisoformat(self.samples[-1]["t"])
             if (now - last).total_seconds() < self.EVERY_SECONDS:
                 return
-        self.samples = [*self.samples, {"t": now.isoformat(timespec="minutes"), "on_time": on_time,
-                                        "trains": trains, "aircraft": aircraft}][-self.KEEP:]
+        sample = {"t": now.isoformat(timespec="minutes"), "on_time": on_time, "trains": trains, "aircraft": aircraft}
+        if landed is not None:
+            sample["landed"] = landed
+        self.samples = [*self.samples, sample][-self.KEEP:]
         if self.path is not None:
             try:
                 import json
@@ -1184,6 +1219,11 @@ class DayHistory:
 
     def recent(self, now: datetime, hours: int = 24) -> list[dict]:
         return [s for s in self.samples if (now - datetime.fromisoformat(s["t"])).total_seconds() <= hours * 3600]
+
+    def landed_today(self, now: datetime) -> int:
+        """The last count of landings today, kept through a restart; 0 for a new day."""
+        today = now.date().isoformat()
+        return next((s["landed"] for s in reversed(self.samples) if s["t"][:10] == today and "landed" in s), 0)
 
 
 def delays_widget(trains: list, limit: int = 3, where: bool = False) -> list[dict]:
@@ -1210,14 +1250,18 @@ class AirportTraffic:
 
     WINDOW = 3600
 
-    def __init__(self) -> None:
+    def __init__(self, landed: int = 0, day=None) -> None:
         self.seen: dict[str, tuple[float, str, str]] = {}
         self.started: datetime | None = None
         self.begun: float | None = None          # the same moment on the monotonic clock
+        # Landings at these airports since midnight (London), carried through a restart.
+        self.landed, self.day = landed, day
 
     def observe(self, aircraft: list, now: datetime, clock: float) -> None:
         self.started = self.started or now
         self.begun = clock if self.begun is None else self.begun
+        if self.day != now.date():
+            self.landed, self.day = (self.landed if self.day is None else 0), now.date()
         for a in aircraft:
             alt, rate = getattr(a, "altitude_ft", None), getattr(a, "vertical_rate_fpm", None)
             if not alt or alt > 4000 or not isinstance(rate, (int, float)) or abs(rate) < 300:
@@ -1225,6 +1269,7 @@ class AirportTraffic:
             airport = next((p["place"] for p in AIRPORTS if _km(a.lat, a.lon, p["lat"], p["lon"]) <= 12), None)
             if airport and a.id not in self.seen:
                 self.seen[a.id] = (clock, airport, "dep" if rate > 0 else "arr")
+                self.landed += rate < 0
         self.seen = {k: v for k, v in self.seen.items() if clock - v[0] <= self.WINDOW}
 
     def widget(self, now: datetime) -> dict:

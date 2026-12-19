@@ -1516,8 +1516,10 @@
     const box = $('asks');
     const rows = (!KINDS.size && (!SHORTS || VLIVE) && feed && feed.asks) || [];
     let waiting = 0;
-    const html = rows.filter((r) => r.note || !shownAt.has(r.key) || (scene && scene.key === r.key)).slice(0, 4).map((r) => {
-      const on = Boolean(scene && scene.key === r.key);
+    // A tour's stops are request:{id}:2, :3 and on: its row is "On now" through all of them.
+    const onNow = (r) => Boolean(scene && (scene.key === r.key || scene.key.startsWith(`${r.key}:`)));
+    const html = rows.filter((r) => r.note || !shownAt.has(r.key) || onNow(r)).slice(0, 4).map((r) => {
+      const on = onNow(r);
       const tail = r.note ? `<small>Sorry, ${esc(r.note)}</small>`
         : on ? '<em>On now</em>' : `<em>${waiting++ ? 'Waiting' : 'Up next'}</em>`;
       return `<div class="ask${r.note ? ' missed' : on ? ' on' : ''}"><b>${esc(r.name)}</b><code>${esc(r.ask)}</code>${tail}</div>`;
@@ -1553,7 +1555,8 @@
     const sky = w.sky || {};
     $('w-up').textContent = (sky.up || 0).toLocaleString('en-GB');
     $('w-mil').textContent = sky.military ? `${sky.military} military` : '';
-    $('w-sky').innerHTML = (sky.rows || []).map((r) => `<div class="r"><span>${esc(r.label)}<small>${esc(r.detail)}</small></span><b>${esc(r.value)}</b></div>`).join('');
+    $('w-sky').innerHTML = (sky.rows || []).map((r) => `<div class="r"><span>${esc(r.label)}<small>${esc(r.detail)}</small></span><b${typeof r.at === 'number' ? ` data-at="${r.at}"` : ''}>${esc(r.value)}</b></div>`).join('');
+    countdowns(Date.now() / 1000);
     const wx = w.weather || {};
     const rows = [
       ['Flood warnings', wx.flood_warnings ? `${wx.flood_warnings} in force` : 'None', wx.flood_alerts ? `${wx.flood_alerts} flood alerts too` : ''],
@@ -1697,13 +1700,24 @@
   }
   loadYouTube();
   setInterval(loadYouTube, 15000);
+  // The vertical stream's invite takes turns through the chat's commands.
+  const INVITES = [['!show Leeds', '!plane BAW117'], ['!london', '!steam'], ['!board York', '!weather'], ['!delay Glasgow', '!rare']];
+  let inviteAt = 0;
+  function nextInvite() {
+    if (!VLIVE || $('invite').hidden) return;
+    inviteAt = (inviteAt + 1) % INVITES.length;
+    const [a, b] = INVITES[inviteAt];
+    $('invite').innerHTML = `Steer the map: type <b>${esc(a)}</b> or <b>${esc(b)}</b> in the chat`;
+    drawAsks();                               // the panels under it follow its height
+  }
+  if (VLIVE) setInterval(nextInvite, 12000);
   // For the browser tests (?test): choose scenes from a given list.
   if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
-    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s),
+    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s), nextInvite,
     journey: (rows) => { if (rows) journeyRows(rows); const box = $('card-chart'), plane = box.querySelector('.j-plane');
       return { on: box.classList.contains('journey'), heights: box.classList.contains('has-heights'), viewBox: box.getAttribute('viewBox'),
         miles: (box.querySelector('.j-miles') || {}).textContent, lands: (box.querySelector('.j-lands') || {}).textContent,
