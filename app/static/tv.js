@@ -372,6 +372,44 @@
     if (!alt) return '';
     return alt >= 6000 ? `FL${String(Math.round(alt / 100)).padStart(3, '0')}` : `${Math.round(alt / 100) * 100}ft`;
   }
+  // --- airline badges: a small badge in the airline's colours with its
+  // two-letter code, by the callsign's first three letters (BAW117: BA). Our
+  // own badge, not the airline's logo. [code, colour, ink]
+  const AIRLINES = {
+    BAW: ['BA', '#071b3d', '#fff'], SHT: ['BA', '#071b3d', '#fff'], CFE: ['BA', '#071b3d', '#fff'], EFW: ['BA', '#071b3d', '#fff'],
+    EZY: ['U2', '#ff6600', '#fff'], EJU: ['EC', '#ff6600', '#fff'], EZS: ['DS', '#ff6600', '#fff'],
+    RYR: ['FR', '#073590', '#f1c933'], RUK: ['RK', '#073590', '#f1c933'], EXS: ['LS', '#d71920', '#fff'],
+    TOM: ['BY', '#70cbf4', '#12243a'], VIR: ['VS', '#7b1230', '#fff'], LOG: ['LM', '#203864', '#fff'],
+    WUK: ['W9', '#c6007e', '#fff'], WZZ: ['W6', '#c6007e', '#fff'], AUR: ['GR', '#0b3d91', '#fff'],
+    EIN: ['EI', '#006a4e', '#fff'], EAI: ['EI', '#006a4e', '#fff'], BEE: ['BE', '#6c1d5f', '#fff'],
+    UAE: ['EK', '#c8102e', '#fff'], QTR: ['QR', '#5c0632', '#fff'], ETD: ['EY', '#bd8b13', '#fff'], GFA: ['GF', '#8a7135', '#fff'],
+    SVA: ['SV', '#006c35', '#fff'], PIA: ['PK', '#006c35', '#fff'], AIC: ['AI', '#da251d', '#fff'], ELY: ['LY', '#003b7f', '#fff'],
+    THY: ['TK', '#c70a0c', '#fff'], SXS: ['XQ', '#f7a800', '#fff'], RAM: ['AT', '#c8102e', '#fff'], MSR: ['MS', '#00265d', '#fff'],
+    ETH: ['ET', '#0a7f3f', '#fff'], KQA: ['KQ', '#c8102e', '#fff'], SAA: ['SA', '#00467f', '#fff'],
+    DLH: ['LH', '#05164d', '#ffad00'], EWG: ['EW', '#a6005b', '#fff'], AUA: ['OS', '#e30613', '#fff'], SWR: ['LX', '#e30613', '#fff'],
+    BEL: ['SN', '#00235f', '#fff'], AFR: ['AF', '#002157', '#fff'], KLM: ['KL', '#00a1de', '#fff'], TRA: ['HV', '#00d66c', '#fff'],
+    TVF: ['TO', '#00d66c', '#fff'], IBE: ['IB', '#d7192d', '#ffcc00'], VLG: ['VY', '#ffcc00', '#4c4c4c'], AEA: ['UX', '#003a70', '#fff'],
+    TAP: ['TP', '#00a26a', '#fff'], ITY: ['AZ', '#0f2d69', '#fff'], LOT: ['LO', '#11397e', '#fff'], SAS: ['SK', '#000f6e', '#fff'],
+    FIN: ['AY', '#0b1560', '#fff'], NOZ: ['DY', '#d81939', '#fff'], NSZ: ['D8', '#d81939', '#fff'], ICE: ['FI', '#00205b', '#fff'],
+    AAL: ['AA', '#0078d2', '#fff'], UAL: ['UA', '#002244', '#fff'], DAL: ['DL', '#003366', '#fff'], ACA: ['AC', '#d22630', '#fff'],
+    WJA: ['WS', '#0d9ca8', '#fff'], JBU: ['B6', '#003876', '#fff'],
+    SIA: ['SQ', '#1d4886', '#f4b223'], CPA: ['CX', '#006564', '#fff'], QFA: ['QF', '#e0001b', '#fff'], JAL: ['JL', '#cc0000', '#fff'],
+    ANA: ['NH', '#13448f', '#fff'], KAL: ['KE', '#00256c', '#fff'], CCA: ['CA', '#c8102e', '#fff'], CES: ['MU', '#1a2e6c', '#fff'],
+    CSN: ['CZ', '#007ac2', '#fff'], MAS: ['MH', '#00205b', '#fff'], THA: ['TG', '#5c2d91', '#fff'],
+    FDX: ['FX', '#4d148c', '#ff6600'], UPS: ['5X', '#351c15', '#ffb500'], DHK: ['D0', '#ffcc00', '#d40511'], BCS: ['QY', '#ffcc00', '#d40511'],
+  };
+  function airline(callsign) {
+    const m = /^([A-Z]{3})\d/.exec(String(callsign || '').trim().toUpperCase());
+    return m ? AIRLINES[m[1]] || null : null;
+  }
+  // The code is drawn by CSS (::before): the callsign's own text is unchanged.
+  function badge(callsign) {
+    const a = airline(callsign);
+    return a ? `<i class="air-badge" data-code="${a[0]}" style="background:${a[1]};color:${a[2]}"></i>` : '';
+  }
+  // A card row that starts with a callsign ("BAW117  Airbus A350"): its badge.
+  const rowBadge = (main) => badge(String(main || '').trim().split(/\s+/)[0]);
+
   function atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken, note) {
     const colour = planeColour(flag), turn = ((heading || 0) * Math.PI) / 180, c = ATC_SIZE / 2;
     // One minute ahead, in pixels at this zoom: never longer than a thumb.
@@ -384,7 +422,7 @@
     // cross; if another block is there already, the next corner that is clear.
     const away = [Math.sin(turn) > 0.15 ? -1 : 1, Math.cos(turn) > 0.5 ? 1 : -1];
     const line3 = note ? `Lands in ${note}` : '';
-    const w = Math.max(callsign.length, line2.length, line3.length) * 8.6 + 16, h = note ? 58 : 40;
+    const w = Math.max(callsign.length + (airline(callsign) ? 3.6 : 0), line2.length, line3.length) * 8.6 + 16, h = note ? 58 : 40;
     const at = map.latLngToContainerPoint([lat, lon]);
     // Four corners close in, then the same four a row further out along a
     // longer leader line, for a plane in a crowd.
@@ -406,7 +444,7 @@
       + (ahead ? `<line x1="${c}" y1="${c}" x2="${(c + vx).toFixed(1)}" y2="${(c + vy).toFixed(1)}" stroke="${colour}" stroke-width="2.5" stroke-linecap="round"/>` : '')
       + `<line x1="${c + side * 9}" y1="${c + lift * 7}" x2="${c + bx}" y2="${c + by}" stroke="currentColor" stroke-width="1.2"/></svg>`
       + `<div class="plane" style="width:${ATC_SIZE}px;height:${ATC_SIZE}px;transform:rotate(${heading || 0}deg)">${PLANE(colour)}</div>`
-      + `<div class="atc-block${note ? ' landing' : ''}" style="${where};--tone:${colour}"><b>${esc(callsign)}</b>`
+      + `<div class="atc-block${note ? ' landing' : ''}" style="${where};--tone:${colour}"><b>${badge(callsign)}${esc(callsign)}</b>`
       + `${line2 ? `<span>${esc(line2)}</span>` : ''}${note ? `<em>${esc(line3)}</em>` : ''}</div>`;
   }
 
@@ -709,7 +747,7 @@
     const from = String(item.sub || '').replace(/^From\s+/i, '');
     const box = $('touchdown');
     box.querySelector('b').textContent = `Touchdown${runway.label ? ` · ${runway.label.replace(/^Runway\s*/i, 'Runway ')}` : ` at ${s.place}`}`;
-    box.querySelector('span').textContent = [callsign, type, from ? `from ${from}` : ''].filter(Boolean).join(' · ');
+    box.querySelector('span').innerHTML = badge(callsign) + esc([callsign, type, from ? `from ${from}` : ''].filter(Boolean).join(' · '));
     box.querySelector('small').textContent = landed.size > 1 ? `${landed.size} landed while we've been watching` : 'Live from the landing queue';
     if (VLIVE) box.style.top = `${belowPanels(400)}px`;
     box.hidden = false;
@@ -972,9 +1010,9 @@
     $('kicker').textContent = s.kicker;
     $('why').textContent = s.why;
     const at = (x) => (typeof x.at === 'number' ? ` data-at="${x.at}"` : '');
-    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}"${at(st)}>${esc(st.value)}</b><span>${esc(st.label)}</span></div>`).join('');
+    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}"${at(st)}>${esc(st.value)}</b><span>${st.label === 'callsign' ? badge(st.value) : ''}${esc(st.label)}</span></div>`).join('');
     $('list-title').textContent = (s.list || []).length ? s.list_title : '';
-    $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${at(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
+    $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${rowBadge(r.main)}${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${at(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
     cardChart(s);
@@ -1717,7 +1755,7 @@
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
-    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s), nextInvite,
+    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s), nextInvite, airline,
     journey: (rows) => { if (rows) journeyRows(rows); const box = $('card-chart'), plane = box.querySelector('.j-plane');
       return { on: box.classList.contains('journey'), heights: box.classList.contains('has-heights'), viewBox: box.getAttribute('viewBox'),
         miles: (box.querySelector('.j-miles') || {}).textContent, lands: (box.querySelector('.j-lands') || {}).textContent,
