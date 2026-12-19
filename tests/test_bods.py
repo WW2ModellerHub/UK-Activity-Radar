@@ -246,3 +246,83 @@ def test_a_tapped_bus_with_no_route_has_its_area_asked_at_once():
     # A bus SIRI does not know either: its area was just asked, so it is not asked again for a minute.
     other = _routeless("9999", lat=52.55, lon=-1.36)
     assert collector.fill_for(other) is other and len(asked) == 1
+
+
+def _pb_varint(n: int) -> bytes:
+    out = b""
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        out += bytes([byte | (0x80 if n else 0)])
+        if not n:
+            return out
+
+
+def _pb(field: int, value) -> bytes:
+    import struct
+    if isinstance(value, float):
+        return _pb_varint(field << 3 | 5) + struct.pack("<f", value)
+    if isinstance(value, int):
+        return _pb_varint(field << 3) + _pb_varint(value)
+    data = value.encode() if isinstance(value, str) else value
+    return _pb_varint(field << 3 | 2) + _pb_varint(len(data)) + data
+
+
+def _gtfsrt(*buses) -> bytes:
+    """A GTFS-RT FeedMessage: (entity id, fleet number, lat, lon, seconds ago, route or None)."""
+    import time as _t
+    feed = b""
+    for entity, ref, lat, lon, ago, route in buses:
+        trip = _pb(1, f"VJ{entity}") + _pb(5, route) if route else b""
+        position = _pb(1, float(lat)) + _pb(2, float(lon))
+        vehicle = (_pb(1, trip) if trip else b"") + _pb(2, position) + _pb(5, int(_t.time()) - ago) + _pb(8, _pb(1, ref))
+        feed += _pb(2, _pb(1, entity) + _pb(4, vehicle))
+    return feed
+
+
+def test_two_buses_with_the_same_fleet_number_are_both_on_the_map():
+    """A Hinckley 4555 and a Liverpool 4555: GTFS-RT names no operator. Kept as
+    one, they took turns on the map and a tap on one showed the other's route."""
+    from app.collectors.bods import parse_gtfsrt_payload
+    buses = parse_gtfsrt_payload(_gtfsrt(
+        ("e1", "4555", 52.565, -1.350, 10, "158"),       # Hinckley
+        ("e2", "4555", 53.420, -2.950, 5, "60"),          # Liverpool
+        ("e3", "4555", 52.5651, -1.3502, 40, "158"),      # Hinckley's again, older: the same bus
+        ("e4", "7001", 52.60, -1.10, 5, "48")))
+    by_route = {bus.route: bus for bus in buses}
+    assert len(buses) == 3
+    assert {bus.id for bus in buses} == {"bus:4555", "bus:4555~2", "bus:7001"}
+    assert by_route["158"].id == "bus:4555" and by_route["60"].id == "bus:4555~2"
+    assert all(bus.vehicle_ref == "4555" for bus in buses if bus.route != "48")
+
+
+def test_buses_sharing_a_fleet_number_keep_their_own_ids_poll_after_poll():
+    from types import SimpleNamespace
+    from app.collectors.bods import SharedFleetNumbers, parse_gtfsrt_payload
+    ids = SharedFleetNumbers()
+    # Before the second bus appeared, "bus:4555" was the Liverpool one.
+    before = {"bus:4555": SimpleNamespace(lat=53.42, lon=-2.95)}
+    poll = parse_gtfsrt_payload(_gtfsrt(("e1", "4555", 52.565, -1.350, 5, "158"), ("e2", "4555", 53.421, -2.951, 5, "60")))
+    ids.assign(poll, before.get, now=0.0)
+    assert {bus.route: bus.id for bus in poll} == {"60": "bus:4555", "158": "bus:4555~2"}
+    # Next poll the feed lists them the other way round: each keeps its id.
+    poll = parse_gtfsrt_payload(_gtfsrt(("e2", "4555", 53.423, -2.952, 5, "60"), ("e1", "4555", 52.566, -1.351, 5, "158")))
+    ids.assign(poll, before.get, now=15.0)
+    assert {bus.route: bus.id for bus in poll} == {"60": "bus:4555", "158": "bus:4555~2"}
+    # Liverpool's misses a poll: Hinckley's stays ~2, the plain id is held for it.
+    poll = parse_gtfsrt_payload(_gtfsrt(("e1", "4555", 52.567, -1.352, 5, "158")))
+    ids.assign(poll, before.get, now=30.0)
+    assert poll[0].id == "bus:4555~2"
+    # A number seen once is left alone.
+    one = parse_gtfsrt_payload(_gtfsrt(("e4", "7001", 52.60, -1.10, 5, "48")))
+    ids.assign(one, before.get, now=30.0)
+    assert one[0].id == "bus:7001" and ids.shared == 1
+    # Liverpool's gone for good: Hinckley's keeps ~2 while it runs, its plain id
+    # no longer held once Liverpool's has been gone half an hour.
+    for minutes in (10, 20, 30, 46):
+        poll = parse_gtfsrt_payload(_gtfsrt(("e1", "4555", 52.570, -1.360, 5, "158")))
+        ids.assign(poll, before.get, now=minutes * 60.0)
+        assert poll[0].id == "bus:4555~2"
+    # A new 4555 somewhere else now takes the plain id.
+    poll = parse_gtfsrt_payload(_gtfsrt(("e1", "4555", 52.571, -1.361, 5, "158"), ("e9", "4555", 51.45, -2.59, 5, "72")))
+    ids.assign(poll, before.get, now=47 * 60.0)
+    assert {bus.route: bus.id for bus in poll} == {"158": "bus:4555~2", "72": "bus:4555"}
