@@ -154,8 +154,86 @@ def test_a_route_with_no_journeys_today_says_the_operator_has_published_none(tmp
     # A route not in the timetable here at all is still "not found", not a gap.
     other = service.journey_for_vehicle(SimpleNamespace(lat=51.50, lon=-0.10, route="99", destination="", journey_ref="1", next_location=None))
     assert other["mode"] == "trip_not_in_cache"
-    assert other["searched"] == {"stops_near": 2, "route_ids": 0, "journeys_near": 0, "running_today": 0}
+    assert other["searched"] == {"stops_near": 2, "route_ids": 0, "journeys_near": False, "running_today": 0}
     assert set(service.ages_hours()) == {"london"} and service.ages_hours()["london"] < 1
+
+
+def test_a_busy_route_still_finds_the_journey_running_now(tmp_path):
+    """Hundreds of the route's journeys near the bus on other days' timetables
+    filled the 240 looked at before today's were picked out, so a bus on a
+    busy route could find none of those running now."""
+    service = BusTimetableService(tmp_path, _State())
+    path = service._db("london")
+    now = datetime.now(tz=london_tz())
+    at = lambda minutes: "%02d:%02d:00" % divmod(minutes, 60)
+    minutes = now.hour * 60 + now.minute + 4
+    with sqlite3.connect(path) as connection:
+        connection.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT);
+            CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
+            CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            INSERT INTO agencies VALUES('agency','Arriva Midlands');
+            INSERT INTO routes VALUES('route','agency','158','Hinckley - Leicester');
+            INSERT INTO calendar VALUES('from-2099',1,1,1,1,1,1,1,'20990101','20991231');
+            INSERT INTO calendar VALUES('daily',1,1,1,1,1,1,1,'20200101','20991231');
+            INSERT INTO stops VALUES('stop-a','A','Bus Station',51.50,-0.10);
+            INSERT INTO stops VALUES('stop-b','B','St Margaret''s Bus Station',51.51,-0.11);
+        """)
+        for n in range(300):
+            connection.execute("INSERT INTO trips VALUES(?,'route','from-2099','St Margaret''s Bus Station','0')", (f"later-{n:03d}",))
+            connection.execute("INSERT INTO stop_times VALUES('stop-a',?,?,?,1)", (f"later-{n:03d}", at(minutes), at(minutes)))
+            connection.execute("INSERT INTO stop_times VALUES('stop-b',?,?,?,2)", (f"later-{n:03d}", at(minutes + 8), at(minutes + 8)))
+        connection.execute("INSERT INTO trips VALUES('now','route','daily','St Margaret''s Bus Station','0')")
+        connection.execute("INSERT INTO stop_times VALUES('stop-a','now',?,?,1)", (at(minutes), at(minutes)))
+        connection.execute("INSERT INTO stop_times VALUES('stop-b','now',?,?,2)", (at(minutes + 8), at(minutes + 8)))
+    vehicle = SimpleNamespace(lat=51.50, lon=-0.10, route="158", destination="St Margaret's Bus Station",
+                              journey_ref="3045", next_location=None)
+
+    result = service.journey_for_vehicle(vehicle)
+
+    assert result["mode"] == "matched_timetable", result
+    assert [stop["name"] for stop in result["stops"]][-1] == "St Margaret's Bus Station"
+
+
+def test_a_timetable_from_before_this_morning_is_refreshed_once_a_day(tmp_path, monkeypatch):
+    """BODS makes each region's timetable every morning: one built yesterday
+    evening is due once this morning's is out, not a day and a half later."""
+    import app.bus_timetable as bt
+    service = BusTimetableService(tmp_path, _State())
+    _ready_region(service, "east_midlands")
+    path = service._db("east_midlands")
+    monkeypatch.setattr(bt, "BODS_DAILY_READY", (0, 0))       # out at midnight, for the test
+    midnight = datetime.now(tz=london_tz()).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+    os.utime(path, (midnight - 60, midnight - 60))           # last night: yesterday's files
+    assert service.needs_refresh("east_midlands") is True
+    os.utime(path, (midnight + 1, midnight + 1))             # since this morning's
+    assert service.needs_refresh("east_midlands") is False
+
+
+def test_refreshes_wait_their_turn_while_another_region_builds(tmp_path, monkeypatch):
+    service = BusTimetableService(tmp_path, _State())
+    _ready_region(service, "east_midlands")
+    stale = time.time() - BODS_CACHE_MAX_AGE_SECONDS - 60
+    os.utime(service._db("east_midlands"), (stale, stale))
+    started = []
+    monkeypatch.setattr(service, "_build_region", lambda region: started.append(region))
+    service._building.add("london")
+
+    service.ensure_region("east_midlands")
+    assert started == [] and service.build_status() == {"london": "building"}
+
+    service._building.discard("london")
+    service.ensure_region("east_midlands")
+    for _ in range(50):
+        if started:
+            break
+        time.sleep(0.01)
+    assert started == ["east_midlands"]
 
 
 def test_planner_index_replaces_the_old_stop_index_and_compacts(tmp_path):
