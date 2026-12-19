@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', 'app/static', file));
 
-async function open(page, feed, query = 'test=1') {
+async function open(page, feed, query = 'test=1', youtube = null) {
   // A clock the test moves on, so each pick is "40 seconds later".
   await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
   await page.route(`**/tv?${query}`, (r) => r.fulfill({ contentType: 'text/html', body: read('tv.html') }));
@@ -14,6 +14,7 @@ async function open(page, feed, query = 'test=1') {
   await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: read('vendor/leaflet/leaflet.css') }));
   await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));
   if (feed) await page.route('**/api/tv', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(feed) }));
+  if (youtube) await page.route('**/api/tv/youtube', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(youtube) }));
   await page.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto(`/tv?${query}`);
   await page.waitForFunction(() => window.tvTest);
@@ -272,6 +273,45 @@ test('Shorts: a tall 1080 x 1920 stage, the map on top and the card below it, cl
   expect(drop.top).toBeGreaterThan(900);                     // the card starts below the map's open area
   expect(drop.bottom).toBeGreaterThanOrEqual(300);           // above the app's title and caption
   expect(drop.right).toBeGreaterThanOrEqual(130);            // left of its like and share buttons
+});
+
+test('vertical live stream: the tall stage, alerts on, the card raised clear of the chat YouTube lays over the bottom', async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 960 });
+  await open(page, { scenes: scenes(), news: [{ tag: 'RAIL', text: 'Avanti West Coast: Lines closed between Crewe and Stafford', alert: true }] },
+    'test=1&shorts=1&live=1', { configured: true, live: true, viewers: 4, chat: [] });
+  await expect(page.locator('#stage')).toHaveClass(/shorts/);
+  await expect(page.locator('#stage')).toHaveClass(/vlive/);
+  // Viewers are asked to steer the map, while there is a live chat to type in.
+  await expect(page.locator('#invite')).toBeVisible();
+  await expect(page.locator('#invite')).toContainText('!show Leeds');
+  // A breaking alert shows (a Short leaves them out), at the top of the screen.
+  const alert = page.locator('#alert');
+  await expect(alert).toHaveClass(/show/);
+  const box = await page.evaluate(() => { const a = document.getElementById('alert'); return { top: a.offsetTop, bottom: a.offsetTop + a.offsetHeight }; });
+  expect(box.bottom).toBeLessThan(700);
+  // The card rests clear of the bottom 540 px, and no taller than 560.
+  const drop = await page.evaluate(() => {
+    const s = { key: 'trains:x', kind: 'trains', lat: 52.48, lon: -1.9, zoom: 10, score: 50, kicker: 'Late trains', why: 'Trains late around Birmingham',
+      list_title: 'Latest', list: Array.from({ length: 9 }, (_, i) => ({ main: `1A0${i} London Euston`, sub: 'From Birmingham New Street', value: `${i + 5} min` })) };
+    window.tvTest.use([s]);
+    window.tvTest.fill(s);
+    const card = document.getElementById('scene');
+    card.classList.remove('out');
+    return { top: card.offsetTop, height: card.offsetHeight, bottom: 1920 - card.offsetTop - card.offsetHeight, right: 1080 - card.offsetLeft - card.offsetWidth };
+  });
+  expect(drop.bottom).toBeGreaterThanOrEqual(540);
+  expect(drop.height).toBeLessThanOrEqual(560);
+  expect(drop.right).toBeGreaterThanOrEqual(130);
+});
+
+test('the vertical stream asks for chat commands only while it is live', async ({ page }) => {
+  await open(page, null, 'test=1&shorts=1&live=1', { configured: true, live: false, viewers: null, chat: [] });
+  await expect(page.locator('#stage')).toHaveClass(/vlive/);
+  await page.waitForTimeout(300);
+  await expect(page.locator('#invite')).toBeHidden();
+  // A Short (no &live=1) never shows it.
+  const short = await page.evaluate(() => getComputedStyle(document.getElementById('invite')).display);
+  expect(short).toBe('none');
 });
 
 test('?kinds= films one sort of moment: only those scenes, while there are any', async ({ page }) => {

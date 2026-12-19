@@ -11,6 +11,12 @@ paced to stay inside YouTube Data API's free 10,000 units a day:
 That is under 7,500 units for a day spent live. The key is only ever sent to
 YouTube; errors keep the status code, never the address (which holds the key).
 
+A dual-format broadcast (the landscape stream and a vertical one for the Shorts
+feed, at once) can be two live videos on the channel. Both are found (the
+uploads checked every 5 minutes, 2 units), their viewers added up, and if they
+have a chat each, both chats read, taking turns: each is read half as often, so
+the day's quota stays the same.
+
 Viewers steer the screen from the chat: ``!show Leeds``, ``!train 1Q15``,
 ``!board York``, ``!plane BAW117``. Each becomes a request the screen shows
 next (``requests()``), one per person every few minutes, at most a few waiting.
@@ -70,7 +76,12 @@ class YouTubeLive:
         self.api_key, self.channel_id, self.chat_on_screen = api_key, channel_id, chat_on_screen
         self.fixed_video = video_id
         self.video_id = video_id or None
-        self.chat_id: str | None = None
+        # A second live video at the same time: the vertical half of a dual-format broadcast.
+        self.partner_id: str | None = None
+        self.chat_id: str | None = None             # the main video's chat
+        self.chat_ids: list[str] = []               # every live chat, the main one first (often just the one)
+        self._chat_state: dict[str, dict] = {}      # per chat: where the last read left off
+        self._turn = 0
         self.live = False
         self.viewers: int | None = None
         self.chat: deque[dict] = deque(maxlen=KEEP)
@@ -78,7 +89,7 @@ class YouTubeLive:
         self.error: str | None = None
         self._fetch = fetch or self._get
         self._clock = clock
-        self._next = {"video": 0.0, "chat": 0.0, "search": 0.0}
+        self._next = {"video": 0.0, "chat": 0.0, "search": 0.0, "partner": 0.0}
         self._ended_at: float | None = None
         self._lock = threading.Lock()
         self._requests: deque[dict] = deque()
@@ -106,29 +117,43 @@ class YouTubeLive:
             if self.video_id and now >= self._next["video"]:
                 self._next["video"] = now + VIDEO_EVERY
                 self._read_video()
-            if self.chat_on_screen and self.chat_id and now >= self._next["chat"]:
+            # While live, a look for a second stream alongside (the vertical one).
+            if self.live and self.video_id and self.channel_id.startswith("UC") and now >= self._next["partner"]:
+                self._next["partner"] = now + SEARCH_EVERY
+                self._find_partner()
+            if self.chat_on_screen and self.chat_ids and now >= self._next["chat"]:
                 self._next["chat"] = now + CHAT_EVERY
                 self._read_chat()
             self.error = None
         except Exception as exc:                      # the class name and status only: the URL holds the key
             self.error = str(exc)[:120] if isinstance(exc, RuntimeError) else type(exc).__name__
 
+    def _live_uploads(self) -> list[str]:
+        """The channel's newest uploads that are live now (2 quota units)."""
+        uploads = "UU" + self.channel_id[2:]
+        listed = self._fetch("playlistItems", {"part": "contentDetails", "playlistId": uploads, "maxResults": 5})
+        ids = [((i.get("contentDetails") or {}).get("videoId")) for i in listed.get("items") or []]
+        ids = [i for i in ids if i]
+        if not ids:
+            return []
+        found = self._fetch("videos", {"part": "liveStreamingDetails", "id": ",".join(ids)})
+        live = []
+        for item in found.get("items") or []:
+            details = item.get("liveStreamingDetails") or {}
+            if details.get("actualStartTime") and not details.get("actualEndTime") and item.get("id"):
+                live.append(item["id"])
+        return live
+
     def _find_live_video(self) -> None:
         """The channel's live video: its newest uploads, checked for one that is
         live now (2 quota units, and a new stream shows at once), else a search
         (100 units, and slow to list a stream that has just started)."""
         if self.channel_id.startswith("UC"):
-            uploads = "UU" + self.channel_id[2:]
-            listed = self._fetch("playlistItems", {"part": "contentDetails", "playlistId": uploads, "maxResults": 5})
-            ids = [((i.get("contentDetails") or {}).get("videoId")) for i in listed.get("items") or []]
-            ids = [i for i in ids if i]
-            if ids:
-                found = self._fetch("videos", {"part": "liveStreamingDetails", "id": ",".join(ids)})
-                for item in found.get("items") or []:
-                    details = item.get("liveStreamingDetails") or {}
-                    if details.get("actualStartTime") and not details.get("actualEndTime"):
-                        self.video_id = item.get("id")
-                        return
+            live = self._live_uploads()
+            if live:
+                self.video_id = live[0]
+                self.partner_id = live[1] if len(live) > 1 else None
+                self._next["partner"] = self._clock() + SEARCH_EVERY     # both were just looked for
             return
         found = self._fetch("search", {"part": "id", "channelId": self.channel_id, "eventType": "live", "type": "video", "maxResults": 1})
         items = found.get("items") or []
@@ -136,19 +161,41 @@ class YouTubeLive:
         if video:
             self.video_id = video
 
+    def _find_partner(self) -> None:
+        """Another video live alongside the main one (the vertical stream of a
+        dual-format broadcast), or None once it has gone."""
+        others = [v for v in self._live_uploads() if v != self.video_id]
+        with self._lock:
+            self.partner_id = others[0] if others else None
+
     def _read_video(self) -> None:
-        found = self._fetch("videos", {"part": "liveStreamingDetails", "id": self.video_id})
+        ids = [self.video_id] + ([self.partner_id] if self.partner_id else [])
+        found = self._fetch("videos", {"part": "liveStreamingDetails", "id": ",".join(ids)})
+        by_id = {item.get("id"): item for item in found.get("items") or []}
         items = found.get("items") or []
-        details = (items[0] if items else {}).get("liveStreamingDetails") or {}
-        ended = not items or bool(details.get("actualEndTime")) or not details.get("actualStartTime")
+        main = by_id.get(self.video_id) or (items[0] if len(ids) == 1 and items else None)
+        on = lambda d: bool(d.get("actualStartTime")) and not d.get("actualEndTime")   # noqa: E731
+        details = (main or {}).get("liveStreamingDetails") or {}
+        ended = main is None or not on(details)
+        partner = ((by_id.get(self.partner_id) or {}).get("liveStreamingDetails") or {}) if self.partner_id else {}
+        partner_on = bool(self.partner_id) and on(partner)
         with self._lock:
             self.live = not ended
-            viewers = details.get("concurrentViewers")
-            self.viewers = int(viewers) if self.live and str(viewers or "").isdigit() else None
+            if not partner_on:
+                self.partner_id = None
+            # Watching either version is watching: the two add up.
+            counts = [d.get("concurrentViewers") for d in ([details] + ([partner] if partner_on else []))]
+            known = [int(v) for v in counts if str(v or "").isdigit()]
+            self.viewers = sum(known) if self.live and str(details.get("concurrentViewers") or "").isdigit() else None
             chat = details.get("activeLiveChatId") if self.live else None
             if chat != self.chat_id:
                 self.chat_id, self.page_token = chat, None
                 self.chat.clear()
+            # Every live chat, the main one first; one shared chat is read once.
+            chats = [c for c in [chat, partner.get("activeLiveChatId") if self.live and partner_on else None] if c]
+            chats = list(dict.fromkeys(chats))
+            self._chat_state = {c: self._chat_state.get(c, {"token": None}) for c in chats}
+            self.chat_ids = chats
             # The stream is over: look for the next one. A video set by hand is
             # looked past too when the channel is known: a restarted stream is a
             # new video, and the old one would stay "ended" for good.
@@ -158,13 +205,19 @@ class YouTubeLive:
                 self._next["search"] = self._ended_at + 60
 
     def _read_chat(self) -> None:
-        params = {"part": "snippet,authorDetails", "liveChatId": self.chat_id, "maxResults": 200}
-        first = self.page_token is None
-        if self.page_token:
-            params["pageToken"] = self.page_token
+        # Two chats take turns, so together they cost what one did.
+        chat_id = self.chat_ids[self._turn % len(self.chat_ids)]
+        self._turn += 1
+        state = self._chat_state.setdefault(chat_id, {"token": None})
+        params = {"part": "snippet,authorDetails", "liveChatId": chat_id, "maxResults": 200}
+        first = state["token"] is None
+        if state["token"]:
+            params["pageToken"] = state["token"]
         found = self._fetch("liveChat/messages", params)
         with self._lock:
-            self.page_token = found.get("nextPageToken") or self.page_token
+            state["token"] = found.get("nextPageToken") or state["token"]
+            if chat_id == self.chat_id:
+                self.page_token = state["token"]
             for item in found.get("items") or []:
                 snippet, author = item.get("snippet") or {}, item.get("authorDetails") or {}
                 kind = snippet.get("type")
@@ -188,12 +241,13 @@ class YouTubeLive:
                     continue
                 self.chat.append({"id": item.get("id"), "name": name, "text": text, "author": author.get("channelId"),
                                   "at": snippet.get("publishedAt"), "super": kind == "superChatEvent",
-                                  "first": first})
+                                  "first": first, "chat": chat_id})
                 if not first and (asked := command(text)):
                     self._request(item.get("id"), author.get("channelId") or name, name, *asked)
             if first:                                    # messages from before the screen started are history, not news
                 for m in self.chat:
-                    m["first"] = True
+                    if m.get("chat", chat_id) == chat_id:
+                        m["first"] = True
 
     def _request(self, message_id, who: str, name: str, what: str, value: str) -> bool:
         """Take a chat command as a request, unless this viewer asked very

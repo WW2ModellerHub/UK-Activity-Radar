@@ -354,3 +354,70 @@ def test_after_a_stream_ends_the_channel_is_searched_every_few_minutes_then_half
     qclock.t += RESTART_WINDOW + 61
     q.step()
     assert q._next["search"] - qclock.t == SEARCH_EVERY
+
+
+class DualFormat:
+    """A channel live in landscape and vertical at once (a dual-format
+    broadcast): two live videos, one shared chat or a chat each."""
+
+    def __init__(self, shared_chat: bool):
+        self.shared, self.calls, self.pages = shared_chat, [], {"chatL": [], "chatV": []}
+        self.vertical_on = True
+
+    def __call__(self, path, params):
+        self.calls.append((path, dict(params)))
+        if path == "playlistItems":
+            return {"items": [{"contentDetails": {"videoId": v}} for v in ("land", "vert", "old")]}
+        if path == "videos":
+            items = []
+            for vid in params["id"].split(","):
+                if vid == "old":
+                    items.append({"id": vid, "liveStreamingDetails": {"actualStartTime": "x", "actualEndTime": "y"}})
+                elif vid == "land" or (vid == "vert" and self.vertical_on):
+                    chat = "chatL" if vid == "land" or self.shared else "chatV"
+                    items.append({"id": vid, "liveStreamingDetails": {"actualStartTime": "2026-12-19T09:00:00Z",
+                                  "concurrentViewers": "5" if vid == "land" else "7", "activeLiveChatId": chat}})
+                else:
+                    items.append({"id": vid, "liveStreamingDetails": {"actualStartTime": "x", "actualEndTime": "y"}})
+            return {"items": items}
+        chat = params["liveChatId"]
+        items = self.pages[chat].pop(0) if self.pages[chat] else []
+        return {"items": items, "nextPageToken": f"{chat}-{len(self.calls)}"}
+
+
+def test_a_dual_format_broadcast_counts_both_streams_and_reads_one_shared_chat_once():
+    fake, clock = DualFormat(shared_chat=True), Clock()
+    yt = YouTubeLive("key", channel_id="UCchannel", fetch=fake, clock=clock)
+    yt.step()
+    assert (yt.video_id, yt.partner_id) == ("land", "vert")
+    assert yt.snapshot()["viewers"] == 12                       # 5 watching landscape + 7 in the Shorts feed
+    assert yt.chat_ids == ["chatL"]                              # one chat between them: read once
+    for _ in range(4):
+        clock.t += 80
+        yt.step()
+    chats = [p["liveChatId"] for path, p in fake.calls if path == "liveChat/messages"]
+    assert set(chats) == {"chatL"}
+
+
+def test_two_chats_take_turns_and_commands_from_either_are_taken():
+    fake, clock = DualFormat(shared_chat=False), Clock()
+    yt = YouTubeLive("key", channel_id="UCchannel", fetch=fake, clock=clock)
+    yt.step()                                                    # reads the landscape chat's backlog
+    assert yt.chat_ids == ["chatL", "chatV"]
+    clock.t += 80
+    yt.step()                                                    # then the vertical one's backlog
+    fake.pages["chatV"].append([_message(1, "!show Leeds", name="Ava")])
+    fake.pages["chatL"].append([_message(2, "!plane BAW117", name="Raj")])
+    for _ in range(2):
+        clock.t += 80
+        yt.step()
+    chats = [p["liveChatId"] for path, p in fake.calls if path == "liveChat/messages"]
+    assert chats == ["chatL", "chatV", "chatL", "chatV"]        # turns: the day's quota is what one chat cost
+    asked = {(r["name"], r["what"], r["value"]) for r in yt.requests()}
+    assert asked == {("Ava", "show", "Leeds"), ("Raj", "plane", "BAW117")}
+    assert {m["name"] for m in yt.snapshot()["chat"]} == {"Ava", "Raj"}
+    # The vertical stream stops: its chat and viewers drop out at the next look.
+    fake.vertical_on = False
+    clock.t += 301
+    yt.step()
+    assert yt.partner_id is None and yt.chat_ids == ["chatL"] and yt.snapshot()["viewers"] == 5
