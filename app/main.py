@@ -5537,13 +5537,14 @@ def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime, *, speci
     queue at once, with a note for the screen (``_tv_asks``)."""
     from .tv import scene_link, sun_line
     from .tv_requests import help_scene, missed_note, request_scene
+    from .youtube_live import TOURS
     asked = tv_youtube.requests()
     waiting = {r["id"] for r in asked}
     for gone in [k for k in _tv_request_scenes if k not in waiting]:
         del _tv_request_scenes[gone]
     found = []
     for request in asked:
-        if request["id"] not in _tv_request_scenes:
+        if request["id"] not in _tv_request_scenes or request["what"] in TOURS:   # a tour's stops stay up to date
             try:
                 _tv_request_scenes[request["id"]] = request_scene(
                     request, trains=trains, aircraft=aircraft, board=board,
@@ -5554,9 +5555,9 @@ def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime, *, speci
                     temperature=_tv_temperature, now=now)
             except Exception:
                 _tv_request_scenes[request["id"]] = None
-        if _tv_request_scenes[request["id"]]:
+        if made := _tv_request_scenes[request["id"]]:
             tv_youtube.served(request["id"])
-            found.append(_tv_request_scenes[request["id"]])
+            found += made if isinstance(made, list) else [made]       # a tour: its stops, in order
         else:
             tv_youtube.miss(request["id"], missed_note(request))
             del _tv_request_scenes[request["id"]]
@@ -5629,12 +5630,10 @@ def _tv_build(quick: bool = False) -> dict:
 
     from .city_weather import CityWeather
     from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, news, operator_bars, scenes,
-                     sky_widget, stations_widget, weather_widget)
+                     sky_news, sky_widget, stations_widget, weather_widget)
     from .tv_breaking import BreakingWatch
     if _tv_history is None:
         _tv_history = DayHistory(DATA_DIR / "tv-history.json")
-    if _tv_airports is None:
-        _tv_airports = AirportTraffic()
     if _tv_weather is None:
         _tv_weather = CityWeather(PLACES)
     timings: dict[str, int] = {}
@@ -5645,6 +5644,8 @@ def _tv_build(quick: bool = False) -> dict:
         timings[part] = round((at - mark[0]) * 1000)
         mark[0] = at
     now = datetime.now(ZoneInfo("Europe/London"))
+    if _tv_airports is None:                     # landings today carry on through a restart
+        _tv_airports = AirportTraffic(landed=_tv_history.landed_today(now), day=now.date())
     rail = _rail_now()
     took("rail")
     sky = _sky_now()
@@ -5699,7 +5700,7 @@ def _tv_build(quick: bool = False) -> dict:
     if not quick:
         _tv_journeys(found, aircraft)
     took("journeys")
-    _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0)
+    _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0, landed=_tv_airports.landed)
     if len(_tv_history.recent(now)) < 6:                    # a graph needs half an hour of the day first
         found = [s for s in found if s["key"] != "data:today"]
     clock = time.monotonic()
@@ -5709,7 +5710,7 @@ def _tv_build(quick: bool = False) -> dict:
         _tv_watch = BreakingWatch()
     found = _tv_watch.scenes(found, clock)                  # nothing breaking goes out until seen twice
     widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
-               "operators": operators, "sky": sky_widget(sky),
+               "operators": operators, "sky": sky_widget(sky, _tv_national(aircraft, now)),
                "weather": weather_widget(events, rain_radar.rain_near),
                "delays": delays_widget(trains), "stations": stations_widget(trains),
                "airports": _tv_airports.widget(now)}
@@ -5717,7 +5718,9 @@ def _tv_build(quick: bool = False) -> dict:
     return {"at": now.isoformat(timespec="seconds"), "night": is_night(now), "scenes": found, "timings_ms": timings,
             "widgets": widgets, "asks": _tv_asks(),
             "headlines": headlines(rail, sky, _now("uk")),
-            "news": _tv_watch.news(news(rail, sky, _now("uk"), _tv_rail_news()), clock),
+            "news": _tv_watch.news(news(rail, sky, _now("uk"), _tv_rail_news())
+                                   + sky_news(sky, None if quick else _tv_longest(aircraft),
+                                              live=tv_youtube.live and tv_youtube.chat_on_screen), clock),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
                          "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
 
@@ -5776,6 +5779,42 @@ def _tv_journeys(found: list, aircraft: list) -> None:
             scene["journey"], scene["chart"] = found_journey, "journey"
             scene["list"] = [r for r in scene.get("list") or []
                              if not (str(r.get("main", "")).startswith("From ") or str(r.get("sub", "")).startswith("To "))]
+
+
+def _tv_national(aircraft: list, now: datetime) -> dict:
+    """The "In the sky" panel's numbers: the next touchdown, landings today, people on board."""
+    from .tv_national import next_touchdown, people_on_board
+    out = {"landed": _tv_airports.landed if _tv_airports is not None else 0}
+    for key, work in (("next", lambda: next_touchdown(aircraft, now)), ("people", lambda: people_on_board(aircraft))):
+        try:
+            out[key] = work()
+        except Exception:
+            out[key] = None
+    return out
+
+
+LONG_HAUL_MILES = 1500
+
+
+def _tv_longest(aircraft: list) -> dict | None:
+    """The longest flight over Britain right now, of those whose routes are
+    known: the highest few airliners (long-haul cruise) are looked up in the
+    background, so there is usually one to tell."""
+    from .tv_journey import journey
+    try:
+        airliners = [a for a in aircraft if a.type == "aircraft" and a.name and str(a.cool_category or "").lower() != "rescue"]
+        for a in sorted((a for a in airliners if isinstance(a.altitude_ft, (int, float))), key=lambda a: -a.altitude_ft)[:6]:
+            _tv_route(a)
+        best = None
+        for a in airliners:
+            known, route = flight_route_lookup.peek(a.name)
+            found = journey(a.lat, a.lon, route, a.name) if known and route else None
+            if found and found["flown_mi"] + found["to_go_mi"] >= LONG_HAUL_MILES and (
+                    best is None or found["flown_mi"] + found["to_go_mi"] > best["flown_mi"] + best["to_go_mi"]):
+                best = found
+        return best
+    except Exception:
+        return None
 
 
 _tv_positions: dict[tuple, tuple[float, list]] = {}

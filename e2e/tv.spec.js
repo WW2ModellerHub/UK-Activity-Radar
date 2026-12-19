@@ -598,6 +598,41 @@ test('the news bar scrolls National Rail\'s incidents first, each with its tag, 
   expect(got.barBottom).toBeLessThanOrEqual(got.height);                       // on screen at the bottom
 });
 
+test('the news bar tags the sky\'s highest, fastest and longest flights, and how to steer the map from the chat', async ({ page }) => {
+  await open(page, { scenes: scenes(), news: [{ tag: 'HIGHEST', text: 'N1GS, a Gulfstream G650, at 49,000 ft over Scotland' },
+    { tag: 'LONG-HAUL', text: 'SIA322, Singapore Changi to London Heathrow: 6,760 miles, 260 still to go' },
+    { tag: 'CHAT', text: 'Steer the map from the live chat: !london for a tour of London\'s airports' }] });
+  const ticker = page.locator('#ticker');
+  await expect(ticker.locator('.news-tag.highest').first()).toHaveText('HIGHEST');
+  await expect(ticker.locator('.news-tag.long-haul').first()).toHaveText('LONG-HAUL');
+  const colours = await page.evaluate(() => ['highest', 'long-haul', 'chat'].map((t) => getComputedStyle(document.querySelector(`.news-tag.${t}`)).backgroundColor));
+  expect(colours).toEqual(['rgb(26, 86, 219)', 'rgb(26, 86, 219)', 'rgb(225, 29, 72)']);
+});
+
+test('the sky panel counts down to the next touchdown in Britain', async ({ page }) => {
+  const at = Date.parse('2026-12-14T12:00:00Z') / 1000 + 95;
+  await open(page, { scenes: scenes(), widgets: { sky: { up: 640, rows: [
+    { label: 'Next touchdown', value: '2 min', detail: 'EZY22 at Manchester', at },
+    { label: 'Landed today', value: '1,043', detail: 'at six big airports, since midnight' },
+    { label: 'People on board', value: 'about 41,000', detail: "estimated from each airliner's seats" }] } } });
+  await expect(page.locator('#w-sky .r').first()).toContainText('EZY22 at Manchester');
+  await expect(page.locator('#w-sky .r b').first()).toHaveText('1:35');
+  await expect(page.locator('#w-sky')).toContainText('about 41,000');
+});
+
+test('a tour asked for in the chat is "On now" at every stop, and the vertical invite takes turns through the commands', async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 960 });
+  const stop = (n) => ({ key: `request:m1${n > 1 ? `:${n}` : ''}`, kind: 'airport', lat: 51.47, lon: -0.45, zoom: 10, score: 99, news: true,
+    request: true, asked_by: 'Ava', kicker: `London's airports · ${n} of 5`, why: 'x', stats: [], list: [], list_title: '' });
+  const feed = { scenes: [stop(1), stop(2), ...scenes()], asks: [{ key: 'request:m1', name: 'Ava', ask: '!london' }] };
+  await open(page, feed, 'test=1&shorts=1&live=1', { configured: true, live: true, viewers: 4, chat: [] });
+  await expect(page.locator('#invite')).toContainText('!show Leeds');
+  await page.evaluate((s) => { window.tvTest.scene(s); window.tvTest.asks(); }, stop(2));
+  await expect.poll(() => askRows(page)).toEqual(['Ava !london On now']);
+  await page.evaluate(() => window.tvTest.nextInvite());
+  await expect(page.locator('#invite')).toHaveText('Steer the map: type !london or !steam in the chat');
+});
+
 test('a serious new rail incident rises as a red BREAKING alert, once, then the ticker carries on', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-14T12:00:00Z') });
   await open(page, { scenes: scenes(), news: [
