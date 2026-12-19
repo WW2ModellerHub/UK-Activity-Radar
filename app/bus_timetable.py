@@ -827,6 +827,16 @@ class BusTimetableService:
         self._ready_cache[region] = (stamp, ready)
         return ready
 
+    def ages_hours(self) -> dict[str, float]:
+        """How old each region's timetable is on this server, in hours."""
+        out: dict[str, float] = {}
+        for region in REGION_URLS:
+            try:
+                out[region] = round((time.time() - self._db(region).stat().st_mtime) / 3600, 1)
+            except OSError:
+                continue
+        return out
+
     def needs_refresh(self, region: str) -> bool:
         db = self._db(region)
         if not db.exists():
@@ -1588,6 +1598,10 @@ class BusTimetableService:
                     payload = {
                         "mode": "trip_not_in_cache", "source": "DfT BODS GTFS timetable", "region": region,
                         "stops": [], "note": "The operator has not supplied a journey identifier that matches the current regional timetable, so a next stop cannot be stated safely.",
+                        # What the search found, for working out why from outside:
+                        # stops near the bus, the route's ids, its journeys there, those running today.
+                        "searched": {"stops_near": len(near_ids), "route_ids": len(route_ids),
+                                     "journeys_near": len(on_route), "running_today": len(candidates)},
                     }
                     with self._lock:
                         now = datetime.now().timestamp()

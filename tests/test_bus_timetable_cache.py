@@ -154,6 +154,8 @@ def test_a_route_with_no_journeys_today_says_the_operator_has_published_none(tmp
     # A route not in the timetable here at all is still "not found", not a gap.
     other = service.journey_for_vehicle(SimpleNamespace(lat=51.50, lon=-0.10, route="99", destination="", journey_ref="1", next_location=None))
     assert other["mode"] == "trip_not_in_cache"
+    assert other["searched"] == {"stops_near": 2, "route_ids": 0, "journeys_near": 0, "running_today": 0}
+    assert set(service.ages_hours()) == {"london"} and service.ages_hours()["london"] < 1
 
 
 def test_planner_index_replaces_the_old_stop_index_and_compacts(tmp_path):
