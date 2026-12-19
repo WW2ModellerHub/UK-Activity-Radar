@@ -458,11 +458,25 @@ def parse_gtfsrt_payload(payload: bytes) -> list[Vehicle]:
             next_location=str(vehicle_pos.get("stop_id") or "").strip() or None,
             last_updated=recorded_at,
         )
-        old = latest.get(bus.id)
-        if old is None or bus.last_updated >= old.last_updated:
-            latest[bus.id] = bus
+        # The same bus listed twice is one bus: keep the newer. Two far apart
+        # are two buses: GTFS-RT names no operator, and operators reuse fleet
+        # numbers (a 4555 in Hinckley, another in Liverpool). Keeping only one
+        # made the two take turns on the map and swap routes in the panel.
+        same = latest.setdefault(bus.id, [])
+        for index, old in enumerate(same):
+            if _km(old.lat, old.lon, bus.lat, bus.lon) <= SAME_BUS_KM:
+                if bus.last_updated >= old.last_updated:
+                    same[index] = bus
+                break
+        else:
+            same.append(bus)
 
-    return list(latest.values())
+    out: list[Vehicle] = []
+    for buses in latest.values():
+        for number, bus in enumerate(buses[1:], start=2):
+            bus.id = f"{bus.id}~{number}"          # for now: SharedFleetNumbers keeps each one's own
+        out.extend(buses)
+    return out
 
 
 def parse_bods_payload(payload: bytes, content_type: str = "") -> list[Vehicle]:
@@ -508,6 +522,71 @@ SIRI_FILL_AREA_AGAIN = 6 * 60   # an area is not asked again sooner than this
 SIRI_FILL_NEAR_KM = 10.0        # a looked-up bus must be near the live one
 SIRI_FILL_TAP_AGAIN = 60        # a tapped bus's area: asked again no sooner than this
 SIRI_FILL_TAP_WAIT = 6.0        # how long a tapped bus's panel waits for its area's answer
+
+
+SAME_BUS_KM = 5.0               # one fleet number listed twice this close together: one bus
+SHARED_MATCH_KM = 40.0          # a bus with a shared fleet number keeps its id if it is this near where it was
+SHARED_KEEP = 30 * 60           # ... and the id is held for it this long while it is out of the feed
+
+
+class SharedFleetNumbers:
+    """Buses that share a fleet number each keep their own id, poll after poll.
+
+    GTFS-RT ids are "bus:{fleet number}". When two buses have the same number,
+    the one that had "bus:4555" keeps it and the other is "bus:4555~2", each
+    recognised by where it was last: so neither swaps ids, routes or panels
+    with the other, and one followed on the map stays the one followed.
+    """
+
+    def __init__(self) -> None:
+        self._where: dict[str, dict[str, tuple[float, float, float]]] = {}   # fleet number -> id -> (lat, lon, when)
+
+    def assign(self, vehicles: Iterable[Vehicle], previous=None, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        groups: dict[str, list[Vehicle]] = {}
+        for vehicle in vehicles:
+            ref = vehicle.vehicle_ref
+            if vehicle.type == "bus" and ref and re.sub(r"~\d+$", "", vehicle.id) == f"bus:{ref}":
+                groups.setdefault(ref, []).append(vehicle)
+        for ref, group in groups.items():
+            known = self._where.get(ref)
+            if len(group) == 1 and not known:
+                continue                                   # the usual case: one bus with this number
+            plain = f"bus:{ref}"
+            if not known:
+                # First seen shared: the bus that had the plain id (where it last was) keeps it.
+                held = previous(plain) if previous else None
+                known = {plain: (held.lat, held.lon, now)} if getattr(held, "lat", None) is not None else {}
+            known = {key: where for key, where in known.items() if now - where[2] < SHARED_KEEP}
+            pairs = sorted((_km(bus.lat, bus.lon, where[0], where[1]), index, key)
+                           for index, bus in enumerate(group) for key, where in known.items())
+            given: dict[int, str] = {}
+            for km, index, key in pairs:
+                if km <= SHARED_MATCH_KM and index not in given and key not in given.values():
+                    given[index] = key
+            taken = set(known) | set(given.values())     # a bus missing a poll or two keeps its id held
+            for index in range(len(group)):
+                if index not in given:
+                    number = 1
+                    while (key := plain if number == 1 else f"{plain}~{number}") in taken:
+                        number += 1
+                    given[index] = key
+                    taken.add(key)
+            for index, bus in enumerate(group):
+                bus.id = given[index]
+                known[bus.id] = (bus.lat, bus.lon, now)
+            self._where[ref] = known
+        # Numbers no longer shared (the other bus long gone) go back to the usual case.
+        for ref in list(self._where):
+            live = {key: where for key, where in self._where[ref].items() if now - where[2] < SHARED_KEEP}
+            if not live or set(live) == {f"bus:{ref}"}:
+                del self._where[ref]
+            else:
+                self._where[ref] = live
+
+    @property
+    def shared(self) -> int:
+        return len(self._where)
 
 
 def vehicle_ref_keys(ref: str | None) -> set[str]:
@@ -659,6 +738,7 @@ class BODSCollector:
         self._trip_labels: dict = {}
         self._learner: threading.Thread | None = None
         self.route_fill = RouteFill()
+        self.fleet_numbers = SharedFleetNumbers()
         self._filler: threading.Thread | None = None
         self._fill_at = 0.0
         self._fill_lock = threading.Lock()
@@ -1021,6 +1101,8 @@ class BODSCollector:
                 self._update_predictions(predictions)
                 now = datetime.now(timezone.utc)
                 fresh = [v for v in vehicles if (now - v.last_updated).total_seconds() <= self.settings.bods_max_age_seconds]
+                if used_mode == "gtfs-rt":
+                    self.fleet_numbers.assign(fresh, getattr(self.state, "get", None))
                 # Only what is already known: publishing buses never waits on look-ups.
                 self.label_from_timetable(fresh, lookups=False)
                 # Route numbers SIRI-VM gave for buses GTFS-RT sent without one.

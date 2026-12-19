@@ -3586,6 +3586,8 @@ def health():
         "place_suggest": dict(_place_suggest.stats) if _place_suggest is not None else {},
         "bus_interest": dict(_bus_interest.stats),
         "bus_route_fill": dict(bods_collector.route_fill.stats) if bods_collector is not None else {},
+        # Fleet numbers two live buses share (GTFS-RT names no operator): each kept apart.
+        "bus_shared_fleet_numbers": bods_collector.fleet_numbers.shared if bods_collector is not None else 0,
         "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
         "bus_planner_index": _bus_index_status(),
         "journey_prebuild": dict(_journey_prebuild_status),
