@@ -142,6 +142,18 @@ class FlightRouteLookup:
         response.raise_for_status()
         return parse_adsbdb(response.json(), lat, lon)
 
+    def peek(self, callsign: str | None) -> tuple[bool, dict | None]:
+        """(known, route) from what was looked up lately: never fetches. Not an
+        airline callsign is known: there is no route to find."""
+        code = airline_callsign(callsign)
+        if code is None:
+            return True, None
+        with self._lock:
+            cached = self._cache.get(code)
+        if cached and cached[0] > time.monotonic():
+            return True, cached[1]
+        return False, None
+
     def lookup(self, callsign: str | None, lat: float, lon: float) -> dict | None:
         code = airline_callsign(callsign)
         if code is None:

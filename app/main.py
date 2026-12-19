@@ -5696,6 +5696,9 @@ def _tv_build(quick: bool = False) -> dict:
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
         if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
             scene["temp"] = f"{city['place']} {temp['temp_c']}°C"
+    if not quick:
+        _tv_journeys(found, aircraft)
+    took("journeys")
     _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0)
     if len(_tv_history.recent(now)) < 6:                    # a graph needs half an hour of the day first
         found = [s for s in found if s["key"] != "data:today"]
@@ -5717,6 +5720,62 @@ def _tv_build(quick: bool = False) -> dict:
             "news": _tv_watch.news(news(rail, sky, _now("uk"), _tv_rail_news()), clock),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
                          "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
+
+
+_tv_route_pool = None
+_tv_route_asked: dict[str, float] = {}
+
+
+def _tv_route(item) -> dict | None:
+    """A plane's route for the TV card, from what the route lookup has lately
+    found. One not looked up yet is fetched in the background for the next
+    build: the TV's feed never waits on the route services."""
+    global _tv_route_pool
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .flight_routes import airline_callsign
+    known, route = flight_route_lookup.peek(item.name)
+    if known:
+        return route
+    code, clock = airline_callsign(item.name), time.monotonic()
+    if code is None or clock - _tv_route_asked.get(code, -1e9) < 60:
+        return None
+    if len(_tv_route_asked) > 2000:
+        _tv_route_asked.clear()
+    _tv_route_asked[code] = clock
+    if _tv_route_pool is None:
+        _tv_route_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv-routes")
+    lat, lon = item.lat, item.lon
+
+    def look() -> None:
+        try:
+            flight_route_lookup.lookup(code, lat, lon)
+        except Exception:
+            pass
+    _tv_route_pool.submit(look)
+    return None
+
+
+def _tv_journeys(found: list, aircraft: list) -> None:
+    """A plane's card says how far along its journey it is: from, to, miles
+    flown and to go (in place of the card's own From / To line)."""
+    from .tv_journey import journey
+    from .tv_trails import trails
+    by_id = {a.id: a for a in aircraft if a.type == "aircraft" and str(a.cool_category or "").lower() != "rescue"}
+    for scene in found:
+        item = by_id.get(scene.get("follow")) if scene.get("kind") == "planes" else None
+        if item is None or not item.name or scene.get("chart"):
+            continue
+        try:
+            found_journey = journey(item.lat, item.lon, _tv_route(item), item.name, trails.heights(item.id))
+        except Exception:
+            found_journey = None
+        if found_journey:
+            speed = getattr(item, "speed", None)
+            found_journey["speed_kt"] = round(speed) if isinstance(speed, (int, float)) else None   # for "lands about"
+            scene["journey"], scene["chart"] = found_journey, "journey"
+            scene["list"] = [r for r in scene.get("list") or []
+                             if not (str(r.get("main", "")).startswith("From ") or str(r.get("sub", "")).startswith("To "))]
 
 
 _tv_positions: dict[tuple, tuple[float, list]] = {}

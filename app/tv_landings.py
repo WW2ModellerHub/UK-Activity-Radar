@@ -22,6 +22,7 @@ WITHIN_KM = 60            # the approach and the turns onto it
 TOP_FT = 9000             # above this an aircraft is still in a holding stack or cruising
 LEAST = 3                 # fewer than this on the way in is not a sequence
 SHOW = 5
+PROFILE_KM = 30           # the side view of the approach: its last 30 km
 
 
 def _bearing(lat1, lon1, lat2, lon2) -> float:
@@ -88,6 +89,10 @@ def landing_scene(airport: dict, aircraft: list, now: datetime) -> dict | None:
         origin = getattr(a, "origin", None)
         return {"main": f"{a.name or ''}  {name}".strip(), "sub": f"From {origin}" if origin else (a.operator or f"{round(km)} km out"),
                 "value": f"{max(1, round(minutes))} min", "at": round(at + minutes * 60), "tone": ""}
+    # The approach seen from the side: each plane in the last few miles at its
+    # distance out and its height, on the glide path down to the runway.
+    profile = [{"name": (a.name or "").strip(), "km": round(km, 2), "ft": round(a.altitude_ft), "at": round(at + m * 60)}
+               for m, a, km in coming[:SHOW] if km <= PROFILE_KM and (a.name or "").strip()]
     return {
         "key": f"landings:{airport['place']}", "kind": "landings", "place": airport["place"],
         "lat": airport["lat"], "lon": airport["lon"], "zoom": 10.6,
@@ -105,6 +110,7 @@ def landing_scene(airport: dict, aircraft: list, now: datetime) -> dict | None:
         "marks": [{"lat": a.lat, "lon": a.lon, "label": " · ".join(x for x in ((a.name or "").strip(), f"{max(1, round(m))} min") if x),
                    "tone": "air"} for m, a, _ in coming[:SHOW]],
         "lines": [approach(airport, way)] if way else [],
+        **({"chart": "approach", "profile": {"runway": airport[way] if way else "", "planes": profile}} if profile else {}),
     }
 
 

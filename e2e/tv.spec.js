@@ -248,6 +248,76 @@ test('arrivals: each plane says when it lands in its own data block, with no fix
   expect(blocks).toEqual([[false, 'EZY12 FL090↑ 250kt'], [true, 'BAW117 3500ft↓ 160kt Lands in 2 min'], [true, 'VIR4 4400ft↓ 175kt Lands in 4 min']]);
 });
 
+test('arrivals from the side: each plane on the glide path at its height, gliding on with each reading, the next to land counting down', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const at = Date.parse('2026-12-14T12:00:00Z') / 1000;
+  const landing = { key: 'landings:Heathrow', kind: 'landings', card: true, place: 'Heathrow', lat: 51.47, lon: -0.4543, zoom: 10.6,
+    kicker: 'Landing at Heathrow', why: '3 aircraft lining up', stats: [], list: [], chart: 'approach',
+    marks: ['BAW117 · 3 min', 'VIR4 · 6 min', 'EZY12 · 8 min'].map((label) => ({ lat: 51.47, lon: -0.2, label, tone: 'air' })),
+    profile: { runway: '27L and 27R', planes: [{ name: 'BAW117', km: 9, ft: 1500, at: at + 150 }, { name: 'VIR4', km: 20, ft: 3400, at: at + 330 },
+      { name: 'EZY12', km: 28, ft: 5200, at: at + 470 }] } };
+  const first = await page.evaluate((s) => { window.tvTest.scene(s); window.tvTest.fill(s); return window.tvTest.profile(); }, landing);
+  await expect(page.locator('#card-chart')).toBeVisible();
+  await expect(page.locator('#card-chart')).toContainText('Runway 27L/27R');
+  expect(first.map((p) => p.name)).toEqual(['BAW117', 'VIR4', 'EZY12']);
+  expect(first.filter((p) => p.next).map((p) => p.name)).toEqual(['BAW117']);
+  // Further out is further right and higher up (a smaller y).
+  expect(first[0].x).toBeLessThan(first[1].x);
+  expect(first[1].x).toBeLessThan(first[2].x);
+  expect(first[0].y).toBeGreaterThan(first[1].y);
+  expect(first[1].y).toBeGreaterThan(first[2].y);
+  await expect(page.locator('.profile-planes .next .when')).toHaveText('3 min');
+  // A new reading: BAW117 is down and gone, VIR4 closer in and lower; the next to land is now VIR4.
+  const second = await page.evaluate(() => {
+    window.tvTest.touchdowns([['a', 51.477, -0.47, 270, '', 'BAW117', 100, 130, -1]]);
+    return window.tvTest.profile([['a', 51.47, -0.25, 270, '', 'VIR4', 2600, 160, -1], ['a', 51.47, -0.06, 270, '', 'EZY12', 5000, 200, -1]]);
+  });
+  expect(second.map((p) => p.name)).toEqual(['VIR4', 'EZY12']);
+  expect(second.find((p) => p.next).name).toBe('VIR4');
+  expect(second[0].x).toBeLessThan(first[1].x);
+  expect(second[0].y).toBeGreaterThan(first[1].y);
+  // A scene with no one in the last few miles draws no side view.
+  const plain = await page.evaluate((s) => { window.tvTest.fill({ ...s, chart: undefined, profile: undefined }); return document.getElementById('card-chart').classList.contains('profile'); }, landing);
+  expect(plain).toBe(false);
+});
+
+test('a plane\'s card shows its journey: from and to, miles flown and to go, moving on with each reading', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const plane = { key: 'plane:a1', kind: 'planes', card: true, lat: 50.3, lon: -5.0, zoom: 9.4, kicker: 'In the sky', why: 'Look up: BAW117',
+    follow: 'a1', stats: [], list: [{ main: 'Airbus A350', sub: 'British Airways' }], chart: 'journey',
+    journey: { callsign: 'BAW117', from: { code: 'JFK', name: 'John F Kennedy', lat: 40.6413, lon: -73.7781 },
+      to: { code: 'LHR', name: 'London Heathrow', lat: 51.47, lon: -0.4543 }, flown_mi: 3203, to_go_mi: 205, share: 0.94, speed_kt: 410,
+      heights: [33000, 30000, 27000, 24000] } };
+  const first = await page.evaluate((s) => { window.tvTest.scene(s); window.tvTest.fill(s); return window.tvTest.journey(); }, plane);
+  expect(first).toMatchObject({ on: true, heights: true, miles: '3,203 mi flown · 205 mi to go', lands: 'Lands about 12:26' });
+  await expect(page.locator('#card-chart')).toContainText('JFK');
+  await expect(page.locator('#card-chart')).toContainText('London Heathrow');
+  await expect(page.locator('#card-chart')).toContainText('COMING DOWN');
+  // The next reading: further on, so less to go and the plane further along the bar.
+  const next = await page.evaluate(() => window.tvTest.journey([['a', 51.2, -2.0, 80, '', 'BAW117', 14000, 320, -1]]));
+  expect(next.miles).toMatch(/^3,3\d\d mi flown · \d{2} mi to go$/);
+  expect(next.x).toBeGreaterThan(first.x);
+  // Nearly there: landing soon, not a time.
+  expect((await page.evaluate(() => window.tvTest.journey([['a', 51.47, -0.62, 90, '', 'BAW117', 1500, 150, -1]]))).lands).toBe('Landing soon');
+  // The next scene's chart is its own size again.
+  const after = await page.evaluate(() => { window.tvTest.fill({ key: 'x', kind: 'data', kicker: 'x', why: 'x', stats: [], list: [] }); return window.tvTest.journey(); });
+  expect(after).toMatchObject({ on: false, viewBox: '0 0 540 240' });
+});
+
+test('kind words in the chat get a thank-you by name, once, after the message itself', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const chat = [{ id: 'm1', name: 'Ava', text: 'Love this channel!' }];
+  await open(page, null, 'test=1', { configured: true, live: true, viewers: 12, chat, thanks: [{ id: 'm1', name: 'Ava' }] });
+  await expect(page.locator('.chat-msg', { hasText: 'Love this channel!' })).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('.chat-msg.thanks')).toHaveText(/Thank you, Ava!\s*for the kind words in the chat/, { timeout: 10000 });
+  const order = await page.evaluate(() => [...document.querySelectorAll('.chat-msg')].map((m) => m.classList.contains('thanks')));
+  expect(order).toEqual([false, true]);
+  await page.waitForTimeout(16000);                             // the next reading: the same thank-you is not shown again
+  expect(await page.locator('.chat-msg.thanks').count()).toBeLessThanOrEqual(1);
+});
+
 test('Shorts: a tall 1080 x 1920 stage, the map on top and the card below it, clear of the apps\' buttons', async ({ page }) => {
   await page.setViewportSize({ width: 540, height: 960 });
   await open(page, null, 'test=1&shorts=1');
