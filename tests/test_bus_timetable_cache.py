@@ -1,7 +1,7 @@
 import os
 import sqlite3
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from app.bus_timetable import BODS_CACHE_MAX_AGE_SECONDS, BusTimetableService
@@ -143,6 +143,11 @@ def test_a_route_with_no_journeys_today_says_the_operator_has_published_none(tmp
         connection.execute("INSERT INTO stop_times VALUES('stop-a','next-year',?,?,1)", (f"{hour:02d}:{minute:02d}:00", f"{hour:02d}:{minute:02d}:00"))
         hour, minute = divmod(minutes + 8, 60)
         connection.execute("INSERT INTO stop_times VALUES('stop-b','next-year',?,?,2)", (f"{hour:02d}:{minute:02d}:00", f"{hour:02d}:{minute:02d}:00"))
+        # Yesterday's journeys (the last day of the old timetable) are no journeys today.
+        yesterday = (now - timedelta(days=1)).strftime("%Y%m%d")
+        connection.execute("INSERT INTO calendar VALUES('yesterday',1,1,1,1,1,1,1,?,?)", (yesterday, yesterday))
+        connection.execute("INSERT INTO trips VALUES('last-day','route','yesterday','St Margaret''s Bus Station','0')")
+        connection.execute("INSERT INTO stop_times VALUES('stop-a','last-day',?,?,1)", (f"{hour:02d}:{minute:02d}:00", f"{hour:02d}:{minute:02d}:00"))
     vehicle = SimpleNamespace(lat=51.50, lon=-0.10, route="158", destination="National Dairies", journey_ref="3045", next_location=None)
 
     result = service.journey_for_vehicle(vehicle)
