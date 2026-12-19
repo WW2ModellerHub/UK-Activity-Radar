@@ -98,7 +98,12 @@ def race(pair, train_plan, car_plan, now: datetime) -> dict | None:
 
 def race_scene(result: dict, now: datetime) -> dict:
     train, car = result["train"], result["car"]
-    t_arr, c_arr = datetime.fromisoformat(train["arrives"]), datetime.fromisoformat(car["arrives"])
+    # "Leave now" is now, not when the race was planned (up to FRESH_MINUTES
+    # ago): the train's times are on the clock, the car's run from leaving.
+    # At 21:47 a Birmingham-Manchester car "leaving now" said 22:55 (planned
+    # at 21:21), and "Car by 38 min" when it was 13.
+    drive = datetime.fromisoformat(car["arrives"]) - datetime.fromisoformat(result["at"])
+    t_arr, c_arr = datetime.fromisoformat(train["arrives"]), now + drive
     gap = round(abs((c_arr - t_arr).total_seconds()) / 60)
     winner = "Train" if t_arr < c_arr else "Car"
     verdict = "Dead heat" if gap < 3 else f"{winner} by {_minutes_text(gap)}"
@@ -154,5 +159,7 @@ class RaceBoard:
     def scenes(self, now: datetime) -> list[dict]:
         with self._lock:
             results = list(self._results.values())
-        fresh = [r for r in results if now - datetime.fromisoformat(r["at"]) <= timedelta(minutes=FRESH_MINUTES)]
+        # Still "right now", and its train not gone: a later one is the race then.
+        fresh = [r for r in results if now - datetime.fromisoformat(r["at"]) <= timedelta(minutes=FRESH_MINUTES)
+                 and datetime.fromisoformat(r["train"]["leaves"]) >= now - timedelta(minutes=1)]
         return [race_scene(r, now) for r in fresh]

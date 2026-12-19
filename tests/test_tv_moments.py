@@ -126,6 +126,23 @@ def test_the_board_plans_one_pair_at_a_time_and_forgets_old_races():
     assert board.scenes(NOW + timedelta(minutes=40)) == []           # no longer "right now"
 
 
+def test_a_car_leaving_now_leaves_when_the_card_is_shown():
+    """Planned at 21:21 and shown at 21:47, a Birmingham-Manchester car
+    "leaving now" still arrived at 22:55 (21:21 + 1 hr 34): "Car by 38 min"
+    when, leaving at 21:47, it was 13."""
+    result = race(PAIRS[7], lambda a, b: {"journeys": [_train(45, 88)]}, lambda *a: _drive(94), NOW)
+    later = NOW + timedelta(minutes=26)
+    scene = race_scene(result, later)
+    car_at = (later + timedelta(minutes=94)).strftime("%H:%M")
+    assert scene["stats"][1]["value"] == car_at and scene["list"][1]["value"] == car_at
+    assert scene["why"] == "Leave Birmingham now for Manchester: Car by 13 min"
+    # Once its train has gone, the race waits for the next plan.
+    board = RaceBoard()
+    board.step(lambda a, b: {"journeys": [_train(5, 60)]}, lambda *a: _drive(90), NOW)
+    assert len(board.scenes(NOW + timedelta(minutes=5))) == 1
+    assert board.scenes(NOW + timedelta(minutes=7)) == []
+
+
 def test_via_names_the_main_roads_in_order():
     assert via_text(_drive(1)["itineraries"][0]["instructions"]) == "via M6 and M1"
     assert via_text([{"road_numbers": [], "distance_meters": 500}]) == ""
