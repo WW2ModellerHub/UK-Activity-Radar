@@ -19,6 +19,8 @@
 //   --lead depart   open on how often a plane takes off, not lands
 //   --tag TEXT      a word or two before the hook's "1 HOUR IN 30 SECONDS",
 //                   e.g. --tag "Christmas getaway"
+//   --festive       snow, fairy lights, a hat on the logo and "Merry Christmas"
+//                   on the end card
 //   --seconds N / --base URL / --out DIR / --stills   as lapse.js
 //
 // Needs ffmpeg and Playwright's Chromium.
@@ -269,7 +271,7 @@ function simulate({ airport = 'heathrow', seed = 1, start = Date.parse('2026-12-
 }
 
 // The film's recording: each plane on its own track, every 4 seconds.
-function approachRecording(sim, { seed = 1, seconds = 30, lead = 'land', tag = '' } = {}) {
+function approachRecording(sim, { seed = 1, seconds = 30, lead = 'land', tag = '', festive = false } = {}) {
   const { flights, start, end, airport: ap } = sim;
   const times = [];
   for (let t = start; t <= end; t += STEP_MS) times.push(t);
@@ -313,6 +315,7 @@ function approachRecording(sim, { seed = 1, seconds = 30, lead = 'land', tag = '
   const [first, second] = leaving ? [`${takeoffs.length} take-offs`, `${landings.length} landings`] : [`${landings.length} landings`, `${takeoffs.length} take-offs`];
   return {
     mode: 'area', theme: 'brand', view: { ...ap.view, drift: 0.12 },
+    ...(festive ? { festive: true } : {}),
     tailA: 80, fade: 8, tracks, samples,
     pulses: landings.map((f) => { const [lat, lon] = ap.frame.toLatLon(f.landPoint); return [lat, lon, index(f.landAt)]; }),
     speedup: Math.round(span / seconds),
@@ -323,7 +326,7 @@ function approachRecording(sim, { seed = 1, seconds = 30, lead = 'land', tag = '
       hook: { tag: `${tag ? `${tag.toUpperCase()} · ` : ''}${lasting(span).toUpperCase()} IN ${seconds} SECONDS`,
         title: leaving ? `A plane takes off from **${ap.name}** every ${howOften(every)}` : `A plane lands at **${ap.name}** every ${howOften(every)}` },
       hud: { kicker: `Built from ${ap.name}'s real routes`, title: `${ap.name} · ${hhmm(start)}–${hhmm(end)}` },
-      end: { title: first, sub: `and ${second}, in ${stretch} at ${ap.name}.` },
+      end: { title: first, sub: `and ${second}, in ${stretch} at ${ap.name}.`, ...(festive ? { greeting: 'Merry Christmas' } : {}) },
     },
     landings: landings.length, takeoffs: takeoffs.length,
   };
@@ -354,7 +357,7 @@ async function main() {
   const MINUTES = Math.max(10, Number(option('minutes', 60)) || 60);
   fs.mkdirSync(OUT, { recursive: true });
   const rec = approachRecording(simulate({ airport: AIRPORT, seed: SEED, start, minutes: MINUTES }),
-    { seed: SEED, seconds: LAPSE, lead: option('lead', 'land'), tag: option('tag', '') });
+    { seed: SEED, seconds: LAPSE, lead: option('lead', 'land'), tag: option('tag', ''), festive: process.argv.includes('--festive') });
   console.log(`${AIRPORT}: ${rec.landings} landings, ${rec.takeoffs} take-offs, ${rec.tracks.length} planes`);
   const api = await request.newContext({ baseURL: BASE, timeout: 30000 });
   const config = await (await api.get('/api/map/config')).json();
