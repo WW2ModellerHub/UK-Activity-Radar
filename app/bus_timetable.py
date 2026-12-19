@@ -1562,23 +1562,6 @@ class BusTimetableService:
                     f"SELECT DISTINCT a.name AS agency_name {near_sql} LIMIT 1",
                     (*near_ids, *route_ids),
                 ).fetchall() if route_ids else [])
-                if on_route and not candidates:
-                    # The route is in the timetable here, but with no journeys
-                    # today: the operator's published times have a gap (Arriva
-                    # Midlands' Hinckley routes had none on Saturday 19 December
-                    # 2026, between one timetable and the next). Say so, not
-                    # "not linked to a timetabled journey yet".
-                    operator = next((str(row["agency_name"]) for row in on_route if row["agency_name"]), "") or None
-                    payload = {
-                        "mode": "no_timetable_today", "source": "DfT BODS GTFS timetable", "region": region,
-                        "stops": [], "route": route, "operator": operator,
-                        "note": f"{operator or 'The operator'} has not published times for route {route} today, so its stops cannot be shown.",
-                    }
-                    with self._lock:
-                        stamp = datetime.now().timestamp()
-                        _memory.bound_cache(self._journey_cache, JOURNEY_CACHE_MAX, 3600, stamp)
-                        self._journey_cache[cache_key] = (stamp, payload)
-                    return payload
                 stop_rows: dict[str, list[sqlite3.Row]] = {}
                 if candidates:
                     ids = [str(row["trip_id"]) for row in candidates]
@@ -1632,6 +1615,24 @@ class BusTimetableService:
                     if len(self._matched_refs) > 50000:
                         self._matched_refs.clear()
                     self._matched_refs[ref_key] = str(trip["trip_id"])
+                elif on_route and not any(str(row["service_id"]) in active_by_date[now.date()] for row in candidates):
+                    # The route is in the timetable here, but with no journeys
+                    # today (yesterday's count only past midnight, and did not
+                    # match): the operator's published times have a gap. Arriva
+                    # Midlands' Hinckley routes had none on Saturday 19 December
+                    # 2026, between one timetable and the next. Say so, not
+                    # "not linked to a timetabled journey yet".
+                    operator = next((str(row["agency_name"]) for row in on_route if row["agency_name"]), "") or None
+                    payload = {
+                        "mode": "no_timetable_today", "source": "DfT BODS GTFS timetable", "region": region,
+                        "stops": [], "route": route, "operator": operator,
+                        "note": f"{operator or 'The operator'} has not published times for route {route} today, so its stops cannot be shown.",
+                    }
+                    with self._lock:
+                        stamp = datetime.now().timestamp()
+                        _memory.bound_cache(self._journey_cache, JOURNEY_CACHE_MAX, 3600, stamp)
+                        self._journey_cache[cache_key] = (stamp, payload)
+                    return payload
                 else:
                     payload = {
                         "mode": "trip_not_in_cache", "source": "DfT BODS GTFS timetable", "region": region,
