@@ -318,6 +318,86 @@ test('the vertical stream asks for chat commands only while it is live', async (
   expect(short).toBe('none');
 });
 
+function asked() {
+  // Two viewers' requests waiting, and one that found nothing.
+  const req = (id, name, lat) => ({ key: `request:${id}`, kind: 'trains', lat, lon: -1.5, zoom: 10, score: 99, news: true,
+    request: true, asked_by: name, kicker: 'You asked', why: 'Trains', stats: [], list: [], list_title: '' });
+  return {
+    scenes: [req('m1', 'Ava', 53.8), req('m2', 'Raj', 52.5), ...scenes()],
+    asks: [{ key: 'request:m1', name: 'Ava', ask: '!show Leeds' }, { key: 'request:m2', name: 'Raj', ask: '!steam' },
+      { key: 'missed:m3', name: 'Mo', ask: '!plane XYZ999', note: "XYZ999 isn't flying over Britain right now" }],
+  };
+}
+const askRows = (page) => page.evaluate(() => [...document.querySelectorAll('#asks-list .ask')]
+  .map((r) => [...r.children].map((c) => c.textContent.trim()).join(' ')));
+
+test('the chat\'s requests are listed the moment they are taken: on now, up next, and a kind word for one that found nothing', async ({ page }) => {
+  await open(page, asked(), 'test=1');
+  await expect(page.locator('#asks')).toBeVisible();
+  // The first request goes straight on; the next waits its turn.
+  await expect.poll(() => askRows(page)).toEqual([
+    'Ava !show Leeds On now', 'Raj !steam Up next', "Mo !plane XYZ999 Sorry, XYZ999 isn't flying over Britain right now"]);
+  // The chat's messages stack above the list, not under it.
+  const gap = await page.evaluate(() => {
+    const a = document.getElementById('asks'), c = document.getElementById('chat');
+    return (1080 - c.offsetTop - c.offsetHeight) - (1080 - a.offsetTop);
+  });
+  expect(gap).toBeGreaterThanOrEqual(0);
+  // Raj's turn: Ava's is done and leaves the list.
+  await page.evaluate(() => { const s = window.tvTest.pick(); window.tvTest.scene(s); window.tvTest.asks(); });
+  expect(await askRows(page)).toEqual(['Raj !steam On now', "Mo !plane XYZ999 Sorry, XYZ999 isn't flying over Britain right now"]);
+  // Nothing left to say: the list goes, and the chat drops back down.
+  const after = await page.evaluate(() => {
+    window.tvTest.use([], []);
+    window.tvTest.scene({ key: 'other' });
+    window.tvTest.asks();
+    return { hidden: document.getElementById('asks').hidden, chat: document.getElementById('chat').style.bottom };
+  });
+  expect(after).toEqual({ hidden: true, chat: '' });
+});
+
+test('the vertical stream lists the chat\'s requests under the invite, and an alert goes below both', async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 960 });
+  const feed = { ...asked(), news: [{ tag: 'RAIL', text: 'Avanti West Coast: Lines closed between Crewe and Stafford', alert: true }] };
+  await open(page, feed, 'test=1&shorts=1&live=1', { configured: true, live: true, viewers: 4, chat: [] });
+  await expect(page.locator('#invite')).toBeVisible();
+  await expect(page.locator('#asks')).toBeVisible();
+  await expect(page.locator('#alert')).toHaveClass(/show/);
+  const box = await page.evaluate(() => {
+    const bottom = (id) => { const e = document.getElementById(id); return e.offsetTop + e.offsetHeight; };
+    return { invite: bottom('invite'), asksTop: document.getElementById('asks').offsetTop, asks: bottom('asks'),
+      alertTop: document.getElementById('alert').offsetTop, alert: bottom('alert') };
+  });
+  expect(box.asksTop).toBeGreaterThanOrEqual(box.invite);
+  expect(box.alertTop).toBeGreaterThanOrEqual(box.asks);
+  expect(box.alert).toBeLessThan(1920 - 540);                  // still clear of YouTube's own buttons and chat
+});
+
+test('a breaking alert lifts the chat\'s requests above it, and the map key stops short of the "watching" count', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const feed = { ...asked(), news: [{ tag: 'RAIL', text: 'Avanti West Coast: Lines closed between Crewe and Stafford', alert: true }] };
+  feed.scenes = feed.scenes.map((s) => ({ ...s, layers: 'ta' }));            // the full key: trains and aircraft
+  await open(page, feed, 'test=1', { configured: true, live: true, viewers: 1234, chat: [] });
+  await expect(page.locator('#alert')).toHaveClass(/show/);
+  await expect(page.locator('#viewers')).toBeVisible();
+  await expect(page.locator('#legend span')).toHaveCount(8, { timeout: 8000 });   // the first scene is on: its key drawn
+  await page.waitForTimeout(1200);                                            // the alert and the lift have settled
+  const box = await page.evaluate(() => {
+    const r = (id) => document.getElementById(id).getBoundingClientRect();
+    return { asks: r('asks').bottom, alert: r('alert').top, key: r('legend').right, watching: r('viewers').left,
+      keyRows: new Set([...document.querySelectorAll('#legend span')].map((e) => Math.round(e.getBoundingClientRect().top))).size };
+  });
+  expect(box.asks).toBeLessThanOrEqual(box.alert);
+  expect(box.key).toBeLessThanOrEqual(box.watching);
+  expect(box.keyRows).toBe(2);                                                // it wraps rather than hiding a colour
+});
+
+test('a Short never shows the chat\'s requests', async ({ page }) => {
+  await open(page, asked(), 'test=1&shorts=1');
+  await page.waitForTimeout(500);
+  await expect(page.locator('#asks')).toBeHidden();
+});
+
 test('?kinds= films one sort of moment: only those scenes, while there are any', async ({ page }) => {
   await open(page, null, 'test=1&kinds=landings,late');
   const kinds = await page.evaluate((list) => {

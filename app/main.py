@@ -5511,11 +5511,23 @@ def _tv_rail_notices(crs: str) -> list[dict]:
     return disruption_items(rdm.station_disruptions(crs), here=here, locate=locate if here else None)
 
 
-def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime) -> list[dict]:
+def _tv_temperature(lat: float, lon: float) -> dict | None:
+    """The last temperature at the big city near a spot (within 40 km), for a !weather request."""
+    from .tv import PLACES, _km
+    city = min(PLACES, key=lambda p: _km(lat, lon, p["lat"], p["lon"]))
+    if _tv_weather is None or _km(lat, lon, city["lat"], city["lon"]) > 40:
+        return None
+    temp = _tv_weather.get(city["place"])
+    return {"place": city["place"], "temp_c": temp["temp_c"]} if temp else None
+
+
+def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime, *, specials: list = (), races: list = (),
+                    events: list = ()) -> list[dict]:
     """Viewers' requests from the live chat, and while the stream is live, the
-    card that says how to make one."""
+    card that says how to make one. A request that finds nothing leaves the
+    queue at once, with a note for the screen (``_tv_asks``)."""
     from .tv import scene_link, sun_line
-    from .tv_requests import help_scene, request_scene
+    from .tv_requests import help_scene, missed_note, request_scene
     asked = tv_youtube.requests()
     waiting = {r["id"] for r in asked}
     for gone in [k for k in _tv_request_scenes if k not in waiting]:
@@ -5528,17 +5540,35 @@ def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime) -> list[
                     request, trains=trains, aircraft=aircraft, board=board,
                     find_place=lambda text: _place_suggester().suggest(text, limit=5),
                     stations_near=lambda lat, lon: rail_planner.stations_near(lat, lon, limit=3),
-                    notices=_tv_rail_notices)
+                    notices=_tv_rail_notices, specials=specials, races=races,
+                    rain_near=rain_radar.rain_near, warnings=[e for e in events if e.type == "weather"],
+                    temperature=_tv_temperature, now=now)
             except Exception:
                 _tv_request_scenes[request["id"]] = None
         if _tv_request_scenes[request["id"]]:
+            tv_youtube.served(request["id"])
             found.append(_tv_request_scenes[request["id"]])
+        else:
+            tv_youtube.miss(request["id"], missed_note(request))
+            del _tv_request_scenes[request["id"]]
     if tv_youtube.live and tv_youtube.chat_on_screen:
         found.append(help_scene())
     for scene in found:
         scene.setdefault("link", scene_link(scene))
         scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
     return found
+
+
+def _tv_asks() -> list[dict]:
+    """The chat's requests for the screen's "From the chat" list: each one
+    waiting (its scene's key, so a screen knows when it has shown it), and
+    for a minute or so, each that found nothing and why."""
+    def said(r: dict) -> str:
+        return f"!{r['what']} {r['value']}".strip()
+    rows = [{"key": f"request:{r['id']}", "name": r["name"], "ask": said(r)}
+            for r in tv_youtube.requests() if _tv_request_scenes.get(r["id"])]
+    rows += [{"key": f"missed:{r['id']}", "name": r["name"], "ask": said(r), "note": r["note"]} for r in tv_youtube.missed()]
+    return rows
 
 
 def _tv_build() -> dict:
@@ -5606,7 +5636,8 @@ def _tv_build() -> dict:
                    airports=_tv_airports.widget(now), cameras=cameras,
                    races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [], boards=boards)
     took("scenes")
-    found += _tv_chat_scenes(trains, aircraft, board, now)
+    found += _tv_chat_scenes(trains, aircraft, board, now, specials=specials, events=events,
+                             races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [])
     took("requests")
     for scene in found:                          # the temperature where the map is, when a station near it reports
         city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
@@ -5623,7 +5654,7 @@ def _tv_build() -> dict:
                "airports": _tv_airports.widget(now)}
     took("widgets")
     return {"at": now.isoformat(timespec="seconds"), "night": is_night(now), "scenes": found, "timings_ms": timings,
-            "widgets": widgets,
+            "widgets": widgets, "asks": _tv_asks(),
             "headlines": headlines(rail, sky, _now("uk")),
             "news": news(rail, sky, _now("uk"), _tv_rail_news()),
             "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),

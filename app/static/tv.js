@@ -79,6 +79,15 @@
     $('clock').textContent = clockFmt.format(now);
     $('date').textContent = dateFmt.format(now);
     countdowns(now.getTime() / 1000);
+    fitLegend();                         // the clock's card changes width (a temperature line comes and goes)
+  }
+  // The key across the top stops short of the "watching" count beside the
+  // clock: it wraps onto a second line rather than running under it.
+  function fitLegend() {
+    const key = $('legend'), pill = $('viewers');
+    if (SHORTS || pill.hidden) { key.style.maxWidth = ''; return; }
+    const card = pill.offsetParent;
+    if (card) key.style.maxWidth = `${card.offsetLeft + pill.offsetLeft - 16 - key.offsetLeft}px`;
   }
   // A value with a time on it (a landing) counts down live: "4 min", then "0:42", then "Landing".
   function countdown(left) {
@@ -700,6 +709,7 @@
     box.querySelector('b').textContent = `Touchdown${runway.label ? ` · ${runway.label.replace(/^Runway\s*/i, 'Runway ')}` : ` at ${s.place}`}`;
     box.querySelector('span').textContent = [callsign, type, from ? `from ${from}` : ''].filter(Boolean).join(' · ');
     box.querySelector('small').textContent = landed.size > 1 ? `${landed.size} landed while we've been watching` : 'Live from the landing queue';
+    if (VLIVE) box.style.top = `${belowPanels(400)}px`;
     box.hidden = false;
     requestAnimationFrame(() => box.classList.add('show'));
     L.marker([runway.lat, runway.lon], { interactive: false, keyboard: false, zIndexOffset: 800,
@@ -859,6 +869,7 @@
     if (kinds.includes('b')) items.push([busColour(), 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
     $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
+    fitLegend();
   }
 
   // --- scenes
@@ -1190,6 +1201,7 @@
     if (!s) { switching = false; sceneTimer = setTimeout(nextScene, 3000); return; }
     recent = [...recent, s.key].slice(-8);
     scene = s;
+    drawAsks();
     $('scene').classList.add('out');
     setTimeout(() => {
       // The old dots stay until the new ones arrive: never a bare map.
@@ -1307,15 +1319,54 @@
     if (alertShowing || !alertQueue.length) return;
     const item = alertQueue.shift(), box = $('alert');
     alertShowing = true;
+    if (VLIVE) box.style.top = `${belowPanels(380)}px`;
     $('alert-kind').textContent = item.tag === 'RAIL' ? 'National Rail · just in' : `${item.tag.toLowerCase()} · just in`;
     $('alert-text').textContent = item.text;
     box.hidden = false;
     void box.offsetWidth;
     box.classList.add('show');
+    if (!SHORTS) {                                 // the chat and its requests step up above the alert while it shows
+      $('stage').style.setProperty('--lift', `${Math.max(0, H - 116 + 12 - box.offsetTop)}px`);
+      $('stage').classList.add('alerting');
+    }
     setTimeout(() => {
       box.classList.remove('show');
+      $('stage').classList.remove('alerting');
       setTimeout(() => { box.hidden = true; alertShowing = false; setTimeout(showAlert, ALERT_GAP_SECONDS * 1000); }, 600);
     }, ALERT_SECONDS * 1000);
+  }
+
+  // --- the chat's requests: each on the list the moment the server takes it
+  // ("Up next"), "On now" while it is on, gone once this screen has shown it;
+  // one that found nothing says so for a minute, so nobody is left wondering.
+  function drawAsks() {
+    const box = $('asks');
+    const rows = (!KINDS.size && (!SHORTS || VLIVE) && feed && feed.asks) || [];
+    let waiting = 0;
+    const html = rows.filter((r) => r.note || !shownAt.has(r.key) || (scene && scene.key === r.key)).slice(0, 4).map((r) => {
+      const on = Boolean(scene && scene.key === r.key);
+      const tail = r.note ? `<small>Sorry, ${esc(r.note)}</small>`
+        : on ? '<em>On now</em>' : `<em>${waiting++ ? 'Waiting' : 'Up next'}</em>`;
+      return `<div class="ask${r.note ? ' missed' : on ? ' on' : ''}"><b>${esc(r.name)}</b><code>${esc(r.ask)}</code>${tail}</div>`;
+    }).join('');
+    $('asks-list').innerHTML = html;
+    box.hidden = !html;
+    if (VLIVE) {
+      const invite = $('invite');
+      box.style.top = `${invite.hidden ? 244 : invite.offsetTop + invite.offsetHeight + 12}px`;
+    } else if (!SHORTS) {
+      $('chat').style.bottom = box.hidden ? '' : `${116 + box.offsetHeight + 12}px`;   // the chat stacks above it
+    }
+    if (VLIVE && alertShowing) $('alert').style.top = `${belowPanels(380)}px`;   // a list that grew under an alert pushes it down
+  }
+  // The vertical stream stacks its top panels (the invite, the chat's
+  // requests): an alert or a touchdown goes below them, never over them.
+  function belowPanels(top) {
+    for (const id of ['invite', 'asks']) {
+      const el = $(id);
+      if (!el.hidden && el.offsetHeight) top = Math.max(top, el.offsetTop + el.offsetHeight + 16);
+    }
+    return top;
   }
 
   function widgets() {
@@ -1396,6 +1447,7 @@
       if (dayUrl) setNight(Boolean(feed.night));
       national();
       widgets();
+      drawAsks();
       queueAlerts();
       if (first) { nextHeadline(); nextScene(); }
       else if (!switching && unseenBreaking() && !(scene && scene.breaking)) {
@@ -1440,7 +1492,9 @@
       const watching = yt.live && typeof yt.viewers === 'number';
       $('viewers').hidden = !watching;
       $('viewers-text').textContent = watching ? `${yt.viewers.toLocaleString('en-GB')} watching` : '';
+      fitLegend();
       $('invite').hidden = !yt.live;                    // the vertical stream's "type !show Leeds": only while there is a chat to type in
+      drawAsks();
       if (!CHAT) return;
       for (const m of yt.chat || []) {
         if (shownChat.has(m.id)) continue;
@@ -1458,12 +1512,12 @@
   loadYouTube();
   setInterval(loadYouTube, 15000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes) => { feed = { ...(feed || {}), scenes }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
+  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
-    touchdown: (callsign, s) => showTouchdown(callsign, s) };
+    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks() };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

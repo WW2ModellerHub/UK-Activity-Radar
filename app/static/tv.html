@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=36">
+<link rel="stylesheet" href="/static/tv.css?v=37">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -78,6 +78,7 @@
   <div class="touchdown card" id="touchdown" hidden><i></i><div><b></b><span></span><small></small></div></div>
   <div class="offline card" id="offline" hidden><i></i>Reconnecting to live data · showing the last positions</div>
   <div class="chat" id="chat" aria-live="polite"></div>
+  <div class="asks card" id="asks" hidden><h4>From the chat</h4><div id="asks-list"></div></div>
   <div class="subscribe card" id="subscribe" hidden>
     <svg class="bell" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3a1.5 1.5 0 0 0-3 0v1.16A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
     <div><small>Enjoying the live map?</small><b>Subscribe and turn on the bell</b><span>Live UK trains, planes and buses, around the clock</span></div>
@@ -94,6 +95,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=57"></script>
+<script src="/static/tv.js?v=58"></script>
 </body>
 </html>
