@@ -1213,9 +1213,11 @@ class AirportTraffic:
     def __init__(self) -> None:
         self.seen: dict[str, tuple[float, str, str]] = {}
         self.started: datetime | None = None
+        self.begun: float | None = None          # the same moment on the monotonic clock
 
     def observe(self, aircraft: list, now: datetime, clock: float) -> None:
         self.started = self.started or now
+        self.begun = clock if self.begun is None else self.begun
         for a in aircraft:
             alt, rate = getattr(a, "altitude_ft", None), getattr(a, "vertical_rate_fpm", None)
             if not alt or alt > 4000 or not isinstance(rate, (int, float)) or abs(rate) < 300:

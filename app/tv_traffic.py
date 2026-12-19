@@ -212,6 +212,10 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
         "source": event.source or "", "score": min(72, 30 + plain["rank"] * 9),
         "until": plain.get("ends_at"),          # the screen drops it after this, even when the feed is stale
     }
+    # A motorway shut by an incident (not planned works): breaking news.
+    if event.type == "incident" and plain["what"] == "Road closed" and re.match(r"^(M\d|A\d+\(M\))", event.road or ""):
+        scene["breaking"] = f"{event.road} closed"
+        scene["score"] = 80
     # This one always gets its circle, and its stretch of road when the feed
     # has one; the trouble round about is highlighted the same way.
     marks, lines = _highlights(nearby[:20])

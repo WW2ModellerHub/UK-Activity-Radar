@@ -392,6 +392,45 @@ test('a breaking alert lifts the chat\'s requests above it, and the map key stop
   expect(box.keyRows).toBe(2);                                                // it wraps rather than hiding a colour
 });
 
+function breakingFeed() {
+  return { scenes: [{ key: 'goaround:a1:1', kind: 'planes', lat: 51.47, lon: -0.3, zoom: 10.4, score: 85, news: true,
+    breaking: 'Go-around at Heathrow', place: 'Heathrow', kicker: 'Go-around', why: 'Go-around at Heathrow: BAW117 climbed away instead of landing',
+    stats: [], list: [], list_title: '', source: 'Aircraft positions from ADS-B · Checked: seen in 3 live readings over 50 seconds' }, ...scenes()] };
+}
+
+test('a breaking story takes over the screen once: a red band and its headline while the camera flies there', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page, breakingFeed(), 'test=1');
+  const box = page.locator('#takeover');
+  await expect(box).toBeVisible();
+  await expect(box).toHaveClass(/run/);
+  await expect(page.locator('#takeover-title')).toHaveText('Go-around at Heathrow');
+  await expect(page.locator('#takeover-where')).toHaveText('');          // the place is in the headline already
+  const band = await page.evaluate(() => { const r = document.querySelector('.takeover-band').getBoundingClientRect(); return { w: r.width, top: r.top }; });
+  expect(band.top).toBeGreaterThan(200);                                  // across the middle of the screen
+  await expect(box).toBeHidden({ timeout: 5000 });                       // then it hands over to the card
+  await expect(page.locator('#breaking')).toBeVisible();
+  await expect(page.locator('#source')).toContainText('Checked: seen in 3 live readings');
+  // The same story again is not taken over twice.
+  await page.evaluate(() => window.tvTest.takeover({ key: 'goaround:a1:1', breaking: 'Go-around at Heathrow' }));
+  await expect(box).toBeHidden();
+});
+
+test('the vertical stream\'s takeover sits over the open map; a Short has none', async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 960 });
+  await open(page, breakingFeed(), 'test=1&shorts=1&live=1', { configured: true, live: true, viewers: 4, chat: [] });
+  await expect(page.locator('#takeover')).toBeVisible();
+  const band = await page.evaluate(() => { const b = document.querySelector('.takeover-band'); return { top: b.offsetTop, bottom: b.offsetTop + b.offsetHeight }; });
+  expect(band.top).toBeGreaterThanOrEqual(500);
+  expect(band.bottom).toBeLessThan(1920 - 540);
+});
+
+test('a Short films no takeover', async ({ page }) => {
+  await open(page, breakingFeed(), 'test=1&shorts=1');
+  await page.waitForTimeout(800);
+  await expect(page.locator('#takeover')).toBeHidden();
+});
+
 test('a Short never shows the chat\'s requests', async ({ page }) => {
   await open(page, asked(), 'test=1&shorts=1');
   await page.waitForTimeout(500);

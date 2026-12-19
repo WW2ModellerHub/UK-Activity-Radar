@@ -83,6 +83,34 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .news-tag.floods, .news-tag.weather { background: #0e7490; }
 .news-tag.trains { background: #129b55; }
 .news-tag.sky { background: #1a56db; }
+/* A breaking story's takeover: a red band sweeps across the screen, with a
+   sting, while the camera flies there; then it hands over to the card. */
+.takeover { position: absolute; inset: 0; z-index: 720; pointer-events: none; display: flex; align-items: center; }
+.takeover[hidden] { display: none; }
+.takeover::before { content: ""; position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(215, 55, 47, .25), rgba(7, 16, 25, .55)); }
+.takeover-band { position: relative; width: 100%; display: flex; align-items: stretch; background: #d7372f; color: #fff;
+  box-shadow: 0 30px 80px rgba(215, 55, 47, .5); transform: scaleX(0); transform-origin: left center; }
+.takeover-flag { display: flex; align-items: center; gap: 18px; padding: 28px 44px; background: #fff; color: #d7372f;
+  font-size: 56px; font-weight: 900; letter-spacing: .1em; white-space: nowrap; }
+.takeover-flag i { width: 24px; height: 24px; border-radius: 50%; background: #d7372f; animation: breaking-blink 1s steps(2, start) infinite; }
+.takeover-text { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 20px 44px; min-width: 0; }
+.takeover-text b { font-size: 54px; font-weight: 900; line-height: 1.1; letter-spacing: -.01em; }
+.takeover-text small { font-size: 24px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
+.takeover-text small:empty { display: none; }
+.takeover.run::before { animation: takeover-dim 3.2s ease both; }
+.takeover.run .takeover-band { animation: takeover-band 3.2s cubic-bezier(.2, .9, .3, 1) both; }
+.takeover.run .takeover-text > * { animation: takeover-words 3.2s both; }
+@keyframes takeover-dim { 0%, 100% { opacity: 0; } 12%, 85% { opacity: 1; } }
+@keyframes takeover-band { 0% { transform: scaleX(0); } 14%, 86% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1) translateY(-30px); opacity: 0; } }
+@keyframes takeover-words { 0%, 12% { opacity: 0; transform: translateX(60px); } 22%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.shorts .takeover-band { flex-direction: column; }
+.shorts .takeover-flag { justify-content: center; padding: 22px; font-size: 52px; }
+.shorts .takeover-text { padding: 26px 40px 30px; text-align: center; }
+.shorts .takeover-text b { font-size: 60px; }
+.vlive .takeover { align-items: flex-start; padding-top: 520px; }   /* over the open map, clear of YouTube's own buttons */
+
 /* A breaking alert: a red band that rises over the bottom bar, then goes. */
 .alert { position: absolute; left: 32px; right: 32px; bottom: 32px; min-height: 112px; z-index: 700; display: flex; align-items: stretch;
   border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 0 0 4px #d7372f, 0 24px 70px rgba(215, 55, 47, .45);
