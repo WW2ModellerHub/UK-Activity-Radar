@@ -115,6 +115,47 @@ def test_live_vehicle_with_operator_journey_ref_matches_official_route_time_and_
     assert result["next_stop_id"] == "stop-a"
 
 
+def test_a_route_with_no_journeys_today_says_the_operator_has_published_none(tmp_path):
+    """Arriva Midlands' Hinckley routes had no times on 19 December 2026 (one
+    timetable ended, the next began on the 26th): the panel said "not linked
+    to a timetabled journey yet", as if the fault were ours."""
+    service = BusTimetableService(tmp_path, _State())
+    path = service._db("london")
+    now = datetime.now(tz=london_tz())
+    minutes = now.hour * 60 + now.minute + 4
+    with sqlite3.connect(path) as connection:
+        connection.executescript("""
+            CREATE TABLE stops(stop_id TEXT PRIMARY KEY,stop_code TEXT,name TEXT,lat REAL,lon REAL);
+            CREATE TABLE agencies(agency_id TEXT PRIMARY KEY,name TEXT);
+            CREATE TABLE routes(route_id TEXT PRIMARY KEY,agency_id TEXT,short_name TEXT,long_name TEXT);
+            CREATE TABLE trips(trip_id TEXT PRIMARY KEY,route_id TEXT,service_id TEXT,headsign TEXT,direction_id TEXT);
+            CREATE TABLE calendar(service_id TEXT PRIMARY KEY,monday INTEGER,tuesday INTEGER,wednesday INTEGER,thursday INTEGER,friday INTEGER,saturday INTEGER,sunday INTEGER,start_date TEXT,end_date TEXT);
+            CREATE TABLE calendar_dates(service_id TEXT,date TEXT,exception_type INTEGER);
+            CREATE TABLE stop_times(stop_id TEXT,trip_id TEXT,arrival_time TEXT,departure_time TEXT,stop_sequence INTEGER);
+            INSERT INTO agencies VALUES('agency','Arriva Midlands');
+            INSERT INTO routes VALUES('route','agency','158','Hinckley - Leicester');
+            INSERT INTO trips VALUES('next-year','route','from-2099','St Margaret''s Bus Station','0');
+            INSERT INTO calendar VALUES('from-2099',1,1,1,1,1,1,1,'20990101','20991231');
+            INSERT INTO stops VALUES('stop-a','A','Bus Station',51.50,-0.10);
+            INSERT INTO stops VALUES('stop-b','B','St Margaret''s Bus Station',51.51,-0.11);
+        """)
+        hour, minute = divmod(minutes, 60)
+        connection.execute("INSERT INTO stop_times VALUES('stop-a','next-year',?,?,1)", (f"{hour:02d}:{minute:02d}:00", f"{hour:02d}:{minute:02d}:00"))
+        hour, minute = divmod(minutes + 8, 60)
+        connection.execute("INSERT INTO stop_times VALUES('stop-b','next-year',?,?,2)", (f"{hour:02d}:{minute:02d}:00", f"{hour:02d}:{minute:02d}:00"))
+    vehicle = SimpleNamespace(lat=51.50, lon=-0.10, route="158", destination="National Dairies", journey_ref="3045", next_location=None)
+
+    result = service.journey_for_vehicle(vehicle)
+
+    assert result["mode"] == "no_timetable_today"
+    assert result["route"] == "158" and result["operator"] == "Arriva Midlands"
+    assert result["note"] == "Arriva Midlands has not published times for route 158 today, so its stops cannot be shown."
+    assert result["stops"] == []
+    # A route not in the timetable here at all is still "not found", not a gap.
+    other = service.journey_for_vehicle(SimpleNamespace(lat=51.50, lon=-0.10, route="99", destination="", journey_ref="1", next_location=None))
+    assert other["mode"] == "trip_not_in_cache"
+
+
 def test_planner_index_replaces_the_old_stop_index_and_compacts(tmp_path):
     import sqlite3
     from app.bus_timetable import BusTimetableService

@@ -1512,7 +1512,25 @@ class BusTimetableService:
                     now.date() - timedelta(days=1): _service_ids_subset(con, now.date() - timedelta(days=1), candidate_services),
                     now.date(): _service_ids_subset(con, now.date(), candidate_services),
                 }
+                on_route = candidates
                 candidates = [row for row in candidates if any(str(row["service_id"]) in ids for ids in active_by_date.values())]
+                if on_route and not candidates:
+                    # The route is in the timetable here, but with no journeys
+                    # today: the operator's published times have a gap (Arriva
+                    # Midlands' Hinckley routes had none on Saturday 19 December
+                    # 2026, between one timetable and the next). Say so, not
+                    # "not linked to a timetabled journey yet".
+                    operator = next((str(row["agency_name"]) for row in on_route if row["agency_name"]), "") or None
+                    payload = {
+                        "mode": "no_timetable_today", "source": "DfT BODS GTFS timetable", "region": region,
+                        "stops": [], "route": route, "operator": operator,
+                        "note": f"{operator or 'The operator'} has not published times for route {route} today, so its stops cannot be shown.",
+                    }
+                    with self._lock:
+                        stamp = datetime.now().timestamp()
+                        _memory.bound_cache(self._journey_cache, JOURNEY_CACHE_MAX, 3600, stamp)
+                        self._journey_cache[cache_key] = (stamp, payload)
+                    return payload
                 stop_rows: dict[str, list[sqlite3.Row]] = {}
                 if candidates:
                     ids = [str(row["trip_id"]) for row in candidates]

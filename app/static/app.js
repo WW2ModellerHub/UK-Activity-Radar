@@ -5776,7 +5776,13 @@
       : '';
     const vehicleWord=coachInfo(a)?'Coach':'Bus';
     const list=stopTimelineHtml(rows,{vehicle:vehicleWord,hasProgress:rows.some(row=>row.state),className:'bus-stops train-full-route'});
-    const empty=`<div class="transport-unavailable"><strong>${detail?.mode==='timetable_sync'?'Timetable preparing':'Stops not available'}</strong><span>This ${vehicleWord.toLowerCase()} has not been linked to a timetabled journey yet.</span></div>`;
+    // The operator's published timetable has no journeys on this route today
+    // (a gap between one timetable and the next): say so, not "not linked yet".
+    const gap=detail?.mode==='no_timetable_today';
+    const emptyText=gap
+      ?`${humanTransitLabel(detail?.operator||'The operator')} has not published times for route ${humanTransitLabel(detail?.route||'')} today, so its stops cannot be shown.`
+      :`This ${vehicleWord.toLowerCase()} has not been linked to a timetabled journey yet.`;
+    const empty=`<div class="transport-unavailable"><strong>${detail?.mode==='timetable_sync'?'Timetable preparing':gap?'No timetable for today':'Stops not available'}</strong><span>${esc(emptyText)}</span></div>`;
     const fleet=detail?.fleet_path?`<p class="fleet-link"><a href="${esc(detail.fleet_path)}">Where else this ${coachInfo(a)?'coach':'bus'} has worked →</a></p>`:'';
     return `${busProfileHtml(detail,a)}${head}${coachBookingHtml(a)}${list||empty}${fleet}`;
   }
