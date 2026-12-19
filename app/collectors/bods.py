@@ -432,8 +432,8 @@ def parse_gtfsrt_payload(payload: bytes) -> list[Vehicle]:
         subtitle_bits = []
         if label and label != vehicle_ref:
             subtitle_bits.append(label)
-        if trip_id:
-            subtitle_bits.append(f"Trip {trip_id}")
+        # Not the trip id: "Trip VJe088e715bc03…" means nothing to anyone, and
+        # it showed on buses whose destination had not been looked up yet.
         subtitle = " • ".join(subtitle_bits) or "DfT BODS GTFS-RT"
 
         bus = Vehicle(

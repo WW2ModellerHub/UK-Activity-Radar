@@ -279,6 +279,15 @@ def _gtfsrt(*buses) -> bytes:
     return feed
 
 
+def test_a_bus_never_shows_its_trip_id_as_its_subtitle():
+    """A Hinckley 6 showed "Trip VJe088e715bc038cc9e87f8d6b3f41121bc526ec63"
+    under its name until its destination was looked up."""
+    from app.collectors.bods import parse_gtfsrt_payload
+    bus, = parse_gtfsrt_payload(_gtfsrt(("e088e715", "SP_TH", 52.55, -1.40, 5, "6")))
+    assert bus.journey_ref == "VJe088e715"
+    assert "VJ" not in bus.subtitle and not bus.subtitle.startswith("Trip")
+
+
 def test_two_buses_with_the_same_fleet_number_are_both_on_the_map():
     """A Hinckley 4555 and a Liverpool 4555: GTFS-RT names no operator. Kept as
     one, they took turns on the map and a tap on one showed the other's route."""
