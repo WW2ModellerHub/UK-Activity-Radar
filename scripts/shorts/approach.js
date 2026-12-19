@@ -15,13 +15,17 @@
 //   --airport NAME  heathrow (default), gatwick or manchester
 //   --seed N        a different hour each number (default 1)
 //   --start HH:MM   the clock shown (default 16:00)
+//   --minutes N     how long a stretch to show (default 60)
+//   --lead depart   open on how often a plane takes off, not lands
+//   --tag TEXT      a word or two before the hook's "1 HOUR IN 30 SECONDS",
+//                   e.g. --tag "Christmas getaway"
 //   --seconds N / --base URL / --out DIR / --stills   as lapse.js
 //
 // Needs ffmpeg and Playwright's Chromium.
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { film, howOften } = require('./lapse.js');
+const { film, howOften, lasting } = require('./lapse.js');
 
 // Each airport in its own frame, in kilometres: x along the runways (the
 // way arrivals come from, so they land heading towards -x), y to the left of
@@ -265,7 +269,7 @@ function simulate({ airport = 'heathrow', seed = 1, start = Date.parse('2026-12-
 }
 
 // The film's recording: each plane on its own track, every 4 seconds.
-function approachRecording(sim, { seed = 1 } = {}) {
+function approachRecording(sim, { seed = 1, seconds = 30, lead = 'land', tag = '' } = {}) {
   const { flights, start, end, airport: ap } = sim;
   const times = [];
   for (let t = start; t <= end; t += STEP_MS) times.push(t);
@@ -300,19 +304,26 @@ function approachRecording(sim, { seed = 1 } = {}) {
   });
   const index = (t) => Math.round((t - start) / STEP_MS);
   const hhmm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
-  const every = Math.round((end - start) / 1000 / landings.length);
+  const span = (end - start) / 1000;
+  const leaving = lead === 'depart';
+  const every = Math.round(span / (leaving ? takeoffs : landings).length);
+  // "one busy hour", "two busy hours"; an odd length is just its length.
+  const hours = span / 3600, WORDS = ['', 'one', 'two', 'three', 'four'];
+  const stretch = Number.isInteger(hours) && WORDS[hours] ? `${WORDS[hours]} busy hour${hours === 1 ? '' : 's'}` : `${lasting(span)} of a busy day`;
+  const [first, second] = leaving ? [`${takeoffs.length} take-offs`, `${landings.length} landings`] : [`${landings.length} landings`, `${takeoffs.length} take-offs`];
   return {
     mode: 'area', theme: 'brand', view: { ...ap.view, drift: 0.12 },
     tailA: 80, fade: 8, tracks, samples,
     pulses: landings.map((f) => { const [lat, lon] = ap.frame.toLatLon(f.landPoint); return [lat, lon, index(f.landAt)]; }),
-    speedup: Math.round((end - start) / 1000 / 30),
+    speedup: Math.round(span / seconds),
     story: {
       name: `approach-${ap.key}-${seed}`,
       brand: 'UK Activity Radar',
-      // The best number first: the pace of landings, said on the first frame.
-      hook: { tag: '1 HOUR IN 30 SECONDS', title: `A plane lands at **${ap.name}** every ${howOften(every)}` },
+      // The best number first: the pace of landings (or take-offs), said on the first frame.
+      hook: { tag: `${tag ? `${tag.toUpperCase()} · ` : ''}${lasting(span).toUpperCase()} IN ${seconds} SECONDS`,
+        title: leaving ? `A plane takes off from **${ap.name}** every ${howOften(every)}` : `A plane lands at **${ap.name}** every ${howOften(every)}` },
       hud: { kicker: `Built from ${ap.name}'s real routes`, title: `${ap.name} · ${hhmm(start)}–${hhmm(end)}` },
-      end: { title: `${landings.length} landings`, sub: `and ${takeoffs.length} take-offs, in one busy hour at ${ap.name}.` },
+      end: { title: first, sub: `and ${second}, in ${stretch} at ${ap.name}.` },
     },
     landings: landings.length, takeoffs: takeoffs.length,
   };
@@ -340,8 +351,10 @@ async function main() {
   let start = Date.parse(`${today}T${String(h).padStart(2, '0')}:${String(m || 0).padStart(2, '0')}:00Z`);
   const shown = Number(new Date(start).toLocaleString('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }));
   start -= (shown - h) * 3600000;
+  const MINUTES = Math.max(10, Number(option('minutes', 60)) || 60);
   fs.mkdirSync(OUT, { recursive: true });
-  const rec = approachRecording(simulate({ airport: AIRPORT, seed: SEED, start }), { seed: SEED });
+  const rec = approachRecording(simulate({ airport: AIRPORT, seed: SEED, start, minutes: MINUTES }),
+    { seed: SEED, seconds: LAPSE, lead: option('lead', 'land'), tag: option('tag', '') });
   console.log(`${AIRPORT}: ${rec.landings} landings, ${rec.takeoffs} take-offs, ${rec.tracks.length} planes`);
   const api = await request.newContext({ baseURL: BASE, timeout: 30000 });
   const config = await (await api.get('/api/map/config')).json();

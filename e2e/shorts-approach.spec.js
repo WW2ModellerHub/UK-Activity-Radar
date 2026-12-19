@@ -72,6 +72,23 @@ test('the film says what it is built from, and claims no particular day', () => 
   expect(JSON.stringify(story)).not.toMatch(/Dec|2026|live|recorded/i);
 });
 
+test('a longer stretch led by take-offs says so: its length, its tag, and take-offs first', () => {
+  const sim = simulate({ seed: 1, start: Date.parse('2026-12-19T07:00:00Z'), minutes: 120 });
+  const rec = approachRecording(sim, { seed: 1, seconds: 45, lead: 'depart', tag: 'Christmas getaway' });
+  expect(rec.samples).toHaveLength(1801);                               // every 4 seconds for two hours
+  expect(rec.speedup).toBe(160);                                        // 2 hours in 45 seconds
+  expect(rec.story.hook.tag).toBe('CHRISTMAS GETAWAY · 2 HOURS IN 45 SECONDS');
+  expect(rec.story.hook.title).toMatch(/^A plane takes off from \*\*Heathrow\*\* every (\d+ seconds|\d+(\.\d)? minutes)$/);
+  expect(rec.story.hud).toEqual({ kicker: "Built from Heathrow's real routes", title: 'Heathrow · 07:00–09:00' });
+  expect(rec.story.end).toEqual({ title: `${rec.takeoffs} take-offs`, sub: `and ${rec.landings} landings, in two busy hours at Heathrow.` });
+  // Still about a take-off every minute and a half.
+  expect(rec.takeoffs).toBeGreaterThanOrEqual(64);
+  expect(rec.takeoffs).toBeLessThanOrEqual(92);
+  expect(JSON.stringify(rec.story)).not.toMatch(/Dec|2026|live|recorded|simulat/i);
+  // The default film is unchanged.
+  expect(approachRecording(simulate({ seed: 1, start: START })).story.hook.tag).toBe('1 HOUR IN 30 SECONDS');
+});
+
 test('each airport keeps a busy hour\'s pace, and lands on its own runway heading', () => {
   // [airport, landings an hour, runway heading landing]
   for (const [airport, lo, hi, heading] of [['gatwick', 20, 32, 258], ['manchester', 15, 26, 231]]) {
