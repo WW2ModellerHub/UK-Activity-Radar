@@ -89,6 +89,17 @@ test('a longer stretch led by take-offs says so: its length, its tag, and take-o
   expect(approachRecording(simulate({ seed: 1, start: START })).story.hook.tag).toBe('1 HOUR IN 30 SECONDS');
 });
 
+test('a festive film asks for the decorations and a greeting; a plain one has neither', () => {
+  const sim = simulate({ seed: 1, start: START });
+  const merry = approachRecording(sim, { festive: true });
+  expect(merry.festive).toBe(true);
+  expect(merry.story.end.greeting).toBe('Merry Christmas');
+  const plain = approachRecording(sim);
+  expect(plain.festive).toBeUndefined();
+  expect(plain.story.end.greeting).toBeUndefined();
+  expect(merry.tracks).toEqual(plain.tracks);                           // the same planes either way
+});
+
 test('each airport keeps a busy hour\'s pace, and lands on its own runway heading', () => {
   // [airport, landings an hour, runway heading landing]
   for (const [airport, lo, hi, heading] of [['gatwick', 20, 32, 258], ['manchester', 15, 26, 231]]) {

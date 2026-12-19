@@ -48,16 +48,24 @@
   body.brand-theme .hud .k { color: #0f8a62; }
   body.brand-theme .shade.top { background: linear-gradient(#071019ee, #071019aa 45%, #07101900); }
   body.brand-theme .shade.bottom { background: linear-gradient(#07101900, #071019dd 55%); }
+  /* Festive (R.festive): snow and fairy lights over the map, under the words; a hat on the logo; a greeting at the end. */
+  #frost { position: absolute; inset: 0; z-index: 560; pointer-events: none; display: none; }
+  body.festive #frost { display: block; }
+  .brand .hat { display: none; position: absolute; left: -14px; top: -27px; width: 50px; height: 42px; transform: rotate(-22deg); filter: drop-shadow(0 4px 8px #0009); }
+  body.festive.brand-theme .brand .hat { display: block; }
+  .end .greet { display: none; margin-bottom: 18px; font-size: 40px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #ff5a52; text-shadow: 0 4px 24px #000; }
+  body.festive .end .greet { display: block; }
 </style></head>
 <body>
 <div id="map"></div>
 <canvas id="ink" width="1080" height="1920"></canvas>
 <div id="dim"></div><div class="shade top"></div><div class="shade bottom"></div>
-<div class="brand"><i></i><img alt="" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%2354d7a5%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2721%27 fill=%27none%27 stroke=%27%23071019%27 stroke-width=%277%27/%3E%3Cline x1=%2732%27 y1=%2732%27 x2=%2748%27 y2=%2716%27 stroke=%27%23071019%27 stroke-width=%277%27 stroke-linecap=%27round%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%277%27 fill=%27%23071019%27/%3E%3C/svg%3E"><span id="brand">UK Activity Radar · LIVE</span></div>
+<canvas id="frost" width="1080" height="1920"></canvas>
+<div class="brand"><svg class="hat" viewBox="0 0 50 42" aria-hidden="true"><path d="M6 33 C10 16 22 4 36 6 C42 7 45 12 44 17 C40 13 34 13 32 18 C30 24 33 30 36 33 Z" fill="#d7372f"/><rect x="3" y="30" width="38" height="10" rx="5" fill="#fff"/><circle cx="44" cy="18" r="5.5" fill="#fff"/></svg><i></i><img alt="" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%2354d7a5%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2721%27 fill=%27none%27 stroke=%27%23071019%27 stroke-width=%277%27/%3E%3Cline x1=%2732%27 y1=%2732%27 x2=%2748%27 y2=%2716%27 stroke=%27%23071019%27 stroke-width=%277%27 stroke-linecap=%27round%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%277%27 fill=%27%23071019%27/%3E%3C/svg%3E"><span id="brand">UK Activity Radar · LIVE</span></div>
 <div class="hook" id="hook"><small id="hook-tag"></small><h1 id="hook-title"></h1></div>
 <div class="clock" id="clock"><b id="clock-time"></b><span id="clock-speed"></span></div>
 <div class="hud" id="hud"><div class="k" id="hud-k"></div><h2 id="hud-title"></h2><div class="stats" id="hud-stats"></div><canvas id="spark" width="1500" height="220"></canvas></div>
-<div class="end" id="end"><h2 id="end-title"></h2><p id="end-sub"></p><div class="live"><i></i>LIVE NOW ON OUR CHANNEL</div><div class="url">activityradar.uk</div></div>
+<div class="end" id="end"><div class="greet" id="end-greet"></div><h2 id="end-title"></h2><p id="end-sub"></p><div class="live"><i></i>LIVE NOW ON OUR CHANNEL</div><div class="url">activityradar.uk</div></div>
 <div class="tag" id="tag"></div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
@@ -81,6 +89,8 @@ window.setup = (tileUrl, recording, railLines, lapseSeconds) => {
   // Night into day: the light map over the dark one, as clear as the sky is light.
   dayLayer = R.dayTiles ? L.tileLayer(R.dayTiles, { tileSize: 512, zoomOffset: -1, maxZoom: 18, crossOrigin: true, keepBuffer: 2, opacity: 0 }).addTo(map) : null;
   document.body.classList.toggle('brand-theme', R.theme === 'brand');
+  document.body.classList.toggle('festive', !!R.festive);
+  $('end-greet').textContent = R.story.end.greeting || '';
   if (R.story.brand) $('brand').textContent = R.story.brand;
   $('hook-tag').textContent = R.story.hook.tag;
   // A long tag ("CHRISTMAS GETAWAY · 2 HOURS IN 45 SECONDS") stays on one
@@ -303,6 +313,57 @@ window.render = (t) => {
   $('tag').style.opacity = pov ? span(t, 1, 1.6) * (1 - span(t, LAPSE + 0.4, LAPSE + 1)) : 0;
   style('end', ease(span(t, LAPSE + 1, LAPSE + 1.7)));
   $('dim').style.opacity = 0.55 * ease(span(t, LAPSE + 0.6, LAPSE + 1.6));
+  if (R.festive) festive(t);
 };
+
+// Festive: snow drifting down past everything and fairy lights twinkling
+// along the top. Every flake and bulb is worked out from t alone (no random
+// numbers at draw time), so each frame follows on from the last: nothing
+// jumps, and the same t always draws the same picture.
+const rand = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+const FLAKES = [...Array(150).keys()].map((i) => {
+  const near = rand(i, 1);                     // 0 far away (small, slow, faint) to 1 close
+  return { x: rand(i, 2) * 1080, y: rand(i, 3) * 2000, r: 1.6 + near * 3.4, v: 45 + near * 95, a: 0.3 + near * 0.5,
+    sway: 8 + rand(i, 4) * 22, w: 0.15 + rand(i, 5) * 0.3, ph: rand(i, 6) * 6.283 };
+});
+// Where each flake is at t. A flake that falls off the bottom comes back in
+// above the top, both out of the picture (y -40 and 1960).
+window.snowAt = (t) => FLAKES.map((s) => [s.x + Math.sin(t * s.w * 6.283 + s.ph) * s.sway, ((s.y + s.v * t) % 2000) - 40, s.r, s.a]);
+const BULBS = ['#ff4d43', '#54d7a5', '#facc15', '#fff4d6'];
+const SPAN = 180, SAG = 24, WIRE = 4;          // a loop every 180 px, hung from just above the logo
+// How bright each bulb is at t, 0.1 to 1, each at its own slow pace.
+window.bulbsAt = (t) => {
+  const out = [];
+  for (let s = 0, n = 0; s < 7; s += 1) {
+    for (let b = 1; b <= 4; b += 1, n += 1) {
+      const u = b / 5, x = -90 + s * SPAN + u * SPAN, y = WIRE + 4 * SAG * u * (1 - u);
+      out.push([x, y, BULBS[n % BULBS.length], 0.55 + 0.45 * Math.sin(t * (1.1 + rand(n, 7) * 1.4) + rand(n, 8) * 6.283)]);
+    }
+  }
+  return out;
+};
+function festive(t) {
+  const g = $('frost').getContext('2d');
+  g.clearRect(0, 0, 1080, 1920);
+  for (const [x, y, r, a] of window.snowAt(t)) {
+    if (y < -10 || y > 1930) continue;
+    g.beginPath(); g.arc(x, y, r * 2.2, 0, 7); g.fillStyle = `rgba(255,255,255,${a * 0.18})`; g.fill();
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = `rgba(255,255,255,${a})`; g.fill();
+  }
+  // The wire, then each bulb: a soft glow, the glass, and its little cap.
+  g.lineWidth = 3; g.strokeStyle = '#1e3a2f';
+  for (let s = 0; s < 7; s += 1) {
+    const x0 = -90 + s * SPAN;
+    g.beginPath(); g.moveTo(x0, WIRE); g.quadraticCurveTo(x0 + SPAN / 2, WIRE + 2 * SAG, x0 + SPAN, WIRE); g.stroke();
+  }
+  for (const [x, y, colour, k] of window.bulbsAt(t)) {
+    const glow = g.createRadialGradient(x, y + 12, 0, x, y + 12, 30);
+    glow.addColorStop(0, colour + Math.round(150 * k).toString(16).padStart(2, '0')); glow.addColorStop(1, colour + '00');
+    g.fillStyle = glow; g.beginPath(); g.arc(x, y + 12, 30, 0, 7); g.fill();
+    g.globalAlpha = 0.45 + 0.55 * k; g.fillStyle = colour;
+    g.beginPath(); g.ellipse(x, y + 13, 6.5, 9.5, 0, 0, 7); g.fill(); g.globalAlpha = 1;
+    g.fillStyle = '#2d4a3e'; g.fillRect(x - 3.5, y, 7, 5);
+  }
+}
 </script>
 </body></html>
