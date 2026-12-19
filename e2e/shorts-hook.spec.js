@@ -48,6 +48,29 @@ test('a time-lapse Short says what it is about on its very first frame', async (
   expect(await page.locator('#hook-title').innerText()).toBe('A plane lands at Gatwick every 2.3 minutes');
 });
 
+test('a long time-lapse tag stays on one line, a size smaller, and a short one keeps its size', async ({ page }) => {
+  await serve(page, 'lapse');
+  const T0 = Date.parse('2026-12-19T07:00:00Z');
+  const recording = (tag) => ({
+    mode: 'area', theme: 'brand', view: { center: [51.49, -0.36], zoom: 10, drift: 0 }, tracks: [],
+    samples: [0, 1].map((i) => ({ t: T0 + i * 60000, stats: [{ value: '0', label: 'took off' }] })), speedup: 160,
+    story: { name: 'test', hook: { tag, title: 'A plane takes off from **Heathrow** every 92 seconds' }, hud: { kicker: 'k', title: 't' }, end: { title: 'e', sub: 's' } },
+  });
+  const measure = () => {
+    const el = document.getElementById('hook-tag');
+    return { size: parseFloat(getComputedStyle(el).fontSize), height: el.offsetHeight, fits: el.offsetWidth <= document.getElementById('hook').clientWidth };
+  };
+  await page.evaluate((r) => window.setup('https://tiles.test/{z}/{x}/{y}.png', r, [], 45), recording('1 HOUR IN 30 SECONDS'));
+  const short = await page.evaluate(measure);
+  expect(short.size).toBe(30);
+  await page.evaluate((r) => window.setup('https://tiles.test/{z}/{x}/{y}.png', r, [], 45), recording('CHRISTMAS GETAWAY · 2 HOURS IN 45 SECONDS'));
+  const long = await page.evaluate(measure);
+  expect(long.fits).toBe(true);
+  expect(long.size).toBeLessThan(30);
+  expect(long.size).toBeGreaterThanOrEqual(22);
+  expect(long.height).toBeLessThan(short.height * 1.2);                 // one line, not two
+});
+
 test('the film ends by fading into its own first frame, so the loop has no seam', () => {
   const args = encodeArgs({ frames: '/f', sound: '/f/sound.wav', out: '/o.mp4', fps: 30, seconds: 34 });
   const graph = args[args.indexOf('-filter_complex') + 1];

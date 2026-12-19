@@ -83,6 +83,16 @@ window.setup = (tileUrl, recording, railLines, lapseSeconds) => {
   document.body.classList.toggle('brand-theme', R.theme === 'brand');
   if (R.story.brand) $('brand').textContent = R.story.brand;
   $('hook-tag').textContent = R.story.hook.tag;
+  // A long tag ("CHRISTMAS GETAWAY · 2 HOURS IN 45 SECONDS") stays on one
+  // line, a size or two smaller, instead of breaking its last word off.
+  const fitTag = () => {
+    const el = $('hook-tag'), room = $('hook').clientWidth;
+    el.style.whiteSpace = 'nowrap'; el.style.fontSize = '';
+    for (let px = 29; px >= 22 && el.offsetWidth > room; px -= 1) el.style.fontSize = `${px}px`;
+    if (el.offsetWidth > room) el.style.whiteSpace = 'normal';
+  };
+  fitTag();
+  if (document.fonts) document.fonts.ready.then(fitTag);
   $('hook-title').innerHTML = esc(R.story.hook.title).replace(/\*\*(.+?)\*\*/g, '<em>$1</em>');
   $('hud-k').textContent = R.story.hud.kicker;
   $('hud-title').textContent = R.story.hud.title;
