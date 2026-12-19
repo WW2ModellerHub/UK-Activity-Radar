@@ -38,6 +38,12 @@
   // ?kinds=landings,late: only these kinds of scene, to film one sort of moment.
   const KINDS = new Set((params.get('kinds') || '').toLowerCase().split(',').map((k) => k.trim()).filter(Boolean));
   $('stage').classList.toggle('shorts', SHORTS);
+  // ?shorts=1&live=1: the tall stage as a 24/7 vertical live stream, found in
+  // YouTube's Shorts feed. Breaking alerts on; the card raised and shorter,
+  // clear of the chat YouTube lays over the bottom of the player; and a line
+  // inviting viewers to steer the map from the chat (tv.css .vlive).
+  const VLIVE = SHORTS && /^(1|on|yes)$/i.test(params.get('live') || '');
+  $('stage').classList.toggle('vlive', VLIVE);
 
   // --- the stage keeps its shape (16:9, or 9:16 for Shorts) at any window size
   // A window can report no size at all while it opens (a Chrome --app
@@ -460,7 +466,7 @@
   // the clear map between the widgets and the card, not a circle round the city.
   // The open map the viewer sees, as [left, top, right, bottom] of the stage:
   // between the widgets and the card, or for Shorts between the top bar and the card.
-  const CLEAR_BOX = SHORTS ? [40 / W, 240 / H, 1040 / W, 900 / H] : [470 / W, 140 / H, 1270 / W, 960 / H];
+  const CLEAR_BOX = VLIVE ? [40 / W, 300 / H, 1040 / W, 780 / H] : SHORTS ? [40 / W, 240 / H, 1040 / W, 900 / H] : [470 / W, 140 / H, 1270 / W, 960 / H];
   function clearBounds() {
     const size = map.getSize(), [l, t, r, b] = CLEAR_BOX;
     return L.latLngBounds(map.containerPointToLatLng([size.x * l, size.y * t]), map.containerPointToLatLng([size.x * r, size.y * b]));
@@ -976,7 +982,7 @@
 
   // The card must end above the bottom bar: drop list rows, then shrink the
   // photo, then the fact, until it fits. Run again when a photo arrives.
-  const CARD_MAX = SHORTS ? 720 : 1080 - 150 - 128;
+  const CARD_MAX = VLIVE ? 560 : SHORTS ? 720 : 1080 - 150 - 128;
   function fitCard() {
     const card = $('scene');
     card.classList.remove('tight');
@@ -1108,9 +1114,10 @@
 
   // The clear map sits between the widgets (left) and the scene card (right),
   // about 100 px left of the screen's middle: aim there, not at the middle.
-  // For Shorts it is the top half, above the card: aim 380 px above the middle.
-  const CLEAR_SHIFT = SHORTS ? [0, 380] : [100, 0];
-  const CLEAR = SHORTS ? L.point(80, H - 660) : L.point(1920 - 820 + 120, 1080 - 800 + 140);
+  // For Shorts it is the top half, above the card: aim 380 px above the middle
+  // (the vertical live stream's raised card leaves a little less: 420 px).
+  const CLEAR_SHIFT = VLIVE ? [0, 420] : SHORTS ? [0, 380] : [100, 0];
+  const CLEAR = VLIVE ? L.point(80, H - 480) : SHORTS ? L.point(80, H - 660) : L.point(1920 - 820 + 120, 1080 - 800 + 140);
   function framing(s) {
     let target = L.latLng(s.lat, s.lon), zoom = s.zoom;
     // The map is the backdrop: show the region, or close enough to see the
@@ -1287,7 +1294,7 @@
   let alertShowing = false;
   const alertSeen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem('tv-alerts') || '[]')); } catch (e) { return new Set(); } })();
   function queueAlerts() {
-    if (KINDS.size || SHORTS) return;                    // not in a one-kind recording or a Short
+    if (KINDS.size || (SHORTS && !VLIVE)) return;        // not in a one-kind recording or a Short (a vertical live stream, yes)
     for (const item of (feed && feed.news) || []) {
       if (!item.alert || alertSeen.has(item.text)) continue;
       alertSeen.add(item.text);
@@ -1433,6 +1440,7 @@
       const watching = yt.live && typeof yt.viewers === 'number';
       $('viewers').hidden = !watching;
       $('viewers-text').textContent = watching ? `${yt.viewers.toLocaleString('en-GB')} watching` : '';
+      $('invite').hidden = !yt.live;                    // the vertical stream's "type !show Leeds": only while there is a chat to type in
       if (!CHAT) return;
       for (const m of yt.chat || []) {
         if (shownChat.has(m.id)) continue;
