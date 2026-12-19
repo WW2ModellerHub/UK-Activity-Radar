@@ -65,8 +65,10 @@ def test_the_sky_panel_puts_the_national_numbers_first():
 
 
 def test_the_news_bar_tags_the_highest_the_fastest_the_longest_and_the_chat():
-    sky = {"highest": {"name": "N1GS", "model": "Gulfstream G650", "altitude_ft": 49000, "region": "Scotland"},
-           "fastest": {"name": "VIR3", "model": "Boeing 787-9", "speed_kt": 640, "region": "Southern Britain"}}
+    sky = {"highest": {"name": "N1GS", "model": "Gulfstream G650", "model_name": "Gulfstream G650", "altitude_ft": 49000,
+                       "region": "Scotland"},
+           "fastest": {"name": "VIR3", "model": "Boeing 787-9", "model_name": "Boeing 787-9", "speed_kt": 640,
+                       "region": "Southern Britain"}}
     longest = {"callsign": "SIA322", "from": {"name": "Singapore Changi"}, "to": {"name": "London Heathrow"},
                "flown_mi": 6500, "to_go_mi": 260}
     items = sky_news(sky, longest, live=True)
@@ -76,6 +78,8 @@ def test_the_news_bar_tags_the_highest_the_fastest_the_longest_and_the_chat():
     assert items[2]["text"] == "SIA322, Singapore Changi to London Heathrow: 6,760 miles, 260 still to go"
     assert "!london" in items[3]["text"]
     assert [i["tag"] for i in sky_news({})] == []
+    coded = sky_news({"fastest": {"name": "N795CP", "model": "GA6C", "model_name": None, "speed_kt": 544}})
+    assert coded[0]["text"].startswith("N795CP, at 544 knots")                   # no bare type code
 
 
 def test_london_is_a_tour_of_five_airports_kept_long_enough_to_show():

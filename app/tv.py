@@ -1107,7 +1107,8 @@ def sky_news(sky: dict, longest: dict | None = None, live: bool = False) -> list
     and while the stream is live, how to steer the map from the chat."""
     from .sky_league import describe
     items = []
-    high, fast = sky.get("highest"), sky.get("fastest")
+    # A name for what it is, never a bare type code ("a GA6C" means nothing): none rather than that.
+    high, fast = ({**p, "model": p.get("model_name")} if p else None for p in (sky.get("highest"), sky.get("fastest")))
     if high:
         items.append({"tag": "HIGHEST", "text": f"{describe(high)}, at {_n(high['altitude_ft'])} ft over {high['region']}"})
     if fast:
