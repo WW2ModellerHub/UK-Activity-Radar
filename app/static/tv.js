@@ -574,10 +574,12 @@
     drawHeadcodes(rows);
     // A landing queue moves on every reading: the planes come in and touch down.
     const live = scene && scene.kind === 'landings';
+    // Touchdowns first: a plane down on this reading loses its "Lands in" now, not a reading later.
+    const down = touchdowns(rows);
     if (!planesPlaced || live) { drawPlanes(rows); planesPlaced = true; trailPlanes = rows.filter((r) => r[0] === 'a'); }
     trailTrains = rows.filter((r) => r[0] === 't');
     drawTrails();
-    for (const callsign of touchdowns(rows)) showTouchdown(callsign, scene);
+    for (const callsign of down) showTouchdown(callsign, scene);
     profileRows(rows);
     journeyRows(rows);
     onScreen(rows);
@@ -727,9 +729,26 @@
     }
     return now;
   }
-  // The card's "Next to land" row for a plane that is down says so, in place
-  // of a countdown to a landing that has already happened.
-  function markLanded(callsign) {
+  // A plane that is down leaves "Next to land" and the queue moves up: the
+  // next one's row comes in, and the next touchdown counts down to it. (With
+  // the side view on the card there may be room for one row only: that one
+  // must not be a plane already on the ground.)
+  function markLanded(callsign, s = scene) {
+    const who = (r) => String(r.main || '').trim().split(/\s+/)[0];
+    if (s && s.kind === 'landings' && (s.list || []).some((r) => who(r) === callsign)) {
+      const queue = s.list.filter((r) => !landed.has(who(r)) && who(r) !== callsign);
+      $('list').innerHTML = listRows(queue);
+      $('list-title').textContent = queue.length ? s.list_title || '' : '';
+      const next = queue.find((r) => typeof r.at === 'number');
+      for (const b of $('stats').querySelectorAll('.stat')) {
+        const label = b.querySelector('span').textContent, value = b.querySelector('b');
+        if (label === 'next touchdown' && next) value.dataset.at = next.at;
+        if (label === 'on the way in' && /^\d+$/.test(value.textContent)) value.textContent = String(Math.max(0, Number(value.textContent) - 1));
+      }
+      countdowns(Date.now() / 1000);
+      fitCard();
+      return;
+    }
     document.querySelectorAll('#list .row').forEach((row) => {
       const main = row.querySelector('.main');
       if (!main || !main.textContent.trim().startsWith(callsign)) return;
@@ -739,14 +758,26 @@
     });
   }
   let touchdownTimer = null;
+  // Which runway it came down on. "09L and 09R": facing the way they land, L
+  // is the left one, so north of the airport's middle landing east, south landing west.
+  function runwayName(label, lat, s) {
+    const m = /runway\s+(\d{2}[LRC]?)(?:\s+and\s+(\d{2}[LRC]?))?/i.exec(label || '');
+    if (!m) return '';
+    if (!m[2] || typeof lat !== 'number') return m[2] ? `${m[1]}/${m[2]}` : m[1];
+    const eastward = Number(m[1].slice(0, 2)) * 10 < 180;
+    const left = (lat > s.lat) === eastward;
+    return [m[1], m[2]].find((r) => r.endsWith(left ? 'L' : 'R')) || m[1];
+  }
   function showTouchdown(callsign, s) {
-    markLanded(callsign);
+    const last = approaching.get(callsign);
+    markLanded(callsign, s);
     const runway = runwayOf(s);
     const item = (s.list || []).find((x) => String(x.main || '').trim().startsWith(callsign)) || {};
     const type = String(item.main || '').slice(callsign.length).trim();
     const from = String(item.sub || '').replace(/^From\s+/i, '');
     const box = $('touchdown');
-    box.querySelector('b').textContent = `Touchdown${runway.label ? ` · ${runway.label.replace(/^Runway\s*/i, 'Runway ')}` : ` at ${s.place}`}`;
+    const name = runwayName(runway.label, last && last[1], s);
+    box.querySelector('b').textContent = `Touchdown at ${s.place || 'the runway'}${name ? ` · Runway ${name}` : ''}`;
     box.querySelector('span').innerHTML = badge(callsign) + esc([callsign, type, from ? `from ${from}` : ''].filter(Boolean).join(' · '));
     box.querySelector('small').textContent = landed.size > 1 ? `${landed.size} landed while we've been watching` : 'Live from the landing queue';
     if (VLIVE) box.style.top = `${belowPanels(400)}px`;
@@ -995,6 +1026,8 @@
     };
     img.src = tries ? `${src}&retry=${tries}` : src;
   }
+  const atAttr = (x) => (typeof x.at === 'number' ? ` data-at="${x.at}"` : '');
+  const listRows = (list) => list.map((r) => `<div class="row"><div class="main">${rowBadge(r.main)}${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${atAttr(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
     // The red strip for breaking news; a viewer's request says who asked.
@@ -1012,7 +1045,7 @@
     const at = (x) => (typeof x.at === 'number' ? ` data-at="${x.at}"` : '');
     $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}"${at(st)}>${esc(st.value)}</b><span>${st.label === 'callsign' ? badge(st.value) : ''}${esc(st.label)}</span></div>`).join('');
     $('list-title').textContent = (s.list || []).length ? s.list_title : '';
-    $('list').innerHTML = (s.list || []).map((r) => `<div class="row"><div class="main">${rowBadge(r.main)}${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${at(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
+    $('list').innerHTML = listRows(s.list || []);
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
     cardChart(s);
@@ -1113,7 +1146,7 @@
     const planes = s.profile.planes.map((p) => { const live = profileLive.get(p.name); return live ? { ...p, km: live[0], ft: live[1] } : p; })
       .filter((p) => p.km <= PROFILE_KM + 2 && !landed.has(p.name));
     const next = planes.reduce((a, p) => (!a || p.at < a.at ? p : a), null);
-    const keep = new Set();
+    const keep = new Set(), spots = [];
     for (const p of planes) {
       keep.add(p.name);
       let g = [...layer.children].find((c) => c.dataset.name === p.name);
@@ -1129,9 +1162,48 @@
       g.classList.toggle('next', p === next);
       g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       g.querySelector('.drop').setAttribute('y2', String(Math.max(6, 192 - y)));
+      spots.push({ g, p, x, y });
     }
     for (const g of [...layer.children]) if (!keep.has(g.dataset.name)) g.remove();
+    profileLabels(spots, next);
     countdowns(Date.now() / 1000);
+  }
+  // Each plane's name (and over the next to land, its countdown) goes where it
+  // is clear: above the plane, to its right or left, or below; never over the
+  // title, another name or another plane. Two planes nose to tail a mile out
+  // cannot both have a name: the one further out goes without.
+  const PROFILE_TITLE = [0, 0, 360, 28], PROFILE_FLOOR = 188;
+  function profileLabels(spots, next) {
+    const area = (r, t) => Math.max(0, Math.min(r[2], t[2]) - Math.max(r[0], t[0])) * Math.max(0, Math.min(r[3], t[3]) - Math.max(r[1], t[1]));
+    const words = [PROFILE_TITLE];
+    const bodies = spots.flatMap(({ x, y }) => [[x - 18, y - 10, x + 26, y + 8], [x - 1, y + 6, x + 1, 192]]);   // the plane, its drop line
+    const ordered = [...spots].sort((a, b) => (b.p === next) - (a.p === next) || a.x - b.x);
+    for (const { g, p, x, y } of ordered) {
+      const lead = p === next, w = Math.max(p.name.length * 9.6, lead ? 88 : 0);
+      // [anchor, dx, name baseline, countdown baseline]
+      const options = [['middle', 0, -16, -36], lead ? ['start', 28, 14, -4] : ['start', 28, 5, 0],
+        lead ? ['end', -22, 14, -4] : ['end', -22, 5, 0], ['middle', 0, -34, -54], ['middle', 0, 26, 46]];
+      const box = ([anchor, dx, cs, when]) => {
+        const left = anchor === 'middle' ? x + dx - w / 2 : anchor === 'start' ? x + dx : x + dx - w;
+        return [left, y + Math.min(cs - 12, lead ? when - 16 : Infinity), left + w, y + Math.max(cs + 3, lead ? when + 4 : -Infinity)];
+      };
+      const score = (o) => {
+        const r = box(o), out = r[0] < 0 || r[2] > 540 || r[1] < 0 || r[3] > PROFILE_FLOOR ? 1e6 : 0;
+        return { r, all: words.reduce((n, t) => n + area(r, t), 0) * 10 + out + bodies.reduce((n, t) => n + area(r, t), 0) };
+      };
+      const [o, s] = options.map((o) => [o, score(o)]).sort((a, b) => a[1].all - b[1].all)[0];
+      const cs = g.querySelector('.cs'), when = g.querySelector('.when');
+      for (const [el, baseline] of [[cs, o[2]], [when, o[3]]]) {
+        el.setAttribute('text-anchor', o[0]);
+        el.setAttribute('x', String(o[1]));
+        el.setAttribute('y', String(baseline));
+      }
+      // Only the next to land must keep its name; any other with nowhere clear goes without.
+      const shown = lead || s.all === 0;
+      cs.style.display = shown ? '' : 'none';
+      g.dataset.label = shown ? s.r.map(Math.round).join(',') : '';
+      if (shown) words.push(s.r);
+    }
   }
   // Each reading moves the planes along: distance to the airport and height, live.
   function profileRows(rows) {
@@ -1762,7 +1834,8 @@
         x: plane ? Number((plane.style.transform.match(/-?[\d.]+/) || [0])[0]) : null }; },
     profile: (rows) => { if (rows) profileRows(rows); return [...$('card-chart').querySelectorAll('.profile-planes g')].map((g) => {
       const [x, y] = (g.style.transform.match(/-?[\d.]+/g) || []).map(Number);
-      return { name: g.dataset.name, next: g.classList.contains('next'), x, y, when: g.querySelector('.when').textContent };
+      return { name: g.dataset.name, next: g.classList.contains('next'), x, y, when: g.querySelector('.when').textContent,
+        label: g.dataset.label ? g.dataset.label.split(',').map(Number) : null };
     }); } };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft

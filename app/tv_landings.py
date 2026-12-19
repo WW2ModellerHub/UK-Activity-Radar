@@ -23,6 +23,7 @@ TOP_FT = 9000             # above this an aircraft is still in a holding stack o
 LEAST = 3                 # fewer than this on the way in is not a sequence
 SHOW = 5
 PROFILE_KM = 30           # the side view of the approach: its last 30 km
+FINAL_KM = 4              # ... of those lined up with the runway: this far either side of its line at most
 
 
 def _bearing(lat1, lon1, lat2, lon2) -> float:
@@ -74,6 +75,17 @@ def runway_way(lined_up: list) -> str | None:
     return "west" if x < 0 else "east"
 
 
+def on_final(airport: dict, way: str | None, a, km: float) -> bool:
+    """Lined up with the runway, out on the side the aircraft come in from.
+    The side view draws these alone: one in a holding stack beside the
+    airport is as close, but it is not on the way down to the runway."""
+    if not way:
+        return False
+    side = 90.0 if way == "west" else 270.0      # landing westbound, they come in from the east
+    off = math.radians(_turn(_bearing(airport["lat"], airport["lon"], a.lat, a.lon), side))
+    return math.cos(off) > 0 and km * math.sin(off) <= FINAL_KM
+
+
 def landing_scene(airport: dict, aircraft: list, now: datetime) -> dict | None:
     from .tv import _feet, _plane_name
     coming = arrivals(airport, aircraft)
@@ -92,7 +104,7 @@ def landing_scene(airport: dict, aircraft: list, now: datetime) -> dict | None:
     # The approach seen from the side: each plane in the last few miles at its
     # distance out and its height, on the glide path down to the runway.
     profile = [{"name": (a.name or "").strip(), "km": round(km, 2), "ft": round(a.altitude_ft), "at": round(at + m * 60)}
-               for m, a, km in coming[:SHOW] if km <= PROFILE_KM and (a.name or "").strip()]
+               for m, a, km in coming[:SHOW] if km <= PROFILE_KM and (a.name or "").strip() and on_final(airport, way, a, km)]
     return {
         "key": f"landings:{airport['place']}", "kind": "landings", "place": airport["place"],
         "lat": airport["lat"], "lon": airport["lon"], "zoom": 10.6,

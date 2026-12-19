@@ -282,6 +282,43 @@ test('arrivals from the side: each plane on the glide path at its height, glidin
   expect(plain).toBe(false);
 });
 
+test('arrivals from the side, crowded: no name over the title, another name or a plane; a landing moves the card on to the next plane', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = Date.now() / 1000;
+  // As seen live: three planes nose to tail in the last two miles, and one high up under the title.
+  const landing = { key: 'landings:Heathrow', kind: 'landings', card: true, place: 'Heathrow', lat: 51.47, lon: -0.4543, zoom: 10.6,
+    kicker: 'Landing at Heathrow', why: '14 aircraft lining up to land at Heathrow', chart: 'approach',
+    stats: [{ value: '1 min', label: 'next touchdown', at: now + 20 }, { value: '14', label: 'on the way in' }, { value: '09L and 09R', label: 'runway in use' }],
+    list_title: 'Next to land',
+    list: [{ main: 'SAS527  Airbus A320neo', sub: 'From ARN', value: '1 min', at: now + 20 }, { main: 'BAW439M  Airbus A319', sub: 'From AMS', value: '1 min', at: now + 60 },
+      { main: 'BAW715  Airbus A320', sub: 'British Airways', value: '2 min', at: now + 400 }, { main: 'BAW481B  Airbus A320', value: '4 min', at: now + 600 }],
+    marks: ['SAS527 · 1 min', 'BAW439M · 1 min', 'BAW715 · 2 min', 'BAW481B · 4 min'].map((label) => ({ lat: 51.47, lon: -0.6, label, tone: 'air' })),
+    lines: [{ tone: 'air', label: 'Landing on runway 09L and 09R', points: [[51.47, -0.4543], [51.47, -0.77]] }],
+    profile: { runway: '09L and 09R', planes: [{ name: 'SAS527', km: 1.4, ft: 600, at: now + 20 }, { name: 'BAW439M', km: 2.2, ft: 1050, at: now + 60 },
+      { name: 'BAW715', km: 3.98, ft: 1400, at: now + 400 }, { name: 'BAW481B', km: 19, ft: 6800, at: now + 600 }] } };
+  const planes = await page.evaluate((s) => { window.tvTest.scene(s); window.tvTest.fill(s); return window.tvTest.profile(); }, landing);
+  const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  const shown = planes.filter((p) => p.label);
+  expect(shown.map((p) => p.name)).toEqual(expect.arrayContaining(['SAS527', 'BAW481B']));    // the next to land, and the high one (beside it, not on the title)
+  for (const p of shown) {
+    expect(hit(p.label, [0, 0, 360, 28])).toBe(false);
+    for (const q of planes) if (q !== p) expect(hit(p.label, [q.x - 18, q.y - 10, q.x + 26, q.y + 8])).toBe(false);
+    for (const q of shown) if (q !== p) expect(hit(p.label, q.label)).toBe(false);
+  }
+  // SAS527 lands. With the side view there is room for one row: it is the next plane's, not "Landed".
+  await page.evaluate((s) => {
+    window.tvTest.touchdowns([['a', 51.4648, -0.52, 90, '', 'SAS527', 600, 140, -1]], s);
+    window.tvTest.touchdowns([['a', 51.4648, -0.46, 90, '', 'SAS527', 0, 100, 0]], s);
+    window.tvTest.touchdown('SAS527', s);
+  }, landing);
+  await expect(page.locator('#list .row').first()).toContainText('BAW439M');
+  await expect(page.locator('#list')).not.toContainText('SAS527');
+  await expect(page.locator('#list')).not.toContainText('Landed');
+  await expect(page.locator('#stats .stat').nth(0).locator('b')).toHaveText(/^(0:\d\d|1:00|Landing)$/);    // counting to BAW439M's touchdown
+  await expect(page.locator('#stats .stat').nth(1).locator('b')).toHaveText('13');
+});
+
 test('a plane\'s card shows its journey: from and to, miles flown and to go, moving on with each reading', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);
@@ -711,11 +748,22 @@ test('touchdown: a queued plane on the ground by the runway, or gone from the fe
   expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [[], scene])).toEqual(['UAL3']);
   await page.evaluate((s) => window.tvTest.touchdown('BAW1', s), scene);
   await expect(page.locator('#touchdown')).toBeVisible();
-  await expect(page.locator('#touchdown b')).toHaveText('Touchdown · Runway 27L');
+  await expect(page.locator('#touchdown b')).toHaveText('Touchdown at Heathrow · Runway 27L');
   await expect(page.locator('#touchdown span')).toHaveText('BAW1 · Airbus A320 · from AGP');
+  // The live line reads "Landing on runway 09L and 09R": the banner says which
+  // one, from where the plane came down (north of the middle, landing east: the left, 09L).
+  const east = { ...scene, lines: [{ tone: 'air', label: 'Landing on runway 09L and 09R', points: [[51.47, -0.4543], [51.47, -0.77]] }],
+    marks: [{ label: 'BAW613 · 1 min', tone: 'air' }, { label: 'SAS527 · 2 min', tone: 'air' }] };
+  await page.evaluate((s) => window.tvTest.scene(s), east);
+  await page.evaluate((s) => window.tvTest.touchdowns([['a', 51.4775, -0.52, 90, '', 'BAW613', 900, 140, -1], ['a', 51.4648, -0.60, 90, '', 'SAS527', 1800, 150, -1]], s), east);
+  expect(await page.evaluate((s) => window.tvTest.touchdowns([['a', 51.4775, -0.47, 90, '', 'BAW613', 0, 120, 0], ['a', 51.4648, -0.46, 90, '', 'SAS527', 0, 110, 0]], s), east)).toEqual(['BAW613', 'SAS527']);
+  await page.evaluate((s) => window.tvTest.touchdown('BAW613', s), east);
+  await expect(page.locator('#touchdown b')).toHaveText('Touchdown at Heathrow · Runway 09L');
+  await page.evaluate((s) => window.tvTest.touchdown('SAS527', s), east);
+  await expect(page.locator('#touchdown b')).toHaveText('Touchdown at Heathrow · Runway 09R');
 });
 
-test('landings: a plane on the ground has no data block or trail, and one that has landed loses "Lands in" and reads Landed on the card', async ({ page }) => {
+test('landings: a plane on the ground has no data block or trail, and one that has landed loses "Lands in" and leaves the card', async ({ page }) => {
   await open(page);
   const scene = { kind: 'landings', key: 'landings:Heathrow', place: 'Heathrow', lat: 51.47, lon: -0.4543,
     lines: [{ tone: 'air', label: 'Runway 27L', points: [[51.4648, -0.4342], [51.465, -0.2]] }],
@@ -734,9 +782,10 @@ test('landings: a plane on the ground has no data block or trail, and one that h
   expect(await page.evaluate((r) => window.tvTest.trails(r), rows)).toBe(1);   // BAW9's, not one down the runway
   expect(await page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [rows, scene])).toEqual(['KLM61T', 'QFA2']);
   await page.evaluate((s) => window.tvTest.touchdown('KLM61T', s), scene);
-  await expect(page.locator('#list .row.landed b')).toHaveText('Landed');
-  await expect(page.locator('#list .row.landed b')).not.toHaveAttribute('data-at', /./);
-  await expect(page.locator('#list .row:not(.landed) b')).toHaveText(/min/);
+  // Down: gone from "Next to land", and the queue moves up.
+  await expect(page.locator('#list .row .main')).toHaveCount(1);
+  await expect(page.locator('#list .row .main')).toContainText('BAW9');
+  await expect(page.locator('#list .row b')).toHaveText(/min/);
   // A landed plane back in the air feed (say a go-around read late) is not told it lands soon.
   const again = await page.evaluate(() => { window.tvTest.planes([['a', 51.4648, -0.30, 270, '', 'KLM61T', 600, 140, -1]]); return document.querySelector('#stage').innerText; });
   expect(again).not.toContain('Lands in');

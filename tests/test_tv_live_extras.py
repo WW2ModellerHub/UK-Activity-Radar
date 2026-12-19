@@ -475,6 +475,12 @@ def test_the_landing_scene_shows_the_last_few_miles_from_the_side():
     assert [p["ft"] for p in planes] == [2000, 2600, 3200, 3800]
     assert all(0 < p["km"] <= 30 for p in planes) and planes[0]["km"] < planes[-1]["km"]
     assert [p["at"] for p in planes] == [r["at"] for r in scene["list"][:4]]
+    # One as close but in a holding stack beside the airport (pointing in, 15 km
+    # north): in the queue, but not drawn on the way down to the runway.
+    stack = _plane(5, name="SHT3A", lat=HEATHROW["lat"] + 0.135, lon=HEATHROW["lon"] - 0.02, heading=170, altitude_ft=3000)
+    scene = landing_scene(HEATHROW, _lining_up() + [stack], NOW)
+    assert any(r["main"].startswith("SHT3A") for r in scene["list"])
+    assert "SHT3A" not in [p["name"] for p in scene["profile"]["planes"]]
     # Nobody yet in the last 30 km: no side view, the card's usual chart.
     out = [_plane(i, lon=HEATHROW["lon"] + 0.5 + 0.05 * i, altitude_ft=6000) for i in range(3)]
     assert "chart" not in landing_scene(HEATHROW, out, NOW)
