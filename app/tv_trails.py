@@ -1,6 +1,7 @@
 """The last few minutes of where each train and plane has been, for the TV's
 light trails: a fading streak behind everything that moves, so the map reads
-as the country flowing rather than dots ticking along.
+as the country flowing rather than dots ticking along. A plane's points carry
+its height too, for the card's journey: climbing or coming down.
 
 Kept in memory only (a restart starts the trails again) and small: a point
 every half minute for six minutes, for trains and planes (not the ~11,000
@@ -50,10 +51,12 @@ class TrailBook:
             trail = self._points.get(item.id)
             if trail is None:
                 trail = self._points[item.id] = deque(maxlen=POINTS)
+            alt = getattr(item, "altitude_ft", None)
+            alt = round(alt) if isinstance(alt, (int, float)) and item.type != "train" else None
             if trail and abs(trail[-1][1] - lat) < MOVED_DEGREES and abs(trail[-1][2] - lon) < MOVED_DEGREES:
-                trail[-1] = (now, trail[-1][1], trail[-1][2])     # still there: keep it fresh, no new point
+                trail[-1] = (now, trail[-1][1], trail[-1][2], alt)   # still there: keep it fresh, no new point
                 continue
-            trail.append((now, round(lat, 4), round(lon, 4)))
+            trail.append((now, round(lat, 4), round(lon, 4), alt))
         cutoff = now - KEEP_SECONDS
         for key in [k for k, t in self._points.items() if not t or t[-1][0] < cutoff]:
             del self._points[key]
@@ -65,10 +68,15 @@ class TrailBook:
             return []
         cutoff = (time.time() if now is None else now) - KEEP_SECONDS
         out: list[float] = []
-        for when, lat, lon in trail:
+        for when, lat, lon, *_ in trail:
             if when >= cutoff:
                 out += [lat, lon]
         return out
+
+    def heights(self, item_id: str, now: float | None = None) -> list[int]:
+        """A plane's height in feet at each point of its trail, oldest first."""
+        cutoff = (time.time() if now is None else now) - KEEP_SECONDS
+        return [p[3] for p in self._points.get(item_id) or () if p[0] >= cutoff and len(p) > 3 and p[3] is not None]
 
 
 trails = TrailBook()

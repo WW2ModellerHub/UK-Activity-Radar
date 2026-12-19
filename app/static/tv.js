@@ -540,6 +540,8 @@
     trailTrains = rows.filter((r) => r[0] === 't');
     drawTrails();
     for (const callsign of touchdowns(rows)) showTouchdown(callsign, scene);
+    profileRows(rows);
+    journeyRows(rows);
     onScreen(rows);
     widenIfEmpty(rows);
   }
@@ -1000,6 +1002,7 @@
     const rows = () => $('list').querySelectorAll('.row');
     // A small photo before fewer rows: the list is what the card is for.
     if (card.scrollHeight > CARD_MAX && !$('photo').hidden) card.classList.add('tight');
+    if (card.scrollHeight > CARD_MAX) journeyShorter();
     while (card.scrollHeight > CARD_MAX && rows().length > 3) rows()[rows().length - 1].remove();
     if (card.scrollHeight > CARD_MAX && !$('photo').hidden) $('photo').hidden = true;
     while (card.scrollHeight > CARD_MAX && rows().length > 1) rows()[rows().length - 1].remove();
@@ -1043,10 +1046,158 @@
     const tiles = [['trains', 'trains running', '#129b55', ''], ['on_time', 'on time', '#129b55', '%'], ['aircraft', 'aircraft up', '#1a56db', '']];
     $('stats').innerHTML = tiles.map(([k, label, colour, unit]) => `<div class="stat tile"><b>${now[k] === undefined ? '–' : fmt(now[k], unit)}</b><span>${label}</span>${sparkline(hist.map((h) => h[k]), colour)}</div>`).join('');
   }
+  // --- the approach from the side: the last 30 km in to the runway, the glide
+  // path (about 3 degrees: 172 ft a km, from the threshold about 1.5 km in from
+  // the airport's middle) and each plane on it at its height. The planes glide
+  // to each new reading; the next to land is picked out, with its countdown.
+  const PROFILE_KM = 30, PROFILE_FT = 7000, SVGNS = 'http://www.w3.org/2000/svg';
+  const px = (km) => 58 + Math.max(0, Math.min(km, PROFILE_KM)) / PROFILE_KM * 452;
+  const py = (ft) => 192 - Math.max(0, Math.min(ft, PROFILE_FT)) / PROFILE_FT * 150;
+  const SIDE_PLANE = 'M-16 0c1-3 5-3.6 10-3.6h15l5-8h3.4l-2 8.6c1.5.6 1.6 3 0 3.6l-26 1.4c-3 0-5.8-.6-5.4-2zM-3 .5h8l-5 7h-3.4z';
+  let profileLive = new Map();          // callsign -> [km out, feet], from the live positions
+  function drawProfile(s) {
+    const box = $('card-chart');
+    const runway = s.profile.runway ? `Runway ${s.profile.runway.replace(' and ', '/')}` : 'Runway';
+    const miles = [5, 10, 15].map((mi) => `<line x1="${px(mi * 1.609)}" x2="${px(mi * 1.609)}" y1="188" y2="196" stroke="#9aa8bb"/><text x="${px(mi * 1.609)}" y="214" font-size="14" fill="#5d6b80" text-anchor="middle">${mi} mi</text>`).join('');
+    const feet = [2000, 4000, 6000].map((ft) => `<line x1="58" x2="510" y1="${py(ft)}" y2="${py(ft)}" stroke="#e3e8ef"/><text x="52" y="${py(ft) + 5}" font-size="13" fill="#5d6b80" text-anchor="end">${ft / 1000}k ft</text>`).join('');
+    box.innerHTML = `<text x="0" y="20" font-size="16" fill="#5d6b80" font-weight="800" letter-spacing="1">THE WAY IN · SEEN FROM THE SIDE</text>
+      ${feet}<line x1="${px(1.5)}" y1="${py(0)}" x2="${px(PROFILE_KM)}" y2="${py((PROFILE_KM - 1.5) * 172)}" stroke="#1a56db" stroke-width="2.5" stroke-dasharray="6 7" opacity=".55"/>
+      <line x1="40" x2="520" y1="194" y2="194" stroke="#9aa8bb" stroke-width="2"/>
+      <rect x="${px(0) - 18}" y="190" width="${px(3.2) - px(0) + 18}" height="8" rx="2" fill="#334155"/>
+      <text x="${px(0) - 18}" y="232" font-size="14" fill="#0f1a2a" font-weight="800">${esc(runway)}</text>${miles}
+      <g class="profile-planes"></g>`;
+    profileLive = new Map();
+    updateProfile(s);
+  }
+  function updateProfile(s) {
+    const layer = $('card-chart').querySelector('.profile-planes');
+    if (!layer || !s.profile) return;
+    const planes = s.profile.planes.map((p) => { const live = profileLive.get(p.name); return live ? { ...p, km: live[0], ft: live[1] } : p; })
+      .filter((p) => p.km <= PROFILE_KM + 2 && !landed.has(p.name));
+    const next = planes.reduce((a, p) => (!a || p.at < a.at ? p : a), null);
+    const keep = new Set();
+    for (const p of planes) {
+      keep.add(p.name);
+      let g = [...layer.children].find((c) => c.dataset.name === p.name);
+      if (!g) {
+        g = document.createElementNS(SVGNS, 'g');
+        g.dataset.name = p.name;
+        g.innerHTML = `<line class="drop" x1="0" x2="0" y1="6" stroke="#9aa8bb" stroke-dasharray="2 4"/><path d="${SIDE_PLANE}"/>
+          <text class="cs" y="-16" font-size="15" font-weight="800" text-anchor="middle">${esc(p.name)}</text>
+          <text class="when" y="-36" font-size="20" font-weight="900" text-anchor="middle" data-at="${p.at}"></text>`;
+        layer.appendChild(g);
+      }
+      const x = px(p.km), y = py(p.ft || 0);
+      g.classList.toggle('next', p === next);
+      g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      g.querySelector('.drop').setAttribute('y2', String(Math.max(6, 192 - y)));
+    }
+    for (const g of [...layer.children]) if (!keep.has(g.dataset.name)) g.remove();
+    countdowns(Date.now() / 1000);
+  }
+  // Each reading moves the planes along: distance to the airport and height, live.
+  function profileRows(rows) {
+    if (!scene || scene.chart !== 'approach' || !scene.profile) return;
+    const names = new Set(scene.profile.planes.map((p) => p.name));
+    for (const r of rows) {
+      const name = r[0] === 'a' && String(r[5] || '').trim();
+      if (name && names.has(name) && typeof r[6] === 'number') profileLive.set(name, [kmTo(r[1], r[2], scene), r[6]]);
+    }
+    updateProfile(scene);
+  }
+
+  // --- a plane's journey: from and to, a bar with the plane along it, miles
+  // flown and to go and when it lands, and (climbing or coming down) its height
+  // these last minutes. The plane moves along the bar with each live reading.
+  const gcKm = (lat1, lon1, lat2, lon2) => {
+    const r = Math.PI / 180, dp = (lat2 - lat1) * r, dl = (lon2 - lon1) * r;
+    const h = Math.sin(dp / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dl / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(h));
+  };
+  const miles = (n) => `${Math.round(n).toLocaleString('en-GB')} mi`;
+  function journeyNow(j, lat, lon, kt) {
+    const flown = lat === undefined ? j.flown_mi : gcKm(j.from.lat, j.from.lon, lat, lon) / 1.609344;
+    const toGo = lat === undefined ? j.to_go_mi : gcKm(lat, lon, j.to.lat, j.to.lon) / 1.609344;
+    const share = Math.max(0, Math.min(1, flown / ((flown + toGo) || 1)));
+    let lands = '';
+    if (toGo < 15) lands = 'Landing soon';
+    else if (kt >= 120) {
+      const at = new Date(Date.now() + (toGo * 1.609344) / (kt * 1.852) * 3600e3);
+      lands = `Lands about ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}`;
+    }
+    return { flown, toGo, share, lands };
+  }
+  const short = (text, n) => (text.length > n ? `${text.slice(0, n - 1).trim()}…` : text);
+  function drawJourney(s) {
+    const box = $('card-chart'), j = s.journey;
+    const heights = j.heights || [];
+    const tall = heights.length >= 3 ? 262 : 192;
+    box.setAttribute('viewBox', `0 0 540 ${tall}`);
+    let chart = '';
+    if (heights.length >= 3) {
+      const lo = Math.min(...heights), hi = Math.max(...heights), span = hi - lo || 1;
+      const pts = heights.map((h, i) => [i / (heights.length - 1) * 540, 254 - (h - lo) / span * 40]);
+      const line = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+      const way = heights[heights.length - 1] > heights[0] ? 'CLIMBING' : 'COMING DOWN';
+      chart = `<g class="j-heights"><text x="0" y="200" font-size="14" fill="#5d6b80" font-weight="800" letter-spacing="1">${way} · THE LAST FEW MINUTES</text>
+        <text x="540" y="200" font-size="15" fill="#5d6b80" font-weight="800" text-anchor="end">${Math.round(heights[0]).toLocaleString('en-GB')} → ${Math.round(heights[heights.length - 1]).toLocaleString('en-GB')} ft</text>
+        <polygon points="0,256 ${line} 540,256" fill="rgba(26,86,219,.12)"/><polyline points="${line}" fill="none" stroke="#1a56db" stroke-width="3" stroke-linejoin="round"/></g>`;
+    }
+    box.innerHTML = `<text x="0" y="20" font-size="16" fill="#5d6b80" font-weight="800" letter-spacing="1">THE JOURNEY · LIVE</text>
+      <text class="j-code" x="0" y="70">${esc(j.from.code || '')}</text><text class="j-code" x="540" y="70" text-anchor="end">${esc(j.to.code || '')}</text>
+      <text class="j-name" x="0" y="94">${esc(short(j.from.name, 26))}</text><text class="j-name" x="540" y="94" text-anchor="end">${esc(short(j.to.name, 26))}</text>
+      <line x1="6" x2="534" y1="126" y2="126" stroke="#e3e8ef" stroke-width="10" stroke-linecap="round"/>
+      <rect class="j-flown" x="1" y="121" height="10" rx="5" width="10" fill="#1a56db"/>
+      <g class="j-plane"><circle r="19" fill="#fff" stroke="#1a56db" stroke-width="3"/><g transform="rotate(90) translate(-12 -12)"><path fill="#1a56db" d="M12 1.5c.9 0 1.5 1 1.5 2.3V9l8 4.6v2.1l-8-2.4v5.2l2.6 2v1.7L12 21l-4.1 1.2v-1.7l2.6-2v-5.2l-8 2.4v-2.1l8-4.6V3.8c0-1.3.6-2.3 1.5-2.3z"/></g></g>
+      <text class="j-miles" x="0" y="172"></text><text class="j-lands" x="540" y="172" text-anchor="end"></text>${chart}`;
+    box.classList.toggle('has-heights', heights.length >= 3);
+    updateJourney(s);
+  }
+  function updateJourney(s, lat, lon, kt = s.journey.speed_kt) {
+    const box = $('card-chart');
+    if (!box.classList.contains('journey')) return;
+    const now = journeyNow(s.journey, lat, lon, kt);
+    const x = 6 + now.share * 528;
+    box.querySelector('.j-flown').style.width = `${Math.max(10, x + 5).toFixed(1)}px`;
+    box.querySelector('.j-plane').style.transform = `translate(${Math.max(19, Math.min(521, x)).toFixed(1)}px, 126px)`;
+    box.querySelector('.j-miles').innerHTML = `<tspan font-weight="900">${miles(now.flown)}</tspan> flown · <tspan font-weight="900">${miles(now.toGo)}</tspan> to go`;
+    box.querySelector('.j-lands').textContent = now.lands;
+  }
+  // Each reading of the plane moves it along its journey.
+  function journeyRows(rows) {
+    if (!scene || scene.chart !== 'journey' || !scene.journey || !scene.journey.callsign) return;
+    const r = rows.find((x) => x[0] === 'a' && String(x[5] || '').trim() === scene.journey.callsign);
+    if (r) updateJourney(scene, r[1], r[2], typeof r[7] === 'number' ? r[7] : scene.journey.speed_kt);
+  }
+  // A card too tall for the screen drops the height chart before anything else.
+  function journeyShorter() {
+    const box = $('card-chart');
+    if (!box.classList.contains('has-heights')) return false;
+    box.classList.remove('has-heights');
+    box.setAttribute('viewBox', '0 0 540 192');
+    return true;
+  }
+
   function cardChart(s) {
     const box = $('card-chart');
     const hist = history();
     cardBars(s);
+    box.setAttribute('viewBox', '0 0 540 240');
+    box.classList.remove('journey', 'has-heights');
+    if (s.chart === 'journey' && s.journey && s.journey.from && s.journey.to) {
+      box.removeAttribute('hidden');
+      box.classList.remove('profile');
+      box.classList.add('journey');
+      drawJourney(s);
+      return;
+    }
+    if (s.chart === 'approach' && s.profile && s.profile.planes.length) {
+      box.removeAttribute('hidden');
+      box.classList.add('profile');
+      drawProfile(s);
+      return;
+    }
+    box.classList.remove('profile');
     if (s.chart === 'sparks') cardSparks(hist);
     const line = LINES[s.chart];
     const off = !(s.chart === 'ring' && s.ring) && !(line && hist.length >= 2);
@@ -1496,9 +1647,12 @@
     chatBusy = true;
     const box = $('chat');
     const el = document.createElement('div');
-    el.className = `chat-msg${m.super ? ' super' : ''}`;
+    el.className = `chat-msg${m.super ? ' super' : ''}${m.thanks ? ' thanks' : ''}`;
     el.dataset.id = m.id;
-    el.innerHTML = `<b>${esc(m.name)}</b><span>${esc(m.text)}</span>`;
+    // Kind words get a thank-you, by name, in the chat's own column.
+    el.innerHTML = m.thanks ? `<i></i><div><b>Thank you, ${esc(m.name)}!</b><span>for the kind words in the chat</span></div>`
+      : `<b>${esc(m.name)}</b><span>${esc(m.text)}</span>`;
+    if (m.thanks && SOUND) tones([[784, 0], [1047, 0.12]]);
     box.appendChild(el);
     while (box.children.length > 3) box.firstElementChild.remove();
     setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 600); }, 14000);
@@ -1523,11 +1677,21 @@
         shownChat.add(m.id);
         chatQueue.push(m);
       }
+      // A thank-you goes after the kind words themselves, once.
+      if (!KINDS.size) {
+        for (const t of yt.thanks || []) {
+          const id = `thanks:${t.id}`;
+          if (shownChat.has(id)) continue;
+          shownChat.add(id);
+          chatQueue.push({ id, name: t.name, thanks: true });
+        }
+      }
       chatQueue.splice(0, Math.max(0, chatQueue.length - 8));      // never far behind the chat
-      // A message a moderator removed leaves the screen too.
+      // A message a moderator removed leaves the screen too (and its thank-you).
       const live = new Set((yt.chat || []).map((m) => m.id));
-      for (let i = chatQueue.length - 1; i >= 0; i -= 1) if (!live.has(chatQueue[i].id)) chatQueue.splice(i, 1);
-      for (const el of [...$('chat').children]) if (!live.has(el.dataset.id) && yt.chat.length < 8) el.remove();
+      const kept = (id) => live.has(id) || (id.startsWith('thanks:') && live.has(id.slice(7)));
+      for (let i = chatQueue.length - 1; i >= 0; i -= 1) if (!kept(chatQueue[i].id)) chatQueue.splice(i, 1);
+      for (const el of [...$('chat').children]) if (!kept(el.dataset.id) && yt.chat.length < 8) el.remove();
       if (!chatBusy) nextChat();
     } catch (_) { /* no YouTube this time */ }
   }
@@ -1539,7 +1703,15 @@
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
-    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s) };
+    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s),
+    journey: (rows) => { if (rows) journeyRows(rows); const box = $('card-chart'), plane = box.querySelector('.j-plane');
+      return { on: box.classList.contains('journey'), heights: box.classList.contains('has-heights'), viewBox: box.getAttribute('viewBox'),
+        miles: (box.querySelector('.j-miles') || {}).textContent, lands: (box.querySelector('.j-lands') || {}).textContent,
+        x: plane ? Number((plane.style.transform.match(/-?[\d.]+/) || [0])[0]) : null }; },
+    profile: (rows) => { if (rows) profileRows(rows); return [...$('card-chart').querySelectorAll('.profile-planes g')].map((g) => {
+      const [x, y] = (g.style.transform.match(/-?[\d.]+/g) || []).map(Number);
+      return { name: g.dataset.name, next: g.classList.contains('next'), x, y, when: g.querySelector('.when').textContent };
+    }); } };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

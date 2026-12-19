@@ -24,6 +24,9 @@ request the screen shows next (``requests()``), one per person every few
 minutes, at most a few waiting. Once on screen it gives up its place in the
 queue; one that finds nothing (``missed()``) gives it up at once, and the screen
 says so, so the viewer is never left wondering.
+
+Kind words about the stream ("love this", "brilliant") get a thank-you on
+screen by name (``thanks()``), at most one a viewer every two hours.
 """
 from __future__ import annotations
 
@@ -65,6 +68,24 @@ HOLD = 600                # a request is kept this long for the screen to show i
 SHOWN = 300
 MOST_WAITING = 3          # more than this and the newest wait their turn in the chat
 MISSED_SHOWN = 90         # how long the screen says a request found nothing
+
+# Kind words in the chat ("love this!", "brilliant stream") get a thank-you on
+# screen, by name: once per viewer every two hours, one at a time. Anything
+# that could be unkind or sarcastic ("not great", "boring", a question) is left.
+_KIND = re.compile(r"\b(love|loving|loved|lovely|great|brilliant|amazing|awesome|fantastic|excellent|superb|"
+                   r"wonderful|beautiful|cool|fab|fabulous|epic|genius|addictive|relaxing|mesmeri[sz]ing|"
+                   r"thanks|thank you|cheers|well done|good job|keep it up|nice one|top stuff)\b", re.I)
+_UNKIND = re.compile(r"\b(not|never|no|hate|hated|boring|rubbish|worst|bad|awful|terrible|crap|useless|wrong|broken|"
+                     r"scam|fake|stop|lag|laggy|meh)\b|n't\b|\bnt\b", re.I)
+THANK_EACH = 2 * 3600     # a viewer is thanked at most this often
+THANK_GAP = 90            # and the screen thanks someone at most this often
+THANK_SHOWN = 180         # a thank-you stays in the snapshot this long, for every screen to show it once
+
+
+def kind_words(text: str) -> bool:
+    """Is this chat message kind words about the stream, to thank someone for?"""
+    text = " ".join(str(text or "").split())
+    return bool(text) and not text.startswith("!") and "?" not in text and bool(_KIND.search(text)) and not _UNKIND.search(text)
 
 
 def command(text: str) -> tuple[str, str] | None:
@@ -113,6 +134,8 @@ class YouTubeLive:
         self._requests: deque[dict] = deque()
         self._asked_at: dict[str, float] = {}
         self._missed: deque[dict] = deque()
+        self._thanks: deque[dict] = deque()
+        self._thanked_at: dict[str, float] = {}
 
     @property
     def configured(self) -> bool:
@@ -263,6 +286,8 @@ class YouTubeLive:
                                   "first": first, "chat": chat_id})
                 if not first and (asked := command(text)):
                     self._request(item.get("id"), author.get("channelId") or name, name, *asked)
+                elif not first and kind_words(text):
+                    self._thank(item.get("id"), author.get("channelId") or name, name)
             if first:                                    # messages from before the screen started are history, not news
                 for m in self.chat:
                     if m.get("chat", chat_id) == chat_id:
@@ -281,6 +306,19 @@ class YouTubeLive:
         self._requests.append({"id": str(message_id), "name": name, "what": what, "value": value, "at": now, "served": None})
         return True
 
+    def _thank(self, message_id, who: str, name: str) -> bool:
+        """Kind words: a thank-you for the screen, unless this viewer was
+        thanked lately or someone else was thanked a moment ago."""
+        now = self._clock()
+        self._expire(now)
+        if now - self._thanked_at.get(who, -THANK_EACH) < THANK_EACH:
+            return False
+        if self._thanks and now - self._thanks[-1]["at"] < THANK_GAP:
+            return False
+        self._thanked_at[who] = now
+        self._thanks.append({"id": str(message_id), "name": name, "at": now})
+        return True
+
     def _expire(self, now: float) -> None:
         kept = [r for r in self._requests if now - r["at"] <= HOLD and (r["served"] is None or now - r["served"] <= SHOWN)]
         if len(kept) != len(self._requests):
@@ -289,6 +327,16 @@ class YouTubeLive:
             self._missed.popleft()
         for who in [w for w, at in self._asked_at.items() if now - at > PER_PERSON]:
             del self._asked_at[who]
+        while self._thanks and now - self._thanks[0]["at"] > THANK_SHOWN:
+            self._thanks.popleft()
+        for who in [w for w, at in self._thanked_at.items() if now - at > THANK_EACH]:
+            del self._thanked_at[who]
+
+    def thanks(self) -> list[dict]:
+        """Viewers to thank on screen for kind words in the chat, lately."""
+        with self._lock:
+            self._expire(self._clock())
+            return [{"id": t["id"], "name": t["name"]} for t in self._thanks] if self.live and self.chat_on_screen else []
 
     def served(self, request_id: str) -> None:
         """Its scene is in the screen's feed: it gives up its place once shown."""
@@ -320,11 +368,12 @@ class YouTubeLive:
             return [{k: r[k] for k in ("id", "name", "what", "value")} for r in self._requests] if self.live else []
 
     def snapshot(self) -> dict:
+        thanks = self.thanks()
         with self._lock:
             return {"configured": self.configured, "live": self.live, "viewers": self.viewers,
                     "chat": [{"id": m["id"], "name": m["name"], "text": m["text"], "super": m["super"]}
                              for m in self.chat if not m.get("first")] if self.chat_on_screen else [],
-                    "error": self.error}
+                    "thanks": thanks, "error": self.error}
 
     def run_forever(self, every: float = 5.0) -> None:
         while True:

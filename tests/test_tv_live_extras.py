@@ -175,7 +175,7 @@ def test_not_set_up_and_chat_turned_off(monkeypatch):
     client = _client(monkeypatch)
     monkeypatch.setattr(main, "tv_youtube", YouTubeLive(""))
     body = client.get("/api/tv/youtube").json()
-    assert body == {"configured": False, "live": False, "viewers": None, "chat": [], "error": None}
+    assert body == {"configured": False, "live": False, "viewers": None, "chat": [], "thanks": [], "error": None}
 
 
 def test_clean_text():
@@ -424,3 +424,57 @@ def test_two_chats_take_turns_and_commands_from_either_are_taken():
     clock.t += 301
     yt.step()
     assert yt.partner_id is None and yt.chat_ids == ["chatL"] and yt.snapshot()["viewers"] == 5
+
+
+# --- kind words get a thank-you; the approach seen from the side --------------
+
+def test_kind_words_are_told_apart_from_unkind_questions_and_commands():
+    from app.youtube_live import kind_words
+    for text in ["Love this channel!", "brilliant stream", "So relaxing to watch", "Thank you for this", "great work, keep it up",
+                 "Mesmerising"]:
+        assert kind_words(text), text
+    for text in ["not great tonight", "boring", "is this live?", "!show Leeds", "this isn't working", "no thanks",
+                 "Hello from Leeds", "", None]:
+        assert not kind_words(text), text
+
+
+def test_kind_words_are_thanked_by_name_once_a_viewer_and_one_at_a_time():
+    from app.youtube_live import THANK_EACH, THANK_GAP, THANK_SHOWN
+    fake, clock = FakeYouTube(), Clock()
+    yt = YouTubeLive("key", video_id="vid1", fetch=fake, clock=clock)
+    fake.pages = [[_message(0, "love this")]]                    # before the screen started: not thanked
+    yt.step()
+    assert yt.snapshot()["thanks"] == []
+    fake.pages.append([_message(1, "Love this!", name="Ava"), _message(2, "brilliant stream", name="Raj"),   # one at a time
+                       _message(3, "boring", name="Mo")])
+    clock.t += 80
+    yt.step()
+    assert yt.snapshot()["thanks"] == [{"id": "m1", "name": "Ava"}]
+    fake.pages.append([_message(1, "Still loving it", name="Ava"), _message(4, "Amazing", name="Jo")])
+    clock.t += THANK_GAP + 1
+    yt.step()
+    assert [t["name"] for t in yt.snapshot()["thanks"]] == ["Ava", "Jo"]     # Ava was thanked lately: not again
+    clock.t += THANK_SHOWN + 1
+    assert yt.snapshot()["thanks"] == []                                  # shown, then gone
+    fake.pages.append([_message(1, "Love it", name="Ava")])
+    clock.t = clock.t - THANK_SHOWN + THANK_EACH + 10
+    yt.step()
+    assert [t["name"] for t in yt.snapshot()["thanks"]] == ["Ava"]        # two hours on: thanked again
+    fake.live = False
+    clock.t += 80
+    yt.step()
+    assert yt.snapshot()["thanks"] == []                                  # nothing once the stream is over
+
+
+def test_the_landing_scene_shows_the_last_few_miles_from_the_side():
+    far = _plane(9, lon=HEATHROW["lon"] + 0.6, altitude_ft=7000)            # 40 km out: on the map, not in the side view
+    scene = landing_scene(HEATHROW, _lining_up() + [far], NOW)
+    assert scene["chart"] == "approach" and scene["profile"]["runway"] == "27L and 27R"
+    planes = scene["profile"]["planes"]
+    assert [p["name"] for p in planes] == ["BAW0", "BAW1", "BAW2", "BAW3"]
+    assert [p["ft"] for p in planes] == [2000, 2600, 3200, 3800]
+    assert all(0 < p["km"] <= 30 for p in planes) and planes[0]["km"] < planes[-1]["km"]
+    assert [p["at"] for p in planes] == [r["at"] for r in scene["list"][:4]]
+    # Nobody yet in the last 30 km: no side view, the card's usual chart.
+    out = [_plane(i, lon=HEATHROW["lon"] + 0.5 + 0.05 * i, altitude_ft=6000) for i in range(3)]
+    assert "chart" not in landing_scene(HEATHROW, out, NOW)

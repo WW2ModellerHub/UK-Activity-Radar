@@ -196,6 +196,23 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .dots i.on { background: var(--ink); }
 .card-chart { display: block; width: 100%; height: 260px; margin: 4px 0 6px; font-family: inherit; font-weight: 600; }
 .card-chart[hidden] { display: none; }
+/* The approach from the side: each plane glides to its next reading; the next to land in rose, with its countdown. */
+.card-chart .profile-planes g { transition: transform 1.4s linear; }
+.card-chart .profile-planes path { fill: var(--plane); }
+.card-chart .profile-planes .cs { fill: var(--ink); }
+.card-chart .profile-planes .when { display: none; fill: var(--brand); }
+.card-chart .profile-planes .next path { fill: var(--brand); }
+.card-chart .profile-planes .next .when { display: block; }
+/* A plane's journey: the chart's height follows its own viewBox; the plane slides along the bar. */
+.card-chart.journey { height: auto; }
+.card-chart.journey:not(.has-heights) .j-heights { display: none; }
+.card-chart .j-code { font-size: 46px; font-weight: 900; fill: var(--ink); }
+.card-chart .j-name { font-size: 16px; font-weight: 700; fill: var(--muted); }
+.card-chart .j-miles { font-size: 19px; font-weight: 600; fill: var(--ink); }
+.card-chart .j-lands { font-size: 19px; font-weight: 800; fill: var(--brand); }
+.card-chart .j-plane { transition: transform 1.4s linear; }
+.card-chart .j-flown { transition: width 1.4s linear; }
+.stage.night .card-chart .j-plane circle { fill: #111a27; }
 
 /* Scene changes: the card's parts rise in one after another. */
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
@@ -262,6 +279,13 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .chat-msg.super { border-left: 6px solid #f59e0b; }
 .chat-msg.gone { opacity: 0; transform: translateX(-20px); }
 @keyframes chat-in { from { opacity: 0; transform: translateY(16px); } }
+/* Kind words in the chat: a thank-you by name, in the chat's own column, with a heart. */
+.chat-msg.thanks { display: flex; align-items: center; gap: 14px; padding: 12px 22px 12px 14px; border-left: 6px solid var(--brand); }
+.chat-msg.thanks > i { width: 42px; height: 42px; flex: none; border-radius: 12px; animation: heart-beat 1s ease-in-out .4s 2;
+  background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 21s-7.5-4.6-9.5-9.3C1.1 8.3 3.2 4.5 6.9 4.5c2.1 0 3.6 1.2 4.4 2.5h1.4c.8-1.3 2.3-2.5 4.4-2.5 3.7 0 5.8 3.8 4.4 7.2C19.5 16.4 12 21 12 21z'/%3E%3C/svg%3E") center / 26px no-repeat; }
+.chat-msg.thanks b, .stage.night .chat-msg.thanks b { display: block; margin: 0; font-size: 23px; color: var(--ink); }
+.chat-msg.thanks span { display: block; font-size: 16px; font-weight: 600; color: var(--muted); }
+@keyframes heart-beat { 50% { transform: scale(1.16); } }
 
 /* Night: dark map and dark cards from sunset to sunrise. */
 .stage.night { background: #0d1117; --ink: #e8eef6; --muted: #9aa8bb; --line: #263447; }
