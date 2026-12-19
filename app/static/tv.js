@@ -1194,6 +1194,27 @@
     } catch (_) { /* no sound on this machine */ }
   }
 
+  // --- a breaking story's takeover: a red band across the screen and a sting
+  // while the camera flies there, then the card. Once per story; not in a
+  // one-kind recording or a Short.
+  const TAKEOVER_MS = 3200;
+  const tookOver = new Set();
+  let takeoverTimer = null;
+  function takeover(s) {
+    if (KINDS.size || (SHORTS && !VLIVE) || tookOver.has(s.key)) return;
+    tookOver.add(s.key);
+    const box = $('takeover');
+    $('takeover-title').textContent = s.breaking;
+    $('takeover-where').textContent = s.place && !String(s.breaking).includes(s.place) ? s.place : '';
+    box.hidden = false;
+    box.classList.remove('run');
+    void box.offsetWidth;                       // start the animation again from the top
+    box.classList.add('run');
+    if (SOUND) tones([[587, 0], [784, 0.14], [1175, 0.3], [1568, 0.46]]);
+    clearTimeout(takeoverTimer);
+    takeoverTimer = setTimeout(() => { box.hidden = true; box.classList.remove('run'); }, TAKEOVER_MS);
+  }
+
   let switching = false, ahead = null;
   function nextScene() {
     switching = true;
@@ -1202,6 +1223,7 @@
     recent = [...recent, s.key].slice(-8);
     scene = s;
     drawAsks();
+    if (s.breaking && !seenBreaking.has(s.key)) takeover(s);
     $('scene').classList.add('out');
     setTimeout(() => {
       // The old dots stay until the new ones arrive: never a bare map.
@@ -1213,7 +1235,7 @@
         if (shown) return;
         shown = true;
         legend(s.kind === 'race' ? 'race' : s.road && !s.card ? `roads${layers === 'x' ? '' : layers}` : layers);
-        if (s.breaking && !seenBreaking.has(s.key)) chime();
+        if (s.breaking && !seenBreaking.has(s.key) && !tookOver.has(s.key)) chime();   // (a takeover had its own sting)
         if (s.breaking) seenBreaking.set(s.key, Date.now());
         switching = false;
         marks(s);
@@ -1517,7 +1539,7 @@
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
-    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks() };
+    touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s) };
 
   // Every quarter of an hour, a friendly reminder to subscribe, with a soft
   // three-note chime: never over a breaking moment, never on a plain screen.

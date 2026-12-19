@@ -5380,6 +5380,7 @@ def _with_stations(facts: list[dict]) -> list[dict]:
 _tv_history = None
 _tv_airports = None
 _tv_watch = None
+_tv_go_arounds = None
 _tv_weather = None
 _tv_races = None
 RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minutes
@@ -5579,6 +5580,31 @@ def _tv_asks() -> list[dict]:
     return rows
 
 
+def _tv_breaking_now(trains: list, aircraft: list, now: datetime, clock: float) -> list[dict]:
+    """Breaking news found in the live data: a go-around, a busy airport gone
+    quiet, punctuality falling across Britain, a train two hours late. Each
+    detector on its own: one that fails leaves the others, and the feed, be."""
+    global _tv_go_arounds
+    from .tv import NEWS, scene_link, sun_line
+    from .tv_breaking import GoArounds, punctuality_drop, quiet_airports, very_late_train
+    if _tv_go_arounds is None:
+        _tv_go_arounds = GoArounds()
+    found = []
+    for detect in (lambda: (_tv_go_arounds.observe(aircraft, clock), _tv_go_arounds.scenes(aircraft, now))[1],
+                   lambda: quiet_airports(_tv_airports.seen, _tv_airports.begun, clock, now),
+                   lambda: [punctuality_drop(_tv_history.recent(now, hours=2), now)],
+                   lambda: [very_late_train(trains, now)]):
+        try:
+            found += [s for s in detect() if s]
+        except Exception:
+            continue
+    for scene in found:
+        scene["news"] = scene["score"] >= NEWS
+        scene.setdefault("link", scene_link(scene))
+        scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
+    return found
+
+
 def _tv_warm(wait: float = 120, every: float = 5) -> None:
     """At start-up: a quick snapshot first, then the full one, before any
     screen asks. After a deploy the first full build took over a minute and a
@@ -5673,11 +5699,12 @@ def _tv_build(quick: bool = False) -> dict:
     _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0)
     if len(_tv_history.recent(now)) < 6:                    # a graph needs half an hour of the day first
         found = [s for s in found if s["key"] != "data:today"]
+    clock = time.monotonic()
+    _tv_airports.observe(aircraft, now, clock)
+    found += _tv_breaking_now(trains, aircraft, now, clock)
     if _tv_watch is None:
         _tv_watch = BreakingWatch()
-    clock = time.monotonic()
     found = _tv_watch.scenes(found, clock)                  # nothing breaking goes out until seen twice
-    _tv_airports.observe(aircraft, now, time.monotonic())
     widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
                "operators": operators, "sky": sky_widget(sky),
                "weather": weather_widget(events, rain_radar.rain_near),
