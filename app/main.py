@@ -3590,6 +3590,9 @@ def health():
         "bus_shared_fleet_numbers": bods_collector.fleet_numbers.shared if bods_collector is not None else 0,
         "bus_indexing": sorted(getattr(getattr(smart_places, "bus_timetables", None), "_indexing", set()) or []),
         "bus_planner_index": _bus_index_status(),
+        # Hours since each region's timetable was built: over 36 and it is due a refresh.
+        "bus_timetable_age_hours": (smart_places.bus_timetables.ages_hours()
+                                    if smart_places is not None and getattr(smart_places, "bus_timetables", None) is not None else {}),
         "journey_prebuild": dict(_journey_prebuild_status),
         "live_stream": {**_stream_stats, "mb": round(_stream_stats["bytes"] / 1e6, 1)},
         "downloads": net_meter.summary(),
