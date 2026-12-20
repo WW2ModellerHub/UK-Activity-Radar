@@ -947,8 +947,17 @@
       const text = where ? `${which === 'rise' ? "The sun's just risen over" : "The sun's just set over"} ${where.name}` : 'Sweeping west';
       // "Sunrise now", not "Sunrise · 07:24": the clock beside it gives the
       // sunrise where the map is ("Sunrise 08:28"), and two times clashed.
-      L.marker(anchor, { interactive: false, keyboard: false, zIndexOffset: 400,
+      const marker = L.marker(anchor, { interactive: false, keyboard: false, zIndexOffset: 400,
         icon: L.divIcon({ className: '', html: `<span class="sun-tag ${which}"><i></i><b>${esc(word)} now</b>${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(sunLayer);
+      // Not under a card: "The sun's just risen over Camb…" ran on under the
+      // scene card. To the other side of the line, or not at all.
+      const el = marker.getElement() && marker.getElement().firstElementChild;
+      if (el) {
+        const cards = panels(), width = map.getSize().x;
+        const hit = () => { const r = rectOf(el); return r[0] < 0 || r[2] > width || cards.some((c) => overlaps(r, c)); };
+        if (hit()) el.classList.add('west');
+        if (hit()) el.style.visibility = 'hidden';
+      }
       shown = { which, place: where ? where.name : '' };
     }
     return shown;

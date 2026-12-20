@@ -932,3 +932,25 @@ test('the scene\'s own tags never sit on each other, and train headcodes keep cl
     ['t', ...window.tvTest.point(700, 975), 0, '2C03'], ['t', ...window.tvTest.point(700, 300), 0, '2D04']]);
   expect(await page.evaluate((r) => window.tvTest.headcodes(r), rows)).toEqual(['2D04']);
 });
+
+test('the sun\'s tag never runs on under the scene card: it goes to the other side of the line, or is left off', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await page.evaluate(() => { window.tvTest.fill({ key: 'x', kind: 'data', card: true, kicker: 'The numbers', why: 'Aircraft over the UK through the day', stats: [], list: [] });
+    document.querySelector('#scene').classList.remove('out'); window.tvTest.view(53.5, -1.5, 6.4); });
+  const seen = [];
+  for (let minute = 0; minute <= 80; minute += 4) {                  // the line sweeps west across the screen through the morning
+    const iso = new Date(Date.parse('2026-12-16T07:20:00Z') + minute * 60000).toISOString();
+    seen.push(await page.evaluate((t) => {
+      window.tvTest.sun(t);
+      const tag = document.querySelector('.sun-tag');
+      if (!tag || tag.style.visibility === 'hidden') return null;
+      const a = tag.getBoundingClientRect(), b = document.querySelector('#scene').getBoundingClientRect();
+      return { west: tag.classList.contains('west'), under: a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom };
+    }, iso));
+  }
+  const shown = seen.filter(Boolean);
+  expect(shown.length).toBeGreaterThan(3);
+  expect(shown.filter((s) => s.under)).toEqual([]);
+  expect(shown.some((s) => s.west)).toBe(true);                       // near the card it went to the other side
+});
