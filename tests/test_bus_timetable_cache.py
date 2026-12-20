@@ -409,6 +409,34 @@ def test_a_region_is_not_fetched_without_disk_space_for_it(tmp_path, monkeypatch
     assert started == ["south_east"] and not service.no_room("south_east")
 
 
+def test_a_big_region_is_not_rebuilt_without_room_for_a_second_copy(tmp_path, monkeypatch):
+    # Scotland (3.4 GB) came due each morning with 3.2 GB free: the build
+    # filled the disk, failed "database or disk is full", and started again.
+    import app.bus_timetable as bt
+    service = BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
+    _ready_region(service, "scotland")
+    stale = time.time() - BODS_CACHE_MAX_AGE_SECONDS - 60
+    os.utime(service._db("scotland"), (stale, stale))
+    monkeypatch.setattr(bt, "BUILD_FREE_BYTES", 1_000)
+    monkeypatch.setattr(bt, "REBUILD_MARGIN_BYTES", 1_000)
+    size = service._db("scotland").stat().st_size
+    started = []
+    monkeypatch.setattr(service, "_build_region", lambda region: started.append(region))
+    monkeypatch.setattr(bt.shutil, "disk_usage", lambda _p: SimpleNamespace(free=size + 1_000))   # room for the old copy, not a new one beside it
+    service.ensure_region("scotland")
+    time.sleep(0.05)
+    assert started == [] and service.no_room("scotland") and service.ready("scotland")          # the old copy still serves
+    assert "cannot be refreshed on this server" in service.build_status()["scotland"]
+    monkeypatch.setattr(bt.shutil, "disk_usage", lambda _p: SimpleNamespace(free=3 * size))
+    monkeypatch.setattr(bt, "NO_ROOM_RECHECK_SECONDS", 0)
+    service.ensure_region("scotland")
+    for _ in range(50):
+        if started:
+            break
+        time.sleep(0.01)
+    assert started == ["scotland"]
+
+
 def test_downloads_cut_short_by_a_restart_are_cleared_at_start(tmp_path):
     folder = tmp_path / "bus_timetables"
     folder.mkdir()

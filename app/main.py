@@ -5414,6 +5414,20 @@ RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minu
 # plenty for a card that shows for half a minute.
 BOARD_FRESH_SECONDS = 120
 _tv_board_cache: dict[str, tuple[float, dict | None]] = {}
+_tv_boards_read = None
+
+
+def _tv_board_lookups():
+    """The station boards the TV build reads: each at most every two minutes,
+    and at most 20 seconds of reading a build (the rest wait for the next)."""
+    global _tv_boards_read
+    if _tv_boards_read is None:
+        from .tv_boards import BoardLookups
+
+        def read(crs: str):
+            return smart_places.rail_board(crs, 8) if smart_places is not None else None
+        _tv_boards_read = BoardLookups(read, fresh=BOARD_FRESH_SECONDS)
+    return _tv_boards_read
 _tv_league_ranks: list[tuple[float, dict]] = []     # (monotonic time, operator -> rank), for the league's arrows
 
 
@@ -5678,13 +5692,8 @@ def _tv_build(quick: bool = False) -> dict:
     aircraft = [v for v in vehicles if v.type in {"aircraft", "sar"}
                 and (v.last_updated is None or (datetime.now(timezone.utc) - v.last_updated).total_seconds() < 180)]
 
-    def board(crs):
-        if smart_places is None or not crs:
-            return None
-        try:
-            return smart_places.rail_board(crs, 8)
-        except Exception:
-            return None
+    board = _tv_board_lookups()
+    board.start()
     events = state.all_events()
     took("vehicles")
     trains = _live_trains()
@@ -5725,7 +5734,7 @@ def _tv_build(quick: bool = False) -> dict:
         _tv_journeys(found, aircraft)
     took("journeys")
     _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0, landed=_tv_airports.landed)
-    if len(_tv_history.recent(now)) < 6:                    # a graph needs half an hour of the day first
+    if len(_tv_history.today(now)) < 6:                     # a graph needs half an hour of the day first
         found = [s for s in found if s["key"] != "data:today"]
     clock = time.monotonic()
     _tv_airports.observe(aircraft, now, clock)
@@ -5733,7 +5742,8 @@ def _tv_build(quick: bool = False) -> dict:
     if _tv_watch is None:
         _tv_watch = BreakingWatch()
     found = _tv_watch.scenes(found, clock)                  # nothing breaking goes out until seen twice
-    widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now)},
+    widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now),
+                               "today": _tv_history.today(now)},
                "operators": operators, "sky": sky_widget(sky, _tv_national(aircraft, now)),
                "weather": weather_widget(events, rain_radar.rain_near),
                "delays": delays_widget(trains), "stations": stations_widget(trains),

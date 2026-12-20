@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from app.tv_boards import STATIONS, board_scene, league_scene, ranks, stations_now
+from app.tv_boards import STATIONS, BoardLookups, board_scene, league_scene, ranks, stations_now
 
 
 def _dep(minutes, dest, delay=0, **kw):
@@ -12,7 +12,7 @@ def test_a_big_station_s_departures_are_a_card_like_the_others():
     board = {"departures": [_dep(-2, "GONE"), _dep(1, "MANCHESTER PICCADILLY"), _dep(4, "Birmingham New Street", delay=7,
              expected="2026-12-13T21:21:00+00:00"), _dep(6, "Glasgow Central", cancelled=True, status="Cancelled"),
              _dep(9, "Northampton"), _dep(12, "Liverpool Lime Street", delay=None)]}
-    scene = board_scene(STATIONS[0], board, ["Stafford", "Crewe", "Stockport"])
+    scene = board_scene(STATIONS[0], {**board, "read_at": 1_000_000}, ["Stafford", "Crewe", "Stockport"])
     rows = scene["list"]
     assert scene["kind"] == "board" and scene["why"] == "Next trains from London Euston" and "board" not in scene
     assert rows[0]["main"] == "21:11  Manchester Piccadilly"                       # past trains go
@@ -20,7 +20,7 @@ def test_a_big_station_s_departures_are_a_card_like_the_others():
     assert (rows[1]["value"], rows[1]["tone"]) == ("21:21", "late") and "Expected 21:21" in rows[1]["sub"]
     assert rows[2]["tone"] == "bad" and "Cancelled" in rows[2]["sub"]
     assert rows[4]["sub"] == "Platform 4 · Avanti"                                 # no live report: no guess
-    assert scene["stats"][0] == {"value": "1 min", "label": "to Manchester Piccadilly, platform 4"}
+    assert scene["stats"][0] == {"value": "1 min", "label": "to Manchester Piccadilly, platform 4", "leaves": 1_000_060}
     assert scene["stats"][1] == {"value": "2", "label": "of the next 5 running late", "tone": "late"}
     assert len(scene["stats"]) == 2 and scene["zoom"] < 13           # no arrivals given; wide enough to see trains come in
 
@@ -31,14 +31,14 @@ def test_the_board_names_its_trains_and_says_what_is_next_in_and_out():
                             _dep(6, "Scarborough", headcode="1E99"), _dep(9, "Harrogate", headcode="bus")],
              "arrivals": [_dep(-2, "York", origin="NEWCASTLE"), _dep(3, "York", origin="SALTBURN", delay=4,
                                                                     expected="2026-12-13T21:17:00+00:00")]}
-    scene = board_scene(STATIONS[9], board, ["LEEDS"])
+    scene = board_scene(STATIONS[9], board, ["LEEDS"], at=2_000_000)
     rows = scene["list"]
     # a late train still at its platform stays on the board; one long gone does not
     assert [r["main"].split("  ")[1] for r in rows] == ["Leeds", "London Kings Cross", "Scarborough", "Harrogate"]
     assert rows[0]["sub"].startswith("1P89 · Platform 4") and rows[3]["sub"].startswith("Platform 4")
     assert "calls at" not in rows[0]["sub"]                              # the only stop is where it is going
     assert scene["headcodes"] == ["1P89", "1Y92", "1E99"]
-    assert scene["stats"][0] == {"value": "2 min", "label": "to Leeds, platform 4"}
+    assert scene["stats"][0] == {"value": "2 min", "label": "to Leeds, platform 4", "leaves": 2_000_120}
     assert scene["stats"][2] == {"value": "21:17", "label": "next arrival, from Saltburn"}
 
 
@@ -127,3 +127,46 @@ def test_watch_live_goes_to_the_stream(monkeypatch):
     from dataclasses import replace
     monkeypatch.setattr(main, "settings", replace(main.settings, youtube_video_id="", youtube_channel_id=""))
     assert client.get("/live", follow_redirects=False).headers["location"] == "/tv"
+
+
+def test_each_train_says_when_it_goes_so_the_screen_can_drop_it_once_gone():
+    # A board read a few minutes before its card was shown listed trains
+    # that had already left, and "17 min to Gourock" for one long gone.
+    board = {"read_at": 1_000_000, "departures": [
+        _dep(1, "Crewe"), _dep(4, "Rugby", delay=7, expected="2026-12-13T21:21:00+00:00"),
+        _dep(6, "Glasgow Central", cancelled=True, status="Cancelled"), _dep(9, "Northampton", platform=None)]}
+    rows = board_scene(STATIONS[0], board)["list"]
+    assert [r["leaves"] for r in rows] == [1_000_060, 1_000_660, 1_000_360, 1_000_540]   # a late train goes when it is expected
+    assert [r.get("next") for r in rows] == ["to Crewe, platform 4", "to Rugby, platform 4", None, "to Northampton"]
+
+
+def test_a_station_card_s_list_says_when_each_train_goes():
+    from app.tv import _with_board
+    scene = {"place": "London", "station": "London Liverpool Street", "list": []}
+    _with_board(scene, {"read_at": 1_000_000, "departures": [
+        {"scheduled": "16:43", "destination": "Cheshunt", "minutes": 4},
+        {"scheduled": "16:45", "destination": "Shoeburyness", "minutes": 6, "delay_minutes": 7, "expected": "16:52"}]})
+    assert [r["leaves"] for r in scene["list"]] == [1_000_240, 1_000_780]
+
+
+def test_board_lookups_read_each_station_once_and_stop_when_a_build_has_waited_long_enough():
+    clock = [0.0]
+    reads = []
+
+    def read(crs):
+        reads.append(crs)
+        clock[0] += 12.0                         # a slow morning: 12 seconds a board
+        return {"departures": [crs]}
+    boards = BoardLookups(read, fresh=120, budget=20, clock=lambda: clock[0], wall=lambda: 5_000 + clock[0])
+    boards.start()
+    assert boards("KGX") == {"departures": ["KGX"], "read_at": 5_000.0}
+    assert boards("KGX")["read_at"] == 5_000.0 and reads == ["KGX"]      # read once, not once a scene
+    assert boards("EUS")["departures"] == ["EUS"]                         # 24 seconds spent now
+    assert boards("MAN") is None and reads == ["KGX", "EUS"]              # the rest wait for the next build
+    boards.start()
+    assert boards("MAN")["departures"] == ["MAN"]
+    clock[0] += 200
+    boards.start()
+    assert boards("KGX")["read_at"] == 5_236.0 and boards("EUS")["read_at"] == 5_248.0   # two minutes on: read again
+    assert boards("MAN")["read_at"] == 5_024.0                            # over budget: the last copy, not nothing
+    assert boards("") is None
