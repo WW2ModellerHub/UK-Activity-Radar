@@ -104,7 +104,9 @@ def test_nearby_aircraft_uses_fresh_regional_snapshot_without_waiting_for_point_
 
 def test_a_zero_altitude_is_kept_and_ground_or_missing_is_none():
     # 0 ft is a real reading (Birmingham's runway on a high-pressure day).
-    # `alt_baro or alt_geom` dropped it and fell through to the GNSS height.
+    # `alt_baro or alt_geom` dropped it and fell through to the raw GNSS height.
+    # With a GPS height too it is corrected to the true height: sea level at
+    # Birmingham is 162 ft above the GPS ellipsoid, so 475 ft GPS is 313 ft.
     from app.collectors.adsb_lol import parse_nearby_aircraft_response
     now = datetime(2026, 11, 22, 17, 0, tzinfo=timezone.utc)
     base = {"lat": 52.45, "lon": -1.74, "gs": 122, "flight": "EZY682G", "seen_pos": 0}
@@ -113,12 +115,14 @@ def test_a_zero_altitude_is_kept_and_ground_or_missing_is_none():
         {**base, "hex": "aaa002", "alt_baro": "ground", "alt_geom": 475},
         {**base, "hex": "aaa003", "alt_geom": 475},
         {**base, "hex": "aaa004"},
+        {**base, "hex": "aaa005", "alt_baro": 0},
     ]}, now=now)
     by_hex = {plane.source_id: plane for plane in planes}
-    assert by_hex["aaa001"].altitude_ft == 0 and by_hex["aaa001"].status == "Airborne"
+    assert by_hex["aaa001"].altitude_ft == 313 and by_hex["aaa001"].status == "Airborne"
     assert by_hex["aaa002"].altitude_ft is None and by_hex["aaa002"].status == "On ground"
-    assert by_hex["aaa003"].altitude_ft == 475
+    assert by_hex["aaa003"].altitude_ft == 313
     assert by_hex["aaa004"].altitude_ft is None
+    assert by_hex["aaa005"].altitude_ft == 0 and by_hex["aaa005"].status == "Airborne"
 
 
 def test_bus_route_lines_are_matched_cached_and_limited(monkeypatch):
