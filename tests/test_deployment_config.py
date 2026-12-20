@@ -208,8 +208,9 @@ def test_public_profile_hides_bulk_and_diagnostic_routes():
 def test_long_lived_service_rechecks_schedule_and_reference_data():
     source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     assert "async def _schedule_sync_loop()" in source
-    # Six hourly passes per sync: the timetable every 6 hours, engineering works hourly.
-    assert "for _ in range(6):" in source and "await asyncio.sleep(3600)" in source
+    # The timetable every 6 hours; the day indexes (station calls, engineering works) every ten minutes.
+    assert "for _ in range(36):" in source and "await asyncio.sleep(600)" in source
+    assert "await asyncio.to_thread(_keep_day_indexes)" in source
     assert "asyncio.create_task(_schedule_sync_loop())" in source
     assert "async def _reference_sync_loop()" in source
     assert "await asyncio.sleep(24 * 3600)" in source

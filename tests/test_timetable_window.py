@@ -155,3 +155,17 @@ def test_the_longest_journeys_only_for_yesterday_today_or_tomorrow(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         timetable_window.longest(_long_store(tmp_path), (DAY + timedelta(days=3)).isoformat())
+
+
+def test_the_station_call_index_moves_on_to_a_new_day(tmp_path, monkeypatch):
+    # Built yesterday, the index is not used today, and every station board
+    # scanned the whole timetable (53 s each) until the next restart.
+    from app import main
+    store = _store(tmp_path)
+    with store._connect() as con:
+        con.execute("UPDATE meta SET value=? WHERE key='schedule_calls_date'", ((DAY - timedelta(days=1)).isoformat(),))
+        con.commit()
+    assert not store.call_index_ready()
+    monkeypatch.setattr(main, "schedules", store)
+    main._keep_day_indexes()
+    assert store.call_index_ready()
