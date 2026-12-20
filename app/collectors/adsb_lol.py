@@ -302,6 +302,7 @@ def parse_interesting_aircraft_response(
     total = 0
     if not isinstance(aircraft, list):
         return [], 0
+    offsets = _pressure_offsets(aircraft)
     for row in aircraft:
         if not isinstance(row, dict):
             continue
@@ -322,7 +323,7 @@ def parse_interesting_aircraft_response(
         owner = _aircraft_operator(callsign, row.get("ownOp"))
         details = _aircraft_details(row)
         gs = _num(row.get("gs")); track = _num(row.get("track"))
-        altitude_ft = _altitude_ft(row)
+        altitude_ft = _altitude_ft(row, offsets)
         bits = [x for x in (reg, model_name or model, f"{altitude_ft:.0f} ft" if altitude_ft is not None else None) if x]
         v = Vehicle(
             id=f"aircraft:{hex_id}", type="aircraft", name=callsign or reg or f"Special aircraft {hex_id.upper()}",
@@ -355,18 +356,129 @@ def _num(value):
         return None
 
 
-def _altitude_ft(row: dict) -> float | None:
-    """Barometric altitude in feet; None on the ground or when none was sent.
+# Sea level above the WGS84 ellipsoid, in metres (EGM96 geoid, public domain),
+# on a 1° grid over the British Isles: rows 49°N to 61°N, columns 11°W to 3°E.
+# ADS-B geometric altitude is GPS height above the ellipsoid, and sea level
+# here sits 41 to 60 m (135 to 200 ft) above it.
+_GEOID_M = (
+    (58.2, 57.6, 56.0, 55.0, 53.9, 52.8, 51.7, 50.8, 50.4, 49.1, 48.3, 47.0, 45.5, 44.6, 44.7),
+    (59.1, 58.4, 57.6, 56.1, 54.9, 53.8, 52.9, 52.0, 50.2, 48.0, 46.2, 45.0, 45.0, 44.9, 44.6),
+    (59.5, 59.0, 57.8, 56.1, 54.8, 54.5, 54.0, 52.9, 50.6, 48.1, 46.1, 45.3, 44.9, 44.4, 44.7),
+    (59.4, 58.4, 57.8, 56.5, 55.7, 54.5, 54.0, 53.9, 51.9, 49.2, 47.8, 46.3, 45.4, 44.5, 44.1),
+    (60.0, 58.5, 57.5, 56.9, 55.9, 55.8, 54.6, 54.6, 52.8, 50.8, 48.5, 46.4, 45.0, 44.1, 42.9),
+    (59.4, 58.8, 58.2, 57.5, 56.9, 56.3, 55.3, 53.9, 52.6, 51.1, 48.1, 45.8, 44.0, 42.7, 41.4),
+    (56.1, 57.9, 58.4, 57.6, 57.2, 55.8, 55.1, 54.4, 53.0, 50.9, 48.3, 46.2, 44.4, 43.0, 42.5),
+    (55.8, 56.8, 57.8, 58.1, 57.1, 55.8, 55.0, 54.0, 52.2, 50.0, 48.1, 46.7, 45.2, 44.6, 43.8),
+    (55.9, 55.8, 57.7, 58.1, 57.0, 55.6, 54.9, 53.7, 52.3, 50.1, 48.5, 47.3, 46.4, 45.5, 44.2),
+    (55.6, 55.7, 58.1, 57.3, 57.1, 55.9, 55.2, 52.8, 50.3, 49.0, 48.6, 47.8, 47.1, 45.8, 44.7),
+    (55.5, 56.2, 55.3, 55.4, 56.5, 55.9, 54.5, 53.6, 52.5, 50.5, 48.5, 46.9, 46.7, 46.0, 45.0),
+    (56.6, 55.5, 55.6, 55.6, 55.4, 55.4, 54.2, 53.7, 52.9, 51.0, 49.2, 48.2, 47.4, 46.8, 45.4),
+    (58.8, 58.2, 58.1, 57.0, 56.6, 55.4, 53.2, 51.7, 50.7, 51.0, 50.6, 49.5, 47.7, 47.0, 46.0),
+)
+
+
+def _sea_level_ft(lat: float, lon: float) -> float:
+    """Height of sea level above the GPS ellipsoid here, in feet."""
+    y = min(max(lat - 49.0, 0.0), 12.0)
+    x = min(max(lon + 11.0, 0.0), 14.0)
+    r, c = min(int(y), 11), min(int(x), 13)
+    fy, fx = y - r, x - c
+    g = _GEOID_M
+    top = g[r][c] + (g[r][c + 1] - g[r][c]) * fx
+    bottom = g[r + 1][c] + (g[r + 1][c + 1] - g[r + 1][c]) * fx
+    return (top + (bottom - top) * fy) * 3.28084
+
+
+# Near the ground a plane's height is shown above the sea, as pilots fly it
+# there (QNH). Higher up it stays the standard-pressure altitude, the flight
+# levels every tracker shows. Between the two it blends, so nothing jumps.
+TRUE_ALTITUDE_BELOW_FT = 5000
+FLIGHT_LEVELS_ABOVE_FT = 8000
+# Planes low enough that the gap between their pressure and GPS heights is
+# the day's air pressure, not the temperature of the air above.
+PRESSURE_SAMPLE_BELOW_FT = 6000
+# Air pressure moves pressure altitude by 1,500 ft at most (960 to 1,050 hPa);
+# a bigger gap is a bad GPS height.
+PRESSURE_OFFSET_LIMIT_FT = 2000
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def _own_pressure_offset(row: dict) -> float | None:
+    baro, geom = _num(row.get("alt_baro")), _num(row.get("alt_geom"))
+    lat, lon = _num(row.get("lat")), _num(row.get("lon"))
+    if baro is None or geom is None or lat is None or lon is None:
+        return None
+    offset = baro - (geom - _sea_level_ft(lat, lon))
+    return offset if abs(offset) <= PRESSURE_OFFSET_LIMIT_FT else None
+
+
+def _pressure_offsets(aircraft: list):
+    """How far pressure altitude reads above the true height near each plane.
+
+    On a low-pressure day pressure altitude reads high: at 990 hPa a plane
+    rolling down Heathrow's runway reads about 700 ft. The gap is the same for
+    every plane in the same air, so it is taken from the low planes nearby
+    that send a GPS height too (the middle of them, so one bad GPS height
+    cannot skew it), and then corrects the planes that only send pressure
+    altitude, such as those placed by multilateration, as well.
+    """
+    cells: dict[tuple[int, int], list[float]] = {}
+    for row in aircraft:
+        if not isinstance(row, dict):
+            continue
+        baro = _num(row.get("alt_baro"))
+        offset = _own_pressure_offset(row) if baro is not None and baro <= PRESSURE_SAMPLE_BELOW_FT else None
+        if offset is not None:
+            cells.setdefault((int(_num(row["lat"]) // 1), int(_num(row["lon"]) // 1)), []).append(offset)
+    everywhere = [o for offsets in cells.values() for o in offsets]
+    overall = _median(everywhere) if len(everywhere) >= 3 else None
+    nearby: dict[tuple[int, int], float | None] = {}
+
+    def near(row: dict) -> float | None:
+        lat, lon = _num(row.get("lat")), _num(row.get("lon"))
+        if lat is not None and lon is not None:
+            cell = (int(lat // 1), int(lon // 1))
+            if cell not in nearby:
+                around = [o for dy in (-1, 0, 1) for dx in (-1, 0, 1) for o in cells.get((cell[0] + dy, cell[1] + dx), ())]
+                nearby[cell] = _median(around) if len(around) >= 3 else None
+            if nearby[cell] is not None:
+                return nearby[cell]
+        own = _own_pressure_offset(row)
+        return own if own is not None else overall
+
+    return near
+
+
+def _altitude_ft(row: dict, offsets=None) -> float | None:
+    """A plane's height in feet; None on the ground or when none was sent.
 
     readsb sends alt_baro as a number or "ground". 0 is a real reading (a
     runway near sea level, or Birmingham on a high-pressure day), so it must
     not fall through to the geometric altitude, as `alt_baro or alt_geom` did.
+    Below 8,000 ft it is corrected for the day's air pressure (see
+    _pressure_offsets), fully below 5,000 ft.
     """
     baro = row.get("alt_baro")
     if isinstance(baro, str) and baro.strip().lower() == "ground":
         return None
     value = _num(baro)
-    return value if value is not None else _num(row.get("alt_geom"))
+    if value is None:
+        geom, lat, lon = _num(row.get("alt_geom")), _num(row.get("lat")), _num(row.get("lon"))
+        if geom is None or lat is None or lon is None:
+            return geom
+        return float(max(0, round(geom - _sea_level_ft(lat, lon))))
+    if value >= FLIGHT_LEVELS_ABOVE_FT:
+        return value
+    offset = (offsets or _own_pressure_offset)(row)
+    if offset is None:
+        return value
+    share = min(1.0, (FLIGHT_LEVELS_ABOVE_FT - value) / (FLIGHT_LEVELS_ABOVE_FT - TRUE_ALTITUDE_BELOW_FT))
+    return float(max(0, round(value - share * offset)))
 
 
 def parse_adsb_response(
@@ -378,6 +490,7 @@ def parse_adsb_response(
     total = 0
     if not isinstance(aircraft, list):
         return [], 0
+    offsets = _pressure_offsets(aircraft)
     for row in aircraft:
         if not isinstance(row, dict):
             continue
@@ -399,7 +512,7 @@ def parse_adsb_response(
         details = _aircraft_details(row)
         gs = _num(row.get("gs"))
         track = _num(row.get("track"))
-        altitude_ft = _altitude_ft(row)
+        altitude_ft = _altitude_ft(row, offsets)
         bits = [x for x in (reg, model_name or model, f"{altitude_ft:.0f} ft" if altitude_ft is not None else None) if x]
         subtitle = " • ".join(bits) or "Public-service aircraft"
         is_coastguard = bool(reg and _COASTGUARD_REG.match(reg)) or callsign.upper().replace(" ", "").startswith(("SRD", "SRG", "BRITISHRESCUE", "RESCUE", "CG"))
@@ -452,6 +565,7 @@ def parse_nearby_aircraft_response(
     total = 0
     if not isinstance(aircraft, list):
         return [], 0
+    offsets = _pressure_offsets(aircraft)
     for row in aircraft:
         if not isinstance(row, dict):
             continue
@@ -471,7 +585,7 @@ def parse_nearby_aircraft_response(
         if seen_pos > AIRCRAFT_REPORT_MAX_AGE_SECONDS:
             continue
         updated = now - timedelta(seconds=seen_pos)
-        altitude = _altitude_ft(row)
+        altitude = _altitude_ft(row, offsets)
         identity = callsign or reg or f"Aircraft {hex_id.upper()}"
         facts = [value for value in (reg, model_name or model, owner) if value]
         out[f"aircraft:{hex_id}"] = Vehicle(
