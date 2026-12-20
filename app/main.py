@@ -635,18 +635,31 @@ async def _sync_reference() -> None:
         ))
 
 
+def _keep_day_indexes() -> None:
+    """Move the timetable's per-day indexes on to the new day.
+
+    The station-call index holds yesterday to tomorrow and is only good for
+    the day it was built. Nothing rebuilt it after midnight (the daily sync
+    finds the cached timetable fresh and stops there), so from midnight
+    until the next restart every station board fell back to scanning the
+    whole timetable: 53 seconds a board, two cores busy, and the TV feed
+    ten minutes behind."""
+    for ensure in (schedules.ensure_call_index, schedules.ensure_replacement_index):
+        try:
+            ensure()
+        except Exception:
+            pass
+
+
 async def _schedule_sync_loop() -> None:
     """Keep the daily schedule cache fresh without relying on service restarts."""
     while True:
         await _sync_schedule()
-        for _ in range(6):
-            try:
-                # A new day moves the engineering-works window on; checked
-                # hourly so it rolls over soon after midnight.
-                await asyncio.to_thread(schedules.ensure_replacement_index)
-            except Exception:
-                pass
-            await asyncio.sleep(3600)
+        # Six hours between timetable checks; the day indexes every ten
+        # minutes, so they roll over soon after midnight.
+        for _ in range(36):
+            await asyncio.to_thread(_keep_day_indexes)
+            await asyncio.sleep(600)
 
 
 async def _reference_sync_loop() -> None:
