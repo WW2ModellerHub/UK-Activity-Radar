@@ -105,3 +105,20 @@ def test_london_is_a_tour_of_five_airports_kept_long_enough_to_show():
     assert [r["what"] for r in yt.requests()] == ["london"]
     clock.t += 20
     assert yt.requests() == []
+
+
+def test_how_the_trains_have_run_today_starts_this_morning(tmp_path):
+    # The whole 24 hours started the chart yesterday, and its best and worst
+    # were a few trains at two in the morning.
+    london = ZoneInfo("Europe/London")
+    history = DayHistory(tmp_path / "tv-history.json")
+    for hour in (7, 12, 23):
+        history.add(datetime(2026, 12, 19, hour, 0, tzinfo=london), 90, 900, 400)
+    history.add(datetime(2026, 12, 20, 2, 10, tzinfo=london), 70, 40, 30)
+    # Before five, the railway's day is still yesterday's.
+    small_hours = history.today(datetime(2026, 12, 20, 3, 0, tzinfo=ZoneInfo("UTC")))
+    assert [s["t"][11:16] for s in small_hours] == ["07:00", "12:00", "23:00", "02:10"]
+    for hour, minute in ((4, 55), (5, 0), (6, 30)):
+        history.add(datetime(2026, 12, 20, hour, minute, tzinfo=london), 80, 300, 100)
+    today = history.today(datetime(2026, 12, 20, 7, 30, tzinfo=london))
+    assert [s["t"] for s in today] == ["2026-12-20T05:00+00:00", "2026-12-20T06:30+00:00"]

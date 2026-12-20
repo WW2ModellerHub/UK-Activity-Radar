@@ -3,6 +3,7 @@ train companies' league for the day so far."""
 from __future__ import annotations
 
 import re
+import time
 from datetime import datetime
 
 HEADCODE = re.compile(r"\d[A-Z]\d{2}")
@@ -68,11 +69,22 @@ def _same(a: str, b: str) -> bool:
     return key(a) == key(b)
 
 
-def board_scene(station: tuple, board: dict | None, calling: list[str] | None = None) -> dict | None:
+def leaves_at(row: dict, at: float) -> int:
+    """When the train goes, in Unix seconds, for a board read at ``at``: the
+    screen drops a train once it has gone and counts down to the next, so a
+    card shown a while after its board was read never lists a train that has
+    already left."""
+    return round(at + _due_in(row) * 60)
+
+
+def board_scene(station: tuple, board: dict | None, calling: list[str] | None = None,
+                at: float | None = None) -> dict | None:
     """A station's next departures as a card like every other one, or None if
     hardly anything is due. The first train's stops go under its row; the
-    trains' headcodes match the tags on the moving trains on the map."""
+    trains' headcodes match the tags on the moving trains on the map.
+    ``at``: when the board was read (Unix seconds; now if not given)."""
     from .seo_pages import tidy_name
+    at = (board or {}).get("read_at") or time.time() if at is None else at
     crs, name, lat, lon = station
     rows, codes, first = [], [], None
     for row in [r for r in (board or {}).get("departures") or [] if _due_in(r) >= 0][:ROWS]:
@@ -89,8 +101,11 @@ def board_scene(station: tuple, board: dict | None, calling: list[str] | None = 
             codes.append(code)
         sub = " · ".join(x for x in (code, f"Platform {row['platform']}" if row.get("platform") else "", words,
                                       _short(row.get("operator_name") or "")) if x)
-        rows.append({"main": f"{_clock(row.get('scheduled'))}  {dest}", "sub": sub, "value": clock if tone in {"late", "bad"} else "",
-                     "tone": "" if tone in {"good", "dim"} else tone})
+        item = {"main": f"{_clock(row.get('scheduled'))}  {dest}", "sub": sub, "value": clock if tone in {"late", "bad"} else "",
+                "tone": "" if tone in {"good", "dim"} else tone, "leaves": leaves_at(row, at)}
+        if status != "CANCELLED":
+            item["next"] = _next_stat(row, dest)["label"]   # the countdown's words, when this train is the next to go
+        rows.append(item)
     if len(rows) < 4:
         return None
     # A train's last stop is its destination, already on the row: "calls at"
@@ -100,7 +115,10 @@ def board_scene(station: tuple, board: dict | None, calling: list[str] | None = 
         rows[0]["sub"] = " · ".join(x for x in (rows[0]["sub"], "calls at " + ", ".join(stops[:6]) + ("…" if len(stops) > 6 else "")) if x)
     due = len(rows)
     late = sum(1 for r in rows if r["tone"] in {"late", "bad"})
-    stats = [_next_stat(first[0], first[1]),
+    soonest = _next_stat(first[0], first[1])
+    if _status(first[0])[0] != "CANCELLED":
+        soonest["leaves"] = leaves_at(first[0], at)
+    stats = [soonest,
              {"value": str(late), "label": f"of the next {due} running late", "tone": "late" if late else "good"}]
     arriving = next((r for r in (board or {}).get("arrivals") or [] if _due_in(r) >= 0 and r.get("origin")), None)
     if arriving:
@@ -163,3 +181,47 @@ _SHORT = {"London North Eastern Railway": "LNER", "Govia Thameslink Railway": "T
 
 def _short(name: str) -> str:
     return _SHORT.get(name, name)
+
+
+class BoardLookups:
+    """Station boards for the TV builds: each station read at most once every
+    ``fresh`` seconds, and no more than ``budget`` seconds of reading in one
+    build. Past that the last copy (or nothing) is used: one slow board, 53
+    seconds on a bad morning, held up every scene on screen with it.
+
+    Call ``start()`` at the top of each build, then call it with a CRS. A
+    board comes back with ``read_at``: when it was read (Unix seconds), which
+    its "minutes" count from."""
+
+    def __init__(self, read, fresh: float = 120.0, budget: float = 20.0, keep: float = 900.0,
+                 clock=time.monotonic, wall=time.time) -> None:
+        self.read, self.fresh, self.budget, self.keep, self.clock, self.wall = read, fresh, budget, keep, clock, wall
+        self.held: dict[str, tuple[float, dict | None]] = {}
+        self.spent = 0.0
+
+    def start(self) -> None:
+        self.spent = 0.0
+        now = self.clock()
+        for crs in [c for c, (t, _) in self.held.items() if now - t > self.keep]:
+            del self.held[crs]
+
+    def __call__(self, crs: str) -> dict | None:
+        if not crs:
+            return None
+        held = self.held.get(crs)
+        begun = self.clock()
+        if held and begun - held[0] < self.fresh:
+            return held[1]
+        if self.spent >= self.budget:
+            return held[1] if held else None
+        read_at = self.wall()
+        try:
+            board = self.read(crs)
+        except Exception:
+            board = None
+        if isinstance(board, dict):
+            board = {**board, "read_at": read_at}
+        done = self.clock()
+        self.spent += done - begun
+        self.held[crs] = (done, board)
+        return board

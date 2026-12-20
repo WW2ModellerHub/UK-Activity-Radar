@@ -68,6 +68,11 @@ def _copy_into_slim_stop_times(con: sqlite3.Connection, source: str) -> None:
 # this, every journey near an unloaded region started a download that filled
 # the disk to the last few MB and then failed, over and over.
 BUILD_FREE_BYTES = 2_500_000_000
+# Rebuilding a region writes the new copy beside the old one, which serves
+# until the swap: room for a copy of it, its download and some to spare.
+# Scotland (3.4 GB) started each morning with 3.2 GB free and ended
+# "database or disk is full", again on every bus looked at there.
+REBUILD_MARGIN_BYTES = 700_000_000
 NO_ROOM_RECHECK_SECONDS = 600
 # Smallest first, so the most of the country is covered if space runs short.
 FETCH_ORDER = ("wales", "north_east", "east_anglia", "east_midlands", "north_west", "yorkshire",
@@ -925,10 +930,19 @@ class BusTimetableService:
                 free = shutil.disk_usage(self.data_dir).free
             except OSError:
                 free = BUILD_FREE_BYTES
-            if free < BUILD_FREE_BYTES:
+            old = self._db(region).stat().st_size if self.ready(region) and self._db(region).exists() else 0
+            need = max(BUILD_FREE_BYTES, int(old * 1.05) + REBUILD_MARGIN_BYTES if old else 0)
+            if free < need:
                 self._no_room[region] = time.monotonic()
-                self._progress[region] = (f"Bus times for {region.replace('_', ' ')} are not on this server: "
-                                          f"not enough disk space to fetch them ({free / 1e9:.1f} GB free).")
+                name = region.replace('_', ' ')
+                if old:
+                    note = (f"Bus times for {name} cannot be refreshed on this server: a new copy needs about "
+                            f"{need / 1e9:.1f} GB and {free / 1e9:.1f} GB is free. The current copy is used meanwhile.")
+                    self._index_errors[region] = note[:200]
+                else:
+                    note = (f"Bus times for {name} are not on this server: "
+                            f"not enough disk space to fetch them ({free / 1e9:.1f} GB free).")
+                self._progress[region] = note
                 return
             self._no_room.pop(region, None)
             self._building.add(region)

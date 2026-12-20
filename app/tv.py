@@ -985,12 +985,14 @@ def is_night(now: datetime, lat: float = 52.48, lon: float = -1.90) -> bool:
     return now < rise or now >= sets
 
 
-def _with_board(scene: dict, board) -> None:
+def _with_board(scene: dict, board, at: float | None = None) -> None:
     if not board:
         return
+    import time
     from .seo_pages import _clock, _status, tidy_name
     rows = []
-    from .tv_boards import _due_in
+    from .tv_boards import _due_in, leaves_at
+    at = board.get("read_at") or time.time() if at is None else at
     for row in [r for r in board.get("departures") or [] if _due_in(r) >= 0][:4]:
         # The time is the point of a board: the right-hand column is always a
         # clock, expected when the train is live, booked otherwise.
@@ -1008,7 +1010,8 @@ def _with_board(scene: dict, board) -> None:
             value, note, tone = booked, "", ""
         sub = " · ".join(x for x in (f"Platform {row['platform']}" if row.get("platform") else "", note,
                                       row.get("operator_name") or "") if x)
-        rows.append({"main": tidy_name(row.get("destination") or ""), "sub": sub, "value": value, "tone": tone})
+        rows.append({"main": tidy_name(row.get("destination") or ""), "sub": sub, "value": value, "tone": tone,
+                     "leaves": leaves_at(row, at)})
     if rows:
         scene["list"], scene["list_title"] = rows, f"Next trains from {scene.get('station') or scene['place']}"
 
@@ -1220,6 +1223,26 @@ class DayHistory:
 
     def recent(self, now: datetime, hours: int = 24) -> list[dict]:
         return [s for s in self.samples if (now - datetime.fromisoformat(s["t"])).total_seconds() <= hours * 3600]
+
+    DAY_STARTS = 5          # the railway's day, from five in the morning
+
+    def today(self, now: datetime) -> list[dict]:
+        """Today's samples, from five in the morning (London time). The whole
+        24 hours made "how the trains have run today" start yesterday, and
+        its best and worst were a handful of trains at two in the morning."""
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo("Europe/London")
+        local = now.astimezone(zone) if now.tzinfo else now
+        start = local.replace(hour=self.DAY_STARTS, minute=0, second=0, microsecond=0)
+        if local < start:
+            start -= timedelta(days=1)
+
+        def at(sample: dict) -> datetime:
+            t = datetime.fromisoformat(sample["t"])
+            if start.tzinfo is None:
+                return t.replace(tzinfo=None)
+            return t if t.tzinfo else t.replace(tzinfo=zone)
+        return [s for s in self.samples if at(s) >= start]
 
     def landed_today(self, now: datetime) -> int:
         """The last count of landings today, kept through a restart; 0 for a new day."""

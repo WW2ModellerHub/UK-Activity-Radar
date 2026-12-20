@@ -75,7 +75,7 @@
   const clockFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false });
   const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' });
   function tick() {
-    const now = new Date();
+    const now = new Date(Date.now());
     $('clock').textContent = clockFmt.format(now);
     $('date').textContent = dateFmt.format(now);
     countdowns(now.getTime() / 1000);
@@ -95,9 +95,15 @@
     if (left < 120) return `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     return `${Math.round(left / 60)} min`;
   }
+  // A train's countdown: "4 min", then "Due".
+  const untilTrain = (left) => (left < 30 ? 'Due' : `${Math.round(left / 60)} min`);
   function countdowns(now) {
     document.querySelectorAll('[data-at]').forEach((el) => {
       const text = countdown(Number(el.dataset.at) - now);
+      if (el.textContent !== text) el.textContent = text;
+    });
+    document.querySelectorAll('[data-leaves]').forEach((el) => {
+      const text = untilTrain(Number(el.dataset.leaves) - now);
       if (el.textContent !== text) el.textContent = text;
     });
   }
@@ -329,16 +335,22 @@
       .map((r) => ({ r, rare: rareWorking(r[4]), late: typeof r[3] === 'number' ? r[3] : 0, board: onBoard.has(r[4]) }))
       .filter((t) => z >= HEADCODE_ALL_ZOOM || t.rare > 0 || t.late >= 15 || t.board)
       .sort((a, b) => (b.board - a.board) || (b.rare - a.rare) || (b.late - a.late));
-    const taken = panels(), most = z >= HEADCODE_ALL_ZOOM ? 24 : 12, size = map.getSize();
+    // Clear of the cards, of the scene's own tags ("London Cannon Street" sat
+    // over two), and above the bottom bar (one sat in the credits under it).
+    const cards = panels(), most = z >= HEADCODE_ALL_ZOOM ? 24 : 12, size = map.getSize();
+    const bar = document.querySelector('.bottom');
+    const floor = bar ? Math.min(size.y, rectOf(bar)[1]) : size.y;
+    const taken = [...cards, ...tagRects];
     let shown = 0;
     for (const t of trains) {
       if (shown >= most) break;
       const p = map.latLngToContainerPoint([t.r[1], t.r[2]]);
+      if (cards.some((b) => overlaps([p.x - 4, p.y - 4, p.x + 4, p.y + 4], b))) continue;   // its train is under a card: no tag beside it
       const late = t.late >= 5 ? `+${Math.round(t.late)}` : '';
       const width = 18 + 8.5 * (t.r[4].length + (late ? late.length + 1 : 0));
       const box = [p.x + 8, p.y - 12, p.x + 8 + width, p.y + 12];
-      if (box[0] < 0 || box[1] < 0 || box[2] > size.x || box[3] > size.y) continue;    // never cut off at the edge
-      if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      if (box[0] < 0 || box[1] < 0 || box[2] > size.x || box[3] > floor) continue;    // never cut off at the edge
+      if (taken.some((b) => overlaps(box, b))) continue;
       taken.push(box);
       shown += 1;
       const tone = t.board ? '#129b55' : t.rare ? '#ca8a04' : trainColour(t.r[3]);
@@ -450,6 +462,13 @@
 
   // Where the cards sit over the map, in map pixels (the stage may be scaled
   // to the screen): a data block placed under one could not be read.
+  // Where an element sits on the map, in map pixels (the stage may be scaled to the window).
+  function rectOf(el) {
+    const box = map.getContainer().getBoundingClientRect(), scale = box.width / (map.getSize().x || 1);
+    const r = el.getBoundingClientRect();
+    return [(r.left - box.left) / scale, (r.top - box.top) / scale, (r.right - box.left) / scale, (r.bottom - box.top) / scale];
+  }
+  const overlaps = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   function panels() {
     const box = map.getContainer().getBoundingClientRect(), scale = box.width / (map.getSize().x || 1);
     return [...document.querySelectorAll('#scene, .widgets, .legend, .clock, .bottom, .brand')].map((el) => {
@@ -500,14 +519,50 @@
       place(key, lat, lon, L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), html);
     }
     for (const [key, p] of planes) if (!seen.has(key)) { planeLayer.removeLayer(p.marker); planes.delete(key); }
-    // The ring stays on the aircraft the scene is about: the flagged one nearest where it was.
+    // The ring stays on the aircraft the scene is about. By its callsign when
+    // the card has one: "the flagged plane nearest the ring" jumped to another
+    // A380 once the first had landed. Otherwise the flagged one nearest where it was.
     if (ring && scene) {
-      const near = rows.filter((r) => r[0] === 'a' && r[4]).sort((a, b) => dist(a, ring.getLatLng()) - dist(b, ring.getLatLng()))[0];
-      if (near && dist(near, ring.getLatLng()) < 0.6) ring.setLatLng([near[1], near[2]]);
+      const call = followed(scene);
+      if (call) {
+        const me = rows.find((r) => r[0] === 'a' && String(r[5] || '').trim() === call);
+        if (me) ring.setLatLng([me[1], me[2]]);
+        ringOn(Boolean(me));
+        if (me) liveStats(me);
+        // Flying out of the clear map (or framed where it was a minute ago): bring it back into view.
+        if (me && !switching && !clearBounds().contains([me[1], me[2]])) {
+          const z = map.getZoom();
+          map.panTo(map.unproject(map.project([me[1], me[2]], z).add(CLEAR_SHIFT), z), { duration: 2 });
+        }
+      } else {
+        const near = rows.filter((r) => r[0] === 'a' && r[4]).sort((a, b) => dist(a, ring.getLatLng()) - dist(b, ring.getLatLng()))[0];
+        if (near && dist(near, ring.getLatLng()) < 0.6) ring.setLatLng([near[1], near[2]]);
+      }
     }
   }
   const dist = (row, ll) => Math.hypot(row[1] - ll.lat, (row[2] - ll.lng) * 0.6);
   let ring = null;
+  // The plane a scene is about, by the callsign on its card.
+  const followed = (s) => (s && s.kind === 'planes' && String(((s.stats || []).find((st) => st.label === 'callsign') || {}).value || '').trim()) || '';
+  function ringOn(on) {
+    const el = ring && ring.getElement();
+    if (el) el.style.opacity = on ? '' : '0';       // gone from the feed (landed, or out of range): no ring on nothing
+  }
+  // The card's height and speed follow the plane: "Landed" once it is down.
+  function liveStats(row) {
+    const [, , , , , , alt, speed] = row;
+    const height = document.querySelector('#stats b[data-live="altitude"]');
+    const pace = document.querySelector('#stats b[data-live="speed"]');
+    const down = grounded(alt, speed);
+    if (height && (down || typeof alt === 'number')) {
+      const text = down ? (height.dataset.up === '1' ? 'Landed' : 'On the ground') : `${(Math.round(alt / 100) * 100).toLocaleString('en-GB')} ft`;
+      if (height.textContent !== text) { height.textContent = text; height.classList.toggle('long', text.length > 8); }
+    }
+    if (pace && typeof speed === 'number') {
+      const text = `${Math.round(speed)} kt`;
+      if (pace.textContent !== text) pace.textContent = text;
+    }
+  }
 
   // A train scene's numbers count the trains the viewer can actually see:
   // the clear map between the widgets and the card, not a circle round the city.
@@ -572,8 +627,10 @@
   function applyRows(rows) {
     drawDots(rows);
     drawHeadcodes(rows);
-    // A landing queue moves on every reading: the planes come in and touch down.
-    const live = scene && scene.kind === 'landings';
+    // A landing queue moves on every reading: the planes come in and touch
+    // down. So does a single plane's scene: held still, its card said 13,400 ft
+    // while the plane itself was rolling out on the runway.
+    const live = scene && (scene.kind === 'landings' || scene.kind === 'planes');
     // Touchdowns first: a plane down on this reading loses its "Lands in" now, not a reading later.
     const down = touchdowns(rows);
     if (!planesPlaced || live) { drawPlanes(rows); planesPlaced = true; trailPlanes = rows.filter((r) => r[0] === 'a'); }
@@ -743,7 +800,11 @@
       for (const b of $('stats').querySelectorAll('.stat')) {
         const label = b.querySelector('span').textContent, value = b.querySelector('b');
         if (label === 'next touchdown' && next) value.dataset.at = next.at;
-        if (label === 'on the way in' && /^\d+$/.test(value.textContent)) value.textContent = String(Math.max(0, Number(value.textContent) - 1));
+        if (label === 'on the way in' && /^\d+$/.test(value.textContent)) {
+          value.textContent = String(Math.max(0, Number(value.textContent) - 1));
+          // The title says the same number as the tile under it ("12 aircraft lining up" over "11 on the way in").
+          $('why').textContent = $('why').textContent.replace(/^\d+(?= aircraft)/, value.textContent);
+        }
       }
       countdowns(Date.now() / 1000);
       fitCard();
@@ -883,9 +944,11 @@
       const anchor = where ? [where.lat, where.lon] : (() => { const lat = map.getCenter().lat, line = sunLine(lat, date); return line ? [lat, line[which]] : null; })();
       if (!anchor || !b.contains(anchor)) continue;
       const word = which === 'rise' ? 'Sunrise' : 'Sunset';
-      const text = where ? `${which === 'rise' ? "The sun's just risen over" : "The sun's just set over"} ${where.name}` : `${word} sweeping west`;
+      const text = where ? `${which === 'rise' ? "The sun's just risen over" : "The sun's just set over"} ${where.name}` : 'Sweeping west';
+      // "Sunrise now", not "Sunrise · 07:24": the clock beside it gives the
+      // sunrise where the map is ("Sunrise 08:28"), and two times clashed.
       L.marker(anchor, { interactive: false, keyboard: false, zIndexOffset: 400,
-        icon: L.divIcon({ className: '', html: `<span class="sun-tag ${which}"><i></i><b>${esc(word)} · ${esc(clockFmt.format(date))}</b>${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(sunLayer);
+        icon: L.divIcon({ className: '', html: `<span class="sun-tag ${which}"><i></i><b>${esc(word)} now</b>${esc(text)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(sunLayer);
       shown = { which, place: where ? where.name : '' };
     }
     return shown;
@@ -1027,6 +1090,16 @@
     img.src = tries ? `${src}&retry=${tries}` : src;
   }
   const atAttr = (x) => (typeof x.at === 'number' ? ` data-at="${x.at}"` : '');
+  // "17 min to Gourock": counted from when the train goes, not when the board
+  // was read. Once it has gone, the next train still to go takes its place.
+  const leaves = (st) => (typeof st.leaves === 'number' ? ` data-leaves="${st.leaves}"` : '');
+  function nextTrain(st, list) {
+    if (typeof st.leaves !== 'number') return st;
+    const now = Date.now() / 1000;
+    if (st.leaves >= now - 60) return { ...st, value: untilTrain(st.leaves - now) };
+    const next = list.find((r) => typeof r.leaves === 'number' && r.next && r.leaves >= now - 60);
+    return next ? { ...st, value: untilTrain(next.leaves - now), label: next.next, leaves: next.leaves } : { ...st, value: 'Gone', leaves: undefined };
+  }
   const listRows = (list) => list.map((r) => `<div class="row"><div class="main">${rowBadge(r.main)}${esc(r.main)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</div>${r.value ? `<b class="${esc(r.tone || '')}"${atAttr(r)}>${esc(r.value)}</b>` : ''}</div>`).join('');
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
@@ -1043,9 +1116,16 @@
     $('kicker').textContent = s.kicker;
     $('why').textContent = s.why;
     const at = (x) => (typeof x.at === 'number' ? ` data-at="${x.at}"` : '');
-    $('stats').innerHTML = (s.stats || []).map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}"${at(st)}>${esc(st.value)}</b><span>${st.label === 'callsign' ? badge(st.value) : ''}${esc(st.label)}</span></div>`).join('');
-    $('list-title').textContent = (s.list || []).length ? s.list_title : '';
-    $('list').innerHTML = listRows(s.list || []);
+    // A plane's height and speed are kept up to date from the live positions
+    // ("data-up": it was flying when the card was made, so on the ground is "Landed").
+    const live = (st) => (s.kind === 'planes' && (st.label === 'altitude' || st.label === 'speed')
+      ? ` data-live="${st.label}"${st.label === 'altitude' && /[1-9]/.test(String(st.value)) ? ' data-up="1"' : ''}` : '');
+    const gone = Date.now() / 1000 - 60;           // a train that left a minute ago is off the board
+    const list = (s.list || []).filter((r) => !(typeof r.leaves === 'number' && r.leaves < gone));
+    const stats = (s.stats || []).map((st) => nextTrain(st, list));
+    $('stats').innerHTML = stats.map((st) => `<div class="stat"><b class="${esc(st.tone || '')}${String(st.value).length > 8 ? ' long' : ''}"${at(st)}${live(st)}${leaves(st)}>${esc(st.value)}</b><span>${st.label === 'callsign' ? badge(st.value) : ''}${esc(st.label)}</span></div>`).join('');
+    $('list-title').textContent = list.length ? s.list_title : '';
+    $('list').innerHTML = listRows(list);
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
     cardChart(s);
@@ -1084,6 +1164,26 @@
 
   // A data card's graph: GB trains on time through the day, drawn big.
   const history = () => (feed && feed.widgets && feed.widgets.punctuality && feed.widgets.punctuality.history) || [];
+  // Today's samples, from five in the morning: the whole 24 hours started
+  // "how Britain's trains have run today" yesterday morning.
+  const todays = () => (feed && feed.widgets && feed.widgets.punctuality && feed.widgets.punctuality.today) || history();
+  // Along a chart by time, so a gap (the server restarting) is a gap.
+  const timeOf = (h) => new Date(h.t).getTime();
+  function xByTime(hist, left, width) {
+    const first = timeOf(hist[0]), span = (timeOf(hist[hist.length - 1]) - first) || 1;
+    return (h) => left + (timeOf(h) - first) / span * width;
+  }
+  // A time on a chart: "07:16", or "yesterday 07:16" for one before midnight.
+  const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const when = (t) => (dayFmt.format(new Date(t)) === dayFmt.format(new Date(Date.now())) ? '' : 'yesterday ') + clockFmt.format(new Date(t));
+  // The best and worst of the day count only when enough trains are running:
+  // 100% at 02:11 was a handful of night trains.
+  function counted(hist, line) {
+    if (line.unit !== '%') return hist.map((h, i) => i);
+    const most = Math.max(0, ...hist.map((h) => h.trains || 0));
+    const enough = hist.map((h, i) => ((h.trains || 0) >= Math.max(100, most * 0.3) ? i : -1)).filter((i) => i >= 0);
+    return enough.length ? enough : hist.map((h, i) => i);
+  }
   const LINES = { punctuality: { field: 'on_time', unit: '%', colour: '#129b55', fill: 'rgba(18,155,85,.12)', what: 'on time' },
     aircraft: { field: 'aircraft', unit: '', colour: '#1a56db', fill: 'rgba(26,86,219,.12)', what: 'aircraft up' } };
   const fmt = (v, unit) => `${Math.round(v).toLocaleString('en-GB')}${unit}`;
@@ -1290,7 +1390,7 @@
 
   function cardChart(s) {
     const box = $('card-chart');
-    const hist = history();
+    const hist = s.chart === 'punctuality' && todays().length >= 2 ? todays() : history();
     cardBars(s);
     box.setAttribute('viewBox', '0 0 540 240');
     box.classList.remove('journey', 'has-heights');
@@ -1317,11 +1417,13 @@
     const values = hist.map((h) => h[line.field]);
     const lo = line.unit === '%' ? Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5) : 0;
     const hi = line.unit === '%' ? 100 : Math.ceil(Math.max(...values) * 1.1 / 50) * 50 || 1;
-    const x = (i) => 40 + i / (hist.length - 1) * 490, y = (v) => 210 - (v - lo) / (hi - lo) * 190;
-    const pts = hist.map((h, i) => `${x(i).toFixed(1)},${y(h[line.field]).toFixed(1)}`).join(' ');
+    const x = xByTime(hist, 40, 490), y = (v) => 210 - (v - lo) / (hi - lo) * 190;
+    const pts = hist.map((h) => `${x(h).toFixed(1)},${y(h[line.field]).toFixed(1)}`).join(' ');
     const grid = [lo, Math.round((lo + hi) / 2), hi].map((v) => `<line x1="40" x2="530" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/><text x="0" y="${y(v) + 5}" font-size="15" fill="#5d6b80">${fmt(v, line.unit)}</text>`).join('');
-    const best = values.indexOf(Math.max(...values)), worst = values.indexOf(Math.min(...values));
-    const at = (i) => clockFmt.format(new Date(hist[i].t));
+    const fair = counted(hist, line);
+    const best = fair.reduce((a, i) => (values[i] > values[a] ? i : a), fair[0]);
+    const worst = fair.reduce((a, i) => (values[i] < values[a] ? i : a), fair[0]);
+    const at = (i) => when(hist[i].t);
     box.innerHTML = `${grid}<polygon points="40,210 ${pts} 530,210" fill="${line.fill}"/>
       <polyline points="${pts}" fill="none" stroke="${line.colour}" stroke-width="4" stroke-linejoin="round"/>
       <text x="40" y="236" font-size="15" fill="#5d6b80">${at(0)}</text><text x="530" y="236" font-size="15" fill="#5d6b80" text-anchor="end">now</text>`;
@@ -1339,8 +1441,21 @@
     // live buses: a road scene is never a few thin squiggles on a dark map.
     // Tags take turns above and below their point: a queue of planes on one
     // approach is a straight line, and tags all on one side run into each other.
-    const tag = (ll, label, tone, below, west) => label && L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
+    const make = (ll, label, tone, below, west) => L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 500,
       icon: L.divIcon({ className: '', html: `<span class="road-tag ${tone}${below ? ' below' : ''}${west ? ' west' : ''}">${esc(label)}</span>`, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(markLayer);
+    // A tag that lands on another goes to the other side of its point, or is
+    // left off: two A380s over London had their tags one on top of the other.
+    // Each one placed is kept in tagRects, for the planes' and trains' tags to keep clear of.
+    const tag = (ll, label, tone, below, west) => {
+      if (!label) return null;
+      for (const side of [below, !below]) {
+        const m = make(ll, label, tone, side, west), el = m.getElement() && m.getElement().firstElementChild;
+        const r = el ? rectOf(el) : null;
+        if (!r || !tagRects.some((t) => overlaps(r, t))) { if (r) tagRects.push(r); return m; }
+        markLayer.removeLayer(m);
+      }
+      return null;
+    };
     let turn = 0;
     for (const m of s.marks || []) {
       // An arriving plane is labelled by its own data block, which moves with
@@ -1368,8 +1483,8 @@
         const hits = (r) => panels().some((t) => r[0] < t[2] && t[0] < r[2] && r[1] < t[3] && t[1] < r[3]) || r[0] < 0 || r[2] > map.getSize().x;
         let west = pts[1][1] > pts[0][1];
         if (hits(rect(west)) && !hits(rect(!west))) west = !west;
-        tagRects.push(rect(west));
-        tag(pts[0], line.label, tone, true, west);
+        if (!tag(pts[0], line.label, tone, true, west)) tagRects.push(rect(west));
+
         continue;
       }
       L.polyline(pts, { renderer: markSvg, className: 'road-glow', color: line.colour, weight: 24, opacity: 0.35,
@@ -1685,6 +1800,12 @@
     const ap = w.airports || {};
     $('w-airports-since').textContent = ap.since ? `since ${ap.since}` : 'last hour';
     $('w-airports').innerHTML = (ap.rows || []).map((a) => `<div class="r"><span>${esc(a.airport)}</span><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
+    // A list only as long as its box: under a taller "In the sky", the fifth
+    // train company was cut in half at the bottom of its card.
+    for (const id of ['w-operators', 'w-stations']) {
+      const list = $(id), card = list.closest('.widget');
+      while (list.children.length > 1 && card.scrollHeight > card.clientHeight + 1) list.lastElementChild.remove();
+    }
   }
 
   // The top graph takes turns too: trains on time, then aircraft in the sky.
@@ -1702,10 +1823,11 @@
     if (hist.length >= 2) {
       const values = hist.map((h) => h[line.field] || 0);
       const lo = sky ? 0 : Math.max(0, Math.min(...values) - 5), hi = sky ? Math.max(...values) * 1.1 || 1 : 100;
-      const pts = values.map((v, i) => [i / (values.length - 1) * 380, 82 - (v - lo) / (hi - lo) * 76]);
+      const x = xByTime(hist, 0, 380);
+      const pts = values.map((v, i) => [x(hist[i]), 82 - (v - lo) / (hi - lo) * 76]);
       const pl = pts.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' ');
       $('w-chart').innerHTML = `<polygon points="0,86 ${pl} 380,86" fill="${line.fill}"/><polyline points="${pl}" fill="none" stroke="${line.colour}" stroke-width="3" stroke-linejoin="round"/>`;
-      $('w-from').textContent = clockFmt.format(new Date(hist[0].t));
+      $('w-from').textContent = when(hist[0].t);
     } else {
       $('w-chart').innerHTML = '<text x="0" y="50" fill="#5d6b80" font-size="15" font-weight="600">The chart fills in through the day</text>';
       $('w-from').textContent = '';
@@ -1828,6 +1950,13 @@
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
     touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s), nextInvite, airline,
+    marks: (s) => { marks(s); return [...document.querySelectorAll('.road-tag')].map((e) => { const b = rectOf(e); return { text: e.textContent, box: b }; }); },
+    ring: () => ring && { lat: ring.getLatLng().lat, lon: ring.getLatLng().lng, on: ring.getElement().style.opacity !== '0' },
+    point: (x, y) => { const ll = map.containerPointToLatLng([x, y]); return [ll.lat, ll.lng]; },
+    widgets: (w) => { feed = { ...(feed || {}), widgets: w }; widgets(); },
+    chart: () => ({ from: $('w-from').textContent, line: ($('card-chart').querySelector('polyline') || { getAttribute: () => '' }).getAttribute('points'),
+      stats: [...document.querySelectorAll('#stats .stat')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()),
+      start: ($('card-chart').querySelector('text[y="236"]') || {}).textContent }),
     journey: (rows) => { if (rows) journeyRows(rows); const box = $('card-chart'), plane = box.querySelector('.j-plane');
       return { on: box.classList.contains('journey'), heights: box.classList.contains('has-heights'), viewBox: box.getAttribute('viewBox'),
         miles: (box.querySelector('.j-miles') || {}).textContent, lands: (box.querySelector('.j-lands') || {}).textContent,
