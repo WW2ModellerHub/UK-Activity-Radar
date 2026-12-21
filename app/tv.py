@@ -1142,6 +1142,30 @@ def operator_bars(rows: list[dict], limit: int = 6) -> list[dict]:
     return sorted(found, key=lambda r: (r["on_time"], -r["running"]))[:limit]
 
 
+def operator_share(rows: list[dict], limit: int = 5) -> dict:
+    """Who is running Britain's passenger trains right now: each company's
+    share of the passenger trains moving (cancelled ones are not moving), the
+    biggest first, the rest together as "Others". Each part also says how
+    many of its trains are on time, so one card shows both."""
+    moving = []
+    for row in rows:
+        trains = int(row.get("running") or 0) - int(row.get("cancelled") or 0)
+        if trains <= 0:
+            continue
+        late = int(row.get("late") or 0)
+        moving.append({"operator": row["operator"], "trains": trains,
+                       "on_time": round(100 * max(0, trains - late) / trains) if trains >= 10 else None})
+    moving.sort(key=lambda r: (-r["trains"], r["operator"]))
+    total = sum(r["trains"] for r in moving)
+    parts = moving[:limit]
+    rest = sum(r["trains"] for r in moving[limit:])
+    if rest:
+        parts.append({"operator": "Others", "trains": rest, "on_time": None, "companies": len(moving) - limit})
+    for part in parts:
+        part["share"] = round(100 * part["trains"] / total) if total else 0
+    return {"total": total, "parts": parts}
+
+
 def sky_widget(sky: dict, national: dict | None = None) -> dict:
     """The "In the sky" panel. With ``national`` (tv_national: the next
     touchdown, landings today, people on board), those come first: the
@@ -1164,7 +1188,7 @@ def sky_widget(sky: dict, national: dict | None = None) -> dict:
         {"label": "Busiest airline", "value": _n(airline["count"]), "detail": airline["operator"]} if airline else None,
     ) if r]
     return {"up": sky.get("up") or 0, "military": sky.get("military") or 0, "rescue": sky.get("rescue") or 0,
-            "rows": rows[:3]}
+            "rows": rows[:5]}          # the screen keeps as many as its panel has room for
 
 
 def weather_widget(events: list, rain_near=None) -> dict:

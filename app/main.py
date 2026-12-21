@@ -5427,6 +5427,9 @@ _tv_watch = None
 _tv_go_arounds = None
 _tv_weather = None
 _tv_races = None
+_tv_counters = None
+_tv_freight_paths: dict[int, list] = {}
+TV_FREIGHT_LOOKUPS = 25          # timetables looked up per build: the rest come in the next few builds
 RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minutes
 
 
@@ -5682,16 +5685,60 @@ def _tv_warm(wait: float = 120, every: float = 5) -> None:
         pass
 
 
+def _tv_freight_path(budget: list[int]):
+    """A freight train's timetabled way, for how far along it is: each
+    timetable looked up once, a few per build, never holding the build up."""
+    def path_of(train) -> list:
+        sid = getattr(train, "schedule_id", None)
+        if not sid:
+            return []
+        if sid not in _tv_freight_paths:
+            if budget[0] <= 0:
+                return []
+            budget[0] -= 1
+            if len(_tv_freight_paths) > 4000:
+                _tv_freight_paths.clear()
+            try:
+                _tv_freight_paths[sid] = schedules.timing_point_path(sid)
+            except Exception:
+                _tv_freight_paths[sid] = []
+        return _tv_freight_paths[sid]
+    return path_of
+
+
+def _tv_scene_weather(scene: dict) -> None:
+    """The weather where the map is, for the screen's header: the nearest big
+    city's temperature (within 40 km) and, from the radar, rain there now."""
+    from .tv import PLACES, _km
+    city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
+    if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) > 40 or not (temp := _tv_weather.get(city["place"])):
+        return
+    scene["temp"] = f"{city['place']} {temp['temp_c']}°C"
+    rain = None
+    try:
+        near = rain_radar.rain_near(city["lat"], city["lon"], km=5)
+    except Exception:
+        near = None
+    if near and near.get("share", 0) >= 0.3:
+        mm = near.get("max_mm_h") or 0
+        rain = "Heavy rain" if mm >= 10 else "Rain" if mm >= 2.5 else "Light rain" if mm >= 0.5 else None
+    scene["weather"] = {"place": city["place"], "temp_c": temp["temp_c"], **({"rain": rain} if rain else {})}
+
+
 def _tv_build(quick: bool = False) -> dict:
-    global _tv_history, _tv_airports, _tv_weather, _tv_watch
+    global _tv_history, _tv_airports, _tv_weather, _tv_watch, _tv_counters
     from zoneinfo import ZoneInfo
 
     from .city_weather import CityWeather
-    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, news, operator_bars, scenes,
-                     sky_news, sky_widget, stations_widget, weather_widget)
+    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, news, operator_bars,
+                     operator_share, scenes, sky_news, sky_widget, stations_widget, weather_widget)
     from .tv_breaking import BreakingWatch
+    from .tv_counters import DayCounters
+    from .tv_freight import freight_widget
     if _tv_history is None:
         _tv_history = DayHistory(DATA_DIR / "tv-history.json")
+    if _tv_counters is None:
+        _tv_counters = DayCounters(DATA_DIR / "tv-counters.json")
     if _tv_weather is None:
         _tv_weather = CityWeather(PLACES)
     timings: dict[str, int] = {}
@@ -5728,7 +5775,9 @@ def _tv_build(quick: bool = False) -> dict:
     except Exception:
         facts = []
     took("facts")
-    operators = operator_bars(_operator_status_rows())
+    status_rows = _operator_status_rows()
+    operators = operator_bars(status_rows)
+    _tv_counters.observe(now, trains)
     took("operators")
     try:                                          # London's TfL cameras, for the traffic scenes
         cameras = traffic_cameras.for_bounds(west=-0.55, south=51.28, east=0.3, north=51.7, limit=500).get("cameras") or []
@@ -5746,10 +5795,8 @@ def _tv_build(quick: bool = False) -> dict:
     found += _tv_chat_scenes(trains, aircraft, board, now, specials=specials, events=events,
                              races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [])
     took("requests")
-    for scene in found:                          # the temperature where the map is, when a station near it reports
-        city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
-        if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) <= 40 and (temp := _tv_weather.get(city["place"])):
-            scene["temp"] = f"{city['place']} {temp['temp_c']}°C"
+    for scene in found:                          # the weather where the map is, when a station near it reports
+        _tv_scene_weather(scene)
     if not quick:
         _tv_journeys(found, aircraft)
     took("journeys")
@@ -5768,8 +5815,10 @@ def _tv_build(quick: bool = False) -> dict:
                                "today": _tv_history.today(now)},
                "operators": operators, "sky": sky_widget(sky, _tv_national(aircraft, now)),
                "weather": weather_widget(events, rain_radar.rain_near),
-               "delays": delays_widget(trains), "stations": stations_widget(trains),
-               "airports": _tv_airports.widget(now)}
+               "delays": delays_widget(trains, limit=5), "stations": stations_widget(trains, limit=8),
+               "airports": _tv_airports.widget(now), "share": operator_share(status_rows),
+               "freight": freight_widget(trains, _tv_freight_path([TV_FREIGHT_LOOKUPS])),
+               "counters": _tv_counters.widget(now)}
     took("widgets")
     return {"at": now.isoformat(timespec="seconds"), "night": is_night(now), "scenes": found, "timings_ms": timings,
             "widgets": widgets, "asks": _tv_asks(),

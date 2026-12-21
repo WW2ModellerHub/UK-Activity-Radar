@@ -905,6 +905,23 @@ class ScheduleStore:
                     points.append(point)
         return finish(simplify_path(points, max_points=max_points))
 
+    def timing_point_path(self, schedule_id: int | None) -> list[list[float]]:
+        """The schedule's timing points in order, as [lat, lon]: the way the
+        train goes, close enough to say how far along it is. Points with no
+        known place are left out. No route search: one row and one lookup."""
+        if not schedule_id:
+            return []
+        try:
+            with self._connect() as conn:
+                row = conn.execute("SELECT locations_json FROM schedules WHERE id=?", (int(schedule_id),)).fetchone()
+            locations = json.loads(row["locations_json"] or "[]") if row else []
+        except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError):
+            return []
+        codes = [str(item.get("tiploc_code") or "").strip().upper() for item in locations if isinstance(item, dict)]
+        geo = self.location_geography(codes)
+        return [[geo[code]["lat"], geo[code]["lon"]] for code in codes
+                if code in geo and geo[code].get("lat") is not None and geo[code].get("lon") is not None]
+
     def published_route_points(self, schedule_id: int | None) -> list[list[float]]:
         """Return the complete selected-service route at display resolution."""
         if not schedule_id:

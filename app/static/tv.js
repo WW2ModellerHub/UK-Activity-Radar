@@ -71,6 +71,10 @@
   setInterval(fit, 1000);
   fit();
 
+  // The totals that tick every second (widgets, below): set before the clock first ticks.
+  let totals = null;
+  const shownCount = {};
+
   // --- clock, in UK time whatever the capturing machine's zone
   const clockFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false });
   const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' });
@@ -79,15 +83,7 @@
     $('clock').textContent = clockFmt.format(now);
     $('date').textContent = dateFmt.format(now);
     countdowns(now.getTime() / 1000);
-    fitLegend();                         // the clock's card changes width (a temperature line comes and goes)
-  }
-  // The key across the top stops short of the "watching" count beside the
-  // clock: it wraps onto a second line rather than running under it.
-  function fitLegend() {
-    const key = $('legend'), pill = $('viewers');
-    if (SHORTS || pill.hidden) { key.style.maxWidth = ''; return; }
-    const card = pill.offsetParent;
-    if (card) key.style.maxWidth = `${card.offsetLeft + pill.offsetLeft - 16 - key.offsetLeft}px`;
+    tickCounters(now.getTime() / 1000);
   }
   // A value with a time on it (a landing) counts down live: "4 min", then "0:42", then "Landing".
   function countdown(left) {
@@ -146,8 +142,8 @@
   const railWide = () => map.getZoom() < 7.5;
   const railStyle = () => {
     const wide = railWide();
-    return night ? { color: '#6d8bbd', weight: wide ? 1.1 : 2.2, opacity: wide ? 0.35 : 0.55 }
-      : { color: '#97a3b4', weight: wide ? 1.1 : 2.2, opacity: wide ? 0.4 : 0.6 };
+    return night ? { color: '#6d8bbd', weight: wide ? 1.1 : 1.7, opacity: wide ? 0.35 : 0.5 }
+      : { color: '#97a3b4', weight: wide ? 1.1 : 1.7, opacity: wide ? 0.4 : 0.55 };
   };
   function railLines(group, lines) {
     for (const line of lines || []) {
@@ -471,7 +467,7 @@
   const overlaps = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   function panels() {
     const box = map.getContainer().getBoundingClientRect(), scale = box.width / (map.getSize().x || 1);
-    return [...document.querySelectorAll('#scene, .widgets, .legend, .clock, .bottom, .brand')].map((el) => {
+    return [...document.querySelectorAll('#scene, .widgets, .topbar, .bottom, .locator:not([hidden])')].map((el) => {
       const r = el.getBoundingClientRect();
       // The card slides in from the right (.out is 680 px over), or for Shorts
       // up from below (1000 px): count it where it lands.
@@ -499,6 +495,8 @@
     // "BAW117 · 2 min" on an arrivals scene: that plane's block says when it lands.
     const notes = new Map((scene && scene.marks || []).filter((m) => m.tone === 'air' && m.label)
       .map((m) => { const [who, ...rest] = m.label.split(' · '); return [who, rest.join(' · ')]; }));
+    // A scene about one plane: that one stands out, the rest stay back (smaller, fainter, untagged).
+    const focus = followed(scene);
     for (const row of rows) {
       if (row[0] !== 'a') continue;
       const [, lat, lon, heading, flag, callsign, alt, speed, trend] = row;
@@ -506,7 +504,8 @@
       seen.add(key);
       const down = grounded(alt, speed);
       const note = down || landed.has(callsign) ? '' : notes.get(callsign);
-      const tagged = callsign && !small && !down && (labels || flag || Boolean(note));
+      const other = Boolean(focus) && String(callsign || '').trim() !== focus;
+      const tagged = callsign && !small && !down && (other ? Boolean(note) : Boolean(focus) || labels || flag || Boolean(note));
       if (tagged && map.getZoom() >= ATC_ZOOM) {
         const html = atcTarget(lat, lon, heading, flag, callsign, alt, speed, trend, taken, note);
         const icon = L.divIcon({ className: '', html, iconSize: [ATC_SIZE, ATC_SIZE], iconAnchor: [ATC_SIZE / 2, ATC_SIZE / 2] });
@@ -514,8 +513,8 @@
         continue;
       }
       const label = tagged ? `<span class="plane-label">${esc(callsign)}${alt ? `<small>${Math.round(alt / 100) * 100 >= 1000 ? `${Math.round(alt / 100) / 10}k ft` : `${alt} ft`}</small>` : ''}</span>` : '';
-      const size = small ? (flag ? 18 : map.getZoom() < 7 ? 11 : 14) : down ? 18 : 30;
-      const html = `<div class="plane" style="width:${size}px;height:${size}px;transform:rotate(${heading || 0}deg)">${PLANE(planeColour(flag))}</div>${label}`;
+      const size = small ? (flag ? 18 : map.getZoom() < 7 ? 11 : 14) : down ? 18 : other && !flag ? 22 : 30;
+      const html = `<div class="plane${other && !flag ? ' dim' : ''}" style="width:${size}px;height:${size}px;transform:rotate(${heading || 0}deg)">${PLANE(planeColour(flag))}</div>${label}`;
       place(key, lat, lon, L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), html);
     }
     for (const [key, p] of planes) if (!seen.has(key)) { planeLayer.removeLayer(p.marker); planes.delete(key); }
@@ -542,6 +541,13 @@
   }
   const dist = (row, ll) => Math.hypot(row[1] - ll.lat, (row[2] - ll.lng) * 0.6);
   let ring = null;
+  // The planes a scene is about: the one it follows, or the ones queueing to land.
+  function storyPlanes() {
+    const calls = new Set((scene && scene.marks || []).filter((m) => m.tone === 'air' && m.label).map((m) => m.label.split(' · ')[0].trim()));
+    const one = followed(scene);
+    if (one) calls.add(one);
+    return calls;
+  }
   // The plane a scene is about, by the callsign on its card.
   const followed = (s) => (s && s.kind === 'planes' && String(((s.stats || []).find((st) => st.label === 'callsign') || {}).value || '').trim()) || '';
   function ringOn(on) {
@@ -568,7 +574,7 @@
   // the clear map between the widgets and the card, not a circle round the city.
   // The open map the viewer sees, as [left, top, right, bottom] of the stage:
   // between the widgets and the card, or for Shorts between the top bar and the card.
-  const CLEAR_BOX = VLIVE ? [40 / W, 300 / H, 1040 / W, 780 / H] : SHORTS ? [40 / W, 240 / H, 1040 / W, 900 / H] : [470 / W, 140 / H, 1270 / W, 960 / H];
+  const CLEAR_BOX = VLIVE ? [40 / W, 300 / H, 1040 / W, 780 / H] : SHORTS ? [40 / W, 240 / H, 1040 / W, 900 / H] : [468 / W, 116 / H, 1272 / W, 964 / H];
   function clearBounds() {
     const size = map.getSize(), [l, t, r, b] = CLEAR_BOX;
     return L.latLngBounds(map.containerPointToLatLng([size.x * l, size.y * t]), map.containerPointToLatLng([size.x * r, size.y * b]));
@@ -702,6 +708,8 @@
   map.getPane('trails').style.pointerEvents = 'none';
   const trailCanvas = L.DomUtil.create('canvas', 'trail-canvas', map.getPane('trails'));
   const TRAIL_ZOOM = 8.5;                       // further out, a trail is a pixel or two: none
+  // How long a streak may be, on screen: a short tail says which way it is going (longer ones were a tangle).
+  const TRAIL_PX = { train: 90, plane: 130 };
   let trailTrains = [], trailPlanes = [];
   const trailOf = (row) => { const t = row[row[0] === 't' ? 5 : 9]; return Array.isArray(t) ? t : null; };
   // The trail as screen points, head last, cut to a length that reads as a streak, not a scribble.
@@ -743,16 +751,22 @@
       if (pts.length < 2 || tail.distanceTo(head) < 4) return;      // standing still: no streak
       drawn += 1;
       const path = () => { g.beginPath(); g.moveTo(tail.x, tail.y); for (let i = 1; i < pts.length; i += 1) g.lineTo(pts[i].x, pts[i].y); };
-      for (const [w, a] of [[width * 3.4, 0.22], [width, 0.95]]) {
+      for (const [w, a] of [[width * 2.6, 0.12], [width, 0.85]]) {
         const fade = g.createLinearGradient(tail.x, tail.y, head.x, head.y);
         fade.addColorStop(0, rgba(colour, 0)); fade.addColorStop(0.6, rgba(colour, a * 0.45)); fade.addColorStop(1, rgba(colour, a));
         g.strokeStyle = fade; g.lineWidth = w; g.lineJoin = 'round';
         path(); g.stroke();
       }
     };
-    if (layers.includes('t')) for (const row of trailTrains) streak(trailPoints(row, 170 * wide), trainColour(row[3]), 3.2 * wide);
+    if (layers.includes('t')) for (const row of trailTrains) streak(trailPoints(row, TRAIL_PX.train * wide), trainColour(row[3]), 2.6 * wide);
     // A plane on the ground leaves none: a queue rolling out drew one bright bar down the runway.
-    if (layers.includes('a')) for (const row of trailPlanes) if (!grounded(row[6], row[7])) streak(trailPoints(row, 240 * wide), planeColour(row[4]), 2.6 * wide);
+    // Only the planes the scene is about leave a trail: one behind every plane was a screen of blue streaks.
+    const story = storyPlanes();
+    if (layers.includes('a')) {
+      for (const row of trailPlanes) {
+        if (!grounded(row[6], row[7]) && story.has(String(row[5] || '').trim())) streak(trailPoints(row, TRAIL_PX.plane * wide), planeColour(row[4]), 2.6 * wide);
+      }
+    }
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     return drawn;
@@ -1012,7 +1026,6 @@
     if (kinds.includes('b')) items.push([busColour(), 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
     $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
-    fitLegend();
   }
 
   // --- scenes
@@ -1146,16 +1159,35 @@
     $('fact-text').textContent = s.fact || '';
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
     fitCard();
-    $('local').textContent = [s.temp, s.sun].filter(Boolean).join(' · ');
+    headerWeather(s);
     tempCredit = Boolean(s.temp);
     roadCredit = !s.road ? '' : [s.source ? `Roads: ${s.source}` : '',
       s.camera ? `Camera: ${s.camera.credit}` : ''].filter(Boolean).join(' · ');
     credits(Boolean(s.rain));
   }
 
+  // The weather where the map is, in the top strip: the nearest big city's
+  // temperature, and rain there if the radar shows it; the sun's next rise or
+  // set under the date. Nothing for a view of the whole country.
+  const ICON = {
+    rain: '<svg viewBox="0 0 24 24"><path fill="#0e7490" d="M12 2.5c-.3 0-.6.2-.8.5C9.6 5.6 5.5 11 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 11 14.4 5.6 12.8 3c-.2-.3-.5-.5-.8-.5Z"/></svg>',
+    temp: '<svg viewBox="0 0 24 24"><path fill="#d98a00" d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0ZM12 20a2 2 0 0 1-1-3.7V11h2v5.3a2 2 0 0 1-1 3.7Z"/></svg>',
+  };
+  function headerWeather(s) {
+    const w = s.weather || null;
+    const place = w ? w.place : String(s.temp || '').replace(/\s+-?\d+°C$/, '');
+    const temp = w ? `${w.temp_c}°C` : (String(s.temp || '').match(/-?\d+°C$/) || [''])[0];
+    $('wx').hidden = !temp;
+    $('wx-icon').innerHTML = w && w.rain ? ICON.rain : ICON.temp;
+    $('wx-temp').textContent = temp;
+    $('wx-place').textContent = place;
+    $('local').textContent = (w && w.rain) || '';
+    $('sun').textContent = s.sun || '';
+  }
+
   // The card must end above the bottom bar: drop list rows, then shrink the
   // photo, then the fact, until it fits. Run again when a photo arrives.
-  const CARD_MAX = VLIVE ? 560 : SHORTS ? 720 : 1080 - 150 - 128;
+  const CARD_MAX = VLIVE ? 560 : SHORTS ? 720 : 1080 - 116 - 116;
   function fitCard() {
     const card = $('scene');
     card.classList.remove('tight');
@@ -1778,14 +1810,31 @@
     return top;
   }
 
+  // Who's running the trains: a colour each, the same in the bar and the list.
+  const SHARE_COLOURS = ['#1a56db', '#129b55', '#d98a00', '#c026d3', '#0e7490', '#9aa8bb'];
+  // The names people use, short enough for the list: "Great Western Rail…" was cut off.
+  const SHORT_NAMES = { 'Great Western Railway': 'GWR', 'South Western Railway': 'South Western', 'East Midlands Railway': 'East Midlands',
+    'West Midlands Trains': 'West Midlands', 'TransPennine Express': 'TransPennine', 'Greater Thameslink Railway': 'Thameslink',
+    'Govia Thameslink Railway': 'Thameslink', 'Transport for Wales': 'TfW Rail', 'London Overground': 'Overground' };
   function widgets() {
     const w = feed && feed.widgets;
     if (!w) return;
     drawTop();
-    $('w-operators').innerHTML = (w.operators || []).map((o) => {
-      const c = o.on_time >= 85 ? '#129b55' : o.on_time >= 70 ? '#d98a00' : '#d7372f';
-      return `<div class="bar"><span>${esc(o.operator)}</span><div class="track"><div class="fill" style="width:${o.on_time}%;background:${c}"></div></div><b>${o.on_time}%</b></div>`;
+    const share = w.share || { total: 0, parts: [] };
+    $('w-share-total').textContent = (share.total || 0).toLocaleString('en-GB');
+    const parts = share.parts || [];
+    const colour = (p, i) => (p.operator === 'Others' ? SHARE_COLOURS[5] : SHARE_COLOURS[i % 5]);
+    $('w-share-bar').innerHTML = parts.map((p, i) => `<i style="flex:${p.trains} 1 0;background:${colour(p, i)}" title="${esc(p.operator)}"></i>`).join('');
+    $('w-share').innerHTML = parts.map((p, i) => {
+      const note = p.operator === 'Others' ? `${p.companies || 'other'} more`
+        : typeof p.on_time === 'number' ? `${p.on_time}% on time` : '';
+      return `<div class="sh"><i style="background:${colour(p, i)}"></i><span>${esc(SHORT_NAMES[p.operator] || p.operator)}</span><small>${esc(note)}</small><b>${p.trains.toLocaleString('en-GB')} · ${p.share}%</b></div>`;
     }).join('');
+    const freight = w.freight || { moving: 0, rows: [] };
+    $('w-freight-moving').textContent = (freight.moving || 0).toLocaleString('en-GB');
+    $('w-freight').innerHTML = (freight.rows || []).map((f) => `<div class="fr"><div class="fr-top"><code>${esc(f.headcode)}</code><span>${esc(f.from)} → ${esc(f.to)}</span></div>`
+      + `<div class="fr-track"><i style="width:${Math.max(2, Math.min(98, f.along))}%"></i></div>`
+      + `<small>${f.along}% of the way${f.miles ? ` · ${f.miles.toLocaleString('en-GB')} miles in all` : ''}${f.operator ? ` · ${esc(f.operator)}` : ''}</small></div>`).join('');
     const sky = w.sky || {};
     $('w-up').textContent = (sky.up || 0).toLocaleString('en-GB');
     $('w-mil').textContent = sky.military ? `${sky.military} military` : '';
@@ -1807,18 +1856,119 @@
     const most = Math.max(1, ...st.map((x) => x.trains));
     $('w-stations').innerHTML = st.map((x) => `<div class="bar"><span>${esc(x.station)}</span><div class="track"><div class="fill" style="width:${100 * x.trains / most}%;background:#1a56db"></div></div><b>${x.trains}</b></div>`).join('');
     const ap = w.airports || {};
-    $('w-airports-since').textContent = ap.since ? `since ${ap.since}` : 'last hour';
+    document.querySelector('.rpage[data-page="airports"]').dataset.title = `Airports · ${ap.since ? `since ${ap.since}` : 'last hour'}`;
     $('w-airports').innerHTML = (ap.rows || []).map((a) => `<div class="r"><span>${esc(a.airport)}</span><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
-    // A list only as long as its box: under a taller "In the sky", the fifth
-    // train company was cut in half at the bottom of its card.
-    for (const id of ['w-operators', 'w-stations']) {
-      const list = $(id), card = list.closest('.widget');
+    counters(w.counters);
+    rotor(false);
+  }
+
+  // The panel under the graph: one at a time, a new one every few seconds,
+  // a dot for each. A panel with nothing to say (no freight data) is skipped.
+  const ROTOR_SECONDS = 12;
+  let rotorAt = 0;
+  function rotorPages() {
+    const w = (feed && feed.widgets) || {};
+    return [...document.querySelectorAll('.rpage')].filter((el) => {
+      const name = el.dataset.page;
+      if (name === 'share') return Boolean(w.share && (w.share.parts || []).length);
+      if (name === 'freight') return Boolean(w.freight && (w.freight.rows || []).length);
+      if (name === 'stations') return Boolean((w.stations || []).length);
+      if (name === 'airports') return Boolean(w.airports && (w.airports.rows || []).length);
+      return true;
+    });
+  }
+  function rotor(advance) {
+    const pages = rotorPages();
+    if (!pages.length) return;
+    const current = document.querySelector('.rpage.on');
+    let i = Math.max(0, pages.indexOf(current));
+    if (advance || !current || !pages.includes(current)) i = advance ? (i + 1) % pages.length : i;
+    const page = pages[i];
+    if (page !== current) {
+      document.querySelectorAll('.rpage').forEach((el) => el.classList.toggle('on', el === page));
+      rotorAt = performance.now();
+    }
+    $('w-rotor-title').textContent = page.dataset.title;
+    $('w-pages').innerHTML = pages.map((el) => `<i${el === page ? ' class="on"' : ''}></i>`).join('');
+    // A list only as long as its box: never a row cut in half at the bottom.
+    const card = $('w-rotor');
+    for (const list of page.querySelectorAll('.bars, .mini, .share-list, .freight')) {
       while (list.children.length > 1 && card.scrollHeight > card.clientHeight + 1) list.lastElementChild.remove();
     }
   }
+  setInterval(() => { if (performance.now() - rotorAt > (ROTOR_SECONDS - 1) * 1000) rotor(true); }, 1000);
+
+  // The totals that tick every second: from the last snapshot, on at the
+  // rate the server measured, and never backwards when a new snapshot lands
+  // a little under where the ticking had got to.
+  function counters(c) {
+    totals = c && (c.rows || []).length ? c : null;
+    $('w-counters').hidden = !totals;
+    if (!totals) return;
+    for (const row of totals.rows) {
+      const since = `since ${totals.since}${row.estimate ? ' · estimate' : ''}`;
+      const el = $(`c-${row.key}-since`);
+      if (el && el.textContent !== since) el.textContent = since;
+    }
+    tickCounters(Date.now() / 1000);
+  }
+  function tickCounters(now) {
+    if (!totals) return;
+    for (const row of totals.rows) {
+      const el = $(`c-${row.key}`);
+      if (!el) continue;
+      const ahead = Math.max(0, Math.min(now - totals.at, 2 * FEED_SECONDS + 30));   // a lost feed does not run on for ever
+      const value = Math.floor(row.value + (row.per_second || 0) * ahead);
+      const shown = shownCount[row.key];
+      const next = shown != null && shown <= value + 2000 && shown > value ? shown : value;   // hold, never step back
+      shownCount[row.key] = next;
+      const text = next.toLocaleString('en-GB');
+      if (el.textContent !== text) el.textContent = text;
+    }
+  }
+
+  // --- where the map is: Britain's outline, with a box round the view. Gone
+  // for a view of the whole country (the map is the outline then).
+  const UK_PATH = 'M150 299L145 304L141 304L143 297L149 290L151 296ZM191 399L183 402L176 407L170 407L162 400L154 401L157 397L150 394L145 394L138 399L133 396L130 389L134 385L150 377L156 372L160 364L158 361L158 357L157 353L157 349L151 350L143 353L144 350L153 340L165 334L175 332L181 336L179 330L181 329L185 334L189 334L185 332L181 326L185 317L182 315L182 313L182 310L185 308L186 299L179 301L169 288L169 284L172 275L177 270L182 268L170 268L160 275L156 275L153 272L147 276L140 272L138 279L133 272L132 267L133 266L135 267L144 246L142 241L138 237L140 228L146 227L140 223L141 218L138 224L134 225L131 229L131 222L136 215L127 224L127 234L123 250L121 253L118 251L120 240L124 233L121 233L123 214L132 193L121 202L116 201L113 196L109 194L119 189L116 186L122 178L123 172L117 163L118 161L122 159L119 154L120 148L122 144L129 143L132 144L126 136L128 128L136 127L134 123L134 117L136 113L138 112L140 113L143 116L148 113L149 116L177 110L182 110L180 120L178 124L160 140L159 145L163 147L158 153L156 157L162 156L173 151L182 153L205 152L209 156L211 162L206 171L200 188L192 201L188 204L182 206L176 209L186 208L191 211L190 214L188 216L183 217L174 224L164 221L169 224L182 227L187 224L192 224L203 229L214 243L224 278L237 286L251 302L248 306L256 322L247 317L238 317L246 319L256 328L259 333L261 340L254 350L260 353L262 353L266 347L278 347L286 350L292 355L293 358L294 366L290 381L284 386L282 385L283 390L281 392L276 392L271 395L274 396L274 401L263 405L266 404L269 408L274 409L286 408L286 415L278 420L276 425L271 424L258 431L248 429L235 431L220 426L222 429L218 431L206 432L207 436L205 437L198 435L196 437L188 433L183 433L173 436L167 450L164 451L155 444L142 448L136 453L133 457L131 458L126 455L121 457L121 454L123 452L128 450L138 439L146 430L147 423L152 421L155 415L163 413L180 414L196 394ZM155 333L158 334L157 336L151 341L146 336L146 331L152 330ZM193 83L191 83L192 81L197 80ZM229 23L226 19L228 13L230 14L230 15L229 17ZM222 22L223 26L224 25L226 28L228 27L225 47L223 53L221 52L223 40L222 39L218 39L218 37L215 36L214 34L221 32L219 25L216 24L221 19L223 19ZM235 9L234 15L232 15L232 9ZM179 103L176 104L174 98L176 98ZM184 105L182 102L185 102ZM181 92L181 94L187 95L188 96L188 98L186 99L183 97L178 97L177 94L175 95L175 91L177 87L182 89ZM189 85L187 86L186 83L182 79L183 78L189 83ZM98 200L97 200L99 197L101 197ZM133 248L128 246L127 241L128 237L132 239ZM118 210L105 212L106 210L108 210L109 204L105 201L106 199L110 197L114 202L118 204ZM109 228L111 237L105 241L106 234L101 237L102 233L104 230L105 231ZM113 232L112 233L111 229L115 226L113 225L114 223L119 220ZM108 122L105 130L100 135L103 135L103 138L89 150L87 147L92 142L88 139L89 136L87 135L87 131L89 128L92 131L95 130L94 125L107 116ZM106 184L104 184L102 181L105 180ZM109 160L109 169L120 171L114 180L112 180L112 174L105 174L102 168L97 167L95 163L96 161L99 160L98 158L104 156L104 153L107 154ZM84 153L87 155L85 159L82 159L77 156L78 154ZM83 177L80 177L79 166L83 166ZM79 184L76 184L77 182L80 182ZM107 303L97 304L97 300L94 298L89 290L84 294L85 297L81 301L75 301L69 298L68 295L62 288L71 283L68 278L76 276L80 265L84 262L87 264L90 259L101 256L109 257L116 270L119 274L119 276L115 279L115 281L122 280L124 282L125 289L120 284L121 291L123 292L122 296L117 297L112 304ZM228 434L224 437L216 434L222 430ZM20 310L20 311L17 308L13 307L15 306L19 306ZM84 262L80 265L76 276L68 278L71 283L62 288L68 295L69 298L75 301L81 301L85 297L84 294L89 290L94 298L97 300L97 304L105 303L108 304L109 306L105 306L104 309L109 323L109 332L112 349L109 356L107 364L102 371L105 375L99 377L94 376L92 378L90 375L89 378L77 381L74 385L69 387L64 391L62 391L59 389L56 389L57 390L57 394L47 400L35 403L31 402L23 404L26 399L30 396L16 400L28 389L17 393L11 392L10 389L21 380L10 379L10 376L16 374L20 375L24 375L21 369L27 363L47 358L42 355L38 360L33 361L29 359L21 363L31 353L33 350L31 348L35 342L44 338L39 336L30 337L28 333L22 332L24 330L17 330L17 327L16 324L25 322L21 320L21 317L29 314L29 311L21 312L22 303L20 303L19 299L17 300L17 298L19 295L29 294L35 295L39 298L42 295L53 297L51 293L55 289L60 286L62 281L55 282L48 279L57 271L56 265L59 260L65 258L71 259L71 256L73 256L76 261L74 267L78 264L77 256L82 254L80 251L82 251L90 256Z';
+  const LOC = { west: -10.8, south: 49.8, east: 2.0, north: 61.0, w: 300, h: 466 };
+  const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180 / Math.PI;
+  function locXY(lat, lon) {
+    const x = (lon - LOC.west) / (LOC.east - LOC.west) * LOC.w;
+    const y = (mercY(LOC.north) - mercY(lat)) / (mercY(LOC.north) - mercY(LOC.south)) * LOC.h;
+    return [x, y];
+  }
+  $('locator-svg').innerHTML = `<path class="land" d="${UK_PATH}"/><rect class="view" id="loc-view"/><circle class="spot" id="loc-spot" r="10"/>`;
+  let locFrame = 0;
+  function locate() {
+    locFrame = 0;
+    const box = $('locator');
+    const view = clearBounds();
+    const [x1, y1] = locXY(view.getNorth(), view.getWest()), [x2, y2] = locXY(view.getSouth(), view.getEast());
+    const inside = view.getCenter().lat > LOC.south && view.getCenter().lat < LOC.north && view.getCenter().lng > LOC.west && view.getCenter().lng < LOC.east;
+    box.hidden = SHORTS || map.getZoom() < 7 || !inside;
+    if (box.hidden) return;
+    const r = $('loc-view'), big = x2 - x1 >= 22 && y2 - y1 >= 22;
+    // A close-up is a few pixels across on the outline: a dot says where, not a speck of a box.
+    r.style.display = big ? '' : 'none';
+    $('loc-spot').style.display = big ? 'none' : '';
+    r.setAttribute('x', x1.toFixed(1)); r.setAttribute('y', y1.toFixed(1));
+    r.setAttribute('width', (x2 - x1).toFixed(1)); r.setAttribute('height', (y2 - y1).toFixed(1));
+    r.setAttribute('rx', 6);
+    $('loc-spot').setAttribute('cx', ((x1 + x2) / 2).toFixed(1));
+    $('loc-spot').setAttribute('cy', ((y1 + y2) / 2).toFixed(1));
+  }
+  map.on('move zoom moveend', () => { if (!locFrame) locFrame = requestAnimationFrame(locate); });
+  locate();
 
   // The top graph takes turns too: trains on time, then aircraft in the sky.
   let topMode = 'punctuality';
+  // The graph fills what the column leaves it: its drawing is made to that height, never stretched.
+  function chartHeight() {
+    const svg = $('w-chart'), box = svg.getBoundingClientRect(), scale = box.width / 380 || 1;
+    const tall = Math.max(86, Math.round(box.height / scale)) || 86;
+    svg.setAttribute('viewBox', `0 0 380 ${tall}`);
+    return tall;
+  }
   function drawTop() {
     const w = feed && feed.widgets;
     if (!w) return;
@@ -1833,9 +1983,10 @@
       const values = hist.map((h) => h[line.field] || 0);
       const lo = sky ? 0 : Math.max(0, Math.min(...values) - 5), hi = sky ? Math.max(...values) * 1.1 || 1 : 100;
       const x = xByTime(hist, 0, 380);
-      const pts = values.map((v, i) => [x(hist[i]), 82 - (v - lo) / (hi - lo) * 76]);
+      const tall = chartHeight();
+      const pts = values.map((v, i) => [x(hist[i]), tall - 4 - (v - lo) / (hi - lo) * (tall - 10)]);
       const pl = pts.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' ');
-      $('w-chart').innerHTML = `<polygon points="0,86 ${pl} 380,86" fill="${line.fill}"/><polyline points="${pl}" fill="none" stroke="${line.colour}" stroke-width="3" stroke-linejoin="round"/>`;
+      $('w-chart').innerHTML = `<polygon points="0,${tall} ${pl} 380,${tall}" fill="${line.fill}"/><polyline points="${pl}" fill="none" stroke="${line.colour}" stroke-width="3" stroke-linejoin="round"/>`;
       $('w-from').textContent = when(hist[0].t);
     } else {
       $('w-chart').innerHTML = '<text x="0" y="50" fill="#5d6b80" font-size="15" font-weight="600">The chart fills in through the day</text>';
@@ -1843,16 +1994,15 @@
     }
   }
 
-  // Two pages of widgets under the top graph, taking turns.
-  let page = 0;
+  // The top graph takes turns: trains on time, then aircraft in the sky.
+  let topTurn = 0;
   setInterval(() => {
     topMode = topMode === 'punctuality' ? 'aircraft' : 'punctuality';
     const top = $('w-punctuality');
     top.classList.add('swap');
     setTimeout(() => { drawTop(); top.classList.remove('swap'); }, 400);
-    page = 1 - page;
-    document.querySelectorAll('.page').forEach((el, i) => el.classList.toggle('off', i !== page));
-    document.querySelectorAll('#w-dots i').forEach((el, i) => el.classList.toggle('on', i === page));
+    topTurn = 1 - topTurn;
+    document.querySelectorAll('#w-dots i').forEach((el, i) => el.classList.toggle('on', i === topTurn));
   }, 15000);
 
   async function loadFeed() {
@@ -1912,7 +2062,6 @@
       const watching = yt.live && typeof yt.viewers === 'number';
       $('viewers').hidden = !watching;
       $('viewers-text').textContent = watching ? `${yt.viewers.toLocaleString('en-GB')} watching` : '';
-      fitLegend();
       $('invite').hidden = !yt.live;                    // the vertical stream's "type !show Leeds": only while there is a chat to type in
       drawAsks();
       if (!CHAT) return;
@@ -1955,6 +2104,7 @@
   // For the browser tests (?test): choose scenes from a given list.
   if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
+    trailLength: (row) => { const pts = trailPoints(row, row[0] === 't' ? TRAIL_PX.train : TRAIL_PX.plane); let n = 0; for (let i = 1; i < pts.length; i += 1) n += pts[i].distanceTo(pts[i - 1]); return n; },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
@@ -1963,6 +2113,9 @@
     ring: () => ring && { lat: ring.getLatLng().lat, lon: ring.getLatLng().lng, on: ring.getElement().style.opacity !== '0' },
     point: (x, y) => { const ll = map.containerPointToLatLng([x, y]); return [ll.lat, ll.lng]; },
     widgets: (w) => { feed = { ...(feed || {}), widgets: w }; widgets(); },
+    rotor: (name) => { if (name) { const pages = rotorPages(); const at = pages.findIndex((el) => el.dataset.page === name); if (at >= 0) { document.querySelectorAll('.rpage').forEach((el) => el.classList.toggle('on', el === pages[at])); } } rotor(false); return document.querySelector('.rpage.on') && document.querySelector('.rpage.on').dataset.page; },
+    counters: (now) => { tickCounters(now); return { miles: $('c-miles').textContent, journeys: $('c-journeys').textContent }; },
+    locator: () => { locate(); const r = $('loc-view'); return { hidden: $('locator').hidden, box: r.style.display === 'none' ? null : ['x', 'y', 'width', 'height'].map((k) => Number(r.getAttribute(k))), spot: $('loc-spot').style.display !== 'none' }; },
     chart: () => ({ from: $('w-from').textContent, line: ($('card-chart').querySelector('polyline') || { getAttribute: () => '' }).getAttribute('points'),
       stats: [...document.querySelectorAll('#stats .stat')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()),
       start: ($('card-chart').querySelector('text[y="236"]') || {}).textContent }),

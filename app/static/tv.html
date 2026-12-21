@@ -6,18 +6,25 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=44">
+<link rel="stylesheet" href="/static/tv.css?v=45">
 </head>
 <body>
 <div id="stage" class="stage">
   <div id="map" class="map"></div>
 
-  <div class="brand card">
-    <span class="pulse"></span>
-    <div><b>UK Activity Radar</b><small>LIVE · trains, planes, buses &amp; weather</small></div>
-  </div>
+  <!-- The map's window: the panels around it are solid, so nothing on the map shows round the cards. -->
+  <div class="frame" id="frame" aria-hidden="true"></div>
 
-  <div class="clock card"><b id="clock">--:--</b><small id="date"></small><small id="local" class="local"></small><span class="viewers" id="viewers" hidden><i></i><span id="viewers-text"></span></span></div>
+  <header class="topbar card" id="topbar">
+    <div class="brand">
+      <span class="pulse"></span>
+      <div><b>UK Activity Radar</b><small>LIVE · trains, planes, buses &amp; weather</small></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <span class="viewers" id="viewers" hidden><i></i><span id="viewers-text"></span></span>
+    <div class="wx" id="wx" hidden><span class="wx-icon" id="wx-icon"></span><b id="wx-temp"></b><div><small id="wx-place"></small><small id="local" class="local"></small></div></div>
+    <div class="clock"><b id="clock">--:--</b><div><small id="date"></small><small id="sun"></small></div></div>
+  </header>
 
   <aside class="widgets">
     <section class="widget card" id="w-punctuality">
@@ -26,37 +33,39 @@
       <svg id="w-chart" viewBox="0 0 380 86" preserveAspectRatio="none"></svg>
       <div class="axis"><span id="w-from"></span><span>now</span></div>
     </section>
-    <div class="pages">
-    <div class="page">
-    <section class="widget card grow">
-      <h4>Train companies right now</h4>
-      <div id="w-operators" class="bars"></div>
+    <!-- One panel at a time, taking turns, with a dot for each. -->
+    <section class="widget card rotor" id="w-rotor">
+      <h4><span id="w-rotor-title">Who's running the trains</span><span class="dots" id="w-pages"></span></h4>
+      <div class="rpage" data-page="share" data-title="Who's running the trains">
+        <div class="big"><b id="w-share-total">–</b><span>passenger trains moving</span></div>
+        <div class="share-bar" id="w-share-bar"></div>
+        <div id="w-share" class="share-list"></div>
+      </div>
+      <div class="rpage" data-page="freight" data-title="Freight on the move">
+        <div class="big"><b id="w-freight-moving">–</b><span>freight trains running</span></div>
+        <div id="w-freight" class="freight"></div>
+      </div>
+      <div class="rpage" data-page="sky" data-title="In the sky">
+        <div class="big"><b id="w-up">–</b><span>aircraft up</span><em id="w-mil"></em></div>
+        <div id="w-sky" class="mini"></div>
+      </div>
+      <div class="rpage" data-page="stations" data-title="Busiest stations · trains due in">
+        <div id="w-stations" class="bars"></div>
+      </div>
+      <div class="rpage" data-page="airports" data-title="Airports">
+        <div id="w-airports" class="mini"></div>
+      </div>
+      <div class="rpage" data-page="weather" data-title="Weather and floods">
+        <div id="w-weather" class="mini"></div>
+      </div>
+      <div class="rpage" data-page="delays" data-title="Latest trains now">
+        <div id="w-delays" class="mini"></div>
+      </div>
     </section>
-    <section class="widget card">
-      <h4>In the sky</h4>
-      <div class="big"><b id="w-up">–</b><span>aircraft up</span><em id="w-mil"></em></div>
-      <div id="w-sky" class="mini"></div>
+    <section class="widget card counters" id="w-counters" hidden>
+      <div class="count"><small>Miles run by trains</small><b id="c-miles">–</b><span id="c-miles-since"></span></div>
+      <div class="count"><small>Rail journeys</small><b id="c-journeys">–</b><span id="c-journeys-since"></span></div>
     </section>
-    <section class="widget card">
-      <h4>Weather and floods</h4>
-      <div id="w-weather" class="mini"></div>
-    </section>
-    </div>
-    <div class="page off">
-    <section class="widget card">
-      <h4>Latest trains now</h4>
-      <div id="w-delays" class="mini"></div>
-    </section>
-    <section class="widget card grow">
-      <h4>Busiest stations · trains heading in now</h4>
-      <div id="w-stations" class="bars"></div>
-    </section>
-    <section class="widget card">
-      <h4>Airports · <span id="w-airports-since">last hour</span></h4>
-      <div id="w-airports" class="mini"></div>
-    </section>
-    </div>
-    </div>
   </aside>
 
   <section id="scene" class="scene card out">
@@ -74,7 +83,6 @@
     <div class="progress"><i id="progress"></i></div>
   </section>
 
-  <div class="legend card" id="legend"></div>
   <div class="touchdown card" id="touchdown" hidden><i></i><div><b></b><span></span><small></small></div></div>
   <div class="offline card" id="offline" hidden><i></i>Reconnecting to live data · showing the last positions</div>
   <div class="chat" id="chat" aria-live="polite"></div>
@@ -84,6 +92,9 @@
     <div><small>Enjoying the live map?</small><b>Subscribe and turn on the bell</b><span>Live UK trains, planes and buses, around the clock</span></div>
     <span class="sub-button">Subscribe</span>
   </div>
+
+  <!-- Where in Britain the map is: an outline with a box round the view. -->
+  <div class="locator card" id="locator" hidden><svg id="locator-svg" viewBox="0 0 300 466" aria-hidden="true"></svg></div>
 
   <div class="bottom">
     <div class="national card" id="national"><span class="tag">GB NOW</span><span id="national-text">&nbsp;</span></div>
@@ -96,6 +107,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=65"></script>
+<script src="/static/tv.js?v=66"></script>
 </body>
 </html>
