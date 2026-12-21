@@ -100,3 +100,25 @@ def test_frames_are_fetched_once_and_served_with_their_credit(monkeypatch):
     assert image.status_code == 200 and image.content.startswith(b"\x89PNG")
     assert client.get("/api/weather/radar/20261115T1230.png").status_code == 404
     assert client.get("/api/weather/radar/..%2Fsecret.png").status_code == 404
+
+
+def test_one_bad_radar_cell_out_at_sea_is_not_the_heaviest_rain_near_a_city():
+    """"Aberdeen 81.6 mm/h": one 2 km cell (a 2x2 block of output pixels) out
+    to sea with drizzle all round. Real heavy rain, wider than a cell, keeps
+    its value; the map picture is not touched."""
+    from app.rain_radar import despeckle, pool, rain_in
+    lons, lats = output_grid()
+    grid = np.full(lons.shape, 1.2)
+    near_aberdeen = np.unravel_index(np.argmin((lats - 57.16) ** 2 + (lons + 1.97) ** 2), lats.shape)
+    r, c = near_aberdeen
+    grid[r:r + 2, c:c + 3] = 81.6                                   # the bad cell
+    near_leeds = np.unravel_index(np.argmin((lats - 53.8) ** 2 + (lons + 1.55) ** 2), lats.shape)
+    r2, c2 = near_leeds
+    grid[r2 - 4:r2 + 4, c2 - 4:c2 + 4] = 18.0                       # a real downpour, 8 km across
+    grid[r2, c2] = 25.0                                             # with a heavier core inside it
+    grid[0, 0] = np.nan                                             # no data is no rain
+    coarse = pool(grid)
+    assert rain_in(coarse, 57.144, -2.099, 15)["max_mm_h"] == 1.2
+    assert rain_in(coarse, 53.8, -1.55, 15)["max_mm_h"] == 18.0
+    assert despeckle(grid)[0, 0] == 0.0 and np.nanmax(grid) == 81.6
+    assert despeckle(np.zeros((5, 5))).sum() == 0.0
