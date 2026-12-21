@@ -175,7 +175,8 @@ def test_not_set_up_and_chat_turned_off(monkeypatch):
     client = _client(monkeypatch)
     monkeypatch.setattr(main, "tv_youtube", YouTubeLive(""))
     body = client.get("/api/tv/youtube").json()
-    assert body == {"configured": False, "live": False, "viewers": None, "chat": [], "thanks": [], "error": None}
+    assert body == {"configured": False, "live": False, "viewers": None, "chat": [], "thanks": [], "error": None,
+                    "posting": False, "posted_today": 0, "post_error": None}
 
 
 def test_clean_text():

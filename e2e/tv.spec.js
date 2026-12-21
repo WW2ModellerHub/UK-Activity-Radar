@@ -1231,3 +1231,14 @@ test('a journey\'s two airports share their line: a long name gets the room a sh
   expect(box[0][2]).toBe('Cincinnati Northern Kentucky');
   expect(box[0][1]).toBeLessThan(box[1][0] - 20);
 });
+
+test('the channel\'s own pick from its chat line says it was spotted, not asked for', async ({ page }) => {
+  await open(page);
+  const got = await page.evaluate(() => {
+    window.tvTest.fill({ key: 'request:own-own1', kind: 'planes', request: true, spotted: true, asked_by: 'UK Activity Radar', news: true,
+      score: 99, lat: 53.8, lon: -1.55, zoom: 9, kicker: 'Spotted · UAE18', why: 'Look up: Airbus A380 over Leeds', stats: [], list: [] });
+    const strip = document.getElementById('breaking');
+    return { hidden: strip.hidden, text: strip.textContent.trim() };
+  });
+  expect(got).toEqual({ hidden: false, text: 'Spotted live · posted in the chat' });
+});

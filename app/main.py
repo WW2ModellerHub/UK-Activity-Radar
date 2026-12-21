@@ -63,6 +63,7 @@ from .error_safety import public_error, same_origin_websocket
 from .network_environment import blocked_proxy_variables
 from .models import SourceStatus
 from .engagement import build_today_payload, safe_share_payload
+from .chat_announce import Announcer, ChatPoster
 from .youtube_live import YouTubeLive
 from .commute_alerts import (
     MAX_PLACE_ROAD_ALERTS_PER_DAY, CommuteAlertStore, alert_for_activity, journey_alerts, road_key_prefix, journey_due, leave_alert,
@@ -5524,8 +5525,10 @@ def _tv_race_loop() -> None:
             _planner_build_slots.release()
 
 
+tv_chat_poster = ChatPoster(settings.youtube_client_id, settings.youtube_client_secret, settings.youtube_refresh_token)
+tv_announcer = Announcer(DATA_DIR / "youtube-posts.json", per_day=settings.youtube_chat_posts_per_day) if tv_chat_poster.configured else None
 tv_youtube = YouTubeLive(settings.youtube_api_key, settings.youtube_video_id, settings.youtube_channel_id,
-                         settings.youtube_chat_on_screen)
+                         settings.youtube_chat_on_screen, poster=tv_chat_poster if tv_announcer else None, announcer=tv_announcer)
 
 
 @app.get("/live", include_in_schema=False)
@@ -5822,6 +5825,8 @@ def _tv_build(quick: bool = False) -> dict:
     if _tv_watch is None:
         _tv_watch = BreakingWatch()
     found = _tv_watch.scenes(found, clock)                  # nothing breaking goes out until seen twice
+    if tv_announcer is not None and not quick:              # what's worth a line in the live chat
+        tv_announcer.offer(found)
     widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now),
                                "today": _tv_history.today(now)},
                "operators": operators, "sky": sky_widget(sky, _tv_national(aircraft, now)),
