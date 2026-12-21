@@ -169,3 +169,28 @@ def test_the_national_bus_card_says_england_and_lists_no_city_without_a_feed():
     country = bus_national_scene(buses)
     assert country["kicker"] == "Buses across England" and country["why"] == "250 buses on the road across England right now"
     assert [r["main"] for r in country["list"]] == ["Leeds"]
+
+
+def test_the_screen_is_stamped_with_its_version_and_never_cached_without_asking(monkeypatch, tmp_path):
+    """After a deploy the screen reloads itself when /api/tv's build is not the
+    one in its page; with "max-age=300" a reload could get the old page back."""
+    import re
+    import shutil
+
+    from app import main
+    from tests.test_seo_pages import _client
+    client = _client(monkeypatch)
+    monkeypatch.setattr(main, "_tv_build", lambda quick=False: {"scenes": [], "widgets": {}})
+    monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
+    page = client.get("/tv")
+    build = re.search(r'<meta name="tv-build" content="([0-9a-f]{12})">', page.text).group(1)
+    assert page.headers["cache-control"] == "no-cache" and "noindex" in page.headers["x-robots-tag"]
+    assert client.get("/api/tv").json()["build"] == build
+    # A new tv.js is a new version; the same files are the same one.
+    for name in main.TV_PAGE_FILES:
+        shutil.copy(main.STATIC_DIR / name, tmp_path / name)
+    monkeypatch.setattr(main, "STATIC_DIR", tmp_path)
+    assert main._tv_page_build() == build
+    (tmp_path / "tv.js").write_text((tmp_path / "tv.js").read_text() + "\n// changed\n")
+    assert main._tv_page_build() != build
+    assert re.search(r'content="([0-9a-f]{12})"', client.get("/tv").text).group(1) == main._tv_page_build()

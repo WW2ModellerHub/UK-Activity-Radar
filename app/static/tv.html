@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="tv-build" content="">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=47">
+<link rel="stylesheet" href="/static/tv.css?v=48">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -109,8 +110,10 @@
   <div class="takeover" id="takeover" hidden><div class="takeover-band"><span class="takeover-flag"><i></i>BREAKING</span><div class="takeover-text"><b id="takeover-title"></b><small id="takeover-where"></small></div></div></div>
   <div class="alert" id="alert" hidden><span class="alert-flag"><i></i>BREAKING</span><div class="alert-body"><small id="alert-kind">National Rail</small><b id="alert-text"></b></div></div>
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
+  <!-- Over everything for a moment while the screen reloads itself (a new version, or a stall). -->
+  <div class="curtain" id="curtain" hidden><div class="brand"><span class="pulse"></span><div><b>UK Activity Radar</b><small>LIVE · back in a moment</small></div></div></div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=70"></script>
+<script src="/static/tv.js?v=71"></script>
 </body>
 </html>
