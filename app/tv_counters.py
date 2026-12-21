@@ -2,9 +2,12 @@
 trains have run since five this morning, and about how many rail journeys
 that is.
 
-The miles are measured: each train's move since the last look, added up. A
-move faster than any train in Britain can go is a jump in the data (a train
-matched to the wrong place, then put right), not a journey, and is left out.
+The miles are measured: each train's move from one reported place to the
+next, added up. A move is timed by the train's own report times, not by when
+the screen looked: many trains report every few minutes, so between looks
+they seem to stand still and then move a few miles at once. A move faster
+than any train in Britain can go is a jump in the data (a train matched to
+the wrong place, then put right), not a journey, and is left out.
 
 The journeys are an estimate, and the screen says so: the passenger trains'
 miles times how many journeys a mile of passenger train carries across
@@ -27,6 +30,7 @@ MILES_PER_KM = 0.621371
 MAX_KMH = 240               # faster than any train in Britain (HS1 runs at 225 km/h): a jump, not a move
 MIN_KM = 0.05               # less than this is the same place read twice
 MAX_GAP_SECONDS = 600       # a longer gap between looks (the server was down): that move is not counted
+MAX_MOVE_SECONDS = 1800     # two reports further apart than this: the train's path between them is unknown
 DAY_STARTS = 5              # the railway's day, from five in the morning
 RATE_SECONDS = 300          # the ticking speed follows the last five minutes or so
 SAVE_EVERY = 60
@@ -57,8 +61,11 @@ class DayCounters:
         self.passenger_km = 0.0
         self.rate_km = 0.0               # km a second, all trains
         self.rate_passenger_km = 0.0     # km a second, passenger trains
-        self.last: dict[str, tuple[float, float, float]] = {}
+        # Each train's last counted place: lat, lon, its report time and
+        # when the screen saw it there.
+        self.last: dict[str, tuple[float, float, float, float]] = {}
         self.looked: float | None = None
+        self.looks = 0                   # looks measured so far, for the ticking speed
         self.saved = 0.0
         if path is not None:
             try:
@@ -80,19 +87,26 @@ class DayCounters:
             self.km = self.passenger_km = 0.0
         t = now.timestamp()
         moved = moved_passenger = 0.0
-        seen: dict[str, tuple[float, float, float]] = {}
+        seen: dict[str, tuple[float, float, float, float]] = {}
         for train in trains:
             if getattr(train, "cancelled_at", None) or getattr(train, "terminated_at", None):
                 continue
-            seen[train.id] = (train.lat, train.lon, t)
+            reported = getattr(train, "last_updated", None)
+            at = reported.timestamp() if isinstance(reported, datetime) else t
+            here = (train.lat, train.lon, at, t)
             before = self.last.get(train.id)
             if before is None:
-                continue
-            gap = t - before[2]
-            if gap <= 0 or gap > MAX_GAP_SECONDS:
+                seen[train.id] = here
                 continue
             km = _km(before[0], before[1], train.lat, train.lon)
-            if km < MIN_KM or km / (gap / 3600) > MAX_KMH:
+            if km < MIN_KM:
+                # Still in the same place: keep where it was, timed by its
+                # latest report there.
+                seen[train.id] = (before[0], before[1], max(before[2], at), t)
+                continue
+            seen[train.id] = here
+            gap = at - before[2] if at > before[2] else t - before[3]
+            if gap <= 0 or gap > MAX_MOVE_SECONDS or km / (gap / 3600) > MAX_KMH:
                 continue
             moved += km
             if passenger(getattr(train, "headcode", None)):
@@ -100,7 +114,10 @@ class DayCounters:
         self.km += moved
         self.passenger_km += moved_passenger
         if self.looked is not None and 0 < t - self.looked <= MAX_GAP_SECONDS:
-            share = min(1.0, (t - self.looked) / RATE_SECONDS)
+            # An average of every look until five minutes' worth, then the
+            # last five minutes or so: no slow climb from nothing at start.
+            self.looks += 1
+            share = max(min(1.0, (t - self.looked) / RATE_SECONDS), 1 / self.looks)
             self.rate_km += share * (moved / (t - self.looked) - self.rate_km)
             self.rate_passenger_km += share * (moved_passenger / (t - self.looked) - self.rate_passenger_km)
         self.last, self.looked = seen, t

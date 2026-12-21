@@ -32,13 +32,16 @@ def test_each_companys_share_of_the_passenger_trains_moving_the_biggest_first():
             {"operator": "GWR", "running": 200, "late": 20, "cancelled": 0},
             {"operator": "Merseyrail", "running": 60, "late": 1, "cancelled": 0},
             {"operator": "ScotRail", "running": 250, "late": 25, "cancelled": 0}]
-    share = operator_share(rows)
+    share = operator_share(rows, limit=5)
     assert share["total"] == 400 + 300 + 8 + 90 + 200 + 60 + 250
     names = [p["operator"] for p in share["parts"]]
     assert names == ["Northern", "Southern", "ScotRail", "GWR", "Avanti West Coast", "Others"]
     assert share["parts"][0] == {"operator": "Northern", "trains": 400, "on_time": 85, "share": 31}
     assert share["parts"][-1] == {"operator": "Others", "trains": 68, "on_time": None, "companies": 2, "share": 5}
     assert 98 <= sum(p["share"] for p in share["parts"]) <= 102
+    # On the screen, eight by name: with seven companies running, no "Others".
+    assert [p["operator"] for p in operator_share(rows)["parts"]] == [
+        "Northern", "Southern", "ScotRail", "GWR", "Avanti West Coast", "Merseyrail", "c2c"]
     assert operator_share([]) == {"total": 0, "parts": []}
     # Under ten trains, no on-time figure: two late of three is not "33% on time" news.
     assert operator_share([{"operator": "Grand Central", "running": 3, "late": 2}])["parts"][0]["on_time"] is None
@@ -62,7 +65,7 @@ def test_freight_on_the_move_the_longest_journeys_first_with_how_far_along():
             3: [[52.0, -1.0], [53.0, -1.0]]}
     trains = [
         _train("t:1", "4M23", 52.2, -0.5, "FELIXSTOWE NORTH F.L.T.", "TRAFFORD PARK F.L.T.", 1, "Freightliner"),
-        _train("t:2", "6L90", 51.55, -0.15, "Willesden", "Cricklewood", 2),
+        _train("t:2", "6L90", 51.55, -0.15, "Willesden", "Cricklewood", 2, "Rail operator"),   # a stand-in, not a name
         _train("t:3", "1A23", 52.5, -1.0, "Leeds", "London Kings Cross", 3),      # passengers: not freight
         _train("t:4", "6E01", 52.5, -1.0, "Toton", "Toton", 3),                     # out and back: no from and to
         _train("t:5", "7Z12", 52.5, -1.0, "Doncaster", "Hither Green", None),       # no timetable: counted, not listed
@@ -74,6 +77,7 @@ def test_freight_on_the_move_the_longest_journeys_first_with_how_far_along():
     first = got["rows"][0]
     assert first["from"].startswith("Felixstowe") and first["to"].startswith("Trafford Park")
     assert 10 <= first["along"] <= 40 and first["operator"] == "Freightliner" and first["miles"] > 100
+    assert got["rows"][1]["operator"] == ""
 
 
 def test_a_freight_trains_timetable_is_looked_up_once_and_only_a_few_each_build(monkeypatch):
@@ -126,6 +130,48 @@ def test_miles_run_are_measured_from_each_trains_moves_and_journeys_estimated_fr
     assert abs(again.km - 1.5) < 0.01 and again.widget(t1)["since"] == "5am"
     again.observe(datetime(2026, 12, 22, 5, 1, tzinfo=LONDON), [])
     assert again.km == 0 and again.widget(datetime(2026, 12, 22, 5, 1, tzinfo=LONDON))["since"] == "5am"
+
+
+def test_a_train_that_reports_every_few_minutes_is_timed_by_its_reports_not_by_the_looks():
+    # The screen looks every 25 seconds; this train reports every three
+    # minutes. Between reports it seems to stand still, then moves 3 km at
+    # once: 60 km/h over its reports, not 430 km/h over one look.
+    counters = DayCounters(None)
+    t0 = datetime(2026, 12, 21, 9, 0, tzinfo=LONDON)
+    counters.observe(t0 - timedelta(minutes=10), [])
+    km = 1 / 111.2
+    reported = t0
+    for look in range(8):
+        now = t0 + timedelta(seconds=25 * look)
+        if look == 7:                                           # the next report, three minutes on
+            reported = t0 + timedelta(seconds=180)
+        lat = 52.0 + (3 * km if look == 7 else 0)
+        train = _train("a", "1A01", lat, -1.0)
+        train.last_updated = reported.astimezone(timezone.utc)
+        counters.observe(now, [train])
+    assert abs(counters.km - 3.0) < 0.01 and abs(counters.passenger_km - 3.0) < 0.01
+    # Ticking at about the speed the moves came in from the first looks, not
+    # climbing slowly from nothing.
+    assert 0.01 < counters.rate_km < 0.03
+
+
+def test_a_jump_between_two_reports_is_still_left_out_and_counting_carries_on_from_there():
+    counters = DayCounters(None)
+    t0 = datetime(2026, 12, 21, 9, 0, tzinfo=LONDON)
+    km = 1 / 111.2
+
+    def look(seconds, lat, reported):
+        train = _train("a", "1A01", lat, -1.0)
+        train.last_updated = (t0 + timedelta(seconds=reported)).astimezone(timezone.utc)
+        counters.observe(t0 + timedelta(seconds=seconds), [train])
+
+    look(0, 52.0, 0)
+    look(30, 52.0 + 50 * km, 30)                               # 50 km in 30 seconds: matched to the wrong place
+    assert counters.km == 0
+    look(90, 52.0 + 51 * km, 90)                               # then 1 km on from there in a minute
+    assert abs(counters.km - 1.0) < 0.01
+    look(90 + 3600, 52.0 + 61 * km, 90 + 3600)                 # an hour without a report: its path is unknown
+    assert abs(counters.km - 1.0) < 0.01
 
 
 def test_counters_started_mid_day_say_since_when():

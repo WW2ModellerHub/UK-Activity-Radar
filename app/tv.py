@@ -1142,7 +1142,7 @@ def operator_bars(rows: list[dict], limit: int = 6) -> list[dict]:
     return sorted(found, key=lambda r: (r["on_time"], -r["running"]))[:limit]
 
 
-def operator_share(rows: list[dict], limit: int = 5) -> dict:
+def operator_share(rows: list[dict], limit: int = 8) -> dict:
     """Who is running Britain's passenger trains right now: each company's
     share of the passenger trains moving (cancelled ones are not moving), the
     biggest first, the rest together as "Others". Each part also says how
