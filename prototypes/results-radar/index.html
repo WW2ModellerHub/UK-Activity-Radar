@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results Radar</title>
+<meta name="claude:search" content="A prototype world sports results tour: a 3D globe flies from venue to venue, zooming in on each stadium, course or arena while side panels show the final score, headline and match stats. A list of the day's results can be filtered by sport, a ticker runs along the bottom and a breaking banner appears when a game finishes. Like a news channel's results round-up on a flight-tracker style map. Uses sample results.">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#eef1f4,#071019);--panel:light-dark(#ffffff,#101d28);--panel2:light-dark(#f2f4f6,#0c1822);
+--line:light-dark(#dde1e6,#294052);--ink:light-dark(#12161a,#eef7fb);--muted:light-dark(#5a636d,#a8bbc7);
+--accent:light-dark(#0b6bcb,#6ee7be);--hot:#d93025;--r:12px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit}
+header{height:60px;display:flex;align-items:center;gap:14px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);position:relative;z-index:3}
+header h1{font-size:20px;line-height:1.05;margin:0;letter-spacing:-.01em}
+header .sub{color:var(--muted);font-size:13px}
+.ctl{margin-left:auto;display:flex;gap:6px}
+.ctl button{min-width:44px;height:40px;border:1px solid var(--line);background:var(--panel2);border-radius:10px;cursor:pointer;padding:0 12px;font-weight:600}
+.ctl button:focus-visible,.chips button:focus-visible,.item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ctl #play{background:var(--accent);color:light-dark(#fff,#071019);border-color:transparent}
+main{position:relative;height:calc(100% - 60px)}
+#stage{position:absolute;inset:0 0 40px 0;touch-action:none;cursor:grab}
+#stage canvas{display:block;width:100%;height:100%}
+.panel{position:absolute;top:14px;bottom:54px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 30px rgba(0,0,0,.18);display:flex;flex-direction:column;overflow:hidden;z-index:2}
+#left{left:14px;width:320px}
+#right{right:14px;width:340px}
+.ph{padding:14px 14px 10px;border-bottom:1px solid var(--line)}
+.ph h2{font-size:15px;margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:var(--panel2);border-radius:999px;padding:5px 11px;font-size:13px;cursor:pointer;min-height:32px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#list{overflow:auto;flex:1;padding:6px}
+.item{display:grid;grid-template-columns:4px minmax(0,1fr) auto;gap:4px 10px;padding:10px;border-radius:10px;cursor:pointer;border:1px solid transparent;width:100%;text-align:left;background:none}
+.item:hover{background:var(--panel2)}
+.item.on{background:var(--panel2);border-color:var(--line)}
+.item .bar{grid-row:1/3;border-radius:4px}
+.item .t{font-weight:600;font-size:14px}
+.item .m{color:var(--muted);font-size:13px;grid-column:2/4}
+.item .tm{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.new{color:#fff;background:var(--hot);border-radius:5px;padding:0 5px;font-size:11px;font-weight:700;margin-right:4px}
+.note{padding:10px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+#card{overflow:auto;flex:1}
+.ch{padding:16px 16px 12px;color:#fff}
+.ch .comp{font-size:13px;opacity:.9}
+.ch .venue{font-size:13px;opacity:.85;margin-top:2px}
+.score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;margin-top:14px}
+.score .tn{font-weight:700;font-size:16px;line-height:1.15}
+.score .tn.r{text-align:right}
+.score .big{font-size:36px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ft{display:inline-block;margin-top:10px;font-size:12px;font-weight:700;background:rgba(0,0,0,.25);border-radius:6px;padding:2px 8px}
+.hl{padding:14px 16px 4px;font-size:16px;font-weight:600;line-height:1.35}
+.meta{padding:0 16px 10px;color:var(--muted);font-size:13px}
+.stats{padding:6px 16px 16px}
+.stats h3{font-size:13px;color:var(--muted);font-weight:600;margin:8px 0}
+.st{margin:0 0 10px}
+.st .l{display:flex;justify-content:space-between;font-size:13px;font-variant-numeric:tabular-nums}
+.st .l span:nth-child(2){color:var(--muted)}
+.st .b{display:flex;height:7px;border-radius:4px;overflow:hidden;background:var(--panel2);margin-top:4px;gap:2px}
+.pod{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+.pod b{font-size:16px}
+.pod .n{color:var(--muted);font-size:12px}
+#breaking{position:absolute;left:50%;top:14px;transform:translate(-50%,-160%);visibility:hidden;transition:transform .45s ease,visibility .45s;background:var(--hot);color:#fff;border-radius:10px;padding:10px 16px;font-weight:700;z-index:4;box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:min(520px,90%);text-align:center}
+#breaking.show{transform:translate(-50%,0);visibility:visible}
+#breaking small{display:block;font-weight:500;opacity:.9}
+#ticker{position:absolute;left:0;right:0;bottom:0;height:40px;background:var(--panel);border-top:1px solid var(--line);overflow:hidden;display:flex;align-items:center;z-index:2}
+#ticker .lab{flex:none;height:100%;display:flex;align-items:center;padding:0 12px;background:var(--ink);color:var(--panel);font-weight:700;font-size:13px}
+#tk{white-space:nowrap;animation:tk 70s linear infinite;padding-left:100%;font-size:14px}
+#tk span{margin-right:34px}#tk b{color:var(--accent)}
+@keyframes tk{to{transform:translateX(-100%)}}
+@media(max-width:900px){
+ html,body{height:auto}
+ main{height:auto;display:flex;flex-direction:column}
+ #stage{position:relative;inset:auto;height:58vh;min-height:320px}
+ .panel{position:static;width:auto!important;margin:12px;box-shadow:none}
+ #right{order:2}#left{order:3;max-height:none}
+ #list{max-height:60vh}
+ #ticker{position:relative;order:1}
+ header .sub{display:none}
+}
+@media(prefers-reduced-motion:reduce){#tk{animation:none;padding-left:12px}#breaking{transition:none}}
+</style>
+</head>
+<body>
+<header>
+ <div><h1>Results Radar</h1><div class="sub" id="sub">Today's finished results around the world</div></div>
+ <div class="ctl">
+  <button id="prev" aria-label="Previous result">&#8592;</button>
+  <button id="play" aria-label="Pause tour">Pause</button>
+  <button id="next" aria-label="Next result">&#8594;</button>
+ </div>
+</header>
+<main>
+ <div id="stage"><canvas id="cv" aria-label="Globe showing today's sports venues"></canvas></div>
+ <div id="breaking" role="status" aria-live="polite"></div>
+ <aside class="panel" id="left">
+  <div class="ph"><h2 id="count">Today's results</h2><div class="chips" id="chips"></div></div>
+  <div id="list"></div>
+  <div class="note">Sample results to show the format, not real scores. Times in UTC.</div>
+ </aside>
+ <aside class="panel" id="right"><div id="card"></div></aside>
+ <div id="ticker"><div class="lab">FULL TIME</div><div id="tk"></div></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+{
+const SPORT={
+ 'American football':'#6d4fd8','Basketball':'#ef7d00','Ice hockey':'#1f5fa8','Cricket':'#0f8a7a',
+ 'Football':'#0b6bcb','Alpine skiing':'#2b8fd6','Figure skating':'#c2410c','Darts':'#d64545'};
+// Sample data: real venues and teams, invented scores; individual athletes are fictional.
+const EVENTS=[
+ {id:'nba',sport:'Basketball',comp:'NBA',home:'Boston Celtics',away:'New York Knicks',hs:'112',as:'105',venue:'TD Garden',city:'Boston, USA',lat:42.3662,lon:-71.0621,tz:'America/New_York',fin:'02:41',
+  hl:'Celtics close it out with a 14–4 run in the last five minutes',stats:[['Field goal %',48,44],['3-pointers',17,12],['Rebounds',46,41],['Assists',27,22],['Turnovers',11,15]]},
+ {id:'nhl',sport:'Ice hockey',comp:'NHL',home:'Toronto Maple Leafs',away:'Montréal Canadiens',hs:'4',as:'3',status:'FT · OT',venue:'Scotiabank Arena',city:'Toronto, Canada',lat:43.6435,lon:-79.3791,tz:'America/Toronto',fin:'03:06',
+  hl:'Overtime winner 1:52 in settles a five-goal third period',stats:[['Shots',35,29],['Power-play goals',1,2],['Hits',22,27],['Faceoff wins',33,27],['Saves',26,31]]},
+ {id:'nfl',sport:'American football',comp:'NFL · Sunday Night Football',home:'Los Angeles Rams',away:'Seattle Seahawks',hs:'27',as:'20',venue:'SoFi Stadium',city:'Inglewood, USA',lat:33.9535,lon:-118.3392,tz:'America/Los_Angeles',fin:'04:18',
+  hl:'Rams take the division lead with a fourth-quarter touchdown drive',stats:[['Total yards',386,331],['Passing yards',271,240],['Rushing yards',115,91],['First downs',23,19],['Turnovers',0,2]]},
+ {id:'nz',sport:'Cricket',comp:'Super Smash T20',home:'Wellington Firebirds',away:'Auckland Aces',hs:'164/5',as:'161/9',venue:'Basin Reserve',city:'Wellington, New Zealand',lat:-41.3001,lon:174.7797,tz:'Pacific/Auckland',fin:'06:12',
+  hl:'Firebirds chase down 162 with two balls to spare',stats:[['Fours',13,14],['Sixes',7,5],['Dot balls',41,44],['Extras',6,9]]},
+ {id:'aleague',sport:'Football',comp:'A-League Men',home:'Melbourne Victory',away:'Sydney FC',hs:'2',as:'1',venue:'AAMI Park',city:'Melbourne, Australia',lat:-37.8251,lon:144.9839,tz:'Australia/Melbourne',fin:'08:55',
+  hl:'Late header wins the Big Blue for Victory',stats:[['Possession %',54,46],['Shots',14,9],['On target',6,3],['Corners',7,4],['Fouls',11,13]]},
+ {id:'bbl',sport:'Cricket',comp:'Big Bash League',home:'Sydney Sixers',away:'Perth Scorchers',hs:'178/6',as:'171/8',venue:'Sydney Cricket Ground',city:'Sydney, Australia',lat:-33.8917,lon:151.2247,tz:'Australia/Sydney',fin:'11:04',
+  hl:'Sixers defend 178 as the Scorchers fall seven runs short',stats:[['Fours',16,14],['Sixes',7,6],['Dot balls',38,41],['Extras',9,12]]},
+ {id:'skate',sport:'Figure skating',comp:'National Championships · Men',venue:'Yoyogi National Gymnasium',city:'Tokyo, Japan',lat:35.6676,lon:139.6999,tz:'Asia/Tokyo',fin:'11:32',
+  hl:'Free skate comeback from fourth after the short programme',podium:[['Kaito Mori','JPN','281.64'],['Ren Akiyama','JPN','276.10'],['Sota Hayashi','JPN','270.85']]},
+ {id:'vht',sport:'Cricket',comp:'Vijay Hazare Trophy',home:'Gujarat',away:'Mumbai',hs:'312/7',as:'298',venue:'Narendra Modi Stadium',city:'Ahmedabad, India',lat:23.0918,lon:72.5975,tz:'Asia/Kolkata',fin:'12:28',
+  hl:'Gujarat win by 14 runs as Mumbai are bowled out in the final over',stats:[['Fours',28,25],['Sixes',9,11],['Extras',14,17],['Wickets taken',10,7]]},
+ {id:'ski',sport:'Alpine skiing',comp:'World Cup · Men\u2019s giant slalom',venue:'Gran Risa',city:'Alta Badia, Italy',lat:46.5546,lon:11.893,tz:'Europe/Rome',fin:'12:41',
+  hl:'Second-run charge from 9th to 1st on the Gran Risa',podium:[['Lars Eklund','NOR','2:31.44'],['Matteo Rinaldi','ITA','+0.18'],['Jonas Weber','SUI','+0.47']]},
+ {id:'darts',sport:'Darts',comp:'World Darts Championship · Round 2',home:'Tom Harlow',away:'Jens Vermeer',hs:'3',as:'1',venue:'Alexandra Palace',city:'London, UK',lat:51.5942,lon:-0.13,tz:'Europe/London',fin:'16:54',
+  hl:'Harlow averages 97 to close out the afternoon session',stats:[['3-dart average',97.4,93.1],['180s',8,5],['Checkout %',42,35],['Highest checkout',121,96]]}
+];
+const BREAK={id:'seriea',sport:'Football',comp:'Serie A',home:'Bologna',away:'Torino',hs:'2',as:'2',venue:'Stadio Renato Dall\u2019Ara',city:'Bologna, Italy',lat:44.4925,lon:11.3097,tz:'Europe/Rome',fin:null,isNew:true,
+  hl:'Stoppage-time equaliser earns Torino a point',stats:[['Possession %',58,42],['Shots',16,10],['On target',5,4],['Corners',8,3],['Fouls',12,15]]};
+
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=new Date();
+const at=hm=>{const [h,m]=hm.split(':').map(Number);return new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),h,m))};
+EVENTS.forEach(e=>e.date=at(e.fin));
+const fmtUTC=d=>d.toISOString().slice(11,16);
+const local=e=>new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:e.tz}).format(e.date);
+const line=e=>e.podium?`${e.podium[0][0]} wins`:`${e.home} ${e.hs}–${e.as} ${e.away}`;
+const short=e=>e.podium?`1. ${e.podium[0][0]}`:`${e.home.split(' ').pop()} ${e.hs}–${e.as} ${e.away.split(' ').pop()}`;
+$('sub').textContent=`Today's finished results around the world · ${now.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}`;
+
+let filter='All',idx=0,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches,timer=null,active=null;
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const tour=()=>EVENTS.filter(e=>filter==='All'||e.sport===filter).sort((a,b)=>a.date-b.date);
+
+function chips(){
+ const s=['All',...new Set(EVENTS.map(e=>e.sport))];
+ $('chips').innerHTML=s.map(x=>`<button aria-pressed="${x===filter}" data-s="${esc(x)}">${esc(x)}</button>`).join('');
+}
+function list(){
+ const t=tour().slice().reverse();
+ $('count').textContent=`Today's results · ${t.length}`;
+ $('list').innerHTML=t.map(e=>`<button class="item${active&&active.id===e.id?' on':''}" data-id="${e.id}">
+  <span class="bar" style="background:${SPORT[e.sport]}"></span>
+  <span class="t">${e.isNew?'<span class="new">NEW</span>':''}${esc(line(e))}</span>
+  <span class="tm">${fmtUTC(e.date)}</span>
+  <span class="m">${esc(e.comp)} · ${esc(e.city)}</span></button>`).join('');
+ $('tk').innerHTML=EVENTS.slice().sort((a,b)=>b.date-a.date).map(e=>`<span><b>${esc(e.comp)}</b> ${esc(line(e))}</span>`).join('');
+}
+function card(e){
+ const c=SPORT[e.sport];
+ const top=e.podium
+  ?`<div class="score"><div class="tn">${esc(e.podium[0][0])}<br><span style="font-weight:500;font-size:13px">${esc(e.podium[0][1])}</span></div><div class="big">1st</div><div class="tn r">${esc(e.podium[0][2])}</div></div>`
+  :`<div class="score"><div class="tn">${esc(e.home)}</div><div class="big">${esc(e.hs)}–${esc(e.as)}</div><div class="tn r">${esc(e.away)}</div></div>`;
+ const body=e.podium
+  ?`<div class="stats"><h3>Podium</h3>${e.podium.map((p,i)=>`<div class="pod"><b>${i+1}</b><div>${esc(p[0])} <span class="n">${esc(p[1])}</span></div><div>${esc(p[2])}</div></div>`).join('')}</div>`
+  :`<div class="stats"><h3>Match stats</h3>${e.stats.map(([l,h,a])=>{const p=h+a?h/(h+a)*100:50;return `<div class="st"><div class="l"><span>${h}</span><span>${esc(l)}</span><span>${a}</span></div><div class="b"><i style="width:${p}%;background:${c}"></i><i style="flex:1;background:var(--line)"></i></div></div>`}).join('')}</div>`;
+ $('card').innerHTML=`<div class="ch" style="background:${c}">
+  <div class="comp">${esc(e.sport)} · ${esc(e.comp)}</div>
+  <div class="venue">${esc(e.venue)}, ${esc(e.city)}</div>${top}
+  <span class="ft">${esc(e.status||'Final')}</span></div>
+  <div class="hl">${esc(e.hl)}</div>
+  <div class="meta">Finished ${fmtUTC(e.date)} UTC · ${local(e)} local time</div>${body}`;
+}
+
+// ---- globe ----
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+const proj=d3.geoOrthographic().clipAngle(90).precision(.4);
+const path=d3.geoPath(proj,ctx);
+const grat=d3.geoGraticule10();
+let land=null,borders=null,W=0,H=0,base=1,cx=0;
+let view={lon:0,lat:20,k:1};
+const K=5;
+function size(){
+ const r=stage.getBoundingClientRect(),dpr=devicePixelRatio||1;
+ W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+ const wide=innerWidth>900,L=wide?348:0,R=wide?368:0;
+ cx=(L+W-R)/2;base=Math.min(W-L-R,H)/2.2;
+}
+new ResizeObserver(size).observe(stage);size();
+function dark(){const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches}
+function sun(){
+ const d=new Date(),start=Date.UTC(d.getUTCFullYear(),0,0),doy=(d-start)/864e5;
+ const decl=-23.44*Math.cos(2*Math.PI/365*(doy+10));
+ const lon=-((d.getUTCHours()+d.getUTCMinutes()/60)-12)*15;
+ return [lon+180,-decl];
+}
+const night=d3.geoCircle().radius(90);
+function draw(ts){
+ const P=dark()?{bg:'#071019',oc:'#0b1d2b',ld:'#1c3447',bd:'rgba(150,185,210,.35)',gr:'rgba(255,255,255,.05)',nt:'rgba(0,0,0,.38)',lab:'#101d28',ink:'#eef7fb'}
+               :{bg:'#eef1f4',oc:'#cfe2f1',ld:'#fbfcfc',bd:'#aab6c1',gr:'rgba(0,0,0,.06)',nt:'rgba(15,35,70,.13)',lab:'#ffffff',ink:'#12161a'};
+ proj.rotate([-view.lon,-view.lat]).scale(base*view.k).translate([cx,H/2]);
+ ctx.clearRect(0,0,W,H);
+ ctx.beginPath();path({type:'Sphere'});ctx.fillStyle=P.oc;ctx.fill();
+ ctx.beginPath();path(grat);ctx.strokeStyle=P.gr;ctx.lineWidth=1;ctx.stroke();
+ if(land){ctx.beginPath();path(land);ctx.fillStyle=P.ld;ctx.fill();
+  ctx.beginPath();path(borders);ctx.strokeStyle=P.bd;ctx.lineWidth=.7;ctx.stroke();}
+ ctx.beginPath();path(night.center(sun())());ctx.fillStyle=P.nt;ctx.fill();
+ const c=[view.lon,view.lat],all=EVENTS.filter(e=>filter==='All'||e.sport===filter);
+ for(const e of all){
+  if(d3.geoDistance([e.lon,e.lat],c)>1.5)continue;
+  const [x,y]=proj([e.lon,e.lat]),on=active&&active.id===e.id;
+  if(on&&!reduce){const p=(ts%1600)/1600;ctx.beginPath();ctx.arc(x,y,8+p*26,0,7);ctx.strokeStyle=SPORT[e.sport];ctx.globalAlpha=1-p;ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1}
+  ctx.beginPath();ctx.arc(x,y,on?7:4.5,0,7);ctx.fillStyle=SPORT[e.sport];ctx.fill();ctx.lineWidth=2;ctx.strokeStyle=P.lab;ctx.stroke();
+  if(on&&view.k>2.5){
+   ctx.font='600 14px -apple-system,BlinkMacSystemFont,Segoe UI,Inter,Roboto,sans-serif';
+   const t=short(e),w=ctx.measureText(t).width+20;
+   ctx.fillStyle=P.lab;ctx.beginPath();ctx.roundRect(x-w/2,y-48,w,30,8);ctx.fill();
+   ctx.fillStyle=SPORT[e.sport];ctx.fillRect(x-w/2,y-48,4,30);
+   ctx.fillStyle=P.ink;ctx.fillText(t,x-w/2+12,y-28);
+  }
+ }
+ requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+let anim=null;
+function fly(e){
+ cancelAnimationFrame(anim);
+ const a={...view},b={lon:e.lon,lat:e.lat,k:K};
+ const d=d3.geoDistance([a.lon,a.lat],[b.lon,b.lat]);
+ if(reduce){view=b;return}
+ const gi=d3.geoInterpolate([a.lon,a.lat],[b.lon,b.lat]);
+ const dip=Math.max(0,Math.min(a.k,b.k)-1.05)*Math.min(1,d*1.4);
+ const dur=1400+d*950,t0=performance.now();
+ const step=now=>{
+  const t=Math.min(1,(now-t0)/dur),q=d3.easeCubicInOut(t),[lon,lat]=gi(q);
+  view={lon,lat,k:a.k+(b.k-a.k)*q-dip*Math.sin(Math.PI*q)};
+  if(t<1)anim=requestAnimationFrame(step);
+ };
+ anim=requestAnimationFrame(step);
+}
+function show(e){
+ active=e;card(e);fly(e);list();
+ const el=document.querySelector(`.item[data-id="${e.id}"]`),L=$('list');if(el)L.scrollTop=Math.max(0,el.offsetTop-L.offsetTop-L.clientHeight/2+el.offsetHeight/2);
+ schedule();
+}
+function go(n){const t=tour();if(!t.length)return;idx=(n+t.length)%t.length;show(t[idx])}
+function schedule(){clearTimeout(timer);if(playing)timer=setTimeout(()=>go(idx+1),9500)}
+function setPlay(p){playing=p;$('play').textContent=p?'Pause':'Play';$('play').setAttribute('aria-label',p?'Pause tour':'Play tour');schedule()}
+
+$('play').onclick=()=>setPlay(!playing);
+$('next').onclick=()=>go(idx+1);
+$('prev').onclick=()=>go(idx-1);
+$('chips').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;filter=b.dataset.s;chips();idx=0;go(0)};
+$('list').onclick=ev=>{const b=ev.target.closest('.item');if(!b)return;const t=tour();idx=t.findIndex(e=>e.id===b.dataset.id);show(t[idx])};
+d3.select(cv).call(d3.drag().on('start',()=>{cancelAnimationFrame(anim);setPlay(false);stage.style.cursor='grabbing'})
+ .on('drag',ev=>{const s=60/(base*view.k);view={...view,lon:view.lon-ev.dx*s,lat:Math.max(-80,Math.min(80,view.lat+ev.dy*s))}})
+ .on('end',()=>stage.style.cursor='grab'));
+cv.addEventListener('wheel',ev=>{ev.preventDefault();cancelAnimationFrame(anim);view={...view,k:Math.max(.8,Math.min(12,view.k*Math.exp(-ev.deltaY*.0015)))}},{passive:false});
+
+function breaking(){
+ BREAK.date=new Date();EVENTS.push(BREAK);
+ const b=$('breaking');b.innerHTML=`Full time · ${esc(BREAK.comp)}<small>${esc(line(BREAK))}</small>`;b.classList.add('show');
+ setTimeout(()=>b.classList.remove('show'),7000);
+ chips();const t=tour();idx=t.findIndex(e=>e.id===BREAK.id);
+ if(idx<0){idx=0;list()}else show(t[idx]);
+ setTimeout(()=>{BREAK.isNew=false;list()},60000);
+}
+
+chips();list();
+const first=tour()[0];view={lon:first.lon+60,lat:15,k:1};
+fetch('world.json').then(r=>r.json()).then(w=>{land=topojson.feature(w,w.objects.land);borders=topojson.mesh(w,w.objects.countries,(a,b)=>a!==b)});
+setTimeout(()=>go(0),500);
+setTimeout(breaking,24000);
+}
+</script>
+</body>
+</html>
