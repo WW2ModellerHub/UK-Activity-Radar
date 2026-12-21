@@ -1,7 +1,8 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <!-- A story Short, 1080 x 1920, drawn one frame at a time by story.js:
-     render(t) sets the map and words for t seconds in. See stories.js for the story it is given. -->
+     render(t) sets the map and words for t seconds in. See stories.js for the story it is given,
+     and timeline.js for when each part happens (the 13-second cut or the long one). -->
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
 <style>
   html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #191a1a; }
@@ -17,7 +18,20 @@
   .hook { position: absolute; left: 64px; right: 150px; top: 170px; z-index: 600; }
   .hook small { display: inline-block; font-size: 30px; font-weight: 800; letter-spacing: .12em; background: #d7372f; padding: 8px 16px; border-radius: 10px; }
   .hook h1 { margin: 22px 0 0; font-size: 88px; line-height: 1.03; font-weight: 900; letter-spacing: -.02em; text-shadow: 0 4px 30px #000; }
-  .hook h1 em { font-style: normal; color: var(--tone); }
+  .hook h1 em, .hook h1 .hot { font-style: normal; color: var(--tone); }
+  /* Words that land one after another: the first few are there on the first frame. */
+  .w { display: inline-block; will-change: transform, opacity; }
+  /* A question hook: a bar under the logo filling up to the answer, with the
+     seconds left, and the question kept at the top once the big hook has gone. */
+  #count { position: absolute; left: 64px; right: 150px; top: 124px; z-index: 610; display: none; align-items: center; gap: 16px; }
+  body.asking #count { display: flex; }
+  #count .track { flex: 1; height: 14px; border-radius: 7px; background: #ffffff33; overflow: hidden; box-shadow: 0 2px 12px #0008; }
+  #count .fill { height: 100%; width: 0; border-radius: 7px; background: var(--tone); }
+  #count b { min-width: 54px; text-align: center; font-size: 34px; font-weight: 900; font-variant-numeric: tabular-nums; background: var(--tone-ink); border-radius: 12px; padding: 2px 10px; }
+  #ask { position: absolute; left: 64px; right: 150px; top: 168px; z-index: 600; display: none; font-size: 54px; line-height: 1.08; font-weight: 900;
+    letter-spacing: -.01em; text-shadow: 0 4px 24px #000, 0 0 4px #000; }
+  body.asking #ask { display: block; }
+  #ask em { font-style: normal; color: var(--tone); }
   .hook p { margin: 18px 0 0; font-size: 40px; font-weight: 700; color: #dfe6f0; text-shadow: 0 2px 16px #000; }
   .card { position: absolute; left: 56px; right: 150px; top: 1080px; z-index: 600; background: #fff; color: #17202e; border-radius: 28px; padding: 36px 40px; box-shadow: 0 30px 90px #000a; }
   .card .k { font-size: 26px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--tone-ink); }
@@ -57,6 +71,8 @@
 <canvas id="ink" width="1080" height="1920"></canvas>
 <div id="dim"></div><div class="shade top"></div><div class="shade bottom"></div>
 <div class="brand"><i></i>UK Activity Radar · LIVE</div>
+<div id="count"><div class="track"><div class="fill" id="count-fill"></div></div><b id="count-n"></b></div>
+<div id="ask"></div>
 <div class="hook" id="hook"><small id="hook-tag"></small><h1 id="hook-title"></h1><p id="hook-sub"></p></div>
 <div class="card" id="card0"></div>
 <div class="card" id="card1"></div>
@@ -66,13 +82,25 @@
 <div id="places"></div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/__shorts/timeline.js"></script>
 <script>
 const TONES = { red: ['#ff4d43', '#d7372f'], amber: ['#f0a400', '#b86e00'], gold: ['#facc15', '#a16207'], blue: ['#3b82f6', '#1a56db'], purple: ['#d946ef', '#a21caf'] };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0, fadeAnimation: false, zoomAnimation: false, inertia: false });
 map.setView([54, -2.5], 6);
-let S = null, dots = [], rails = { national: [], detail: [] };
+let S = null, T = null, dots = [], rails = { national: [], detail: [] };
+// "This train is **53 minutes** late." with each word in its own span, the
+// starred ones marked hot, for the words to land one after another.
+function wordsHtml(text) {
+  return String(text || '').split(/(\*\*.+?\*\*)/).filter(Boolean).map((part) => {
+    const hot = /^\*\*.+\*\*$/.test(part);
+    return (hot ? part.slice(2, -2) : part).split(/(\s+)/)
+      .map((w) => (!w || /^\s+$/.test(w) ? w : `<span class="w${hot ? ' hot' : ''}">${esc(w)}</span>`)).join('');
+  }).join('');
+}
+const asking = () => S && (S.reveal === 0 || S.reveal === 1);
+const revealTime = () => (asking() ? revealAt(T, S.reveal) : null);
 
 function cardHtml(c) {
   if (!c) return '';
@@ -80,7 +108,7 @@ function cardHtml(c) {
     c.kicker ? `<div class="k">${esc(c.kicker)}</div>` : '',
     c.chip ? `<span class="chip">${esc(c.chip)}</span>` : '',
     c.big ? `<div class="row"><span class="big">${esc(c.big)}</span>${c.badge ? `<span class="badge">${esc(c.badge)}</span>` : ''}</div>` : '',
-    c.title ? `<h2${c.title.length > 64 ? ' class="long"' : ''}>${esc(c.title)}</h2>` : '',
+    c.title ? `<h2${c.title.length > 64 ? ' class="long"' : ''}>${wordsHtml(c.title.replace(/\*\*/g, ''))}</h2>` : '',
     c.body ? `<p>${esc(c.body)}</p>` : '',
     c.extra ? `<div class="extra"><i>${esc(c.extra.tag)}</i>${esc(c.extra.text)}</div>` : '',
     c.stats && c.stats.length ? `<div class="stats">${c.stats.map((s) => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div>` : '',
@@ -91,12 +119,15 @@ function cardHtml(c) {
 
 window.setup = (tileUrl, rows, railLines, story) => {
   S = story; dots = rows; rails = railLines;
+  T = TIMELINES[S.cut] || TIMELINES.long;
   L.tileLayer(tileUrl, { tileSize: 512, zoomOffset: -1, maxZoom: 18, crossOrigin: true, keepBuffer: 2 }).addTo(map);
   const [bright, ink] = TONES[S.focus.tone] || TONES.red;
   document.body.style.setProperty('--tone', bright);
   document.body.style.setProperty('--tone-ink', ink);
   $('hook-tag').textContent = S.hook.tag;
-  $('hook-title').innerHTML = esc(S.hook.title).replace(/\*\*(.+?)\*\*/g, '<em>$1</em>');
+  $('hook-title').innerHTML = wordsHtml(S.hook.title);
+  document.body.classList.toggle('asking', asking());
+  $('ask').innerHTML = asking() ? esc(S.hook.title).replace(/\*\*(.+?)\*\*/g, '<em>$1</em>') : '';
   $('hook-sub').textContent = S.hook.sub || '';
   $('card0').innerHTML = cardHtml(S.cards[0]);
   $('card1').innerHTML = cardHtml(S.cards[1]);
@@ -137,6 +168,31 @@ function planeIcon(g, x, y, heading, size, fill) {
   g.fillStyle = fill; g.fill(); g.lineWidth = 1.4; g.strokeStyle = '#fff'; g.stroke(); g.restore();
 }
 
+// Words landing one after another from `start`, `gap` seconds apart.
+function cascade(selector, t, start, gap) {
+  document.querySelectorAll(selector).forEach((el, i) => {
+    const k = ease(span(t, start + i * gap, start + i * gap + 0.18));
+    el.style.opacity = k;
+    el.style.transform = `translateY(${((1 - k) * 0.35).toFixed(3)}em) scale(${el.classList.contains('hot') ? (1 + 0.3 * (1 - k)).toFixed(3) : 1})`;
+  });
+}
+// A question hook: the bar fills and the seconds count down to the answer;
+// the question stays at the top once the big hook has gone; the card with the
+// answer lands with a glow. Nothing of it in a plain (statement) hook.
+function question(t) {
+  const at = revealTime();
+  for (const id of ['card0', 'card1']) $(id).style.boxShadow = '';
+  if (at === null) return;
+  $('count').style.opacity = 1 - span(t, at, at + 0.4);
+  $('count-fill').style.width = `${(100 * span(t, 0, at)).toFixed(2)}%`;
+  $('count-n').textContent = String(Math.max(1, Math.ceil(at - t - 1e-6)));
+  const ask = $('ask');
+  ask.style.opacity = span(t, T.hookOut[0] + 0.3, T.hookOut[1] + 0.2) * (1 - span(t, at, at + 0.4));
+  ask.style.transform = `translateY(${((1 - span(t, T.hookOut[0] + 0.3, T.hookOut[1] + 0.2)) * 20).toFixed(1)}px)`;
+  const glow = span(t, at, at + 0.15) * (1 - span(t, at + 0.3, at + 1.2));
+  if (glow > 0) $(`card${S.reveal}`).style.boxShadow = `0 30px 90px #000a, 0 0 0 ${(10 * glow).toFixed(1)}px var(--tone)`;
+}
+
 window.render = (t) => {
   const F = [S.focus.lat, S.focus.lon], FZ = S.focus.zoom;
   const M = S.mark ? [S.mark.lat, S.mark.lon] : null;
@@ -144,16 +200,21 @@ window.render = (t) => {
   // Close enough to read, far enough out that both fit above the cards.
   const MZ = M ? Math.min(FZ - 0.6, map.getBoundsZoom(L.latLngBounds([F, M]), false, L.point(360, 1180))) : FZ;
   const START = [[53.4, -2.2], 6.45];
+  // Britain, a dive down to the story, a slow drift, a pan to the second
+  // place, a drift, and (in the long cut) back out: each zoom carries on from
+  // the last, so no frame jumps.
+  const D = T.dive, P = T.pan, O = T.out;
+  const zAtPan = FZ + 0.05 * (P[0] - D[1]);
   let c, z;
-  if (t < 3.2) { c = START[0]; z = START[1] + 0.05 * t; }
-  else if (t < 8.2) [c, z] = towards(START[0], F, START[1] + 0.16, FZ, ease(span(t, 3.2, 8.2)));
-  else if (t < 12.6) { c = F; z = FZ + 0.05 * (t - 8.2); }
-  else if (t < 15) { const k = ease(span(t, 12.6, 15)); c = [F[0] + (mid[0] - F[0]) * k, F[1] + (mid[1] - F[1]) * k]; z = FZ + 0.22 + (MZ - FZ - 0.22) * k; }
-  else if (t < 20.2) { c = mid; z = MZ - 0.04 * (t - 15); }
-  else [c, z] = towards(mid, [52.3, -1.3], MZ - 0.2, 6.4, ease(span(t, 20.2, 23)));
+  if (t < D[0]) { c = START[0]; z = START[1] + 0.05 * t; }
+  else if (t < D[1]) [c, z] = towards(START[0], F, START[1] + 0.05 * D[0], FZ, ease(span(t, D[0], D[1])));
+  else if (t < P[0]) { c = F; z = FZ + 0.05 * (t - D[1]); }
+  else if (t < P[1]) { const k = ease(span(t, P[0], P[1])); c = [F[0] + (mid[0] - F[0]) * k, F[1] + (mid[1] - F[1]) * k]; z = zAtPan + (MZ - zAtPan) * k; }
+  else if (t < O[0]) { c = mid; z = MZ - 0.04 * (t - P[1]); }
+  else [c, z] = towards(mid, [52.3, -1.3], MZ - 0.04 * (O[0] - P[1]), 6.4, ease(span(t, O[0], O[1])));
   map.setView(c, z, { animate: false });
   // The subject rises up top, clear of the cards, and back down for the end: eased, never in one frame.
-  const lift = 330 * (ease(span(t, 6.2, 8.4)) - ease(span(t, 20.2, 22.6)));
+  const lift = 330 * (ease(span(t, ...T.liftUp)) - ease(span(t, ...T.liftDown)));
   if (lift > 0.5) map.panBy([0, lift], { animate: false });
 
   const g = $('ink').getContext('2d');
@@ -170,7 +231,7 @@ window.render = (t) => {
   }
   // A route, drawn along as the first card shows.
   if (S.line && S.line.length > 1) {
-    const upto = Math.max(2, Math.round(S.line.length * ease(span(t, 7.5, 11.5))));
+    const upto = Math.max(2, Math.round(S.line.length * ease(span(t, ...T.route))));
     g.beginPath();
     S.line.slice(0, upto).forEach((ll, i) => { const p = map.latLngToContainerPoint(ll); i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); });
     g.lineWidth = S.queue ? 6 : 10; g.strokeStyle = S.queue ? 'rgba(96,165,250,0.85)' : '#ff4d43';
@@ -202,7 +263,7 @@ window.render = (t) => {
     else { g.beginPath(); g.arc(fp.x, fp.y, Math.max(16, r + 7), 0, 7); g.fillStyle = bright; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); }
   }
   // The second place: a dashed amber ring.
-  const markOn = M ? span(t, 12.6, 13.4) * (1 - span(t, 20.2, 20.8)) : 0;
+  const markOn = M ? span(t, ...T.markIn) * (1 - span(t, ...T.markOut)) : 0;
   if (markOn > 0) {
     const mp = map.latLngToContainerPoint(M), w = (t * 1.3) % 1;
     g.beginPath(); g.arc(mp.x, mp.y, 60 + 14 * Math.sin(t * 5), 0, 7); g.fillStyle = `rgba(240,164,0,${0.18 * markOn})`; g.fill();
@@ -222,15 +283,21 @@ window.render = (t) => {
   }
   // Words.
   // The words are on the very first frame: most watch muted, and decide in a second.
-  show('hook', 1 - span(t, 5.4, 6.0), -40);
+  show('hook', 1 - span(t, ...T.hookOut), -40);
   $('hook-sub').style.opacity = 1;
-  show('card0', ease(span(t, 8.2, 8.8)) * (1 - span(t, 12.2, 12.7)));
-  show('card1', ease(span(t, 13.2, 13.9)) * (1 - span(t, 20.0, 20.5)));
-  show('end', ease(span(t, 21.0, 21.7)));
-  $('dim').style.opacity = 0.55 * ease(span(t, 20.6, 21.6));
-  show('tag-focus', span(t, 6.8, 7.4) * (1 - span(t, 20.0, 20.4)), 20); pin('tag-focus', F, -44);
+  // The first three words are there on the first frame, the rest land within
+  // half a second; a hot word (the number) lands with a pop.
+  cascade('#hook-title .w', t, -0.36, 0.09);
+  show('card0', ease(span(t, ...T.card0In)) * (1 - span(t, ...T.card0Out)));
+  show('card1', ease(span(t, ...T.card1In)) * (1 - span(t, ...T.card1Out)));
+  cascade('#card0 h2 .w', t, T.card0In[0] + 0.1, 0.06);
+  cascade('#card1 h2 .w', t, T.card1In[0] + 0.1, 0.06);
+  question(t);
+  show('end', ease(span(t, ...T.endIn)));
+  $('dim').style.opacity = 0.55 * ease(span(t, ...T.dim));
+  show('tag-focus', span(t, ...T.tagIn) * (1 - span(t, ...T.tagOut)), 20); pin('tag-focus', F, -44);
   if (M) { show('tag-mark', markOn, 20); pin('tag-mark', M, -84); } else show('tag-mark', 0);
-  const placesOn = span(t, 8.0, 8.6) * (1 - span(t, 19.4, 19.9));
+  const placesOn = span(t, ...T.placesIn) * (1 - span(t, ...T.placesOut));
   [...document.querySelectorAll('.place')].forEach((el, i) => {
     const p = map.latLngToContainerPoint([S.places[i][1], S.places[i][2]]);
     el.style.left = `${p.x}px`; el.style.top = `${p.y}px`; el.style.opacity = placesOn;
