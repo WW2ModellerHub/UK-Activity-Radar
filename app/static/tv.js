@@ -1030,6 +1030,23 @@
 
   // --- scenes
   let feed = null, recent = [], sceneTimer = null, sceneStart = 0, sceneLength = 1;
+  // Self-care (see selfCareOn): the version this page was served as, and when
+  // the data and the stories last moved.
+  const SELF_CARE = selfCareOn(params);
+  const MY_BUILD = ((document.querySelector('meta[name="tv-build"]') || {}).content || '').trim();
+  const FEED_STALL_MS = 4 * 60 * 1000;       // no live data for this long (it comes every 30 seconds)
+  const SCENE_STALL_MS = 5 * 60 * 1000;      // one story on screen this long (each is 34-44 seconds)
+  const FRESH_GAP_MS = 10 * 60 * 1000;       // never two self-reloads closer than this
+  const FRESH_RETRY_MS = 60 * 1000;          // the server didn't answer: ask again after this
+  const DAILY_MS = 20 * 3600 * 1000;         // up this long: a fresh start at the next small hours
+  const CURTAIN_MS = 700;
+  const lastFresh = Number(params.get('fresh')) || 0;
+  let feedOkAt = performance.now(), sceneAt = performance.now(), newBuild = 0, freshening = false, freshTryAt = 0;
+  if (params.has('fresh')) {                 // back from a self-reload: the curtain lifts with the first story
+    $('curtain').hidden = false;
+    $('curtain').classList.add('on');
+    setTimeout(() => curtain(false), 20000);
+  }
 
   // The screen takes turns: a place zoomed in, then a card (a graph, the
   // numbers, a "did you know"), then another place. Never the same kind twice
@@ -1750,6 +1767,10 @@
   let switching = false, ahead = null;
   function nextScene() {
     switching = true;
+    if (SELF_CARE && canFreshen() && freshReason()) {   // a new version, or the daily fresh start: between two stories
+      freshen(freshReason()).then((went) => { if (!went) nextScene(); });
+      return;
+    }
     const s = pick();
     if (!s) { switching = false; sceneTimer = setTimeout(nextScene, 3000); return; }
     recent = [...recent, s.key].slice(-8);
@@ -1771,7 +1792,8 @@
         fillCard(s);
         photo(s);
         $('scene').classList.remove('out');
-        sceneStart = performance.now();
+        sceneStart = sceneAt = performance.now();
+        curtain(false);
         sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
         sceneTimer = setTimeout(nextScene, sceneLength);
       };
@@ -2153,6 +2175,8 @@
       if (!r.ok) return;
       const first = !feed;
       feed = await r.json();
+      feedOkAt = performance.now();
+      newBuild = MY_BUILD && feed.build && feed.build !== MY_BUILD ? newBuild + 1 : 0;
       if (dayUrl) setNight(Boolean(feed.night));
       national();
       widgets();
@@ -2172,6 +2196,68 @@
   }
   loadFeed();
   setInterval(loadFeed, FEED_SECONDS * 1000);
+
+  // --- Looking after itself: a 24/7 stream with nobody at the keyboard.
+  // After a deploy the server has a new version of this screen (its build, in
+  // /api/tv, against the one stamped in this page): the screen reloads itself
+  // between two stories, behind a curtain, instead of waiting for someone to
+  // press F5. If the stories stop changing or the live data stops coming, it
+  // reloads itself too, once the server answers with a page again; until then
+  // it keeps the last picture. And it starts fresh once a day in the small
+  // hours (a browser left open for days grows slow). Never while filming
+  // (?shorts=1 without live=1, ?kinds=) or testing; ?refresh=off turns it off.
+  function selfCareOn(p) {
+    const say = (p.get('refresh') || 'auto').toLowerCase();
+    const tall = /^(1|on|yes)$/i.test(p.get('shorts') || ''), live = /^(1|on|yes)$/i.test(p.get('live') || '');
+    return say === 'on' || (!/^(0|off|no)$/.test(say) && !p.has('test') && (!tall || live) && !(p.get('kinds') || '').trim());
+  }
+  function freshReason() {
+    if (newBuild >= 2) return 'update';                       // seen twice: not a server mid-deploy
+    if (performance.now() > DAILY_MS && [3, 4].includes(new Date().getHours())) return 'daily';
+    return '';
+  }
+  function canFreshen() {
+    return !freshening && Date.now() - lastFresh >= FRESH_GAP_MS && performance.now() >= freshTryAt;
+  }
+  async function freshen(reason) {
+    if (!canFreshen()) return false;
+    freshening = true;
+    try {
+      const r = await fetch(`/tv?probe=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok || !(await r.text()).includes('id="stage"')) throw new Error(`answered ${r.status}`);
+    } catch (_) {                                              // the server is not there yet: keep the picture, try again later
+      freshening = false;
+      freshTryAt = performance.now() + FRESH_RETRY_MS;
+      return false;
+    }
+    const q = new URLSearchParams(location.search);
+    q.set('fresh', String(Date.now()));
+    q.set('why', reason);
+    curtain(true);
+    setTimeout(() => location.replace(`${location.pathname}?${q}`), CURTAIN_MS);
+    return true;
+  }
+  function watchdog() {
+    if (!SELF_CARE || freshening || document.hidden) return '';
+    const now = performance.now();
+    const why = now - feedOkAt > FEED_STALL_MS ? 'no-data' : feed && now - sceneAt > SCENE_STALL_MS ? 'stuck' : '';
+    if (why) freshen(why);
+    return why;
+  }
+  function curtain(on) {
+    const el = $('curtain');
+    if (on) {
+      el.hidden = false;
+      requestAnimationFrame(() => el.classList.add('on'));
+    } else if (!el.hidden) {
+      el.classList.remove('on');
+      setTimeout(() => { if (!el.classList.contains('on')) el.hidden = true; }, CURTAIN_MS);
+    }
+  }
+  document.addEventListener('visibilitychange', () => {        // a tab put away and back: its timers were held, not stuck
+    if (!document.hidden) feedOkAt = sceneAt = performance.now();
+  });
+  setInterval(watchdog, 30000);
 
   // --- YouTube Live: how many are watching, and the chat popping up over the
   // map, one message at a time. Nothing shows until the stream is live.
@@ -2244,7 +2330,7 @@
   }
   if (VLIVE) setInterval(nextInvite, 12000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS, endNames, extras: () => [...document.querySelectorAll('#extra .extra-part h3')].map((h) => h.textContent), steady: (hist) => steady(hist),
+  if (params.has('test')) window.tvTest = { selfCare: { on: SELF_CARE, build: MY_BUILD, reason: freshReason, watchdog, modes: (q) => selfCareOn(new URLSearchParams(q)), stall: (ms) => { feedOkAt -= ms; sceneAt -= ms; }, feed: loadFeed }, pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS, endNames, extras: () => [...document.querySelectorAll('#extra .extra-part h3')].map((h) => h.textContent), steady: (hist) => steady(hist),
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     trailLength: (row) => { const pts = trailPoints(row, row[0] === 't' ? TRAIL_PX.train : TRAIL_PX.plane); let n = 0; for (let i = 1; i < pts.length; i += 1) n += pts[i].distanceTo(pts[i - 1]); return n; },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },

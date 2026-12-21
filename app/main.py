@@ -5351,11 +5351,33 @@ def widgets_page(request: Request):
     return _cached_page("widgets", 3600, build)
 
 
+TV_PAGE_FILES = ("tv.html", "tv.js", "tv.css")
+
+
+def _tv_page_build() -> str:
+    """Which version of the screen this server has: a short hash of its page,
+    script and style, worked out again only when one of them changes. A
+    screen that was loaded with another one reloads itself (tv.js)."""
+    stamp = tuple((name, (path := STATIC_DIR / name).stat().st_mtime_ns, path.stat().st_size) for name in TV_PAGE_FILES)
+    return _tv_page_hash(stamp)
+
+
+@functools.lru_cache(maxsize=4)
+def _tv_page_hash(stamp: tuple) -> str:
+    digest = hashlib.sha1()
+    for name, *_ in stamp:
+        digest.update((STATIC_DIR / name).read_bytes())
+    return digest.hexdigest()[:12]
+
+
 @app.get("/tv", include_in_schema=False)
 def tv_page():
-    """A 1920x1080 screen made to be streamed live (see app/tv.py)."""
-    return FileResponse(STATIC_DIR / "tv.html", media_type="text/html",
-                        headers={"Cache-Control": "public, max-age=300", "X-Robots-Tag": "noindex"})
+    """A 1920x1080 screen made to be streamed live (see app/tv.py), stamped
+    with its version. Never kept by a cache without asking again: a screen
+    reloading itself after a deploy must get the new page, not the old one."""
+    html = (STATIC_DIR / "tv.html").read_text(encoding="utf-8")
+    html = html.replace('<meta name="tv-build" content="">', f'<meta name="tv-build" content="{_tv_page_build()}">', 1)
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"})
 
 
 _tv_cache: tuple[float, dict] = (-1e9, {})
@@ -5420,10 +5442,11 @@ def tv_snapshot(request: Request):
             _tv_refresh(quick=True)
             first = _tv_cache[1]
             threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
-            return first
+            return {**first, "build": _tv_page_build()}
     elif time.monotonic() - _tv_cache[0] > TV_FRESH_SECONDS and not _tv_building.locked():
         threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
-    return _tv_cache[1]
+    # The screen's version on this server: a screen loaded with another reloads itself.
+    return {**_tv_cache[1], "build": _tv_page_build()}
 
 
 def _with_stations(facts: list[dict]) -> list[dict]:

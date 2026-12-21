@@ -1242,3 +1242,73 @@ test('the channel\'s own pick from its chat line says it was spotted, not asked 
   });
   expect(got).toEqual({ hidden: false, text: 'Spotted live · posted in the chat' });
 });
+
+// --- Self-care: a new version or a stall, and the screen reloads itself.
+async function openStamped(page, { query = 'test=1&refresh=on', build = 'aaaaaaaaaaaa', feed = () => ({ scenes: scenes(), build: 'aaaaaaaaaaaa' }), probe = () => 200 } = {}) {
+  const html = () => String(read('tv.html')).replace('<meta name="tv-build" content="">', `<meta name="tv-build" content="${build}">`);
+  await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
+  await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: read('tv.js') }));
+  await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: read('tv.css') }));
+  await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: read('vendor/leaflet/leaflet.js') }));
+  await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: read('vendor/leaflet/leaflet.css') }));
+  await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));
+  await page.route('**/api/tv', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(feed()) }));
+  await page.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.route(/\/tv\?/, (r) => {
+    const url = new URL(r.request().url());
+    if (url.searchParams.has('probe')) return r.fulfill({ status: probe(), contentType: 'text/html', body: probe() === 200 ? html() : 'Bad gateway' });
+    if (url.searchParams.has('why')) return r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>reloaded</title><p id="reloaded">reloaded</p>' });
+    return r.fulfill({ contentType: 'text/html', body: html() });
+  });
+  await page.goto(`/tv?${query}`);
+  await page.waitForFunction(() => window.tvTest);
+}
+
+test('self-care is on for the live screens and never while filming or testing', async ({ page }) => {
+  await open(page);
+  const on = await page.evaluate(() => [window.tvTest.selfCare.on, ...['', 'shorts=1&live=1', 'chat=off&sound=on', 'shorts=1', 'kinds=landings',
+    'test=1', 'refresh=off', 'shorts=1&refresh=on'].map((q) => window.tvTest.selfCare.modes(q))]);
+  expect(on).toEqual([false, true, true, true, false, false, false, false, true]);
+});
+
+test('after a deploy the screen reloads itself between two stories, behind its curtain, once the server answers', async ({ page }) => {
+  let build = 'aaaaaaaaaaaa';
+  await openStamped(page, { feed: () => ({ scenes: scenes(), build }) });
+  expect(await page.evaluate(() => [window.tvTest.selfCare.on, window.tvTest.selfCare.build, window.tvTest.selfCare.reason()]))
+    .toEqual([true, 'aaaaaaaaaaaa', '']);
+  build = 'bbbbbbbbbbbb';
+  await page.evaluate(() => window.tvTest.selfCare.feed());
+  expect(await page.evaluate(() => window.tvTest.selfCare.reason())).toBe('');          // once could be a server mid-deploy
+  await page.evaluate(() => window.tvTest.selfCare.feed());
+  expect(await page.evaluate(() => window.tvTest.selfCare.reason())).toBe('update');
+  await page.evaluate(() => window.tvTest.next());                                      // the next story is where it goes
+  await page.waitForFunction(() => !document.getElementById('curtain').hidden);
+  await page.waitForURL(/fresh=\d+&why=update/);
+  await expect(page.locator('#reloaded')).toBeVisible();
+});
+
+test('with the server not answering, the screen keeps its picture and its stories instead of reloading to an error', async ({ page }) => {
+  let build = 'aaaaaaaaaaaa';
+  await openStamped(page, { feed: () => ({ scenes: scenes(), build }), probe: () => 502 });
+  build = 'bbbbbbbbbbbb';
+  await page.evaluate(async () => { await window.tvTest.selfCare.feed(); await window.tvTest.selfCare.feed(); });
+  await page.evaluate(() => window.tvTest.next());
+  await page.waitForTimeout(1500);
+  expect(page.url()).toBe('http://radar.test/tv?test=1&refresh=on');
+  expect(await page.evaluate(() => [document.getElementById('curtain').hidden, window.tvTest.selfCare.reason()])).toEqual([true, 'update']);
+  // The story went on as usual: the card is filled, not left waiting on the reload.
+  await page.waitForFunction(() => !document.getElementById('scene').classList.contains('out'), null, { timeout: 10000 });
+});
+
+test('a screen whose data or stories have stopped reloads itself', async ({ page }) => {
+  await openStamped(page);
+  expect(await page.evaluate(() => window.tvTest.selfCare.watchdog())).toBe('');
+  expect(await page.evaluate(() => { window.tvTest.selfCare.stall(4.5 * 60 * 1000); return window.tvTest.selfCare.watchdog(); })).toBe('no-data');
+  await page.waitForURL(/fresh=\d+&why=no-data/);
+});
+
+test('back from a self-reload, the curtain lifts as the first story arrives', async ({ page }) => {
+  await openStamped(page, { query: 'test=1&fresh=1' });
+  expect(await page.evaluate(() => [window.tvTest.selfCare.on, document.getElementById('curtain').hidden])).toEqual([false, false]);
+  await page.waitForFunction(() => document.getElementById('curtain').hidden, null, { timeout: 15000 });
+});

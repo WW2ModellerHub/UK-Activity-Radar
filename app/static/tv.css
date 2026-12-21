@@ -572,3 +572,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .touchdown-flash::after { animation-delay: .5s; }
 @keyframes touchdown-ring { 0% { transform: scale(.2); opacity: 1; } 100% { transform: scale(1.2); opacity: 0; } }
 @keyframes touchdown-core { 0% { transform: scale(.4); opacity: 1; } 70% { opacity: .9; } 100% { transform: scale(1.4); opacity: 0; } }
+
+/* The curtain while the screen reloads itself: the brand on the night navy, faded in and out. */
+.curtain { position: absolute; inset: 0; z-index: 900; background: #0f1a2a; display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .6s ease; }
+.curtain.on { opacity: 1; }
+.curtain .brand { gap: 26px; }
+.curtain .brand b { color: #fff; font-size: 58px; }
+.curtain .brand small { color: #9fb0c8; font-size: 22px; margin-top: 6px; }
+.curtain .pulse { width: 30px; height: 30px; }
