@@ -31,6 +31,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { encode } = require('./encode.js');
+const series = require('./series.js');
 
 const GB = 'w=-8&s=49.8&e=2&n=61';
 const HEADCODE = /^\d[A-Z]\d{2}$/;
@@ -613,8 +614,10 @@ async function railAlong(get, points) {
   return out;
 }
 
+// 60 frames a second: the trails glide rather than step (SHORTS_FPS=30 for a
+// quicker test run).
 async function film(page, story, OUT, LAPSE, stills) {
-  const FPS = 30, SECONDS = LAPSE + 4;
+  const FPS = Number(process.env.SHORTS_FPS) || 60, SECONDS = LAPSE + 4;
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   const frames = fs.mkdtempSync(path.join(OUT, '.frames-'));
   const times = stills ? [1.5, LAPSE * 0.33, LAPSE * 0.66, LAPSE - 0.5, SECONDS - 0.5] : [...Array(Math.round(SECONDS * FPS)).keys()].map((f) => f / FPS);
@@ -639,6 +642,8 @@ async function film(page, story, OUT, LAPSE, stills) {
         `[a0][a1][a2]amix=inputs=3:normalize=0,alimiter=limit=0.9,atrim=0:${SECONDS},aformat=channel_layouts=stereo[out]`].join(';'),
       '-map', '[out]', '-c:a', 'pcm_s16le', sound]);
     encode({ frames, sound, out: name, fps: FPS, seconds: SECONDS });
+    // For the weekly score sheet: what was made, to match with YouTube's figures.
+    series.record(OUT, name, story, { kind: 'lapse', hook: 'tell', sidecar: false });
   }
   fs.rmSync(frames, { recursive: true, force: true });
   return name;

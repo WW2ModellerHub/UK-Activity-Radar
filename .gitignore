@@ -26,6 +26,8 @@ node_modules/
 test-results/
 playwright-report/
 shorts-output/
+# Sounds you add for the Shorts (YouTube Audio Library files can't be shared)
+shorts-sounds/
 
 # Shorts renders and recordings (scripts/shorts --out out)
 out/

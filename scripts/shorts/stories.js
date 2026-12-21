@@ -185,6 +185,7 @@ async function lateStory(trains, incidents, find, now = new Date()) {
       name: `late-train-${train.name}`,
       kinds: 't',
       hook: { tag: `RIGHT NOW · ${clock(now)}`, title: `This train is **${mins} minutes** late.`, sub: "Here's what's holding it up." },
+      ask: { title: `This train is **${mins} minutes** late. Guess why.`, sub: '', reveal: 1 },
       focus: { lat: train.lat, lon: train.lon, zoom: 12.2, label: `${train.name} · +${mins}`, tone: 'red', icon: 'train', match: train.name },
       cards: [
         { chip: train.operator, big: train.name, badge: `+${mins} min`, title: `${nice(train.origin)} → ${nice(train.destination)}`,
@@ -221,6 +222,7 @@ function planeStory(scene, now = new Date(), vertical = null) {
     name: `plane-${(callsign || type).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
     kinds: 'a',
     hook: { tag: `IN THE SKY · ${clock(now)}`, title: `What's this **${what}** doing ${near ? `near ${near}` : 'over Britain'}?`, sub: type },
+    ask: { title: `What's this **${what}** doing ${near ? `near ${near}` : 'over Britain'}? Guess.`, sub: type, reveal: 1 },
     focus: { lat: scene.lat, lon: scene.lon, zoom: 11.4, label: callsign || type.replace(/^Bell Boeing |^Boeing |^Airbus /, ''), tone: military ? 'purple' : 'blue', icon: 'plane', match: stat('callsign') },
     cards: [
       { chip: military ? (callsign ? 'MILITARY' : 'MILITARY · CALLSIGN HIDDEN') : 'AIRCRAFT', big: callsign || type.replace(/^Bell Boeing |^Boeing |^Airbus /, ''), badge: stat('altitude'), title: type, body: scene.place ? sentence(scene.place) : '',
@@ -257,6 +259,7 @@ function airlinerStory(scene, now = new Date(), vertical = null) {
     name: `airliner-${(callsign || type).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
     kinds: 'a',
     hook: { tag: `LOOK UP · ${clock(now)}`, title: `${known[1].charAt(0).toUpperCase()}${known[1].slice(1)} ${doing}.`, sub: airline ? `${airline} · ${type}` : type },
+    ask: { title: `Guess **what${doing.startsWith('is ') ? `'s** ${doing.slice(3)}` : `** ${doing}`} right now.`, sub: '', reveal: 0 },
     focus: { lat: scene.lat, lon: scene.lon, zoom: 11, label: callsign || type, tone: 'blue', icon: 'plane', match: stat('callsign') },
     cards: [
       { chip: airline || 'AIRLINER', big: callsign || type, badge: stat('altitude'), title: type, body: scene.place ? sentence(scene.place) : '',
@@ -284,6 +287,8 @@ function trainStory(scene, now = new Date()) {
     kinds: 't',
     hook: test ? { tag: `ON THE RAILS · ${clock(now)}`, title: `This **test train** is checking the track ${partOfDay(now)}.`, sub: 'Not one you can catch.' }
       : { tag: `ON THE RAILS · ${clock(now)}`, title: `A **special train** is running ${partOfDay(now)}.`, sub: "It's not in the timetable." },
+    ask: test ? { title: `A **train you can't catch** is out ${partOfDay(now)}. Guess what it's for.`, sub: '', reveal: 1 }
+      : { title: `A train that's **not in the timetable** is running ${partOfDay(now)}. Guess why.`, sub: '', reveal: 1 },
     // A position from the signalling (td:) is the signal section, not the exact
     // spot: from further out it still sits on the line.
     focus: { lat: scene.lat, lon: scene.lon, zoom: String(scene.key).includes(':td:') ? 10.2 : 12, label: headcode, tone: 'gold', icon: 'train', match: headcode },
@@ -308,6 +313,7 @@ function raceStory(scene, now = new Date()) {
     name: `race-${String(from).toLowerCase()}-${String(to).toLowerCase()}`.replace(/[^a-z0-9-]+/g, '-'),
     kinds: 't',
     hook: { tag: `LEAVE NOW · ${clock(now)}`, title: `${from} to ${to}: **train or car?**`, sub: `We raced them on ${partOfDay(now) === 'tonight' ? "tonight's" : 'today\'s'} real times.` },
+    ask: { title: `${from} to ${to}: **train or car?** Make your guess.`, sub: `On ${partOfDay(now) === 'tonight' ? "tonight's" : 'today\'s'} real times.`, reveal: 1 },
     focus: { lat: mid[0], lon: mid[1], zoom: 7.6, label: '', tone: 'red', icon: 'none' },
     line,
     cards: [
@@ -337,6 +343,7 @@ function landingsStory(scene, now = new Date()) {
     kinds: 'a',
     near: false,
     hook: { tag: `LOOK UP · ${clock(now)}`, title: `**${n} planes** are lining up to land at ${scene.place}.`, sub: 'One after another, right now.' },
+    ask: { title: `Guess how many **planes** are lining up to land at ${scene.place}.`, sub: 'Right now.', reveal: 0 },
     focus: { lat: scene.lat, lon: scene.lon, zoom: 11.2, label: scene.place, tone: 'blue', icon: 'ring' },
     // Callsigns in the queue: placed from the same positions the video draws (queueLine), never from the scene's older ones.
     queue: (scene.marks || []).filter((m) => m.tone === 'air').map((m) => String(m.label || '').split(' · ')[0].trim()).filter(Boolean),
@@ -397,6 +404,7 @@ function busesStory(scene, now = new Date()) {
     kinds: 'b',
     near: false,
     hook: { tag: `ON THE ROAD · ${clock(now)}`, title: `**${n.toLocaleString('en-GB')} buses** are on the road ${national ? 'across' : 'in'} ${where} ${partOfDay(now)}.`, sub: 'Every dot is a real bus, live.' },
+    ask: { title: `Guess how many **buses** are on the road ${national ? 'across' : 'in'} ${where} ${partOfDay(now)}.`, sub: 'Every dot is a real bus, live.', reveal: 0 },
     focus: { lat: scene.lat, lon: scene.lon, zoom: Math.min(12, scene.zoom || 11.4), label: '', tone: 'gold', icon: 'none' },
     cards: [
       { chip: `Buses · ${where}`, big: n.toLocaleString('en-GB'), badge: 'buses', title: `${statOf(scene, 'routes running') || 'Many'} routes running`,
@@ -421,6 +429,7 @@ function rainStory(scene, now = new Date()) {
     near: false,
     rain: true,
     hook: { tag: `WEATHER · ${clock(now)}`, title: `Heavy rain over ${scene.place} is making **${late} trains late**.`, sub: `Up to ${rate} mm an hour, ${partOfDay(now)}.` },
+    ask: { title: `Heavy rain over ${scene.place}. Guess how many **trains** it's making late.`, sub: '', reveal: 0 },
     focus: { lat: scene.lat, lon: scene.lon, zoom: 10.6, label: scene.place, tone: 'blue', icon: 'ring' },
     cards: [
       { chip: `Weather · ${scene.place}`, big: `${rate} mm/h`, badge: 'heavy rain', title: `${late} trains running late nearby`,
@@ -430,6 +439,14 @@ function rainStory(scene, now = new Date()) {
     places: [],
     end: EVERYTHING,
   };
+}
+
+// A story told as a question: the hook asks, a bar counts down, and the card
+// that answers it (ask.reveal) lands when the bar is full. A story with no
+// question (a fact) stays a statement.
+function asked(story) {
+  if (!story || !story.ask) return story;
+  return { ...story, hook: { ...story.hook, title: story.ask.title, sub: story.ask.sub }, reveal: story.ask.reveal };
 }
 
 // The TV's "fact" scenes: a station or place with something odd about it.
@@ -460,4 +477,4 @@ function factStory(scene, now = new Date()) {
   };
 }
 
-module.exports = { placeQueue, queueLine, landingsStory, busesStory, rainStory, factStory, partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };
+module.exports = { asked, placeQueue, queueLine, landingsStory, busesStory, rainStory, factStory, partOfDay, nearestCity, lateStory, planeStory, airlinerStory, trainStory, raceStory, nice, cause, faultPlace, buses, passenger, plain };

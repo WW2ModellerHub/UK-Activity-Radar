@@ -8,6 +8,9 @@
   body { font-family: "Inter", system-ui, sans-serif; color: #fff; }
   #map, .leaflet-container { position: absolute; inset: 0; background: #191a1a; }
   #ink { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
+  /* The trails and dots again, wider and blurred, under the sharp ones: a glow
+     on the dark map, fading out as the map turns to day. */
+  #glow { position: absolute; inset: 0; z-index: 449; pointer-events: none; filter: blur(7px); opacity: 0; }
   #dim { position: absolute; inset: 0; z-index: 520; background: #000; opacity: 0; }
   .shade { position: absolute; left: 0; right: 0; z-index: 500; pointer-events: none; }
   .shade.top { top: 0; height: 640px; background: linear-gradient(#000e, #000a 45%, #0000); }
@@ -58,6 +61,7 @@
 </style></head>
 <body>
 <div id="map"></div>
+<canvas id="glow" width="1080" height="1920"></canvas>
 <canvas id="ink" width="1080" height="1920"></canvas>
 <div id="dim"></div><div class="shade top"></div><div class="shade bottom"></div>
 <canvas id="frost" width="1080" height="1920"></canvas>
@@ -230,6 +234,13 @@ window.render = (t) => {
   const i0 = clamp(Math.floor(f), 0, n - 1), k = f - i0;
   const tails = pov ? { t: 0, a: 0 } : { t: R.tail || 45, a: R.tailA || 9 };
   const dots = [];
+  // Trails bright at the head and fading to nothing behind, like a comet:
+  // each piece goes in a batch by colour and brightness, drawn in one go.
+  const glowOn = !pov && R.glow !== false;
+  const gg = $('glow').getContext('2d');
+  gg.clearRect(0, 0, 1080, 1920);
+  $('glow').style.opacity = glowOn ? (0.9 * (1 - light)).toFixed(3) : '0';
+  const batches = new Map();
   for (const tr of R.tracks) {
     const a = i0 - tr.from;
     if (a < 0 || a >= tr.pts.length) continue;
@@ -248,14 +259,34 @@ window.render = (t) => {
     if (fade <= 0) continue;
     const tail = tails[tr.kind];
     if (tail && a > 0) {
-      g.beginPath(); g.moveTo(p.x, p.y);
-      for (let b = a; b >= Math.max(0, a - tail); b -= 3) { const q = map.latLngToContainerPoint([tr.pts[b][0], tr.pts[b][1]]); g.lineTo(q.x, q.y); }
-      g.globalAlpha = (tr.kind === 'a' ? 0.45 : 0.35) * fade; g.lineWidth = tr.kind === 'a' ? 2.4 : 1.8; g.strokeStyle = colour; g.stroke();
+      const pts = [p];
+      for (let b = a; b >= Math.max(0, a - tail); b -= 3) pts.push(map.latLngToContainerPoint([tr.pts[b][0], tr.pts[b][1]]));
+      const head = (tr.kind === 'a' ? 0.8 : 0.7) * fade;
+      for (let j = 1; j < pts.length; j += 1) {
+        const level = Math.ceil(20 * head * (1 - (j - 1) / (pts.length - 1)) ** 1.6) / 20;
+        if (level <= 0) continue;
+        const key = `${tr.kind}|${colour}|${level}`;
+        if (!batches.has(key)) batches.set(key, new Path2D());
+        const path = batches.get(key);
+        path.moveTo(pts[j - 1].x, pts[j - 1].y); path.lineTo(pts[j].x, pts[j].y);
+      }
     }
     dots.push([tr, p, p0, colour, fade]);
   }
+  // Square ends, so the pieces meet without beads where they overlap; on the
+  // dark map, where trails cross they add up and the busy lines glow brighter.
+  g.save(); g.lineCap = 'butt';
+  if (light < 0.5) g.globalCompositeOperation = 'lighter';
+  gg.globalCompositeOperation = 'lighter'; gg.lineCap = 'round';
+  for (const [key, path] of batches) {
+    const [kind, colour, level] = key.split('|');
+    g.globalAlpha = Number(level); g.lineWidth = kind === 'a' ? 2.4 : 1.8; g.strokeStyle = colour; g.stroke(path);
+    if (glowOn) { gg.globalAlpha = Number(level); gg.lineWidth = kind === 'a' ? 7 : 6; gg.strokeStyle = colour; gg.stroke(path); }
+  }
+  g.restore();
   g.globalAlpha = 1;
   for (const [tr, p, p0, colour, fade] of dots) {
+    if (glowOn) { gg.globalAlpha = 0.9 * fade; gg.beginPath(); gg.arc(p.x, p.y, Math.max(7, r * 2.4), 0, 7); gg.fillStyle = colour; gg.fill(); }
     g.globalAlpha = fade;
     if (tr.kind === 'a') { planeIcon(g, p.x, p.y, p0[2], zz >= 8 ? 30 : 15, colour); continue; }
     g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fillStyle = colour; g.fill();

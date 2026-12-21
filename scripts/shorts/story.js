@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Story Shorts: a 24-second vertical video about one thing happening on
-// Britain's railways or in its skies right now, with a hook, a dive from the
-// whole country down to it, two cards that tell the story, and an end card.
+// Story Shorts: a vertical video about one thing happening on Britain's
+// railways or in its skies right now, with a hook, a dive from the whole
+// country down to it, and two cards that tell the story. Two cuts of each:
+// a quick one (13 s, ends on the answer and loops) and a long one (24.5 s,
+// with an end card). See timeline.js.
 //
 //   node scripts/shorts/story.js --story late
 //   node scripts/shorts/story.js --story all          # one of each that has a story now
@@ -22,17 +24,26 @@
 //   --base URL   the site (default https://activityradar.uk, or SHORTS_BASE_URL)
 //   --out DIR    where the MP4s go (default shorts-output)
 //   --stills     five stills per story (a contact sheet) instead of the video
+//   --cut C      quick, long or both (default both)
+//   --hook H     ask (default): the hook is a question, a bar counts down to
+//                the card that answers it; tell: the hook says it outright
 //
-// Needs ffmpeg and Playwright's Chromium. Each video is H.264 with an AAC
-// sound bed made here (a chime, a low hum, a whoosh on the dive); turn it
-// down in the app if you add music.
+// Each Short is numbered in the series ("Britain right now, part 12") and
+// gets a .txt beside it with its title, description and tags (series.js).
+//
+// Needs ffmpeg and Playwright's Chromium. Each video is H.264 with AAC sound
+// (sound.js: real CC0 sounds timed to the video, your own horn, jet or music
+// from shorts-sounds/), brought to YouTube's loudness (-14 LUFS).
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
-const { lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, placeQueue, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
+const { asked, lateStory, planeStory, airlinerStory, trainStory, raceStory, landingsStory, placeQueue, busesStory, rainStory, factStory, nearestCity, nice } = require('./stories');
 const { encode } = require('./encode.js');
+const { TIMELINES } = require('./timeline.js');
+const { soundBed } = require('./sound.js');
+const series = require('./series.js');
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -42,7 +53,10 @@ const BASE = String(option('base', process.env.SHORTS_BASE_URL || 'https://activ
 const OUT = path.resolve(option('out', 'shorts-output'));
 const WANT = option('story', 'late');
 const STILLS = process.argv.includes('--stills');
-const FPS = 30, SECONDS = 24.5;
+const CUTS = { both: ['quick', 'long'], quick: ['quick'], long: ['long'] }[option('cut', 'both')];
+const HOOK = option('hook', 'ask');
+if (!CUTS || !['ask', 'tell'].includes(HOOK)) { console.error('--cut is quick, long or both; --hook is ask or tell'); process.exit(2); }
+const FPS = 30;
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
@@ -51,6 +65,7 @@ async function main() {
   // The page is served from the site's own address, so its map tiles and
   // vendor files load just as they do on the live TV.
   await page.route(`${BASE}/__story`, (r) => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(__dirname, 'story.html')) }));
+  await page.route(`${BASE}/__shorts/timeline.js`, (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, 'timeline.js')) }));
   const get = async (url) => {
     const r = await page.request.get(BASE + url, { timeout: 30000 });
     if (!r.ok()) throw new Error(`${url}: ${r.status()}`);
@@ -73,10 +88,18 @@ async function main() {
         if (!story) { console.log('No landings story right now: the queue has broken up.'); continue; }
       }
       const detail = await railNear(get, story);
-      await page.goto(`${BASE}/__story`);
-      await page.evaluate(([u, r, rails, s]) => window.setup(u, r, rails, s), [config.night_tile_url || config.tile_url, rows, { national, detail }, story]);
-      const file = await film(page, story);
-      console.log(`saved ${file}`);
+      if (HOOK === 'ask') story = asked(story);
+      // One number for the story, whichever cuts of it are made: post one cut.
+      const episode = STILLS ? null : series.nextEpisode(OUT);
+      if (episode) story = { ...story, hook: { ...story.hook, tag: `#${episode} · ${story.hook.tag}` } };
+      for (const cut of CUTS) {
+        await page.goto(`${BASE}/__story`);
+        const told = { ...story, cut };
+        await page.evaluate(([u, r, rails, s]) => window.setup(u, r, rails, s), [config.night_tile_url || config.tile_url, rows, { national, detail }, told]);
+        const file = await film(page, told);
+        if (!STILLS) series.record(OUT, file, told, { episode, hook: HOOK });
+        console.log(`saved ${file}`);
+      }
     }
   } finally {
     await browser.close();
@@ -212,51 +235,29 @@ async function railNear(get, story) {
 }
 
 async function film(page, story) {
+  const tl = TIMELINES[story.cut];
+  const SECONDS = tl.seconds;
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   const frames = fs.mkdtempSync(path.join(OUT, '.frames-'));
-  const times = STILLS ? [1.5, 7, 10, 16, 23] : [...Array(Math.round(SECONDS * FPS)).keys()].map((f) => f / FPS);
+  // The stills: the hook, the dive, each card, and the last moment.
+  const stills = [1.5, (tl.dive[0] + tl.dive[1]) / 2, tl.card0In[1] + 0.5, tl.card1In[1] + 0.8, SECONDS - 1.5];
+  const times = STILLS ? stills : [...Array(Math.round(SECONDS * FPS)).keys()].map((f) => f / FPS);
   for (const [i, t] of times.entries()) {
     await page.evaluate((s) => window.render(s), t);
     await page.waitForFunction(() => window.tilesReady(), null, { timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(STILLS ? 500 : 15);
     await page.screenshot({ path: path.join(frames, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 92 });
   }
-  const name = path.join(OUT, `${stamp}-${story.name}${STILLS ? '-stills.jpg' : '.mp4'}`);
+  const name = path.join(OUT, `${stamp}-${story.name}-${story.cut}${STILLS ? '-stills.jpg' : '.mp4'}`);
   if (STILLS) {
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(frames, '%05d.jpg'), '-vf', 'scale=432:-1,tile=5x1', '-frames:v', '1', name]);
   } else {
     const sound = path.join(frames, 'sound.wav');
-    soundBed(sound);
+    soundBed(sound, tl, { reveal: story.reveal ?? null, kinds: story.kinds });
     encode({ frames, sound, out: name, fps: FPS, seconds: SECONDS });
   }
   fs.rmSync(frames, { recursive: true, force: true });
   return name;
-}
-
-// A quiet sound bed, made from tones: a three-note chime to open, a low hum,
-// a whoosh on the dive, a soft tick under the cards, an alert as the second
-// card lands, and the chime turned round to close.
-function soundBed(file) {
-  const chime = (a, b, c) => `aevalsrc='0.5*sin(2*PI*${a}*t)*exp(-3*t)+0.5*sin(2*PI*${b}*(t-0.45))*exp(-3*(t-0.45))*gte(t,0.45)+0.5*sin(2*PI*${c}*(t-0.9))*exp(-2.5*(t-0.9))*gte(t,0.9)':d=3.5:s=44100`;
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', chime(659, 523, 392),
-    '-f', 'lavfi', '-i', `aevalsrc='0.10*sin(2*PI*55*t)*(0.6+0.4*sin(2*PI*0.25*t))+0.06*sin(2*PI*110.5*t)+0.03*sin(2*PI*164.8*t)':d=${SECONDS}:s=44100`,
-    '-f', 'lavfi', '-i', "aevalsrc='0.35*sin(2*PI*1800*t)*exp(-90*mod(t,0.5))':d=12:s=44100",
-    '-f', 'lavfi', '-i', 'anoisesrc=d=5:c=pink:a=0.6:r=44100',
-    '-f', 'lavfi', '-i', "aevalsrc='0.5*sin(2*PI*880*t)*(lt(t,0.14)+gte(t,0.24)*lt(t,0.38))':d=1:s=44100",
-    '-f', 'lavfi', '-i', "aevalsrc='0.6*sin(2*PI*90*t)*exp(-14*t)':d=0.6:s=44100",
-    '-f', 'lavfi', '-i', chime(392, 523, 659),
-    '-filter_complex', [
-      '[0]adelay=150|150,volume=0.8[a0]',
-      `[1]afade=t=in:d=1,afade=t=out:st=${SECONDS - 2}:d=2[a1]`,
-      '[2]adelay=8200|8200,volume=0.35[a2]',
-      '[3]highpass=f=300,lowpass=f=3000,afade=t=in:d=3.5,afade=t=out:st=3.6:d=1.4,volume=0.55,adelay=3200|3200[a3]',
-      '[4]adelay=13000|13000,volume=0.55[a4]',
-      '[5]asplit[t1][t2];[t1]adelay=8200|8200[a5];[t2]adelay=13300|13300[a6]',
-      '[6]adelay=21000|21000,volume=0.8[a7]',
-      `[a1][a0][a2][a3][a4][a5][a6][a7]amix=inputs=8:normalize=0,alimiter=limit=0.9,atrim=0:${SECONDS},aformat=channel_layouts=stereo[out]`,
-    ].join(';'),
-    '-map', '[out]', '-c:a', 'pcm_s16le', file]);
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });

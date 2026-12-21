@@ -13,6 +13,7 @@ async function serve(page, name) {
   await page.route(`**/__${name}`, (r) => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, `scripts/shorts/${name}.html`)) }));
   await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'app/static/vendor/leaflet/leaflet.js')) }));
   await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(root, 'app/static/vendor/leaflet/leaflet.css')) }));
+  await page.route('**/__shorts/*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'scripts/shorts', path.basename(new URL(r.request().url()).pathname))) }));
   await page.route(/tiles\.test/, (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto(`/__${name}`);
 }

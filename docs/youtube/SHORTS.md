@@ -16,23 +16,42 @@ Built into both renderers (`story.html`, `lapse.html`) and the encoder
 (`encode.js`), so every new Short gets them:
 
 1. **The words are on the very first frame.** No fade-in: most viewers watch
-   muted and decide in a second whether to swipe.
-2. **The best number comes first.** The hook says the payoff ("A plane lands
-   at Gatwick every 2.3 minutes", "721 miles on one train"); the film shows it.
+   muted and decide in a second whether to swipe. The first three words are
+   there at once; the rest land one by one within a second, the number with
+   a pop.
+2. **Ask, then answer.** A story's hook is a question ("This train is 53
+   minutes late. Guess why.", "Guess how many buses are on the road in
+   Leeds"). A bar under the logo fills up and counts down the seconds to the
+   card that answers it, which lands with a ring and a ding. A time-lapse
+   still says its best number first ("A plane lands at Gatwick every 2.3
+   minutes").
 3. **It loops.** The last half second fades into the first frame, so a
-   rewatch has no seam.
-4. **One format, repeated with a new twist.** "[Place] right now" for live
-   stories; "like ants" for time-lapses. When one does 3x the channel's usual
-   views, make the next five like it.
-5. **As long as the story needs**, no longer (about 24 to 34 seconds).
-6. **True to the data.** Never a made-up number; a built-up film says what it
+   rewatch has no seam. The quick cut ends on the answer, so the loop takes
+   you straight back to the question.
+4. **Short.** Each story comes in two cuts: **quick** (13 s, the one to post)
+   and **long** (24.5 s, with the end card). 11 to 20 seconds gets the most
+   views for a channel our size. Time-lapses stay about 34 seconds.
+5. **One format, repeated with a new twist.** Live stories are a numbered
+   series, "Britain right now, part N"; time-lapses are "like ants". When one
+   does 3x the median views (see the score sheet), make the next five like it.
+6. **Real sound, at YouTube's loudness.** A whoosh on the dive, a swish as
+   each card lands, a clock tick each second of the countdown, a ding on the
+   answer (CC0, in `scripts/shorts/sounds/`). Everything is brought to -14
+   LUFS, the level YouTube plays at. No AI voice: YouTube's rules on
+   inauthentic content single out text-to-speech narration.
+7. **Smooth.** Time-lapses are 60 frames a second, with trails that are
+   bright at the head and fade behind, glowing on the night map.
+8. **True to the data.** Never a made-up number; a built-up film says what it
    is built from.
 
 ## Story Shorts (the ones that work)
 
-A 24-second video about one thing happening right now: a hook ("This train
-is 53 minutes late."), a dive from the whole country down to it, two cards that
-tell the story, and an end card pointing at the live stream. With a sound bed.
+A video about one thing happening right now: a question ("This train is 53
+minutes late. Guess why."), a dive from the whole country down to it, and two
+cards, one of which answers it. Each story is made twice: a 13-second quick
+cut that ends on the answer, and a 24.5-second long cut with an end card
+pointing at the live stream. **Post one cut of a story, not both**: they share
+a part number. Start with the quick ones.
 
 ```
 node scripts/shorts/story.js --story late        # the latest train National Rail explains
@@ -42,7 +61,30 @@ node scripts/shorts/story.js --story special     # a railtour or charter
 node scripts/shorts/story.js --story race        # train against car, leaving now
 node scripts/shorts/story.js --story all         # one of each that has a story now
 node scripts/shorts/story.js --story all --stills   # a contact sheet each, to check first
+node scripts/shorts/story.js --story late --cut quick   # just the 13-second cut (or --cut long)
+node scripts/shorts/story.js --story late --hook tell   # say it outright instead of asking
 ```
+
+Beside each video goes a `.txt` with its title ("This train is 53 minutes
+late. Guess why. | Britain right now, part 12"), description and tags, ready
+to paste. The part number is kept in `shorts-output/series.json`. Once the
+channel is in the YouTube Partner Programme, add them to a Shorts series in
+Studio too; the numbers carry on.
+
+### Your own sounds
+
+YouTube Audio Library files can't be shared, so they stay out of git. Put
+them in `shorts-sounds/` (or set `SHORTS_SOUNDS` to a folder) and every new
+story Short uses them:
+
+| File | Plays |
+|---|---|
+| `train-horn.mp3` (or .wav, .ogg, .opus, .m4a, .flac) | as a train story's map lands on its train |
+| `jet.mp3` | the same for a plane story |
+| `music.mp3` | quietly under the whole Short, in place of the hum |
+
+Audio Library tracks are cleared for Content ID; Freesound's CC0 sounds work
+too.
 
 A story is only made when there is one: a late train with no reason
 published, or a Tube "delay" that is a data slip, is skipped. The words come
@@ -77,6 +119,24 @@ scene: about 35 seconds, silent, H.264 MP4 in `shorts-output/`. Add music in
 the app when posting (YouTube Shorts and TikTok both have a licensed library).
 It needs ffmpeg, and Playwright's Chromium (or `CHROME_PATH=/path/to/chrome`).
 `--help` options are listed at the top of the script.
+
+## The weekly score sheet
+
+Which kinds of Short are working, from YouTube's own figures. In Studio:
+Analytics > Advanced mode > Content: Shorts, the last 28 days, with Views,
+Engaged views, Stayed to watch, Average percentage viewed and Subscribers.
+Export as CSV, unzip, then:
+
+```
+node scripts/shorts/scores.js "~/Downloads/Table data.csv"
+```
+
+It matches each Short to what was made (`shorts-output/made.ndjson`: its
+kind, cut and hook), then lists the winners at 3x the median views or more,
+and compares each kind of story, quick against long, and question against
+statement. It shows views, stayed to watch (about 70% is strong), % viewed and
+subscribers per Short. A group of fewer than 3 is marked too few to tell. The
+sheet is saved as `shorts-output/scores-YYYY-MM-DD.md`.
 
 ## Posting
 
