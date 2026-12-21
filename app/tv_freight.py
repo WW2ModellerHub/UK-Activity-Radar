@@ -46,7 +46,7 @@ def freight_widget(trains: list, path_of: Callable[[object], list[list[float]]],
     journeys under way, each {"headcode", "from", "to", "along" (per cent),
     "operator"}}. ``path_of(train)`` gives the train's timetabled way."""
     from .rail_league import place as tidy
-    from .tv import rare_working
+    from .tv import _operator, rare_working
     freight = [t for t in trains if rare_working(t) == "freight" and not getattr(t, "cancelled_at", None)
                and not getattr(t, "terminated_at", None)]
     rows = []
@@ -59,7 +59,7 @@ def freight_widget(trains: list, path_of: Callable[[object], list[list[float]]],
             continue
         share, km = found
         rows.append((km, {"headcode": t.headcode or "", "from": origin, "to": destination,
-                          "along": max(1, min(99, round(100 * share))), "operator": t.operator or "",
+                          "along": max(1, min(99, round(100 * share))), "operator": _operator(t.operator),
                           "miles": round(km * 0.621371)}))
     rows.sort(key=lambda r: (-r[0], r[1]["headcode"]))     # the longest journeys first: a steady list, build to build
     return {"moving": len(freight), "rows": [r for _, r in rows[:limit]]}

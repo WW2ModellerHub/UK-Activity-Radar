@@ -291,3 +291,20 @@ def test_with_no_screen_open_a_snapshot_is_still_built_every_few_minutes(monkeyp
     except asyncio.CancelledError:
         pass
     assert built == []                                   # a fresh one is left alone
+
+
+def test_a_build_lets_go_of_the_lock_it_took_even_if_the_lock_was_changed_meanwhile(monkeypatch):
+    # A build left running by one test outlived it: it let go of the next
+    # test's lock (an error) and held the real one for good, so no screen
+    # could start a build again.
+    import threading
+    real = threading.Lock()
+    monkeypatch.setattr(main, "_tv_building", real)
+
+    def build(quick=False):
+        monkeypatch.setattr(main, "_tv_building", threading.Lock())
+        return {"scenes": []}
+    monkeypatch.setattr(main, "_tv_build", build)
+    monkeypatch.setattr(main, "_tv_cache", (0, {"scenes": []}))
+    main._tv_refresh()
+    assert not real.locked() and not main._tv_building.locked()

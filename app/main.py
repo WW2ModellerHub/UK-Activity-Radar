@@ -5375,14 +5375,15 @@ def _tv_refresh(quick: bool = False) -> None:
     ``quick``: leave out the parts that are slow on a cold start (today's
     specials, the station boards, the facts), for a first snapshot in seconds."""
     global _tv_cache
-    if not _tv_building.acquire(blocking=False):
+    lock = _tv_building                          # the lock taken is the one let go, whatever happens meanwhile
+    if not lock.acquire(blocking=False):
         return
     try:
         _tv_cache = (time.monotonic(), _tv_build(quick=quick))
     except Exception as exc:                     # keep showing the last snapshot; the next poll tries again
         _tv_cache = (time.monotonic() - TV_FRESH_SECONDS + 5, {**_tv_cache[1], "error": f"{type(exc).__name__}"})
     finally:
-        _tv_building.release()
+        lock.release()
 
 
 async def _tv_keep_warm_loop() -> None:

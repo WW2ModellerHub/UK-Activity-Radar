@@ -1214,6 +1214,24 @@
     const first = timeOf(hist[0]), span = (timeOf(hist[hist.length - 1]) - first) || 1;
     return (h) => left + (timeOf(h) - first) / span * width;
   }
+  // A gap in the samples (the server was off) is a gap in the line, not a
+  // straight line drawn across hours nobody measured: a gap is more than
+  // half an hour, and more than three times the usual spacing.
+  const CHART_GAP_MS = 30 * 60 * 1000;
+  function chartLine(hist, pts, base, line, width) {
+    const steps = hist.slice(1).map((h, i) => timeOf(h) - timeOf(hist[i])).sort((a, b) => a - b);
+    const gap = Math.max(CHART_GAP_MS, 3 * (steps[Math.floor(steps.length / 2)] || 0));
+    const runs = [];
+    pts.forEach((q, i) => {
+      if (!i || timeOf(hist[i]) - timeOf(hist[i - 1]) > gap) runs.push([]);
+      runs[runs.length - 1].push(q);
+    });
+    const xy = (q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`;
+    return runs.map((r) => (r.length < 2
+      ? `<circle cx="${r[0][0].toFixed(1)}" cy="${r[0][1].toFixed(1)}" r="${width}" fill="${line.colour}"/>`
+      : `<polygon points="${r[0][0].toFixed(1)},${base} ${r.map(xy).join(' ')} ${r[r.length - 1][0].toFixed(1)},${base}" fill="${line.fill}"/>`
+        + `<polyline points="${r.map(xy).join(' ')}" fill="none" stroke="${line.colour}" stroke-width="${width}" stroke-linejoin="round"/>`)).join('');
+  }
   // A time on a chart: "07:16", or "yesterday 07:16" for one before midnight.
   const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' });
   const when = (t) => (dayFmt.format(new Date(t)) === dayFmt.format(new Date(Date.now())) ? '' : 'yesterday ') + clockFmt.format(new Date(t));
@@ -1459,14 +1477,13 @@
     const lo = line.unit === '%' ? Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5) : 0;
     const hi = line.unit === '%' ? 100 : Math.ceil(Math.max(...values) * 1.1 / 50) * 50 || 1;
     const x = xByTime(hist, 40, 490), y = (v) => 210 - (v - lo) / (hi - lo) * 190;
-    const pts = hist.map((h) => `${x(h).toFixed(1)},${y(h[line.field]).toFixed(1)}`).join(' ');
+    const pts = hist.map((h) => [x(h), y(h[line.field])]);
     const grid = [lo, Math.round((lo + hi) / 2), hi].map((v) => `<line x1="40" x2="530" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/><text x="0" y="${y(v) + 5}" font-size="15" fill="#5d6b80">${fmt(v, line.unit)}</text>`).join('');
     const fair = counted(hist, line);
     const best = fair.reduce((a, i) => (values[i] > values[a] ? i : a), fair[0]);
     const worst = fair.reduce((a, i) => (values[i] < values[a] ? i : a), fair[0]);
     const at = (i) => when(hist[i].t);
-    box.innerHTML = `${grid}<polygon points="40,210 ${pts} 530,210" fill="${line.fill}"/>
-      <polyline points="${pts}" fill="none" stroke="${line.colour}" stroke-width="4" stroke-linejoin="round"/>
+    box.innerHTML = `${grid}${chartLine(hist, pts, 210, line, 4)}
       <text x="40" y="236" font-size="15" fill="#5d6b80">${at(0)}</text><text x="530" y="236" font-size="15" fill="#5d6b80" text-anchor="end">now</text>`;
     $('stats').innerHTML = [[fmt(values[values.length - 1], line.unit), `${line.what} now`],
       [fmt(values[best], line.unit), `${line.unit === '%' ? 'best' : 'busiest'}, ${at(best)}`],
@@ -1811,7 +1828,9 @@
   }
 
   // Who's running the trains: a colour each, the same in the bar and the list.
-  const SHARE_COLOURS = ['#1a56db', '#129b55', '#d98a00', '#c026d3', '#0e7490', '#9aa8bb'];
+  // Eight companies by name, each its own colour; the rest together in grey.
+  const SHARE_COLOURS = ['#1a56db', '#129b55', '#d98a00', '#c026d3', '#0e7490', '#e11d48', '#65a30d', '#7c3aed'];
+  const OTHERS_COLOUR = '#9aa8bb';
   // The names people use, short enough for the list: "Great Western Rail…" was cut off.
   const SHORT_NAMES = { 'Great Western Railway': 'GWR', 'South Western Railway': 'South Western', 'East Midlands Railway': 'East Midlands',
     'West Midlands Trains': 'West Midlands', 'TransPennine Express': 'TransPennine', 'Greater Thameslink Railway': 'Thameslink',
@@ -1823,7 +1842,7 @@
     const share = w.share || { total: 0, parts: [] };
     $('w-share-total').textContent = (share.total || 0).toLocaleString('en-GB');
     const parts = share.parts || [];
-    const colour = (p, i) => (p.operator === 'Others' ? SHARE_COLOURS[5] : SHARE_COLOURS[i % 5]);
+    const colour = (p, i) => (p.operator === 'Others' ? OTHERS_COLOUR : SHARE_COLOURS[i % SHARE_COLOURS.length]);
     $('w-share-bar').innerHTML = parts.map((p, i) => `<i style="flex:${p.trains} 1 0;background:${colour(p, i)}" title="${esc(p.operator)}"></i>`).join('');
     $('w-share').innerHTML = parts.map((p, i) => {
       const note = p.operator === 'Others' ? `${p.companies || 'other'} more`
@@ -1985,8 +2004,7 @@
       const x = xByTime(hist, 0, 380);
       const tall = chartHeight();
       const pts = values.map((v, i) => [x(hist[i]), tall - 4 - (v - lo) / (hi - lo) * (tall - 10)]);
-      const pl = pts.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' ');
-      $('w-chart').innerHTML = `<polygon points="0,${tall} ${pl} 380,${tall}" fill="${line.fill}"/><polyline points="${pl}" fill="none" stroke="${line.colour}" stroke-width="3" stroke-linejoin="round"/>`;
+      $('w-chart').innerHTML = chartLine(hist, pts, tall, line, 3);
       $('w-from').textContent = when(hist[0].t);
     } else {
       $('w-chart').innerHTML = '<text x="0" y="50" fill="#5d6b80" font-size="15" font-weight="600">The chart fills in through the day</text>';

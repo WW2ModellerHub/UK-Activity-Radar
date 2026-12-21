@@ -900,22 +900,42 @@ test('"how the trains have run today" starts this morning, by the clock, and its
   expect(sky.from).toBe('yesterday 12:00');                          // the widget's graph too
 });
 
+test('a gap in the samples is a gap in the line, not a straight line across the hours nobody measured', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const t = (iso, onTime) => ({ t: iso, on_time: onTime, trains: 1200, aircraft: 400 });
+  const history = [t('2026-12-20T13:20+00:00', 87), t('2026-12-20T13:25+00:00', 88), t('2026-12-20T17:45+00:00', 90),
+    t('2026-12-21T06:45+00:00', 84), t('2026-12-21T06:50+00:00', 85), t('2026-12-21T06:55+00:00', 83),
+    t('2026-12-21T12:06+00:00', 80), t('2026-12-21T12:11+00:00', 82), t('2026-12-21T12:16+00:00', 81)];
+  await page.evaluate((h) => window.tvTest.widgets({ punctuality: { now: 81, history: h, today: h.slice(3) } }), history);
+  // Three runs of samples and one on its own: three lines and a dot, no line over the night.
+  await expect(page.locator('#w-chart polyline')).toHaveCount(3);
+  await expect(page.locator('#w-chart circle')).toHaveCount(1);
+  await page.evaluate(() => window.tvTest.fill({ key: 'data:today', kind: 'data', card: true, kicker: 'The numbers', why: "How Britain's trains have run today", chart: 'punctuality', stats: [] }));
+  await expect(page.locator('#card-chart polyline')).toHaveCount(2);
+});
+
 test('the panel under the graph: one at a time with a dot for each, its list never cut in half at the bottom', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);
-  const names = ['Northern', 'Southern', 'ScotRail', 'Great Western Railway', 'South Western Railway'];
-  const share = { total: 1000, parts: [...names.map((operator, i) => ({ operator, trains: 200 - i * 20, on_time: 80 + i, share: 20 - i * 2 })),
-    { operator: 'Others', trains: 400, on_time: null, companies: 20, share: 40 }] };
+  // Eight companies by name and the rest together: every one listed, "Others" too.
+  const names = ['Northern', 'Southern', 'ScotRail', 'Great Western Railway', 'Govia Thameslink Railway', 'South Western Railway',
+    'London Overground', 'West Midlands Trains'];
+  const share = { total: 1000, parts: [...names.map((operator, i) => ({ operator, trains: 100 - i * 5, on_time: 80 + i, share: 10 - i })),
+    { operator: 'Others', trains: 240, on_time: null, companies: 16, share: 24 }] };
   const stations = Array.from({ length: 30 }, (_, i) => ({ station: `Station ${i}`, trains: 30 - i }));
   const sky = { up: 327, military: 1, rows: [{ label: 'Next touchdown', value: 'Landing', detail: 'BAW323 at Heathrow' }] };
   await page.evaluate((w) => window.tvTest.widgets(w), { punctuality: { now: 95, history: [] }, share, stations, sky, weather: {} });
   expect(await page.evaluate(() => window.tvTest.rotor('share'))).toBe('share');
   await expect(page.locator('#w-rotor-title')).toHaveText('Who\'s running the trains');
   await expect(page.locator('#w-share-total')).toHaveText('1,000');
-  await expect(page.locator('#w-share-bar i')).toHaveCount(6);
+  await expect(page.locator('#w-share-bar i')).toHaveCount(9);
+  await expect(page.locator('#w-share .sh')).toHaveCount(9);
   await expect(page.locator('#w-share .sh').first()).toContainText('Northern');
   await expect(page.locator('#w-share .sh').first()).toContainText('80% on time');
-  await expect(page.locator('#w-share .sh').last()).toContainText('20 more');
+  await expect(page.locator('#w-share .sh').last()).toContainText('16 more');
+  const colours = await page.evaluate(() => [...document.querySelectorAll('#w-share-bar i')].map((e) => e.style.background));
+  expect(new Set(colours).size).toBe(9);                             // no two companies the same colour
   // No freight sent: no freight panel, and no dot for one. Share, sky, stations, weather, latest trains.
   await expect(page.locator('#w-pages i')).toHaveCount(5);
   for (const name of ['share', 'stations']) {
