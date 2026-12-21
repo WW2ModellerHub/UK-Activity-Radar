@@ -1248,6 +1248,7 @@ async def lifespan(app: FastAPI):
     if settings.rain_radar_enabled and not settings.demo_mode:
         tasks.append(asyncio.create_task(_rain_radar_loop()))
     tasks.append(asyncio.create_task(_trail_loop()))
+    tasks.append(asyncio.create_task(_tv_keep_warm_loop()))
     if not settings.demo_mode:
         tasks.append(asyncio.create_task(_journey_prebuild_loop()))
 
@@ -5359,6 +5360,13 @@ def tv_page():
 _tv_cache: tuple[float, dict] = (-1e9, {})
 _tv_building = threading.Lock()
 TV_FRESH_SECONDS = 25
+# A snapshot is only built when a screen asks. Left unasked overnight, the
+# first screen in the morning was answered with one five hours old (the dark
+# night look and 22 trains at noon): older than this, it waits for a new one.
+TV_STALE_SECONDS = 240
+TV_KEEP_WARM_SECONDS = 180       # with no screen open, one build this often keeps the day's graphs whole
+TV_HISTORY_AFTER_SECONDS = 300   # after a restart the live feeds take minutes to fill: no samples until then
+_tv_started = time.monotonic()
 TV_WARM_VEHICLES = 300       # the start-up build waits for this many trains, planes and buses (or two minutes)
 
 
@@ -5377,16 +5385,26 @@ def _tv_refresh(quick: bool = False) -> None:
         _tv_building.release()
 
 
+async def _tv_keep_warm_loop() -> None:
+    """A snapshot every few minutes even with no screen open: the day's
+    graphs had a hole from 06:45 to noon, and the first screen back an old picture."""
+    while True:
+        await asyncio.sleep(60)
+        if time.monotonic() - _tv_cache[0] > TV_KEEP_WARM_SECONDS and not _tv_building.locked():
+            await asyncio.to_thread(_tv_refresh, bool(not _tv_cache[1]))
+
+
 @app.get("/api/tv")
 def tv_snapshot(request: Request):
     """Where the TV screen goes next and why. Answers at once with the last
     snapshot and builds the next one in the background, so a screen never waits
     on the build (which reads every live feed and can take many seconds)."""
     _enforce_public_budget(request, tile_request_budget)
-    if not _tv_cache[1]:                         # nothing yet: the first screen waits for a quick first build
+    if not _tv_cache[1] or time.monotonic() - _tv_cache[0] > TV_STALE_SECONDS:
+        # Nothing yet, or so old it would show the wrong picture: wait for a quick build.
         with _tv_building:
             pass
-        if not _tv_cache[1]:
+        if not _tv_cache[1] or time.monotonic() - _tv_cache[0] > TV_STALE_SECONDS:
             _tv_refresh(quick=True)
             first = _tv_cache[1]
             threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
@@ -5735,7 +5753,9 @@ def _tv_build(quick: bool = False) -> dict:
     if not quick:
         _tv_journeys(found, aircraft)
     took("journeys")
-    _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0, landed=_tv_airports.landed)
+    if not quick and time.monotonic() - _tv_started > TV_HISTORY_AFTER_SECONDS:
+        # Not a start-up build: 22 trains at 100% on time, before the feeds filled, sat in the day's graph.
+        _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0, landed=_tv_airports.landed)
     if len(_tv_history.today(now)) < 6:                     # a graph needs half an hour of the day first
         found = [s for s in found if s["key"] != "data:today"]
     clock = time.monotonic()
