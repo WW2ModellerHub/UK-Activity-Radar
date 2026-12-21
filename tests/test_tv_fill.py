@@ -155,3 +155,17 @@ def test_a_planes_card_says_each_thing_once():
     assert [r["main"] for r in tanker["list"]] == ["ASL Airlines Belgium", "Flies from RAF Brize Norton, refuelling fighters in the air."]
     # No operator known: nothing to say the title does not.
     assert _plane_scene(_vehicle(**(vars(jumbo) | {"operator": None})))["list"] == []
+
+
+def test_the_national_bus_card_says_england_and_lists_no_city_without_a_feed():
+    """The bus feed is England's: "across Britain", with Edinburgh on the list, was wrong."""
+    from types import SimpleNamespace
+
+    from app.tv import PLACES, bus_national_scene
+    edinburgh = next(p for p in PLACES if p["place"] == "Edinburgh")
+    leeds = next(p for p in PLACES if p["place"] == "Leeds")
+    buses = ([SimpleNamespace(lat=edinburgh["lat"], lon=edinburgh["lon"], operator="Lothian", route="22")] * 150
+             + [SimpleNamespace(lat=leeds["lat"], lon=leeds["lon"], operator="First", route="1")] * 100)
+    country = bus_national_scene(buses)
+    assert country["kicker"] == "Buses across England" and country["why"] == "250 buses on the road across England right now"
+    assert [r["main"] for r in country["list"]] == ["Leeds"]
