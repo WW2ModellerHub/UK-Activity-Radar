@@ -943,3 +943,36 @@ def test_a_plane_read_a_few_minutes_ago_is_carried_on_to_where_it_is_now(monkeyp
     assert moved[1] == 51.5 and abs(moved[2] - 0.06) < 0.01   # 420 kt for 3 minutes: about 39 km east
     assert next(r for r in rows if r[5] == "PARK1")[1:3] == [51.47, -0.45]   # taxiing: left where it was
     assert plane_now(gone, now) is None
+
+
+def test_a_start_up_build_adds_no_sample_to_the_days_graph(monkeypatch):
+    """At 06:45, a minute after a restart, 22 trains at 100% on time went into the day's graph."""
+    client = _client(monkeypatch)
+    monkeypatch.setattr(main, "_rail_now", lambda: RAIL)
+    monkeypatch.setattr(main, "_sky_now", lambda: SKY)
+    monkeypatch.setattr(main, "_now", lambda topic: UK)
+    monkeypatch.setattr(main, "_live_trains", lambda: _late_trains_at(LEEDS, 4))
+    from app.city_weather import CityWeather
+    from app.tv import AirportTraffic, DayHistory
+    history = DayHistory(None)
+    monkeypatch.setattr(main, "_tv_history", history)
+    monkeypatch.setattr(main, "_tv_airports", AirportTraffic())
+    weather = CityWeather(PLACES, fetch=lambda lat, lon: {})
+    weather._at = 1e18
+    monkeypatch.setattr(main, "_tv_weather", weather)
+    monkeypatch.setattr(main, "_specials_today", lambda: [])
+    monkeypatch.setattr(main, "_did_you_know", lambda: [])
+    monkeypatch.setattr(main.traffic_cameras, "for_bounds", lambda **_: {"cameras": []})
+    monkeypatch.setattr(main.rain_radar, "rain_near", lambda *a, **k: None)
+    monkeypatch.setattr(main.state, "all", lambda **kw: [])
+    monkeypatch.setattr(main.state, "all_events", lambda **kw: [])
+    import time as _time
+    monkeypatch.setattr(main, "_tv_started", _time.monotonic())               # just restarted
+    main._tv_build(quick=False)
+    main._tv_build(quick=True)
+    assert history.samples == []
+    monkeypatch.setattr(main, "_tv_started", _time.monotonic() - main.TV_HISTORY_AFTER_SECONDS - 1)
+    main._tv_build(quick=True)
+    assert history.samples == []                                               # a quick build never
+    main._tv_build(quick=False)
+    assert len(history.samples) == 1 and history.samples[0]["trains"] == 2400

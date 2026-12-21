@@ -237,3 +237,54 @@ def test_the_feed_runs_each_detector_on_its_own(monkeypatch):
     found = main._tv_breaking_now([late], [], now, 1000.0)
     assert [s["breaking"] for s in found] == ["Very late train"]
     assert found[0]["news"] and found[0]["link"] and "sun" in found[0]
+
+
+def test_a_snapshot_left_unasked_for_hours_is_never_shown(monkeypatch):
+    """Nobody watched from 06:45 to noon: the first screen got the 06:45 picture
+    (the night look, 22 trains at 100% on time) for its first half minute."""
+    client = _client(monkeypatch)
+    calls = []
+
+    def build(quick=False):
+        calls.append(quick)
+        return {"scenes": [{"key": "quick" if quick else "full"}]}
+    monkeypatch.setattr(main, "_tv_build", build)
+    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 5 * 3600, {"scenes": [{"key": "06:45"}]}))
+    assert client.get("/api/tv").json()["scenes"][0]["key"] == "quick"
+    for _ in range(40):
+        if main._tv_cache[1]["scenes"][0]["key"] == "full":
+            break
+        time.sleep(0.05)
+    assert calls[:2] == [True, False]
+    # A snapshot a minute old is still answered at once, and rebuilt behind it.
+    release = threading.Event()
+    monkeypatch.setattr(main, "_tv_build", lambda quick=False: release.wait(5) and {"scenes": [{"key": "rebuilt"}]})
+    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "minute"}]}))
+    assert client.get("/api/tv").json()["scenes"][0]["key"] == "minute"
+    release.set()
+
+
+def test_with_no_screen_open_a_snapshot_is_still_built_every_few_minutes(monkeypatch):
+    import asyncio
+    built, naps = [], []
+
+    async def nap(seconds):
+        naps.append(seconds)
+        if len(naps) > 3:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(main.asyncio, "sleep", nap)
+    monkeypatch.setattr(main, "_tv_refresh", lambda quick=False: built.append(quick))
+    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - main.TV_KEEP_WARM_SECONDS - 1, {"scenes": []}))
+    try:
+        asyncio.run(main._tv_keep_warm_loop())
+    except asyncio.CancelledError:
+        pass
+    assert built                                         # an old snapshot is rebuilt with nobody asking
+    built.clear()
+    naps.clear()
+    monkeypatch.setattr(main, "_tv_cache", (time.monotonic(), {"scenes": []}))
+    try:
+        asyncio.run(main._tv_keep_warm_loop())
+    except asyncio.CancelledError:
+        pass
+    assert built == []                                   # a fresh one is left alone
