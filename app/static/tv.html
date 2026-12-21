@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>UK Activity Radar Live</title>
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/tv.css?v=46">
+<link rel="stylesheet" href="/static/tv.css?v=47">
 </head>
 <body>
 <div id="stage" class="stage">
@@ -53,10 +53,13 @@
         <div id="w-stations" class="bars"></div>
       </div>
       <div class="rpage" data-page="airports" data-title="Airports">
-        <div id="w-airports" class="mini"></div>
+        <div class="ap-key"><span><i class="arr"></i>landing</span><span><i class="dep"></i>taking off</span></div>
+        <div id="w-airports" class="mini ap-list"></div>
       </div>
       <div class="rpage" data-page="weather" data-title="Weather and floods">
         <div id="w-weather" class="mini"></div>
+        <h5 class="sub" id="w-wet-title" hidden>Heaviest rain now</h5>
+        <div id="w-wet" class="bars"></div>
       </div>
       <div class="rpage" data-page="delays" data-title="Latest trains now">
         <div id="w-delays" class="mini"></div>
@@ -80,6 +83,7 @@
     <div class="list" id="list"></div>
     <div class="fact" id="fact" hidden><b>Did you know?</b><span id="fact-text"></span></div>
     <p class="source" id="source"></p>
+    <div class="extra" id="extra" hidden></div>
     <div class="progress"><i id="progress"></i></div>
   </section>
 
@@ -107,6 +111,6 @@
   <div class="credit" id="credit">© OpenStreetMap © Mapbox</div>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/tv.js?v=68"></script>
+<script src="/static/tv.js?v=69"></script>
 </body>
 </html>

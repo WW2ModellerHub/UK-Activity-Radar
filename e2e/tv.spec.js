@@ -26,7 +26,7 @@ function scenes() {
   add(6, 'planes', () => ({ news: true, score: 80 }));          // a busy sky: six "news" planes
   add(3, 'trains', (i) => ({ news: i === 0, score: 60 - i * 10 }));
   add(10, 'data', (i) => ({ card: true, score: 49 - i }));
-  add(5, 'fact', (i) => ({ card: true, score: 40 - i }));
+  add(2, 'fact', (i) => ({ card: true, score: 40 - i }));        // "Did you know?": one every ten minutes at most
   add(4, 'roads', (i) => ({ road: true, score: 45 - i }));
   add(2, 'buses', () => ({ score: 20 }));
   return out;
@@ -62,7 +62,7 @@ test('the TV shows every scene in turn, not the same best few on a loop', async 
     return keys;
   }, scenes());
   const first40 = new Set(picked.slice(0, 40));
-  expect(first40.size).toBe(30);                                    // all thirty within the first forty turns
+  expect(first40.size).toBe(27);                                    // all of them within the first forty turns
   const kinds = picked.map((k) => k.split(':')[0]);
   expect(kinds.filter((k) => k === 'planes').length).toBeLessThanOrEqual(14);   // six news planes do not take over
   for (let i = 1; i < kinds.length; i += 1) expect(kinds[i]).not.toBe(kinds[i - 1]);   // never the same kind twice running
@@ -925,10 +925,10 @@ test('a gap in the samples is a gap in the line, not a straight line across the 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);
   const t = (iso, onTime) => ({ t: iso, on_time: onTime, trains: 1200, aircraft: 400 });
-  const history = [t('2026-12-20T13:20+00:00', 87), t('2026-12-20T13:25+00:00', 88), t('2026-12-20T17:45+00:00', 90),
+  const history = [t('2026-12-20T13:20+00:00', 87), t('2026-12-20T13:25+00:00', 88), t('2026-12-20T13:30+00:00', 88), t('2026-12-20T17:45+00:00', 90),
     t('2026-12-21T06:45+00:00', 84), t('2026-12-21T06:50+00:00', 85), t('2026-12-21T06:55+00:00', 83),
     t('2026-12-21T12:06+00:00', 80), t('2026-12-21T12:11+00:00', 82), t('2026-12-21T12:16+00:00', 81)];
-  await page.evaluate((h) => window.tvTest.widgets({ punctuality: { now: 81, history: h, today: h.slice(3) } }), history);
+  await page.evaluate((h) => window.tvTest.widgets({ punctuality: { now: 81, history: h, today: h.slice(4) } }), history);
   // Three runs of samples and one on its own: three lines and a dot, no line over the night.
   await expect(page.locator('#w-chart polyline')).toHaveCount(3);
   await expect(page.locator('#w-chart circle')).toHaveCount(1);
@@ -1102,4 +1102,132 @@ test('the sun\'s tag never runs on under the scene card: it goes to the other si
   expect(shown.length).toBeGreaterThan(3);
   expect(shown.filter((s) => s.under)).toEqual([]);
   expect(shown.some((s) => s.west)).toBe(true);                       // near the card it went to the other side
+});
+
+// --- the screen's empty space, filled
+
+const sample = (iso, onTime, trains = 1500, aircraft = 400) => ({ t: iso, on_time: onTime, trains, aircraft });
+const DAY = ['12:06', '12:31', '13:01', '14:01', '15:01', '16:01', '17:01', '18:01', '19:01'].map((h, i) => sample(`2026-12-14T${h}+00:00`, 80 + (i % 4), 1500, 400 - i * 10));
+const WIDGETS = {
+  punctuality: { now: 83, history: DAY, today: DAY },
+  delays: [1, 2, 3, 4, 5].map((i) => ({ train: `1A0${i} to York`, operator: 'LNER', minutes: 120 - i * 10 })),
+  sky: { up: 255, military: 2, rows: [{ label: 'Next touchdown', value: '1 min', detail: 'BAW347N at Heathrow' },
+    { label: 'Landed today', value: '699', detail: 'at six big airports, since midnight' }, { label: 'People on board', value: 'about 33,000', detail: 'estimated' },
+    { label: 'Highest', value: '42,100 ft', detail: 'GLF4' }, { label: 'Fastest', value: '566 kt', detail: 'Boeing 737-800' }] },
+  weather: { flood_warnings: 0, flood_alerts: 24, weather_warnings: 0, raining: 3, cities: 20, wettest: { place: 'Aberdeen', mm_h: 3.5 },
+    wet: [{ place: 'Aberdeen', mm_h: 3.5 }, { place: 'Glasgow', mm_h: 1.2 }, { place: 'Leeds', mm_h: 0.6 }],
+    warmest: { place: 'Exeter', temp_c: 9 }, coldest: { place: 'Aberdeen', temp_c: 2 } },
+  airports: { rows: ['Heathrow', 'Gatwick', 'Manchester', 'Stansted', 'Edinburgh', 'Birmingham'].map((airport, i) => ({ airport, arr: 40 - i * 6, dep: 38 - i * 6 })) },
+};
+
+test('a short card fills its column with live numbers that suit its story; a full one is left as it is', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await page.evaluate((w) => window.tvTest.widgets(w), WIDGETS);
+  const card = async (scene) => page.evaluate((s) => {
+    window.tvTest.fill(s);
+    const el = document.getElementById('scene');
+    return { extras: window.tvTest.extras(), height: el.scrollHeight, rows: el.querySelectorAll('#list .row').length };
+  }, scene);
+  // "Every train running across Great Britain": three numbers, then two thirds of an empty column.
+  const overview = await card({ key: 'overview', kind: 'overview', kicker: 'Right now', why: 'Every train running across Great Britain',
+    stats: [{ value: '1,728', label: 'trains running' }, { value: '82%', label: 'on time' }, { value: '252', label: 'aircraft up' }], list: [] });
+  expect(overview.extras).toEqual(['GB trains on time today', 'Running latest now']);
+  expect(overview.height).toBeLessThanOrEqual(848);
+  expect(overview.height).toBeGreaterThan(640);                       // the column used, not a third of it
+  // A plane's story: the skies, not the railway.
+  const plane = await card({ key: 'plane:1', kind: 'planes', kicker: 'In the sky', why: 'Look up: Airbus A380 over London',
+    stats: [{ value: '36,000 ft', label: 'altitude' }, { value: '480 kt', label: 'speed' }, { value: 'UAE4CK', label: 'callsign' }],
+    list_title: 'About this aircraft', list: [{ main: 'Airbus A380', sub: 'Emirates', value: '' }] });
+  expect(plane.extras[0]).toBe('In the sky now');
+  expect(plane.height).toBeLessThanOrEqual(848);
+  // A board of departures that fills the card: nothing added, and none of its trains dropped for extras.
+  const rows = Array.from({ length: 12 }, (_, i) => ({ main: `19:${10 + i} Leeds`, sub: 'Northern', value: 'On time' }));
+  const full = await card({ key: 'board:LDS', kind: 'board', kicker: 'Departures', why: 'Next trains from Leeds', stats: [], list_title: 'Departures', list: rows });
+  expect(full.extras).toEqual([]);
+  expect(full.rows).toBeGreaterThanOrEqual(8);                       // as many as fit with nothing added
+  expect(full.height).toBeGreaterThan(780);
+  // The next story starts clean: no extras left over from the last.
+  const after = await card({ key: 'overview', kind: 'overview', kicker: 'Right now', why: 'Every train running across Great Britain', stats: [], list: [] });
+  expect(after.extras).toEqual(['GB trains on time today', 'Running latest now']);
+  expect(await page.locator('#extra .extra-part').count()).toBe(2);
+});
+
+test('a start-up reading before hours of nothing is left out of the day\'s graph', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  // 22 trains "100% on time" at 06:45, just after a restart; then nothing till noon.
+  const history = [sample('2026-12-14T06:45+00:00', 100, 22), ...DAY];
+  await page.evaluate((h) => window.tvTest.widgets({ punctuality: { now: 83, history: h, today: h } }), history);
+  await expect(page.locator('#w-chart polyline')).toHaveCount(1);
+  await expect(page.locator('#w-chart circle')).toHaveCount(0);
+  const chart = await page.evaluate(() => window.tvTest.chart());
+  expect(chart.from).toBe('12:06');
+  const xs = await page.evaluate(() => document.querySelector('#w-chart polyline').getAttribute('points').split(' ').map((p) => Number(p.split(',')[0])));
+  expect(xs[0]).toBeLessThan(5);                                     // the line starts at the left, not 40% across
+});
+
+test('the weather and airports pages fill the panel: rain by city, the warmest and coldest, a bar for each airport', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await page.evaluate((w) => window.tvTest.widgets(w), WIDGETS);
+  const filled = () => page.evaluate(() => {
+    const card = document.getElementById('w-rotor'), page = card.querySelector('.rpage.on');
+    return { over: card.scrollHeight - card.clientHeight, gap: card.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom };
+  });
+  expect(await page.evaluate(() => window.tvTest.rotor('weather'))).toBe('weather');
+  await expect(page.locator('#w-weather .r')).toHaveCount(5);
+  await expect(page.locator('#w-weather')).toContainText('Warmest city');
+  await expect(page.locator('#w-weather')).toContainText('Exeter');
+  await expect(page.locator('#w-wet .bar')).toHaveCount(3);
+  await expect(page.locator('#w-wet .bar').first()).toContainText('Aberdeen');
+  let fit = await filled();
+  expect(fit.over).toBeLessThanOrEqual(1);
+  expect(fit.gap).toBeLessThan(90);                                  // not two thirds of the panel empty
+  expect(await page.evaluate(() => window.tvTest.rotor('airports'))).toBe('airports');
+  await expect(page.locator('#w-airports .ap')).toHaveCount(6);
+  await expect(page.locator('#w-airports .ap').first()).toContainText('40 in · 38 out');
+  const widths = await page.evaluate(() => [...document.querySelectorAll('#w-airports .ap-track i')].slice(0, 2).map((i) => parseFloat(i.style.width)));
+  expect(widths[0]).toBeCloseTo(100 * 40 / 78, 0);                   // the busiest airport's bar fills the track
+  fit = await filled();
+  expect(fit.over).toBeLessThanOrEqual(1);
+  expect(fit.gap).toBeLessThan(90);
+});
+
+test('"Did you know?" comes up once every ten minutes at most, not every other card', async ({ page }) => {
+  await open(page);
+  const list = [];
+  for (let i = 0; i < 6; i += 1) list.push({ key: `fact:${i}`, kind: 'fact', card: true, lat: 52, lon: -1, zoom: 8, score: 40 });
+  for (let i = 0; i < 4; i += 1) list.push({ key: `data:${i}`, kind: 'data', card: true, lat: 52, lon: -1, zoom: 6, score: 30 });
+  for (let i = 0; i < 10; i += 1) list.push({ key: `trains:${i}`, kind: i % 2 ? 'trains' : 'planes', lat: 52, lon: -1, zoom: 9, score: 30 });
+  const at = await page.evaluate((l) => {
+    window.tvTest.use(l);
+    const facts = [];
+    for (let i = 0; i < 45; i += 1) { window.__now += 40000; if (window.tvTest.pick().kind === 'fact') facts.push(window.__now); }
+    return facts;
+  }, list);
+  // Thirty minutes of stories: three facts at most, ten minutes apart.
+  expect(at.length).toBeGreaterThanOrEqual(2);
+  expect(at.length).toBeLessThanOrEqual(3);
+  for (let i = 1; i < at.length; i += 1) expect(at[i] - at[i - 1]).toBeGreaterThanOrEqual(10 * 60 * 1000);
+});
+
+test('a journey\'s two airports share their line: a long name gets the room a short one leaves, never cut mid-word', async ({ page }) => {
+  await open(page);
+  const names = await page.evaluate(() => [
+    window.tvTest.endNames('Cincinnati Northern Kentucky International Airport', 'Brussels Airport'),
+    window.tvTest.endNames('Cincinnati Northern Kentucky International Airport', 'Sheremetyevo Alexander S. Pushkin International Airport'),
+    window.tvTest.endNames('London Heathrow', 'Singapore Changi')]);
+  expect(names[0]).toEqual(['Cincinnati Northern Kentucky', 'Brussels']);
+  // Both long: each half the line, cut at a word.
+  expect(names[1]).toEqual(['Cincinnati Northern…', 'Sheremetyevo Alexander…']);
+  expect(names[2]).toEqual(['London Heathrow', 'Singapore Changi']);
+  // On the card, the long name fits beside the short one: the two never meet.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.evaluate(() => window.tvTest.fill({ key: 'plane:tay', kind: 'planes', kicker: 'In the sky', why: 'Look up: Boeing 747-400 55 km south-west of Glasgow',
+    stats: [], list: [], chart: 'journey', journey: { from: { code: 'CVG', name: 'Cincinnati Northern Kentucky International Airport' },
+      to: { code: 'BRU', name: 'Brussels Airport' }, flown_mi: 3710, to_go_mi: 475, along: 0.89 } }));
+  const box = await page.evaluate(() => [...document.querySelectorAll('#card-chart .j-name')].map((t) => { const r = t.getBoundingClientRect(); return [r.left, r.right, t.textContent]; }));
+  expect(box[0][2]).toBe('Cincinnati Northern Kentucky');
+  expect(box[0][1]).toBeLessThan(box[1][0] - 20);
 });
