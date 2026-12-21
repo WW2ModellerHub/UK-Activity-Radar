@@ -3319,6 +3319,22 @@ test('buses show their route number on the map, and where they are going once zo
   await expect(where).toHaveText('Nuneaton');                     // tidied: no "Bus Station Stand 4"
 });
 
+test('a bus whose route is not known yet has no tag, never the word "Bus" or its registration', async ({ page }) => {
+  await page.locator('[data-layer-chip="bus"]').click();
+  await expect(page.locator('.marker-wrap-bus .bus-route-tag').first()).toContainText('7');
+  const tagged = await page.locator('.marker-wrap-bus .bus-route-tag').count();
+  await page.evaluate(() => {
+    const snapshot = JSON.parse(JSON.stringify(window.__fixtureSnapshot));
+    const bus = snapshot.activities.find((row) => row.id === 'bus-live-7');
+    const routeless = (id, name, dlat) => ({ ...bus, id, name, route: null, destination: null, lat: bus.lat + dlat, last_updated: '2026-10-05T10:00:30Z' });
+    snapshot.activities.push(routeless('bus:3105', 'Bus', 0.004), routeless('bus:RX25TDV', 'RX25TDV', -0.004));
+    window.__fixtureSocket.onmessage({ data: JSON.stringify(snapshot) });
+  });
+  await expect.poll(() => page.locator('.marker-wrap-bus').count()).toBeGreaterThan(tagged);
+  await expect(page.locator('.marker-wrap-bus .bus-route-tag')).toHaveCount(tagged);
+  for (const text of ['Bus', 'RX25T']) await expect(page.locator('.marker-wrap-bus .bus-route-tag', { hasText: new RegExp(`^${text}$`) })).toHaveCount(0);
+});
+
 test('trains show a compact destination label at useful street zoom', async ({ page }) => {
   await page.locator('[data-layer-toggle="train"]').click();
   const destination = page.locator('.marker-wrap-train .train-destination-tag').first();
