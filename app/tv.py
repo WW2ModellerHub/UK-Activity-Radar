@@ -345,13 +345,14 @@ def _bus_scene(place: dict, buses: list) -> dict:
 
 
 def bus_national_scene(buses: list) -> dict | None:
-    """Every bus on the road across Britain, and the cities with the most."""
+    """Every bus on the road in England (the feed's country), and the cities with the most."""
     if len(buses) < 200:
         return None
-    cities = sorted(((len(_near(buses, p["lat"], p["lon"], p["km"])), p["place"]) for p in PLACES), reverse=True)
+    cities = sorted(((len(_near(buses, p["lat"], p["lon"], p["km"])), p["place"]) for p in PLACES
+                     if p["place"] not in NO_BUS_FEED), reverse=True)
     routes = len({(b.operator, b.route) for b in buses if b.route})
-    return {**GB, "key": "national:buses", "kind": "buses", "zoom": 6.0, "layers": "b", "kicker": "Buses across Britain",
-            "why": f"{_n(len(buses))} buses on the road across Britain right now",
+    return {**GB, "key": "national:buses", "kind": "buses", "zoom": 6.0, "layers": "b", "kicker": "Buses across England",
+            "why": f"{_n(len(buses))} buses on the road across England right now",
             "stats": [{"value": _n(len(buses)), "label": "buses tracked"}, {"value": _n(routes), "label": "routes running"}],
             "list_title": "Most buses on the road", "list": [{"main": place, "sub": "", "value": _plural(n, "bus"), "tone": ""}
                                                             for n, place in cities[:5] if n],
