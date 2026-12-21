@@ -2477,7 +2477,9 @@
     const sharedNote=coincidentCount>1 ? ` • ${coincidentCount} trains share this reported point` : '';
     // Buses carry their route number, and once zoomed in to street level
     // where they are going, so the right bus is found without tapping each.
-    const busRoute=type==='bus'?String(v.route||String(v.name||'').replace(/^Bus\s+/i,'')).trim().slice(0,5):'';
+    // No route known: no tag. The name's fallback put the word "Bus" (or a
+    // registration) under a bus icon, which says nothing the icon does not.
+    const busRoute=type==='bus'?String(v.route||'').trim().replace(/^bus$/i,'').slice(0,5):'';
     const busWhere=type==='bus'&&v.destination?busDestinationLabel(v):'';
     const busVia=type==='bus'&&busWhere&&v.via?humanTransitLabel(String(v.via)).slice(0,20):'';
     // Under the icon: the route number, then where it is going and which way ("Leicester via Blaby").

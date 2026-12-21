@@ -589,6 +589,35 @@ class SharedFleetNumbers:
         return len(self._where)
 
 
+def same_ids_as_gtfs(vehicles: Iterable[Vehicle], gtfs_ids: set[str] = frozenset()) -> None:
+    """SIRI-VM names a bus "bus:{operator}:{fleet number}", GTFS-RT "bus:{fleet
+    number}". Standing in for GTFS-RT, SIRI-VM's buses take GTFS-RT's ids, so
+    the same bus is one marker whichever feed sent it (shared fleet numbers are
+    then told apart by SharedFleetNumbers, as GTFS-RT's are). Where the two
+    feeds write the number differently ("YH75RUW" and "3105_-_YH75_RUW") the
+    one GTFS-RT id that shares a fleet number or registration is used."""
+    index: dict[str, set[str]] | None = None
+    taken: set[str] = set()
+    for vehicle in vehicles:
+        ref = vehicle.vehicle_ref
+        if vehicle.type != "bus" or not ref or ref == "unknown":
+            continue
+        plain = f"bus:{ref}"
+        chosen = plain
+        if gtfs_ids and plain not in gtfs_ids:
+            if index is None:
+                index = {}
+                for gtfs_id in gtfs_ids:
+                    if gtfs_id.startswith("bus:"):
+                        for key in vehicle_ref_keys(re.sub(r"~\d+$", "", gtfs_id[4:])):
+                            index.setdefault(key, set()).add(gtfs_id)
+            hits = {gtfs_id for key in vehicle_ref_keys(ref) for gtfs_id in index.get(key, ())}
+            if len(hits) == 1 and next(iter(hits)) not in taken:
+                chosen = next(iter(hits))
+        vehicle.id = chosen
+        taken.add(chosen)
+
+
 def vehicle_ref_keys(ref: str | None) -> set[str]:
     """Ways one bus is named across feeds: "3105_-_YH75_RUW" -> itself, 3105, YH75RUW."""
     text = str(ref or "").upper()
@@ -664,25 +693,41 @@ class RouteFill:
 
     def learn(self, cell: tuple[float, float], siri: list[Vehicle], now: float | None = None) -> int:
         now = time.monotonic() if now is None else now
-        learned = 0
         with self._lock:
             self._asked[cell] = now
-            for bus in siri:
-                if not bus.route or bus.route == "Bus":
-                    continue
-                # The journey reference too: without one the timetable cannot
-                # match the bus to its trip, and its panel has no stops.
-                row = {"route": bus.route, "destination": bus.destination, "origin": bus.origin,
-                       "operator": bus.operator if bus.operator != "Unknown operator" else None,
-                       "journey_ref": bus.journey_ref, "lat": bus.lat, "lon": bus.lon, "at": now}
-                for key in vehicle_ref_keys(bus.vehicle_ref):
-                    self._known[key] = row
-                learned += 1
-            # Forget what is too old to trust, and areas long since asked.
-            self._known = {k: v for k, v in self._known.items() if now - v["at"] < SIRI_FILL_KEEP}
-            self._asked = {k: t for k, t in self._asked.items() if now - t < SIRI_FILL_KEEP}
+            learned = self._store_unlocked(siri, now)
         self.stats["asked"] += 1
         self.stats["learned"] += learned
+        return learned
+
+    def learn_all(self, siri: list[Vehicle], now: float | None = None) -> int:
+        """Every route in a national SIRI-VM download (the feed used when
+        GTFS-RT fails): the GTFS-RT polls after it keep the buses' routes, and
+        no area with a bus in it needs asking for a while."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            for bus in siri:
+                self._asked[self.cell_of(bus.lat, bus.lon)] = now
+            learned = self._store_unlocked(siri, now)
+        self.stats["learned"] += learned
+        return learned
+
+    def _store_unlocked(self, siri: list[Vehicle], now: float) -> int:
+        learned = 0
+        for bus in siri:
+            if not bus.route or bus.route == "Bus":
+                continue
+            # The journey reference too: without one the timetable cannot
+            # match the bus to its trip, and its panel has no stops.
+            row = {"route": bus.route, "destination": bus.destination, "origin": bus.origin,
+                   "operator": bus.operator if bus.operator not in (None, "Unknown operator") else None,
+                   "journey_ref": bus.journey_ref, "lat": bus.lat, "lon": bus.lon, "at": now}
+            for key in vehicle_ref_keys(bus.vehicle_ref):
+                self._known[key] = row
+            learned += 1
+        # Forget what is too old to trust, and areas long since asked.
+        self._known = {k: v for k, v in self._known.items() if now - v["at"] < SIRI_FILL_KEEP}
+        self._asked = {k: t for k, t in self._asked.items() if now - t < SIRI_FILL_KEEP}
         return learned
 
     def lookup(self, vehicle: Vehicle, now: float | None = None, count: bool = True) -> dict | None:
@@ -742,6 +787,13 @@ class BODSCollector:
         self._filler: threading.Thread | None = None
         self._fill_at = 0.0
         self._fill_lock = threading.Lock()
+        # Buses the last GTFS-RT poll sent with no route: (id, lat, lon).
+        self._routeless: list[tuple[str, float, float]] = []
+        # The ids each feed published last, so a bus is never on the map twice.
+        self._feed_ids: dict[str, set[str]] = {"gtfs": set(), "siri": set()}
+        self._last_gtfs_ids: set[str] = set()
+        # How often GTFS-RT failed and SIRI-VM stood in, and why it last did.
+        self.feed_stats: dict = {"gtfs_polls": 0, "siri_fallbacks": 0, "last_gtfs_error": None}
 
     @property
     def url(self) -> str:
@@ -787,6 +839,7 @@ class BODSCollector:
                 return response.content, response.headers.get("content-type", ""), "gtfs-rt"
             except Exception as exc:
                 api_error = exc
+                self.feed_stats["last_gtfs_error"] = public_error(exc, self.settings.bods_api_key)[:160]
 
             # GTFS-RT and SIRI-VM are separate BODS products. An outage in the
             # matched feed must not force us onto the legacy download page.
@@ -1006,10 +1059,52 @@ class BODSCollector:
             payload = response.content
             siri = parse_bods_payload(payload, response.headers.get("content-type", ""))
             self.route_fill.learn(cell, siri)
+            self._fill_live(cell)
         except Exception:
             # Not asked again for a while: a failing area must not be retried every poll.
             self.route_fill.learn(cell, [])
             self.route_fill.stats["failed"] += 1
+
+    def _fill_live(self, cell: tuple[float, float]) -> int:
+        """The buses on the map in an area just asked get their routes now, not
+        at the next poll: someone opening the map over Hinckley saw "Bus" on
+        every bus until then."""
+        get = getattr(self.state, "get", None)
+        if get is None:
+            return 0
+        filled = 0
+        for vehicle_id, lat, lon in list(self._routeless):
+            if RouteFill.cell_of(lat, lon) != cell:
+                continue
+            vehicle = get(vehicle_id)
+            if vehicle is None or vehicle.type != "bus" or vehicle.route:
+                continue
+            row = self.route_fill.lookup(vehicle)
+            if row is None:
+                continue
+            RouteFill.fill(vehicle, row)
+            self.state.upsert(vehicle, owned=True)
+            filled += 1
+        self.route_fill.stats["filled"] += filled
+        return filled
+
+    def _drop_the_other_feeds_buses(self, fresh: list[Vehicle], feed: str) -> int:
+        """When the feed changes (GTFS-RT fails and SIRI-VM stands in, or GTFS-RT
+        is back), a bus the other feed published under another id is removed:
+        it was on the map twice, one marker under the other, for the 15
+        minutes a bus is kept."""
+        ids = {vehicle.id for vehicle in fresh}
+        other = "siri" if feed == "gtfs" else "gtfs"
+        gone = self._feed_ids[other] - ids
+        remove = getattr(self.state, "remove", None)
+        if remove is not None:
+            for vehicle_id in gone:
+                remove(vehicle_id)
+        self._feed_ids[other] = set()
+        self._feed_ids[feed] = ids
+        if feed == "gtfs":
+            self._last_gtfs_ids = ids
+        return len(gone)
 
     def learn_in_background(self, vehicles: list[Vehicle]) -> None:
         """Look up labels and towns for buses not yet known, off the poll thread."""
@@ -1091,6 +1186,7 @@ class BODSCollector:
                 # period. Try BODS' raw SIRI-VM API before publishing an empty
                 # snapshot or leaving old regional clusters on the map.
                 if not vehicles and used_mode == "gtfs-rt":
+                    self.feed_stats["last_gtfs_error"] = "GTFS-RT sent no buses"
                     payload, content_type, used_mode = self._fetch_siri()
                     vehicles = parse_bods_payload(payload, content_type)
                     if not vehicles:
@@ -1102,15 +1198,24 @@ class BODSCollector:
                 now = datetime.now(timezone.utc)
                 fresh = [v for v in vehicles if (now - v.last_updated).total_seconds() <= self.settings.bods_max_age_seconds]
                 if used_mode == "gtfs-rt":
-                    self.fleet_numbers.assign(fresh, getattr(self.state, "get", None))
+                    self.feed_stats["gtfs_polls"] += 1
+                else:
+                    if used_mode == "siri-vm":
+                        self.feed_stats["siri_fallbacks"] += 1
+                    # The routes it carries, for the GTFS-RT polls after it.
+                    self.route_fill.learn_all(fresh)
+                    same_ids_as_gtfs(fresh, self._last_gtfs_ids)
+                self.fleet_numbers.assign(fresh, getattr(self.state, "get", None))
                 # Only what is already known: publishing buses never waits on look-ups.
                 self.label_from_timetable(fresh, lookups=False)
                 # Route numbers SIRI-VM gave for buses GTFS-RT sent without one.
                 if used_mode == "gtfs-rt":
                     self.route_fill.apply(fresh)
+                    self._routeless = [(v.id, v.lat, v.lon) for v in fresh if not v.route]
                 for vehicle in fresh:
                     # Parsed fresh this poll; the learner below works on its own copies.
                     self.state.upsert(vehicle, owned=True)
+                self._drop_the_other_feeds_buses(fresh, "gtfs" if used_mode == "gtfs-rt" else "siri")
                 self.learn_in_background(fresh)
                 if used_mode == "gtfs-rt" and bus_interest.watched():
                     self.fill_routes_in_background(fresh)
@@ -1131,7 +1236,8 @@ class BODSCollector:
                         message=(
                             f"Live GPS • {len(fresh):,} current buses • "
                             f"{'GTFS-RT API' if used_mode == 'gtfs-rt' else 'SIRI-VM API fallback' if used_mode == 'siri-vm' else 'bulk SIRI-VM fallback'}"
-                            f" • {mb:.1f} MB • poll {self.settings.bods_poll_seconds if used_mode == 'gtfs-rt' else max(60, self.settings.bods_poll_seconds)}s"
+                            + (f" (GTFS-RT: {self.feed_stats['last_gtfs_error']})" if used_mode == "siri-vm" and self.feed_stats["last_gtfs_error"] else "")
+                            + f" • {mb:.1f} MB • poll {self.settings.bods_poll_seconds if used_mode == 'gtfs-rt' else max(60, self.settings.bods_poll_seconds)}s"
                             + (f" • {stale:,} stale ignored" if stale else "")
                             # Why the live API was not used: refused key, outage, timeout.
                             + (f" • API: {self.last_api_error}" if used_mode == "bulk-siri" and self.last_api_error else "")
