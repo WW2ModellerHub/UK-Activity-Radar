@@ -202,6 +202,8 @@ def test_the_routes(monkeypatch):
     from app.tv import AirportTraffic, DayHistory
     monkeypatch.setattr(main, "_tv_history", DayHistory(None))
     monkeypatch.setattr(main, "_tv_airports", AirportTraffic())
+    from app.tv_counters import DayCounters
+    monkeypatch.setattr(main, "_tv_counters", DayCounters(None))
     weather = CityWeather(PLACES, fetch=lambda lat, lon: {})
     weather._at = 1e18                                                        # never fetches in a test
     weather.temps = {"Leeds": {"temp_c": 6, "km": 4}}
@@ -217,7 +219,10 @@ def test_the_routes(monkeypatch):
     assert "noindex" in page.headers["x-robots-tag"]
     data = client.get("/api/tv").json()
     assert data["scenes"][0]["key"] == "trains:Leeds" and data["national"]["trains"] == 2400 and data["headlines"] and data["news"]
-    assert set(data["widgets"]) == {"punctuality", "operators", "sky", "weather", "delays", "stations", "airports"}
+    assert set(data["widgets"]) == {"punctuality", "operators", "sky", "weather", "delays", "stations", "airports",
+                                    "share", "freight", "counters"}
+    assert data["widgets"]["freight"] == {"moving": 0, "rows": []} and data["widgets"]["counters"]["rows"][0]["key"] == "miles"
+    assert data["scenes"][0]["weather"] == {"place": "Leeds", "temp_c": 6}
     assert data["scenes"][0]["temp"] == "Leeds 6°C" and data["scenes"][0]["sun"].startswith(("Sunrise", "Sunset"))
     found = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "tbx"})
     assert found.status_code == 200 and found.json() == {"box": [-1.0, 51.0, 0.5, 52.0], "rows": []}
@@ -957,6 +962,8 @@ def test_a_start_up_build_adds_no_sample_to_the_days_graph(monkeypatch):
     history = DayHistory(None)
     monkeypatch.setattr(main, "_tv_history", history)
     monkeypatch.setattr(main, "_tv_airports", AirportTraffic())
+    from app.tv_counters import DayCounters
+    monkeypatch.setattr(main, "_tv_counters", DayCounters(None))
     weather = CityWeather(PLACES, fetch=lambda lat, lon: {})
     weather._at = 1e18
     monkeypatch.setattr(main, "_tv_weather", weather)

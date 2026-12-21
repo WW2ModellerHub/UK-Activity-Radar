@@ -21,18 +21,33 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .card { position: absolute; z-index: 600; background: rgba(255, 255, 255, .96); border-radius: 18px;
   box-shadow: 0 10px 30px rgba(15, 26, 42, .16), 0 1px 3px rgba(15, 26, 42, .12); }
 
-.brand { top: 32px; left: 32px; display: flex; align-items: center; gap: 16px; padding: 16px 26px 16px 22px; }
-.brand b { display: block; font-size: 30px; letter-spacing: -.02em; }
-.brand small { display: block; font-size: 16px; color: var(--muted); font-weight: 600; letter-spacing: .04em; }
+/* The map's window. Round it the panels are solid: the map is a picture in
+   its frame, and nothing on it shows round the edges of the cards. */
+.frame { position: absolute; z-index: 590; left: 468px; top: 116px; width: 804px; height: 848px; border-radius: 18px;
+  pointer-events: none; box-shadow: 0 0 0 3000px var(--panel), inset 0 0 0 1px rgba(15, 26, 42, .14); }
+.stage { --panel: #e9edf2; }
+
+/* One strip across the top: the name, the map's key, the weather where the map is, and the time. */
+.topbar { top: 28px; left: 32px; right: 32px; height: 72px; display: flex; align-items: center; gap: 26px; padding: 0 24px 0 22px; }
+.brand { display: flex; align-items: center; gap: 14px; flex: none; }
+.brand b { display: block; font-size: 27px; letter-spacing: -.02em; line-height: 1.1; }
+.brand small { display: block; font-size: 14px; color: var(--muted); font-weight: 600; letter-spacing: .04em; }
 .pulse { width: 18px; height: 18px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 0 rgba(225, 29, 72, .5);
   animation: ring 2s infinite; }
 @keyframes ring { 70% { box-shadow: 0 0 0 16px rgba(225, 29, 72, 0); } 100% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0); } }
 
-.clock { top: 32px; right: 32px; padding: 14px 26px; text-align: right; }
-.clock b { display: block; font-size: 44px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1; }
-.clock small { color: var(--muted); font-size: 17px; font-weight: 600; }
+.clock { display: flex; align-items: center; gap: 12px; flex: none; }
+.clock b { font-size: 40px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1; }
+.clock small, .wx small { display: block; color: var(--muted); font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.clock small:empty, .wx small:empty { display: none; }
+.wx { display: flex; align-items: center; gap: 10px; flex: none; padding-left: 22px; border-left: 1px solid var(--line); }
+.wx[hidden] { display: none; }
+.wx b { font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1; }
+.wx-icon { width: 30px; height: 30px; flex: none; }
+.wx-icon svg { width: 100%; height: 100%; display: block; }
+.wx #wx-place { color: var(--ink); font-weight: 700; }
 
-.scene { top: 150px; right: 32px; width: 600px; max-height: 802px; overflow: hidden; padding: 28px 32px 34px; transition: transform .7s cubic-bezier(.2, .8, .2, 1), opacity .5s; }
+.scene { top: 116px; right: 32px; width: 600px; max-height: 848px; overflow: hidden; padding: 28px 32px 34px; transition: transform .7s cubic-bezier(.2, .8, .2, 1), opacity .5s; }
 .scene.out { transform: translateX(680px); opacity: 0; }
 .kicker { display: inline-block; background: var(--kind); color: #fff; font-weight: 800; font-size: 17px; letter-spacing: .08em;
   text-transform: uppercase; padding: 6px 12px; border-radius: 8px;
@@ -59,9 +74,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .progress { position: absolute; left: 32px; right: 32px; bottom: 16px; height: 5px; background: #e8edf2; border-radius: 3px; overflow: hidden; }
 .progress i { display: block; height: 100%; width: 0; background: var(--kind); }
 
-.legend { left: 476px; top: 32px; display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 12px 18px; font-size: 17px; font-weight: 600; color: #34425a; }
-.legend span { display: inline-flex; align-items: center; gap: 8px; }
-.legend i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.legend { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 4px 16px;
+  max-height: 64px; overflow: hidden; font-size: 15px; font-weight: 600; color: #34425a; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.legend i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
 
 .bottom { position: absolute; left: 32px; right: 32px; bottom: 32px; height: 68px; display: flex; gap: 16px; z-index: 600; }
 .bottom .card { position: static; display: flex; align-items: center; }
@@ -136,6 +152,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 /* Map marks */
 .plane { width: 30px; height: 30px; }
 .plane svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
+.plane.dim { opacity: .5; }          /* not the plane the scene is about */
 .plane-label { position: absolute; left: 30px; top: 3px; white-space: nowrap; background: rgba(255, 255, 255, .92);
   border-radius: 6px; padding: 1px 7px; font: 700 14px/1.4 "Inter", "Segoe UI", sans-serif; color: var(--ink); }
 .plane-label small { color: var(--muted); font-weight: 600; margin-left: 5px; }
@@ -160,13 +177,56 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 @keyframes focus { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
 
 /* Widgets down the left */
-.widgets { position: absolute; z-index: 600; left: 32px; top: 144px; bottom: 116px; width: 420px;
-  display: grid; grid-template-rows: auto 1fr; gap: 12px; }
-.pages { position: relative; }
-.page { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; transition: opacity .45s .45s; }
-.page.off { opacity: 0; transition: opacity .45s; }             /* the old page is gone before the new one shows */
-.page .grow { flex: 1; }
+.widgets { position: absolute; z-index: 600; left: 32px; top: 116px; bottom: 116px; width: 420px;
+  display: grid; grid-template-rows: minmax(0, 1fr) 440px auto; gap: 16px; }
+/* The graph takes what the column has left: a big, clear line. */
+#w-punctuality { display: flex; flex-direction: column; min-height: 0; }
+#w-punctuality #w-chart { flex: 1; min-height: 86px; height: auto; }
 .widget { position: static; padding: 14px 18px; overflow: hidden; }
+/* One panel at a time under the graph, taking turns: the dots say which. */
+.rotor { display: flex; flex-direction: column; min-height: 0; }
+.rotor h4 { display: flex; align-items: center; gap: 12px; }
+.rotor h4 > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rotor .dots { float: none; flex: none; margin: 0; }
+.rpage { display: none; }
+.rpage.on { display: block; animation: rpage-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes rpage-in { from { opacity: 0; transform: translateY(10px); } }
+.rotor .big { margin-bottom: 12px; }
+/* Who's running the trains: each company's share of the passenger trains moving. */
+.share-bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; gap: 2px; margin-bottom: 14px; }
+.share-bar i { display: block; min-width: 4px; }
+.sh { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 92px; gap: 10px; align-items: baseline; padding: 7px 0;
+  border-top: 1px solid var(--line); font-size: 16px; }
+.sh:first-child { border-top: 0; }
+.sh i { width: 14px; height: 14px; border-radius: 4px; align-self: center; }
+.sh span { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh small { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.sh b { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Freight on the move: from, to, and how far along. */
+.fr { padding: 8px 0 9px; border-top: 1px solid var(--line); }
+.fr:first-child { border-top: 0; }
+.fr-top { display: flex; align-items: baseline; gap: 10px; font-size: 16px; font-weight: 700; min-width: 0; }
+.fr-top code { flex: none; font: 800 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #a16207; background: #fef3c7; padding: 0 6px; border-radius: 5px; }
+.fr-top span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fr-track { position: relative; height: 8px; margin: 7px 0 4px; background: #e8edf2; border-radius: 4px; }
+.fr-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #ca8a04; }
+.fr-track i::after { content: ''; position: absolute; right: -5px; top: -3px; width: 14px; height: 14px; border-radius: 50%; background: #ca8a04; border: 2px solid #fff; }
+.fr small { display: block; color: var(--muted); font-size: 13px; font-weight: 600; }
+/* The totals that tick every second. */
+.counters { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 12px 18px 13px; }
+.counters[hidden] { display: none; }
+.count small { display: block; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.count b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.15; }
+.count span { display: block; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+/* Where the map is: Britain's outline, a box round the view. */
+.locator { left: auto; right: 664px; bottom: 132px; width: 104px; padding: 8px; border-radius: 12px; transition: opacity .4s, transform .4s ease; }
+.locator[hidden] { display: none; }
+.locator svg { display: block; width: 100%; height: auto; }
+.locator .land { fill: #b8c2cf; }
+.locator .view { fill: rgba(225, 29, 72, .16); stroke: var(--brand); stroke-width: 9; }
+.locator .spot { fill: var(--brand); }
+.subscribe.in ~ .locator { opacity: 0; }
+.stage.night .locator .land { fill: #3a4a60; }
 .widget h4 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; }
 .widget .big { display: flex; align-items: baseline; gap: 8px; }
 .widget .big b { font-size: 40px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
@@ -198,8 +258,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .source { margin-top: 12px; color: var(--muted); font-size: 15px; font-weight: 600; }
 .source:empty { display: none; }
 .scene.is-fact h2 { font-size: 34px; line-height: 1.25; }
-.clock .local { display: block; font-size: 16px; color: #34425a; margin-top: 2px; }
-.clock .local:empty { display: none; }
 .dots { float: right; display: flex; gap: 6px; margin-top: 3px; }
 .dots i { width: 9px; height: 9px; border-radius: 50%; background: #d3dae3; transition: background .4s; }
 .dots i.on { background: var(--ink); }
@@ -275,9 +333,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 /* YouTube Live: viewers beside the name, chat popping up over the map. */
 .viewers { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 5px 12px; border-radius: 999px;
   background: #fde8ec; color: #be123c; font-size: 17px; font-weight: 800; white-space: nowrap; }
-.clock .viewers { position: absolute; right: calc(100% + 14px); top: 50%; transform: translateY(-50%); margin: 0; padding: 10px 16px;
-  font-size: 19px; box-shadow: 0 8px 24px rgba(15, 26, 42, .16); }
-.viewers[hidden], .clock .viewers[hidden] { display: none; }
+.topbar .viewers { flex: none; margin: 0; padding: 8px 14px; font-size: 17px; }
+.viewers[hidden] { display: none; }
 .viewers i { width: 9px; height: 9px; border-radius: 50%; background: #e11d48; }
 .chat { position: absolute; z-index: 600; left: 476px; bottom: 116px; width: 560px; display: flex; flex-direction: column;
   gap: 10px; align-items: flex-start; pointer-events: none; }
@@ -297,14 +354,18 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 @keyframes heart-beat { 50% { transform: scale(1.16); } }
 
 /* Night: dark map and dark cards from sunset to sunrise. */
-.stage.night { background: #0d1117; --ink: #e8eef6; --muted: #9aa8bb; --line: #263447; }
+.stage.night { background: #0d1117; --ink: #e8eef6; --muted: #9aa8bb; --line: #263447; --panel: #0b1018; }
+.stage.night .frame { box-shadow: 0 0 0 3000px var(--panel), inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.stage.night .fr-track { background: #243246; }
+.stage.night .fr-track i::after { border-color: #111a27; }
+.stage.night .fr-top code { background: #3b2f0a; color: #fcd34d; }
 .stage.night .leaflet-container { background: #292929; }   /* the night map's */
 .stage.night .card, .stage.night .chat-msg { background: rgba(17, 25, 38, .985); color: var(--ink);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .06); }
 .stage.night .url { background: var(--brand); }
 .stage.night .stat { background: #1b2738; }
 .stage.night .legend, .stage.night .mini .r span { color: #c9d3e0; }
-.stage.night .headline, .stage.night .clock .local { color: #d5deea; }
+.stage.night .headline { color: #d5deea; }
 .stage.night .bars .track, .stage.night .card-bars .track, .stage.night .progress { background: #243246; }
 .stage.night .dots i { background: #33445c; }
 .stage.night .dots i.on { background: var(--ink); }
@@ -351,7 +412,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
   font-size: 19px; font-weight: 800; line-height: 1.2; letter-spacing: .01em; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.35); border: 2px solid #fff; }
 
 /* Shown only while live data cannot be reached (a server restart). */
-.offline { position: absolute; z-index: 650; left: 872px; top: 96px; transform: translateX(-50%); display: flex; align-items: center;
+.offline { position: absolute; z-index: 650; left: 870px; top: 132px; transform: translateX(-50%); display: flex; align-items: center;
   gap: 10px; padding: 10px 16px; font-size: 17px; font-weight: 700; color: #34425a; white-space: nowrap; }
 .offline[hidden] { display: none; }
 .offline i { width: 10px; height: 10px; border-radius: 50%; background: #d98a00; animation: offline-blink 1.2s ease-in-out infinite; }
@@ -381,9 +442,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
    watching a clip) are left out. */
 .stage.shorts { width: 1080px; height: 1920px; }
 .shorts .widgets, .shorts .legend, .shorts .chat, .shorts .subscribe, .shorts .national, .shorts .headline,
-.shorts .clock .viewers, .shorts .qr { display: none; }
-.shorts .brand { top: 56px; left: 40px; }
-.shorts .clock { top: 56px; right: 40px; }
+.shorts .topbar .viewers, .shorts .qr, .shorts .frame, .shorts .locator { display: none; }
+.shorts .topbar { top: 56px; left: 40px; right: 40px; justify-content: space-between; }
 .shorts .bottom { top: 164px; bottom: auto; left: 40px; right: auto; height: 60px; }
 .shorts .url { font-size: 24px; }
 .shorts .scene { top: auto; bottom: 320px; left: 40px; right: 140px; width: auto; max-height: 720px; }
@@ -409,7 +469,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
    landscape stream; under the invite on the vertical one. */
 .asks { left: 476px; bottom: 116px; width: 560px; padding: 14px 20px 10px; transition: transform .4s ease; }
 .chat { transition: transform .4s ease; }
-.stage.alerting .asks, .stage.alerting .chat { transform: translateY(calc(-1 * var(--lift, 0px))); }
+.stage.alerting .asks, .stage.alerting .chat, .stage.alerting .locator { transform: translateY(calc(-1 * var(--lift, 0px))); }
 .asks[hidden] { display: none; }
 .asks h4 { margin: 0 0 4px; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 5px 0; font-size: 20px; font-weight: 600; }

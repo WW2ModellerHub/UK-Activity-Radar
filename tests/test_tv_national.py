@@ -59,7 +59,10 @@ def test_the_sky_panel_puts_the_national_numbers_first():
                             "landed": 1043, "people": 41480})["rows"]
     assert rows == [{"label": "Next touchdown", "value": "5 min", "detail": "EZY22 at Manchester", "at": 1234},
                     {"label": "Landed today", "value": "1,043", "detail": "at six big airports, since midnight"},
-                    {"label": "People on board", "value": "about 41,000", "detail": "estimated from each airliner's seats"}]
+                    {"label": "People on board", "value": "about 41,000", "detail": "estimated from each airliner's seats"},
+                    # then the highest and fastest: the panel has room for five, and drops what does not fit
+                    {"label": "Highest", "value": "49,000 ft", "detail": "Gulfstream G650"},
+                    {"label": "Fastest", "value": "640 kt", "detail": "Boeing 787-9"}]
     # Nothing to count yet: the highest and fastest, as before.
     assert [r["label"] for r in sky_widget(sky, {"next": None, "landed": 0, "people": 0})["rows"]] == ["Highest", "Fastest"]
 
