@@ -1048,6 +1048,8 @@
     && (s.urgent || Date.now() - lastBreaking() >= BREAKING_GAP));
   // A viewer's request from the chat goes on next, once: they are watching for it.
   const unseenRequest = () => !KINDS.size && ((feed && feed.scenes) || []).find((s) => s.request && !shownAt.has(s.key));   // not in a ?kinds= recording
+  const FACT_GAP_MS = 10 * 60 * 1000;
+  let factAt = -Infinity;
   function pick() {
     // Something booked to end ("until 21:24") is not shown after it has, even
     // when the server could not send a fresh list (a restart).
@@ -1081,8 +1083,12 @@
     // Roads earn their turns like everything else (the server only sends
     // real trouble), but never two road scenes within four turns.
     const roadOk = (s) => !s.road || sinceRoad >= 3;
-    const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind && roadOk(s));
-    const other = list.filter((s) => s.kind !== lastKind && roadOk(s));
+    // "Did you know?" is a treat, not every other card: with the cards taking
+    // turns with the map, and facts one of the two kinds of card, one came up
+    // every fourth story. Now one every ten minutes at most.
+    const factOk = (s) => s.kind !== 'fact' || now - factAt >= FACT_GAP_MS;
+    const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind && roadOk(s) && factOk(s));
+    const other = list.filter((s) => s.kind !== lastKind && roadOk(s) && factOk(s));
     const pool = fresh.length ? fresh : other.length ? other : list;
     // Cards and map scenes take turns.
     const turn = pool.filter((s) => Boolean(s.card) !== lastCard);
@@ -1090,6 +1096,7 @@
     shownAt.set(chosen.key, now);
     kinds = [...kinds, chosen.kind].slice(-10);
     sinceRoad = chosen.road ? 0 : sinceRoad + 1;
+    if (chosen.kind === 'fact') factAt = now;
     lastCard = Boolean(chosen.card);
     lastKind = chosen.kind;
     return chosen;
@@ -1158,6 +1165,7 @@
     $('fact').hidden = !s.fact;
     $('fact-text').textContent = s.fact || '';
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
+    cardScene = s;
     fitCard();
     headerWeather(s);
     tempCredit = Boolean(s.temp);
@@ -1190,6 +1198,8 @@
   const CARD_MAX = VLIVE ? 560 : SHORTS ? 720 : 1080 - 116 - 116;
   function fitCard() {
     const card = $('scene');
+    $('extra').hidden = true;                  // measured without: the story first, the extras in what is left
+    $('extra').innerHTML = '';
     card.classList.remove('tight');
     const rows = () => $('list').querySelectorAll('.row');
     // A small photo before fewer rows: the list is what the card is for.
@@ -1201,6 +1211,67 @@
     if (card.scrollHeight > CARD_MAX) card.classList.add('tight');
     if (card.scrollHeight > CARD_MAX && rows().length) rows()[0].remove();
     if (card.scrollHeight > CARD_MAX) $('fact').hidden = true;
+    fillSpace();
+  }
+
+  // --- a short card fills its column. Under the story go live numbers that
+  // suit it, as many as fit: the skies for a plane story, the weather for a
+  // weather story, and for the rest how the trains have run today and the
+  // trains running latest. "Every train running across Great Britain" was
+  // three numbers over two thirds of an empty column.
+  const AIR_KINDS = new Set(['planes', 'airport', 'landings', 'sky']);
+  const WET_KINDS = new Set(['rain', 'floods', 'weather']);
+  let cardScene = null;
+  function extraRows(title, rows) {
+    return rows.length >= 2 ? { least: 130, html: `<h3>${esc(title)}</h3><div class="list">${listRows(rows)}</div>` } : null;
+  }
+  function extraChart(field) {
+    const line = LINES[field];
+    const hist = steady(field === 'punctuality' && todays().length >= 2 ? todays() : history());
+    if (hist.length < 6) return null;
+    const title = field === 'punctuality' ? 'GB trains on time today' : 'Aircraft over the UK today';
+    return { least: 170, chart: (tall) => `<h3>${title}</h3>${lineSvg(hist, line, tall)}` };
+  }
+  function lineSvg(hist, line, tall) {
+    const values = hist.map((h) => h[line.field] || 0);
+    const lo = line.unit === '%' ? Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5) : 0;
+    const hi = line.unit === '%' ? 100 : Math.ceil(Math.max(...values) * 1.1 / 50) * 50 || 1;
+    const base = tall - 26, x = xByTime(hist, 48, 482), y = (v) => base - (v - lo) / (hi - lo) * (base - 12);
+    const pts = hist.map((h, i) => [x(h), y(values[i])]);
+    const grid = [lo, hi].map((v) => `<line x1="48" x2="530" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/><text x="0" y="${y(v) + 5}" font-size="15" fill="#5d6b80">${fmt(v, line.unit)}</text>`).join('');
+    return `<svg class="extra-chart" viewBox="0 0 540 ${tall}" style="height:${tall}px">${grid}${chartLine(hist, pts, base, line, 3)}`
+      + `<text x="48" y="${tall - 4}" font-size="15" fill="#5d6b80">${when(hist[0].t)}</text><text x="530" y="${tall - 4}" font-size="15" fill="#5d6b80" text-anchor="end">now</text></svg>`;
+  }
+  function fillSpace() {
+    const box = $('extra'), card = $('scene'), s = cardScene;
+    box.hidden = true;
+    box.innerHTML = '';
+    if (!s || SHORTS || VLIVE) return;
+    const w = (feed && feed.widgets) || {};
+    const wx = w.weather || {};
+    const ownChart = !$('card-chart').hasAttribute('hidden');
+    const chart = (field) => () => (ownChart ? null : extraChart(field));
+    const sky = () => extraRows('In the sky now', ((w.sky || {}).rows || []).map((r) => ({ main: r.label, sub: r.detail, value: r.value, at: r.at, tone: '' })));
+    const late = () => extraRows('Running latest now', (w.delays || []).map((d) => ({ main: d.train, sub: d.operator, value: `+${d.minutes} min`, tone: 'bad' })));
+    const rain = () => extraRows('Raining hardest now', (wx.wet || []).map((x) => ({ main: x.place, sub: '', value: `${x.mm_h} mm/h`, tone: '' })));
+    const order = AIR_KINDS.has(s.kind) ? [sky, chart('aircraft')]
+      : WET_KINDS.has(s.kind) ? [rain, chart('punctuality'), late]
+        : [chart('punctuality'), late];
+    for (const make of order) {
+      const part = make();
+      const free = CARD_MAX - card.scrollHeight - (box.hidden ? 36 : 0);   // the first brings the line above it
+      if (!part || free < part.least) continue;
+      box.hidden = false;
+      const el = document.createElement('div');
+      el.className = 'extra-part';
+      el.innerHTML = part.chart ? part.chart(Math.min(230, free - 44)) : part.html;
+      box.appendChild(el);
+      const rows = () => el.querySelectorAll('.row');
+      while (card.scrollHeight > CARD_MAX && rows().length > 2) rows()[rows().length - 1].remove();
+      if (card.scrollHeight > CARD_MAX) el.remove();
+      box.hidden = !box.children.length;
+    }
+    countdowns(Date.now() / 1000);
   }
 
   // A data card's graph: GB trains on time through the day, drawn big.
@@ -1218,6 +1289,17 @@
   // straight line drawn across hours nobody measured: a gap is more than
   // half an hour, and more than three times the usual spacing.
   const CHART_GAP_MS = 30 * 60 * 1000;
+  // A reading or two, then hours of nothing (a restart before the feeds had
+  // filled: 22 trains at 100% at 06:45, then nothing till noon), is left out:
+  // the day's line sat squashed on the right with a lone dot far out left.
+  function steady(hist) {
+    let from = 0;
+    for (let i = 1; i < hist.length; i += 1) {
+      if (timeOf(hist[i]) - timeOf(hist[i - 1]) <= CHART_GAP_MS) continue;
+      if (i - from < 3) from = i; else break;
+    }
+    return hist.length - from >= 2 ? hist.slice(from) : hist;
+  }
   function chartLine(hist, pts, base, line, width) {
     const steps = hist.slice(1).map((h, i) => timeOf(h) - timeOf(hist[i])).sort((a, b) => a - b);
     const gap = Math.max(CHART_GAP_MS, 3 * (steps[Math.floor(steps.length / 2)] || 0));
@@ -1396,9 +1478,23 @@
     }
     return { flown, toGo, share, lands };
   }
-  const short = (text, n) => (text.length > n ? `${text.slice(0, n - 1).trim()}…` : text);
+  // The two airports' names share one line: a short one leaves the other the
+  // room it needs ("Cincinnati Northern Kentucky" opposite "Brussels" was cut
+  // to "Cincinnati Northern Kentu…"), "Airport" is left off, and a name still
+  // too long is cut at a word.
+  function endNames(a, b, room = 52) {
+    const tidy = (t) => String(t || '').replace(/\s+(International\s+)?Airport$/i, '').trim();
+    const fit = (t, n) => {
+      if (t.length <= n) return t;
+      const cut = t.slice(0, n - 1), at = cut.lastIndexOf(' ');
+      return `${(at > n / 2 ? cut.slice(0, at) : cut).replace(/[\s,/-]+$/, '')}…`;
+    };
+    const [x, y] = [tidy(a), tidy(b)], half = Math.floor(room / 2);
+    return [fit(x, Math.max(half, room - Math.min(y.length, half))), fit(y, Math.max(half, room - Math.min(x.length, half)))];
+  }
   function drawJourney(s) {
     const box = $('card-chart'), j = s.journey;
+    const ends = endNames(j.from.name, j.to.name);
     const heights = j.heights || [];
     const tall = heights.length >= 3 ? 262 : 192;
     box.setAttribute('viewBox', `0 0 540 ${tall}`);
@@ -1414,7 +1510,7 @@
     }
     box.innerHTML = `<text x="0" y="20" font-size="16" fill="#5d6b80" font-weight="800" letter-spacing="1">THE JOURNEY · LIVE</text>
       <text class="j-code" x="0" y="70">${esc(j.from.code || '')}</text><text class="j-code" x="540" y="70" text-anchor="end">${esc(j.to.code || '')}</text>
-      <text class="j-name" x="0" y="94">${esc(short(j.from.name, 26))}</text><text class="j-name" x="540" y="94" text-anchor="end">${esc(short(j.to.name, 26))}</text>
+      <text class="j-name" x="0" y="94">${esc(ends[0])}</text><text class="j-name" x="540" y="94" text-anchor="end">${esc(ends[1])}</text>
       <line x1="6" x2="534" y1="126" y2="126" stroke="#e3e8ef" stroke-width="10" stroke-linecap="round"/>
       <rect class="j-flown" x="1" y="121" height="10" rx="5" width="10" fill="#1a56db"/>
       <g class="j-plane"><circle r="19" fill="#fff" stroke="#1a56db" stroke-width="3"/><g transform="rotate(90) translate(-12 -12)"><path fill="#1a56db" d="M12 1.5c.9 0 1.5 1 1.5 2.3V9l8 4.6v2.1l-8-2.4v5.2l2.6 2v1.7L12 21l-4.1 1.2v-1.7l2.6-2v-5.2l-8 2.4v-2.1l8-4.6V3.8c0-1.3.6-2.3 1.5-2.3z"/></g></g>
@@ -1449,7 +1545,7 @@
 
   function cardChart(s) {
     const box = $('card-chart');
-    const hist = s.chart === 'punctuality' && todays().length >= 2 ? todays() : history();
+    const hist = steady(s.chart === 'punctuality' && todays().length >= 2 ? todays() : history());
     cardBars(s);
     box.setAttribute('viewBox', '0 0 540 240');
     box.classList.remove('journey', 'has-heights');
@@ -1874,9 +1970,15 @@
     const rows = [
       ['Flood warnings', wx.flood_warnings ? `${wx.flood_warnings} in force` : 'None', wx.flood_alerts ? `${wx.flood_alerts} flood alerts too` : ''],
       ['Met Office warnings', wx.weather_warnings ? `${wx.weather_warnings} ${String(wx.worst_colour || '').toLowerCase()}`.trim() : 'None', ''],
-      ['Raining now', `${wx.raining || 0} of ${wx.cities || 20} cities`, wx.wettest ? `Wettest: ${wx.wettest.place}, ${wx.wettest.mm_h} mm/h` : ''],
+      ['Raining now', `${wx.raining || 0} of ${wx.cities || 20} cities`, (wx.wet || []).length ? '' : wx.wettest ? `Wettest: ${wx.wettest.place}, ${wx.wettest.mm_h} mm/h` : ''],
+      ...(wx.warmest && wx.coldest ? [['Warmest city', `${wx.warmest.temp_c}°C`, wx.warmest.place], ['Coldest city', `${wx.coldest.temp_c}°C`, wx.coldest.place]] : []),
     ];
     $('w-weather').innerHTML = rows.map(([k, v, d]) => `<div class="r"><span>${esc(k)}${d ? `<small>${esc(d)}</small>` : ''}</span><b>${esc(v)}</b></div>`).join('');
+    // Where it is raining hardest: a bar each, in mm an hour.
+    const wet = wx.wet || [];
+    const hardest = Math.max(1, ...wet.map((x) => x.mm_h));
+    $('w-wet-title').hidden = !wet.length;
+    $('w-wet').innerHTML = wet.map((x) => `<div class="bar"><span>${esc(x.place)}</span><div class="track"><div class="fill" style="width:${Math.max(4, 100 * x.mm_h / hardest)}%;background:#0e7490"></div></div><b>${x.mm_h}</b></div>`).join('');
 
     const delays = w.delays || [];
     $('w-delays').innerHTML = delays.length
@@ -1887,7 +1989,10 @@
     $('w-stations').innerHTML = st.map((x) => `<div class="bar"><span>${esc(x.station)}</span><div class="track"><div class="fill" style="width:${100 * x.trains / most}%;background:#1a56db"></div></div><b>${x.trains}</b></div>`).join('');
     const ap = w.airports || {};
     document.querySelector('.rpage[data-page="airports"]').dataset.title = `Airports · ${ap.since ? `since ${ap.since}` : 'last hour'}`;
-    $('w-airports').innerHTML = (ap.rows || []).map((a) => `<div class="r"><span>${esc(a.airport)}</span><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
+    // Each airport's hour as a bar: landings, then take-offs, against the busiest.
+    const aps = ap.rows || [];
+    const busiest = Math.max(1, ...aps.map((a) => a.arr + a.dep));
+    $('w-airports').innerHTML = aps.map((a) => `<div class="ap"><span>${esc(a.airport)}</span><div class="ap-track"><i class="arr" style="width:${100 * a.arr / busiest}%"></i><i class="dep" style="width:${100 * a.dep / busiest}%"></i></div><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
     counters(w.counters);
     rotor(false);
   }
@@ -1921,10 +2026,18 @@
     $('w-rotor-title').textContent = page.dataset.title;
     $('w-pages').innerHTML = pages.map((el) => `<i${el === page ? ' class="on"' : ''}></i>`).join('');
     // A list only as long as its box: never a row cut in half at the bottom.
+    // With two lists (the weather's rows, then its rain bars) the last gives way first.
     const card = $('w-rotor');
-    for (const list of page.querySelectorAll('.bars, .mini, .share-list, .freight')) {
+    page.style.setProperty('--spread', '0px');
+    const lists = [...page.querySelectorAll('.bars, .mini, .share-list, .freight')].reverse();
+    for (const list of lists) {
       while (list.children.length > 1 && card.scrollHeight > card.clientHeight + 1) list.lastElementChild.remove();
     }
+    // Room left under a short list goes between its rows (a little each),
+    // not left as an empty block at the bottom of the panel.
+    const rows = lists.reduce((n, list) => n + list.children.length, 0);
+    const spare = card.offsetTop + card.offsetHeight - 14 - (page.offsetTop + page.offsetHeight);
+    if (rows && spare > 0) page.style.setProperty('--spread', `${Math.min(12, Math.floor(spare / rows / 2))}px`);
   }
   setInterval(() => { if (performance.now() - rotorAt > (ROTOR_SECONDS - 1) * 1000) rotor(true); }, 1000);
 
@@ -2003,7 +2116,7 @@
     const w = feed && feed.widgets;
     if (!w) return;
     const p = w.punctuality || {};
-    const hist = p.history || [];
+    const hist = steady(p.history || []);
     const line = LINES[topMode];
     const sky = topMode === 'aircraft';
     $('w-top-title').textContent = sky ? 'Aircraft over the UK' : 'GB trains on time';
@@ -2131,7 +2244,7 @@
   }
   if (VLIVE) setInterval(nextInvite, 12000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
+  if (params.has('test')) window.tvTest = { pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS, endNames, extras: () => [...document.querySelectorAll('#extra .extra-part h3')].map((h) => h.textContent), steady: (hist) => steady(hist),
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     trailLength: (row) => { const pts = trailPoints(row, row[0] === 't' ? TRAIL_PX.train : TRAIL_PX.plane); let n = 0; for (let i = 1; i < pts.length; i += 1) n += pts[i].distanceTo(pts[i - 1]); return n; },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },

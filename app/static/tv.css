@@ -195,7 +195,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 /* Who's running the trains: each company's share of the passenger trains moving. */
 .share-bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; gap: 2px; margin-bottom: 14px; }
 .share-bar i { display: block; min-width: 4px; }
-.sh { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 92px; gap: 10px; align-items: baseline; padding: 5px 0;
+.sh { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 92px; gap: 10px; align-items: baseline; padding: calc(5px + var(--spread, 0px)) 0;
   border-top: 1px solid var(--line); font-size: 15px; }
 .sh:first-child { border-top: 0; }
 .sh i { width: 14px; height: 14px; border-radius: 4px; align-self: center; }
@@ -203,7 +203,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .sh small { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .sh b { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Freight on the move: from, to, and how far along. */
-.fr { padding: 8px 0 9px; border-top: 1px solid var(--line); }
+.fr { padding: calc(8px + var(--spread, 0px)) 0 calc(9px + var(--spread, 0px)); border-top: 1px solid var(--line); }
 .fr:first-child { border-top: 0; }
 .fr-top { display: flex; align-items: baseline; gap: 10px; font-size: 16px; font-weight: 700; min-width: 0; }
 .fr-top code { flex: none; font: 800 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #a16207; background: #fef3c7; padding: 0 6px; border-radius: 5px; }
@@ -234,12 +234,27 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .widget .big em { margin-left: auto; font-style: normal; font-weight: 700; font-size: 15px; color: var(--mil); }
 #w-chart { width: 100%; height: 86px; display: block; margin-top: 6px; }
 .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; font-weight: 600; }
-.bars .bar { display: grid; grid-template-columns: 1fr 120px 44px; gap: 10px; align-items: center; font-size: 16px; padding: 4px 0; }
+.bars .bar { display: grid; grid-template-columns: 1fr 120px 44px; gap: 10px; align-items: center; font-size: 16px; padding: calc(4px + var(--spread, 0px)) 0; }
 .bars .bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .bars .track { height: 10px; background: #e8edf2; border-radius: 5px; overflow: hidden; }
 .bars .fill { height: 100%; border-radius: 5px; }
 .bars b { text-align: right; font-variant-numeric: tabular-nums; font-size: 16px; }
-.mini .r { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 16px; }
+.mini .r { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: calc(5px + var(--spread, 0px)) 0; border-top: 1px solid var(--line); font-size: 16px; }
+/* The weather page's second list: where it is raining hardest. */
+.widget h5.sub { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 12px 0 4px; }
+.widget h5.sub[hidden] { display: none; }
+/* Airports: the hour's landings and take-offs as one bar each. */
+.ap-key { display: flex; gap: 16px; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.ap-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.ap { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 15px;
+  padding: calc(6px + var(--spread, 0px)) 0; border-top: 1px solid var(--line); }
+.ap:first-child { border-top: 0; }
+.ap span { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap b { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+.ap-track { display: flex; gap: 2px; height: 12px; background: #e8edf2; border-radius: 4px; overflow: hidden; }
+.ap-track i { display: block; height: 100%; }
+.ap-key .arr, .ap-track .arr { background: var(--plane); }
+.ap-key .dep, .ap-track .dep { background: #0e7490; }
 .mini .r:first-child { border-top: 0; }
 .mini .r span { color: #34425a; font-weight: 600; }
 .mini .r small { display: block; color: var(--muted); font-size: 13px; font-weight: 500; }
@@ -257,6 +272,13 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .fact b { display: block; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 2px; }
 .source { margin-top: 12px; color: var(--muted); font-size: 15px; font-weight: 600; }
 .source:empty { display: none; }
+/* Live numbers under a short story, in the column it would leave empty. */
+.extra { margin-top: 16px; padding-top: 6px; border-top: 2px solid var(--line); }
+.extra[hidden] { display: none; }
+.extra-part + .extra-part { margin-top: 10px; }
+.extra h3 { margin-top: 10px; }
+.extra .list .row { padding: 9px 0; }
+.extra-chart { display: block; width: 100%; font-family: inherit; font-weight: 600; }
 .scene.is-fact h2 { font-size: 34px; line-height: 1.25; }
 .dots { float: right; display: flex; gap: 6px; margin-top: 3px; }
 .dots i { width: 9px; height: 9px; border-radius: 50%; background: #d3dae3; transition: background .4s; }
@@ -366,7 +388,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .stage.night .stat { background: #1b2738; }
 .stage.night .legend, .stage.night .mini .r span { color: #c9d3e0; }
 .stage.night .headline { color: #d5deea; }
-.stage.night .bars .track, .stage.night .card-bars .track, .stage.night .progress { background: #243246; }
+.stage.night .bars .track, .stage.night .card-bars .track, .stage.night .progress, .stage.night .ap-track { background: #243246; }
 .stage.night .dots i { background: #33445c; }
 .stage.night .dots i.on { background: var(--ink); }
 .stage.night .fact { background: #0e2b28; color: #a7f3d0; }
@@ -377,7 +399,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; c
 .stage.night .atc-block em { color: #fff; }
 #list .row.landed .main { opacity: .55; }
 #list .row b.landed { color: var(--muted); }
-.stage.night .card-chart line { stroke: #263447; }
+.stage.night .card-chart line, .stage.night .extra-chart line { stroke: #263447; }
+.stage.night .extra-chart text { fill: #9aa8bb; }
 .stage.night .card-chart text, .stage.night #w-chart text { fill: #9aa8bb; }
 .stage.night .card-chart .ring-value { fill: var(--ink); }
 .stage.night .card-chart .profile-planes .cs { fill: var(--ink); }

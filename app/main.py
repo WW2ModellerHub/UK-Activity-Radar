@@ -5366,6 +5366,16 @@ TV_FRESH_SECONDS = 25
 TV_STALE_SECONDS = 240
 TV_KEEP_WARM_SECONDS = 180       # with no screen open, one build this often keeps the day's graphs whole
 TV_HISTORY_AFTER_SECONDS = 300   # after a restart the live feeds take minutes to fill: no samples until then
+# ... and sometimes longer: 22 trains at 100% on time at 06:45, after five
+# minutes, stretched the day's graph across five empty hours. A sample waits
+# for the trains feed to fill, or for half an hour (a quiet night).
+TV_HISTORY_MIN_TRAINS = 200
+TV_HISTORY_COLD_SECONDS = 1800
+
+
+def _tv_history_ready(trains: int, up_for: float) -> bool:
+    """Is the live feed warm enough for a sample of the day's graph?"""
+    return up_for > TV_HISTORY_AFTER_SECONDS and (trains >= TV_HISTORY_MIN_TRAINS or up_for > TV_HISTORY_COLD_SECONDS)
 _tv_started = time.monotonic()
 TV_WARM_VEHICLES = 300       # the start-up build waits for this many trains, planes and buses (or two minutes)
 
@@ -5801,7 +5811,7 @@ def _tv_build(quick: bool = False) -> dict:
     if not quick:
         _tv_journeys(found, aircraft)
     took("journeys")
-    if not quick and time.monotonic() - _tv_started > TV_HISTORY_AFTER_SECONDS:
+    if not quick and _tv_history_ready(rail.get("running") or 0, time.monotonic() - _tv_started):
         # Not a start-up build: 22 trains at 100% on time, before the feeds filled, sat in the day's graph.
         _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0, landed=_tv_airports.landed)
     if len(_tv_history.today(now)) < 6:                     # a graph needs half an hour of the day first
@@ -5815,7 +5825,8 @@ def _tv_build(quick: bool = False) -> dict:
     widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now),
                                "today": _tv_history.today(now)},
                "operators": operators, "sky": sky_widget(sky, _tv_national(aircraft, now)),
-               "weather": weather_widget(events, rain_radar.rain_near),
+               "weather": weather_widget(events, rain_radar.rain_near,
+                                         _tv_weather.get if _tv_weather is not None else None),
                "delays": delays_widget(trains, limit=5), "stations": stations_widget(trains, limit=8),
                "airports": _tv_airports.widget(now), "share": operator_share(status_rows),
                "freight": freight_widget(trains, _tv_freight_path([TV_FREIGHT_LOOKUPS])),

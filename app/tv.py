@@ -306,6 +306,21 @@ def _train_scene(place: dict, trains: list) -> dict:
     }
 
 
+# The bus feed (the Bus Open Data Service) is England's: Scotland's and
+# Wales's city buses are not in it. "5 buses on the road in Edinburgh" was a
+# few from England that had crossed the border. A city's bus story needs its
+# buses in the feed, and enough of them to be a picture of the city.
+NO_BUS_FEED = {"Glasgow", "Edinburgh", "Cardiff", "Aberdeen"}
+CITY_BUSES = 20
+
+
+def _worth_showing(scene: dict) -> bool:
+    """A city's buses or an airport with too little in view is an empty map."""
+    if scene["kind"] == "buses" and scene["key"] != "national:buses":
+        return scene["place"] not in NO_BUS_FEED and scene.get("count", 0) >= CITY_BUSES
+    return scene["kind"] != "airport" or scene.get("count", 1) >= 5
+
+
 def _bus_scene(place: dict, buses: list) -> dict:
     near = _near(buses, place["lat"], place["lon"], place["km"])
     operators = Counter(b.operator for b in near if b.operator and b.operator.lower() not in {"other", "unknown"}).most_common(4)
@@ -352,6 +367,14 @@ def _operator(name) -> str:
     return "" if not name or _NOT_AN_OPERATOR.search(name) else name
 
 
+def _same_subject(a: str, b: str) -> bool:
+    """Two lines about the same thing: they share two of their names and
+    numbers ("Boeing", "747")."""
+    def names(text: str) -> set:
+        return {w.lower() for w in re.findall(r"\b(?:[A-Za-z]*\d+[A-Za-z]*|[A-Z][a-z]{3,})\b", text or "")}
+    return len(names(a) & names(b)) >= 2
+
+
 def _plane_scene(item) -> dict:
     flag = _flag(item)
     name = _plane_name(item)
@@ -368,6 +391,7 @@ def _plane_scene(item) -> dict:
     else:
         why = f"Look up: {name} {where}"
     explanation = (getattr(item, "cool_explanation", None) or "").strip()
+    fact = TYPE_FACTS.get(str(item.aircraft_type_code or "").upper(), "")
     return {
         "key": f"plane:{item.id}", "kind": "planes", "place": where.removeprefix("over "), "lat": item.lat, "lon": item.lon, "zoom": 9.4,
         "anchor": _anchor(item.lat, item.lon), "photo": item.id,
@@ -375,12 +399,17 @@ def _plane_scene(item) -> dict:
         "stats": [{"value": _feet(item) or "–", "label": "altitude"},
                   {"value": f"{round(item.speed)} kt" if getattr(item, "speed", None) else "–", "label": "speed"},
                   {"value": item.name or "–", "label": "callsign"}],
+        # Each line says something new: the title already names the type, so
+        # the list starts with who flies it; and a description of the type
+        # under a "Did you know?" about it ("Boeing 747 jumbo jet, now rare"
+        # over "The Boeing 747 first flew in 1969 ... the Jumbo Jet") is left out.
         "list_title": "About this aircraft",
-        "list": [r for r in ({"main": name[:1].upper() + name[1:], "sub": who, "value": "", "tone": ""},
-                             {"main": explanation[:110], "sub": "", "value": "", "tone": ""} if explanation else None,
+        "list": [r for r in ({"main": who, "sub": "", "value": "", "tone": ""} if who else None,
+                             {"main": explanation[:110], "sub": "", "value": "", "tone": ""}
+                             if explanation and not _same_subject(explanation, fact) else None,
                              {"main": f"From {item.origin}" if item.origin else "", "sub": f"To {item.destination}" if item.destination else "",
                               "value": "", "tone": ""} if item.origin or item.destination else None) if r],
-        "fact": TYPE_FACTS.get(str(item.aircraft_type_code or "").upper(), ""),
+        "fact": fact,
         "score": {"e": 90, "m": 60, "s": 45}.get(flag, 30) + min(20, (item.cool_score or 0) // 5),
         # Military aircraft are up most evenings: in the tour, not breaking news.
         **({"breaking": "Emergency squawk", "urgent": True} if flag == "e" else {}),
@@ -660,7 +689,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
         scene["news"] = scene["score"] >= NEWS
         if not scene["news"]:                              # a fair shuffle, the same for every viewer
             scene["score"] = min(NEWS - 1, scene["score"] + (n * 13 + turn * 17) % 37)
-    found = [s for s in found if s["kind"] not in {"buses", "airport"} or s.get("count", 1) >= 5]
+    found = [s for s in found if _worth_showing(s)]
     for scene in found:
         scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
     found.sort(key=lambda s: -s["score"])
@@ -1191,7 +1220,10 @@ def sky_widget(sky: dict, national: dict | None = None) -> dict:
             "rows": rows[:5]}          # the screen keeps as many as its panel has room for
 
 
-def weather_widget(events: list, rain_near=None) -> dict:
+def weather_widget(events: list, rain_near=None, temperature=None) -> dict:
+    """Floods, warnings and rain for the panel, with where it is raining
+    hardest (``wet``, up to six cities) and the warmest and coldest of the big
+    cities (``temperature(place)`` gives {"temp_c"}, or None)."""
     from .uk_now import _COLOURS
     floods = Counter(str(e.severity) for e in events if e.type == "flood")
     colours = Counter(str(e.severity).title() for e in events if e.type == "weather" and str(e.severity).title() in _COLOURS)
@@ -1202,11 +1234,24 @@ def weather_widget(events: list, rain_near=None) -> dict:
             if rain and rain["max_mm_h"] >= 0.5:
                 wet.append((rain["max_mm_h"], place["place"]))
     wet.sort(reverse=True)
+    temps = []
+    if temperature is not None:
+        for place in PLACES:
+            try:
+                found = temperature(place["place"])
+            except Exception:                    # one city's lookup failing leaves the rest
+                found = None
+            if found and isinstance(found.get("temp_c"), (int, float)):
+                temps.append((found["temp_c"], place["place"]))
+    temps.sort()
     return {
         "flood_warnings": floods["1"] + floods["2"], "flood_alerts": floods["3"],
         "weather_warnings": sum(colours.values()),
         "worst_colour": next((c for c in _COLOURS if colours[c]), None),
         "raining": len(wet), "cities": len(PLACES), "wettest": {"place": wet[0][1], "mm_h": wet[0][0]} if wet else None,
+        "wet": [{"place": place, "mm_h": mm} for mm, place in wet[:6]],
+        **({"coldest": {"place": temps[0][1], "temp_c": round(temps[0][0])},
+            "warmest": {"place": temps[-1][1], "temp_c": round(temps[-1][0])}} if len(temps) >= 2 else {}),
     }
 
 
@@ -1324,6 +1369,6 @@ class AirportTraffic:
         counts = {p["place"]: {"airport": p["place"].removesuffix(" Airport"), "arr": 0, "dep": 0} for p in AIRPORTS}
         for _, airport, way in self.seen.values():
             counts[airport][way] += 1
-        rows = sorted(counts.values(), key=lambda r: -(r["arr"] + r["dep"]))[:4]
+        rows = sorted(counts.values(), key=lambda r: -(r["arr"] + r["dep"]))      # the screen shows as many as fit
         full = self.started is not None and (now - self.started).total_seconds() >= self.WINDOW
         return {"rows": rows, "since": "" if full or self.started is None else self.started.strftime("%H:%M")}

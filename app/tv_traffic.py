@@ -285,18 +285,22 @@ def _league(problems: list) -> dict | None:
     by_road: dict[str, list] = {}
     for event, plain in problems:
         if event.road and re.match(r"^[AM]\d", event.road):
-            by_road.setdefault(event.road, []).append(plain)
+            by_road.setdefault(event.road, []).append((event, plain))
     ranked = sorted(by_road.items(), key=lambda r: (-len(r[1]), r[0]))[:8]
     # A league needs a leader: four roads at least, one with two problems or more.
     if len(ranked) < 4 or len(ranked[0][1]) < 2:
         return None
     top = len(ranked[0][1])
-    closed = lambda rows: any(p["what"] in {"Road closed", "Slip road closed", "Crash"} for p in rows)
+    closed = lambda rows: any(p["what"] in {"Road closed", "Slip road closed", "Crash"} for _, p in rows)   # noqa: E731
     return {**GB, "key": "data:roads", "kind": "data", "layers": "x", "stay": True, "card": True, "road": True,
             "kicker": "Roads league", "why": f"Most trouble on the roads right now: the {ranked[0][0]}, {top} problems reported",
             "stats": [], "list_title": "Crashes, closures and works on each road", "list": [],
             "bars": [{"label": road, "value": round(100 * len(rows) / top), "text": str(len(rows)),
                       "tone": "bad" if closed(rows) else "late"} for road, rows in ranked],
+            # Each problem on the map, with its road's number: the league named
+            # the A282 over a map of Britain with nothing on it.
+            "marks": [{"lat": event.lat, "lon": event.lon, "label": road, "tone": _tone(plain)}
+                      for road, rows in ranked for event, plain in rows if event.lat and event.lon],
             "source": "National Highways and local councils", "score": 22}
 
 
