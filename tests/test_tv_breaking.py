@@ -274,6 +274,9 @@ def test_with_no_screen_open_a_snapshot_is_still_built_every_few_minutes(monkeyp
             raise asyncio.CancelledError
     monkeypatch.setattr(main.asyncio, "sleep", nap)
     monkeypatch.setattr(main, "_tv_refresh", lambda quick=False: built.append(quick))
+    # Its own build lock: a background build left running by an earlier test held the shared one in CI.
+    import threading
+    monkeypatch.setattr(main, "_tv_building", threading.Lock())
     monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - main.TV_KEEP_WARM_SECONDS - 1, {"scenes": []}))
     try:
         asyncio.run(main._tv_keep_warm_loop())
