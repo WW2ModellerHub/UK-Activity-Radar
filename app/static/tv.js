@@ -1649,6 +1649,8 @@
     takeoverTimer = setTimeout(() => { box.hidden = true; box.classList.remove('run'); }, TAKEOVER_MS);
   }
 
+  // The old card has faded in half a second; the map sets off then.
+  const CARD_OUT_MS = 500;
   let switching = false, ahead = null;
   function nextScene() {
     switching = true;
@@ -1664,6 +1666,19 @@
       layers = s.layers || 'ta';
       railShown(!s.road);
       markLayer.clearLayers();
+      // The card slides in as the map arrives, not once it has stopped: no
+      // long empty stretch on the right between one story and the next.
+      let revealed = false;
+      const reveal = () => {
+        if (revealed || scene !== s) return;
+        revealed = true;
+        fillCard(s);
+        photo(s);
+        $('scene').classList.remove('out');
+        sceneStart = performance.now();
+        sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
+        sceneTimer = setTimeout(nextScene, sceneLength);
+      };
       let shown = false;
       const show = () => {
         if (shown) return;
@@ -1686,21 +1701,15 @@
           const seq = ++posSeq;
           early.then((rows) => { if (seq !== posSeq) return; if (rows) applyRows(rows); else loadPositions(); });
         } else loadPositions();
-        fillCard(s);
-        photo(s);
-        $('scene').classList.remove('out');
+        reveal();
         // Once the map and card have settled, place the data blocks again from
         // the same positions: placed while it landed, one could sit under the card.
         setTimeout(() => { if (scene === s && lastPlanes && map.getZoom() >= ATC_ZOOM) drawPlanes(lastPlanes); }, 1500);
-        sceneStart = performance.now();
-        sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
-        sceneTimer = setTimeout(nextScene, sceneLength);
       };
       // A fact about the whole country needs no zoom when the map already
       // shows the country; after a close-up (one town) it zooms back out.
       if (s.stay && map.getZoom() <= 7.5) { show(); return; }
       map.once('moveend', show);
-      setTimeout(show, 5500);           // flying to where it already is may not end with a "moveend"
       const [centre, zoom] = framing(s);
       dotsVisible(false);
       try {                       // the railway lines and the planes for where it is going, ready when it lands
@@ -1714,7 +1723,9 @@
       const km = map.distance(map.getCenter(), centre) / 1000;
       const duration = Math.min(4, Math.max(1.8, 1.4 + km / 300 + Math.abs(map.getZoom() - zoom) * 0.12));
       map.flyTo(centre, zoom, { duration, easeLinearity: 0.2 });
-    }, 700);
+      setTimeout(reveal, duration * 400);       // under halfway there: in place as the map settles
+      setTimeout(show, duration * 1000 + 800);   // flying to where it already is may not end with a "moveend"
+    }, CARD_OUT_MS);
   }
   function progress(t) {
     $('progress').style.width = `${Math.min(100, 100 * (t - sceneStart) / sceneLength)}%`;
@@ -2120,7 +2131,7 @@
   }
   if (VLIVE) setInterval(nextInvite, 12000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
+  if (params.has('test')) window.tvTest = { pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     trailLength: (row) => { const pts = trailPoints(row, row[0] === 't' ? TRAIL_PX.train : TRAIL_PX.plane); let n = 0; for (let i = 1; i < pts.length; i += 1) n += pts[i].distanceTo(pts[i - 1]); return n; },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },

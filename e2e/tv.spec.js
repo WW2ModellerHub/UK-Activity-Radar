@@ -32,6 +32,27 @@ function scenes() {
   return out;
 }
 
+test('the next story\'s card comes in while the map is still flying there, not long after', async ({ page }) => {
+  await open(page);
+  const t = await page.evaluate(() => new Promise((done) => {
+    window.tvTest.view(51.5, -0.1, 9);
+    window.tvTest.use([{ key: 'far:1', kind: 'trains', lat: 57.15, lon: -2.1, zoom: 9, score: 90, why: 'Into Aberdeen', stats: [], list: [] }]);
+    const card = document.getElementById('scene');
+    const start = performance.now();
+    let out = null;
+    new MutationObserver(() => {
+      if (card.classList.contains('out')) out = performance.now() - start;
+      else done({ out, back: performance.now() - start, why: document.getElementById('why').textContent });
+    }).observe(card, { attributes: true, attributeFilter: ['class'] });
+    window.tvTest.next();
+  }));
+  // Gone at once, back with the new story under 3 seconds later: the longest
+  // flight is 4 seconds, and the card used to wait for the whole of it.
+  expect(t.out).toBeLessThan(50);
+  expect(t.back).toBeLessThan(3000);
+  expect(t.why).toBe('Into Aberdeen');
+});
+
 test('the TV shows every scene in turn, not the same best few on a loop', async ({ page }) => {
   await open(page);
   const picked = await page.evaluate((list) => {
