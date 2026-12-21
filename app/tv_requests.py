@@ -348,6 +348,10 @@ def request_scene(request: dict, *, trains: list, aircraft: list, find_place: Ca
     if not scene:
         return None
     asked = {"request": True, "asked_by": str(request.get("name") or "")[:40], "news": True, "score": 99}
+    if request.get("own"):          # the channel's own pick, from its line in the chat: not "You asked"
+        asked["spotted"] = True
+        spot = lambda s: {**s, "kicker": re.sub(r"^You asked", "Spotted", str(s.get("kicker") or ""))}   # noqa: E731
+        scene = [spot(stop) for stop in scene] if isinstance(scene, list) else spot(scene)
     if isinstance(scene, list):     # a tour: its stops one after another, each shown once
         return [{**stop, **asked, "key": f"request:{request['id']}" + (f":{n}" if n > 1 else "")} for n, stop in enumerate(scene, 1)]
     return {**scene, **asked, "key": f"request:{request['id']}"}

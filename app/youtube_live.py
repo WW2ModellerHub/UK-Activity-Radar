@@ -27,6 +27,13 @@ says so, so the viewer is never left wondering.
 
 Kind words about the stream ("love this", "brilliant") get a thank-you on
 screen by name (``thanks()``), at most one a viewer every two hours.
+
+With a ``poster`` (the channel's OAuth sign-in) and an ``announcer``, the
+channel also says in its own chat what the screen has found worth a look, with
+the command that follows it, and, when no viewer's request is waiting, puts
+that command on screen as its own request: the screen follows it next, and
+viewers see how a command works. Only while live with someone watching; a
+refusal (403: chat closed, sign-in withdrawn) pauses it for an hour.
 """
 from __future__ import annotations
 
@@ -73,6 +80,9 @@ MISSED_SHOWN = 90         # how long the screen says a request found nothing
 # enough for all of them to be shown, behind the requests before it.
 TOURS = {"london"}
 TOUR_SHOWN = 600
+POST_EVERY = 60           # how often a line is looked for (the announcer paces the lines themselves)
+POST_REFUSED = 3600       # a 403 (chat closed, sign-in withdrawn, too many): wait this long
+POST_FAILED = 600         # any other failure
 
 # Kind words in the chat ("love this!", "brilliant stream") get a thank-you on
 # screen, by name: once per viewer every two hours, one at a time. Anything
@@ -116,7 +126,7 @@ def clean(text: str, limit: int = 140) -> str | None:
 
 class YouTubeLive:
     def __init__(self, api_key: str, video_id: str = "", channel_id: str = "", chat_on_screen: bool = True,
-                 fetch=None, clock=time.monotonic) -> None:
+                 fetch=None, clock=time.monotonic, poster=None, announcer=None) -> None:
         self.api_key, self.channel_id, self.chat_on_screen = api_key, channel_id, chat_on_screen
         self.fixed_video = video_id
         self.video_id = video_id or None
@@ -133,7 +143,7 @@ class YouTubeLive:
         self.error: str | None = None
         self._fetch = fetch or self._get
         self._clock = clock
-        self._next = {"video": 0.0, "chat": 0.0, "search": 0.0, "partner": 0.0}
+        self._next = {"video": 0.0, "chat": 0.0, "search": 0.0, "partner": 0.0, "post": 0.0}
         self._ended_at: float | None = None
         self._lock = threading.Lock()
         self._requests: deque[dict] = deque()
@@ -141,10 +151,17 @@ class YouTubeLive:
         self._missed: deque[dict] = deque()
         self._thanks: deque[dict] = deque()
         self._thanked_at: dict[str, float] = {}
+        self.poster, self.announcer = poster, announcer
+        self._own: deque[str] = deque(maxlen=50)     # our own lines' ids: never read back as a viewer's
+        self.post_error: str | None = None
 
     @property
     def configured(self) -> bool:
         return bool(self.api_key and (self.fixed_video or self.channel_id))
+
+    @property
+    def posting(self) -> bool:
+        return bool(self.poster is not None and self.announcer is not None and getattr(self.poster, "configured", True))
 
     def _get(self, path: str, params: dict) -> dict:
         import requests
@@ -174,6 +191,33 @@ class YouTubeLive:
             self.error = None
         except Exception as exc:                      # the class name and status only: the URL holds the key
             self.error = str(exc)[:120] if isinstance(exc, RuntimeError) else type(exc).__name__
+        if self.posting and self.live and self.chat_id and self.viewers != 0 and now >= self._next["post"]:
+            self._next["post"] = now + POST_EVERY
+            self._announce(now)
+
+    def _announce(self, now: float) -> None:
+        """The announcer's next line, if one is due, said in the main chat; and
+        its command put on screen when no viewer is waiting."""
+        try:
+            line = self.announcer.due()
+            if not line:
+                return
+            message_id = self.poster.post(self.chat_id, line["text"])
+            self.announcer.posted(line)
+            self.post_error = None
+        except Exception as exc:                      # the status only: never a token
+            status = getattr(exc, "status", None)
+            self._next["post"] = now + (POST_REFUSED if status == 403 else POST_FAILED)
+            self.post_error = str(exc)[:120] if isinstance(exc, RuntimeError) else type(exc).__name__
+            return
+        with self._lock:
+            if message_id:
+                self._own.append(message_id)
+            self._expire(now)
+            if line.get("what") and not self._requests:
+                from .chat_announce import OWN_NAME
+                self._requests.append({"id": f"own-{message_id or int(now)}", "name": OWN_NAME, "what": line["what"],
+                                       "value": line.get("value") or "", "at": now, "served": None, "keep": SHOWN, "own": True})
 
     def _live_uploads(self) -> list[str]:
         """The channel's newest uploads that are live now (2 quota units)."""
@@ -280,7 +324,7 @@ class YouTubeLive:
                     self.chat.clear()
                     self.chat.extend(kept)
                     continue
-                if kind not in {"textMessageEvent", "superChatEvent"}:
+                if kind not in {"textMessageEvent", "superChatEvent"} or item.get("id") in self._own:
                     continue
                 text = clean(snippet.get("displayMessage"))
                 name = clean(author.get("displayName"), 40)
@@ -372,7 +416,8 @@ class YouTubeLive:
         """Viewers' requests from the chat, oldest first, while the stream is live."""
         with self._lock:
             self._expire(self._clock())
-            return [{k: r[k] for k in ("id", "name", "what", "value")} for r in self._requests] if self.live else []
+            return [{**{k: r[k] for k in ("id", "name", "what", "value")}, **({"own": True} if r.get("own") else {})}
+                    for r in self._requests] if self.live else []
 
     def snapshot(self) -> dict:
         thanks = self.thanks()
@@ -380,7 +425,9 @@ class YouTubeLive:
             return {"configured": self.configured, "live": self.live, "viewers": self.viewers,
                     "chat": [{"id": m["id"], "name": m["name"], "text": m["text"], "super": m["super"]}
                              for m in self.chat if not m.get("first")] if self.chat_on_screen else [],
-                    "thanks": thanks, "error": self.error}
+                    "thanks": thanks, "error": self.error, "posting": self.posting,
+                    "posted_today": self.announcer.today() if self.announcer is not None else 0,
+                    "post_error": self.post_error}
 
     def run_forever(self, every: float = 5.0) -> None:
         while True:

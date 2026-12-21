@@ -1133,7 +1133,7 @@
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
     // The red strip for breaking news; a viewer's request says who asked.
-    const strip = s.breaking ? `Happening now · ${s.breaking}` : s.request ? `Asked for in the chat by ${s.asked_by || 'a viewer'}` : '';
+    const strip = s.breaking ? `Happening now · ${s.breaking}` : s.spotted ? 'Spotted live · posted in the chat' : s.request ? `Asked for in the chat by ${s.asked_by || 'a viewer'}` : '';
     $('breaking').hidden = !strip;
     $('breaking').classList.toggle('asked', Boolean(s.request && !s.breaking));
     $('breaking-text').textContent = strip;

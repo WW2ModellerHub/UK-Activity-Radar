@@ -291,6 +291,14 @@ class Settings:
     youtube_video_id: str = os.getenv("YOUTUBE_LIVE_VIDEO_ID", "").strip()
     youtube_channel_id: str = os.getenv("YOUTUBE_CHANNEL_ID", "").strip()
     youtube_chat_on_screen: bool = _bool("YOUTUBE_CHAT_ON_SCREEN", True)
+    # Posting in the live chat as the channel needs its OAuth sign-in (scope
+    # youtube.force-ssl): a client id and secret, and a refresh token for the
+    # channel's account. Off until all three are set. A post costs 50 of the
+    # day's 10,000 quota units, so a few dozen a day at most.
+    youtube_client_id: str = os.getenv("YOUTUBE_CLIENT_ID", "").strip()
+    youtube_client_secret: str = os.getenv("YOUTUBE_CLIENT_SECRET", "").strip()
+    youtube_refresh_token: str = os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip()
+    youtube_chat_posts_per_day: int = int(os.getenv("YOUTUBE_CHAT_POSTS_PER_DAY", "24") or 24)
 
     # Environment Agency current flood warnings/alerts. No account or key.
     ea_floods_enabled: bool = _bool("EA_FLOODS_ENABLED", True)
