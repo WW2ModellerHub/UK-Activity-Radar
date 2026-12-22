@@ -33,7 +33,7 @@ ON SCREEN
 • What is arriving next, with a countdown
 • A world map of more than 16,000 satellites
 • Real satellite images of British towns: can you name them?
-• Look up tonight: when to see the International Space Station from the UK, plus northern lights, shooting stars and clear skies
+• Look up tonight: your chance of seeing the northern lights in the UK tonight, when to spot the International Space Station, shooting stars and clear skies
 
 QUESTIONS PEOPLE ASK
 Are spy satellites watching the UK?
@@ -71,7 +71,7 @@ Before posting:
 Tags do very little on YouTube, so this is a short list:
 
 ```
-live satellite, satellite live, live satellite map, spy satellite, spy satellites, satellites over uk, satellite map uk, satellite images, satellite tracker, international space station, iss live, space station live, starlink, starlink satellites uk, who is watching britain, activity radar uk
+live satellite, satellite live, live satellite map, spy satellite, spy satellites, satellites over uk, satellite map uk, satellite images, satellite tracker, international space station, iss live, space station live, starlink, starlink satellites uk, northern lights uk tonight, who is watching britain, activity radar uk
 ```
 
 ## Settings
@@ -99,5 +99,23 @@ Worldwide YouTube searches a month (vidIQ estimates, 22 December 2026). Competit
 - "Tracker" is left out of the title: almost nobody searches for it.
 - Similar streams from small channels can work: "LIVE Earth From Space · Every Satellite in Real Time" had 29,800 views in under seven weeks from a channel with 276 subscribers, and "UK Live – Real Time Events Across The UK" had 8,900 in four days with 776. Others with almost the same idea had under 250 views, so the title alone is no guarantee.
 - YouTube says to put the main words first in the title, that tags play a minimal role, and that lists of keywords in a description break its rules.
+
+### In the UK alone
+
+TubeRanker, set to United Kingdom, 22 December 2026. Every YouTube figure was "under 500".
+
+| Search | Google searches a month | YouTube competition |
+|---|---|---|
+| northern lights uk tonight | 8,100 | not shown |
+| northern lights tonight | 5,400 | 34 |
+| live satellite map | 2,400 | not shown |
+| live satellite | 880 | 55 |
+| spy satellite | 210 | 62 |
+| uk live map | 110 | 16 |
+
+UK search on YouTube is small for all of these, so expect most viewers to come from
+recommendations, Shorts and the trains stream. "Spy satellites" stays in the title because it
+makes people curious, not because many search for it. The northern lights are the real
+UK demand, and it is mostly on Google.
 
 After two weeks, look at YouTube Studio > Analytics > Reach: the search terms that found the stream, and the click-through rate. Change the title or the thumbnail, never both at once.
