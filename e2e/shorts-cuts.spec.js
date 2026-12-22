@@ -189,14 +189,18 @@ test('each story is the next part of the series, posted with a title, descriptio
   story.cards[1].source = 'Source: National Rail incident notice, 21 December';
   const meta = series.metadata(story, 2);
   expect(meta.title).toBe('This train is 53 minutes late. Guess why. | Britain right now, part 2');
-  expect(meta.description).toContain('London Waterloo to Portsmouth Harbour.\nA signal fault at Fratton.');
-  expect(meta.description).toContain('live 24/7: activityradar.uk');
-  expect(meta.description).toContain('#trains #railway #uk #shorts');
+  expect(meta.description).toBe([
+    'This train is 53 minutes late. Guess why.', "You're watching live trains on our map of Britain.", '',
+    '🔴 Every train, plane and bus live, 24/7: https://activityradar.uk/live', '',
+    '• London Waterloo to Portsmouth Harbour', '• A signal fault at Fratton', '',
+    'Source: National Rail incident notice, 21 December. Trains: Network Rail. Map: © Mapbox © OpenStreetMap.', '',
+    'Is yours running late? Watch every train live: https://activityradar.uk/live', '',
+    '#Shorts #UKTrains #Railway'].join('\n'));
   expect(meta.tags).toContain('britain right now');
   const plane = series.metadata({ kinds: 'a', hook: { title: `Guess **what's** coming in to land at ${'Heathrow '.repeat(12)}right now.` }, cards: [] }, 31);
   expect(plane.title.length).toBeLessThanOrEqual(100);
   expect(plane.title).toMatch(/…\s\|\sBritain right now, part 31$/);
-  expect(plane.description).toContain('#aviation');
+  expect(plane.description).toContain('#Shorts #PlaneSpotting #Aviation');
   for (const words of [meta, plane]) expect(JSON.stringify(words)).not.toMatch(/simulat|railcam/i);
   // Beside the video: its words; in the log: what it was, for the score sheet.
   const file = path.join(out, '202612211500-late-train-1T49-quick.mp4');

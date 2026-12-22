@@ -13,7 +13,8 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('@playwright/test');
 const { encode } = require('./encode.js');
 const { soundArgs, added } = require('./sound.js');
-const { plan, quick } = require('./countries-plan.js');
+const { plan, quick, pounds } = require('./countries-plan.js');
+const { post, asText } = require('./post.js');
 
 const option = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : fallback; };
 const OUT = path.resolve(option('out', 'shorts-output'));
@@ -45,6 +46,21 @@ function cues(P) {
   out.push({ name: 'whoosh', src: file('whoosh'), at: P.seconds - 1.3, gain: 0.35 });
   return out;
 }
+
+// The words it is posted with, in the layout every video uses.
+function words(prices, cut) {
+  const de = prices.countries.find((c) => c.key === 'DE'), gb = prices.britain, all = pounds(de.eur, prices.eur_per_gbp);
+  const checked = new Date(`${prices.checked}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  return post({
+    title: `Why does one British train line cost ${Math.floor(gb.gbp / all)} times all of Germany? 🚆`,
+    hook: `£${all} a month gets you every local train in Germany; £${gb.gbp} gets you Reading to London`,
+    seeing: cut === 'full' ? "You're watching what a month of trains costs, country by country" : "You're watching all of Germany's railway next to one line in Britain",
+    learn: [`What Germany's ticket covers: ${de.covers.toLowerCase()}, not the fast ICE trains`, 'What a monthly season ticket costs from Reading to London, standard class', 'How many Germanys that would buy'],
+    subjects: ['trains'], topics: ['#TrainFares'], tags: ['train fares', 'uk train fares', 'train prices', 'season ticket', 'cost of living', 'deutschlandticket', 'germany trains', 'commuting'],
+    data: `Prices checked ${checked} at €${prices.eur_per_gbp} to £1. ${de.note}. Map: Natural Earth`,
+  });
+}
+const PINNED = "What's your monthly train ticket, and which route? The most expensive one gets the next video.";
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
@@ -78,8 +94,10 @@ async function main() {
     const sound = path.join(frames, 'sound.wav');
     execFileSync('ffmpeg', soundArgs(cues(P), P.seconds, sound));
     encode({ frames, sound, out: name, fps: FPS, seconds: P.seconds, fade: false });   // it already ends where it begins
+    fs.writeFileSync(name.replace(/\.mp4$/, '.txt'), asText(words(JSON.parse(read('countries-prices.json')), CUT), PINNED));
   }
   fs.rmSync(frames, { recursive: true, force: true });
   console.log(`saved ${name}`);
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
+module.exports = { words };
