@@ -260,7 +260,7 @@ const dish={
 const signal={
  // Degrees past the North Pole (before it, less than nothing): he is already flying on the first frame.
  PATH:[[0,-8.6],[2.4,-3.4],[6.5,-.2],[8.6,4.5],[10.5,17.5],[11.6,23.5],[13.2,29.7],[14.6,38.4],[18,38.6]],
- ZOOM:[[0,5900],[2.4,4900],[6.5,2450],[8.6,2450],[14.6,3000],[18,3050]],SLOT:.55,
+ ZOOM:[[0,11500],[1.2,5600],[2.4,4700],[6.5,2450],[8.6,2450],[14.6,3000],[18,3050]],SLOT:.55,
  where(t){const s=drive.key.call({KEYS:this.PATH},t,1),L=-45*(1-ease(span(s,6,38.4)))-.1;return {lat:90-Math.abs(s),lon:s<0?L+180:L,s,L}},
  seen(p,ecf){const C={latitude:p.lat*RAD,longitude:p.lon*RAD,height:.1};return satellite.ecfToLookAngles(C,ecf).elevation/RAD},
  setup(){document.body.style.setProperty('--hot','#ffd166');T0=Date.parse(info.at);this.recs=rows.filter(r=>r.OBJECT_NAME.startsWith('STARLINK')).map(r=>satellite.json2satrec(r)).filter(r=>!r.error);
@@ -268,8 +268,8 @@ const signal={
   Object.assign(info,{pole:mean(89.99),shetland:mean(60.3),london:mean(51.5)});
   // Which satellite carries the signal is our guess: one of the six highest each time, never the last one again.
   this.pick=[];let q=5;for(let i=0;i*this.SLOT<18;i++){const t=(i+.5)*this.SLOT,p=this.where(t),best=this.recs.map(r=>[r,at(r,T0+t*1e4)]).filter(x=>x[1]).map(x=>[x[0],this.seen(p,x[1].ecf)]).filter(x=>x[1]>25&&x[0]!==this.pick.at(-1)).sort((a,b)=>b[1]-a[1]).slice(0,6);q=q*16807%2147483647;this.pick.push(best[q%best.length][0])}
-  say('s0','<small>OFF GRID AT THE NORTH POLE</small><h1>What if Santa <em>loses his internet?</em></h1><p>No sat nav. No presents.</p>');
-  say('s1','<small>NORMAL SATELLITE INTERNET?</small><h1><em style="color:#ff6b6b">No signal</em></h1><p>Its satellites sit over the equator, hidden behind the Earth.</p>');
+  say('s0','<h1 style="margin-top:0;font-size:138px;line-height:.96">What if Santa <em>loses his internet?</em></h1>');
+  say('s1','<small>OFF GRID AT THE NORTH POLE</small><h1><em style="color:#ff6b6b">No signal</em></h1><p>Normal internet satellites are hidden behind the Earth.</p>');
   say('s2',`<small>STARLINK INTERNET?</small><h1><em>Yes!</em> About ${info.pole} pass overhead</h1>`);
   say('s3','<small>SANTA’S STARLINK SETUP</small><h1>Will he<br><em>lose signal?</em></h1>');
   const c=document.createElement('div');c.className='clock';c.innerHTML='<b></b><span>Starlinks above Santa</span><div class="bars"><i></i><i></i><i></i><i></i><i></i></div>';$('says').append(c);this.clock=c;
@@ -306,8 +306,8 @@ const signal={
    g.strokeStyle='#e4f3fb';g.globalAlpha=.5;g.lineWidth=clamp(R/1100,1.5,5);for(const c of this.cracks){g.beginPath();c.forEach(([a,b],k)=>{const [x,y]=put(a,b);k?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}g.globalAlpha=1;
    g.textAlign='center';for(const [a,b] of this.bears){const [x,y]=put(a,b);g.font=`${Math.round(clamp(R/58,34,96))}px "Noto Color Emoji"`;g.fillText('🐻‍❄️',x,y)}
    const [x,y]=put(90,0);g.lineWidth=17;g.lineCap='round';g.strokeStyle='#fff';g.beginPath();g.moveTo(x+96,y+8);g.lineTo(x+96,y-96);g.stroke();g.strokeStyle='#e4002f';g.lineWidth=17;g.lineCap='butt';g.setLineDash([15,15]);g.stroke();g.setLineDash([]);g.fillStyle='#ffd166';g.beginPath();g.arc(x+96,y-108,17,0,7);g.fill()}
-  // He swoops in from the top left: big, tipped forward, then level.
-  const [mx,my]=put(p.lat,p.lon),swoop=(1-span(t,0,1.5))**2.4,sx=mx-300*swoop,sy=my-215*swoop,size=mix(1.5,1,ease(span(t,.8,5)))+.5*swoop,lean=.42+.2*swoop+Math.sin(t*3.1)*.035,bob=Math.sin(t*4.3)*9,[dx,dy]=this.at(sx,sy+bob,size,lean,-232,-62),i=Math.floor(t/this.SLOT),part=t/this.SLOT-i,found=ease(span(t,6.3,6.8)),spots=[];let count=0,to=null;
+  // It opens close on Santa's face, then the camera whips back to the whole team.
+  const [mx,my]=put(p.lat,p.lon),swoop=(1-span(t,.12,1.35))**2.6,shake=1-span(t,0,1.2),sx=mx+160*swoop+Math.sin(t*47)*9*shake,sy=my+190*swoop+Math.cos(t*39)*9*shake,size=mix(1.5,1,ease(span(t,.8,5)))+1.8*swoop,lean=.42+.2*swoop+Math.sin(t*3.1)*.035,bob=Math.sin(t*4.3)*9,[dx,dy]=this.at(sx,sy+bob,size,lean,-232,-62),i=Math.floor(t/this.SLOT),part=t/this.SLOT-i,found=ease(span(t,6.3,6.8)),spots=[];let count=0,to=null;
   for(const r of this.recs){const q=at(r,T0+t*1e4);if(!q)continue;const [x,y,ok]=put(q.lat,q.lon,q.h);const up=this.seen(p,q.ecf)>25;if(up)count++;if(!ok||x<-10||x>1090||y<0||y>1930)continue;if(r===this.pick[i])to=[x,y];else spots.push([x,y,up])}
   for(const [x,y,u] of spots){const on=u?found:0;g.globalAlpha=found*(u?1:.4)+.0;if(!g.globalAlpha)continue;g.fillStyle=u?'#e4f5ff':'#5f9cc4';g.shadowColor='#7fd0ff';g.shadowBlur=on*16;g.beginPath();g.arc(x,y,u?9:5,0,7);g.fill()}g.shadowBlur=0;g.globalAlpha=1;
   const low=t>11.3&&t<13.5,hue=low?'#ffb02e':'#4dffb0';
@@ -318,7 +318,7 @@ const signal={
   const rush=1-ease(span(t,2.2,3.6))+.6*inout(t,8.8,14);if(rush>0){const c=Math.cos(lean),z=Math.sin(lean);g.strokeStyle='#fff';g.lineCap='round';for(let k=0;k<26;k++){const f=(t*(1.5+k%5*.22)+k*.377)%1,o=((k*137)%1500)-750,d=1050-2100*f,l=90+k%4*55,x=540+d*c-o*z,y=1180+d*z+o*c;g.globalAlpha=rush*.34*Math.sin(Math.PI*f);g.lineWidth=2.5+k%3*1.5;g.beginPath();g.moveTo(x,y);g.lineTo(x-l*c,y-l*z);g.stroke()}g.lineCap='butt';g.globalAlpha=1}
   this.team(sx,sy+bob,size,lean,t);
   const word=t<6.35?['NO SIGNAL','#e4002f','#fff']:t<11.3?['CONNECTED','#4dffb0','#04121d']:low?['SIGNAL DROPPING','#ffb02e','#04121d']:t<14.6?['SIGNAL BACK','#4dffb0','#04121d']:['HELLO LONDON!','#4dffb0','#04121d'];
-  g.font='900 36px Inter';const w=g.measureText(word[0]).width+44;g.globalAlpha=(t<6.35?.8+.2*Math.cos(t*9):1)*(1-span(t,14.9,15.1));g.fillStyle=word[1];g.beginPath();g.roundRect(mx-w/2,my+206,w,66,16);g.fill();g.fillStyle=word[2];g.textAlign='center';g.fillText(word[0],mx,my+252);g.globalAlpha=1;
+  g.font='900 36px Inter';const w=g.measureText(word[0]).width+44;g.globalAlpha=(t<6.35?.8+.2*Math.cos(t*9):1)*ease(span(t,1.2,1.5))*(1-span(t,14.9,15.1));g.fillStyle=word[1];g.beginPath();g.roundRect(mx-w/2,my+206,w,66,16);g.fill();g.fillStyle=word[2];g.textAlign='center';g.fillText(word[0],mx,my+252);g.globalAlpha=1;
   g.fillStyle='#fff';for(const [x,y,r,s] of this.snow){g.globalAlpha=.3+.4*s;g.beginPath();g.arc((x+Math.sin(t+s*9)*24+1080)%1080,(y+t*(70+120*s))%1920,r,0,7);g.fill()}g.globalAlpha=1;
   // Number overhead, and the bars
   const hud=ease(span(t,8.8,9.2));this.clock.style.top='505px';this.clock.style.opacity=hud;this.clock.firstChild.textContent=count;this.clock.firstChild.style.color=hue;
