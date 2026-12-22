@@ -324,6 +324,59 @@ test('arrivals from the side: a plane carried on past the runway is not drawn ba
   expect(where(second, 'RYR9EX').x).toBeLessThan(where(second, 'RYR16EW').x);
 });
 
+// As seen at Heathrow: the story is a minute and a half old when it comes on. DAL1 was 8.5 km out in it and
+// has landed since; AFR38SJ was behind it and is now next.
+const heathrowQueue = (now) => ({ key: 'landings:Heathrow', kind: 'landings', place: 'Heathrow', lat: 51.47, lon: -0.4543, zoom: 10.6, layers: 'a', score: 50,
+  kicker: 'Landing at Heathrow', why: '9 aircraft lining up to land at Heathrow', chart: 'approach', list_title: 'Next to land',
+  stats: [{ value: '1 min', label: 'next touchdown', at: now + 5 }, { value: '9', label: 'on the way in' }, { value: '27L and 27R', label: 'runway in use' }],
+  list: [['DAL1', 5], ['AFR38SJ', 12], ['DLH7LM', 100]].map(([n, t]) => ({ main: `${n}  Airbus A320`, sub: 'From JFK', value: '1 min', at: now + t })),
+  marks: ['DAL1 · 1 min', 'AFR38SJ · 1 min', 'DLH7LM · 2 min'].map((label) => ({ lat: 51.47, lon: -0.33, label, tone: 'air' })),
+  lines: [{ tone: 'air', label: 'Landing on runway 27L and 27R', points: [[51.47, -0.4543], [51.47, -0.13704]] }],
+  profile: { runway: '27L and 27R', planes: [{ name: 'DAL1', km: 8.5, ft: 1400, at: now + 5 }, { name: 'AFR38SJ', km: 13, ft: 2200, at: now + 12 }, { name: 'DLH7LM', km: 22, ft: 3500, at: now + 100 }] } });
+const HEATHROW_NOW = [['a', 51.465, -0.3753, 270, '', 'AFR38SJ', 900, 140, -1], ['a', 51.465, -0.2263, 270, '', 'DLH7LM', 2700, 160, -1]];   // 5.5 km and 15.8 km out
+
+test('arrivals from the side: a plane that landed before the story came on is not left miles out, marked "Landing"', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await page.route('**/api/tv/positions**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ rows: HEATHROW_NOW }) }));
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const story = heathrowQueue(now);
+  story.list[1].sub = '13 km out';
+  await page.evaluate((s) => { window.tvTest.use([s]); window.tvTest.next(); }, story);
+  await expect(page.locator('#why')).toHaveText('8 aircraft lining up to land at Heathrow', { timeout: 15000 });
+  await expect(page.locator('#stats .stat').nth(1).locator('b')).toHaveText('8');
+  const planes = await page.evaluate(() => window.tvTest.profile());
+  expect(planes.map((p) => p.name)).toEqual(['AFR38SJ', 'DLH7LM']);
+  expect(planes.filter((p) => p.next).map((p) => p.name)).toEqual(['AFR38SJ']);
+  // Its story time is up, but it is still three miles out: its countdown runs from where it is.
+  expect(planes[0].when).toBe('0:55');
+  await expect(page.locator('#list .row').first()).toContainText('AFR38SJ');
+  await expect(page.locator('#list .row').first().locator('small')).toHaveText('5 km out');
+  await expect(page.locator('#list .row').first().locator('b')).toHaveText('0:55');
+  await expect(page.locator('#stats .stat').first().locator('b')).toHaveText('0:55');
+  await expect(page.locator('#scene')).not.toContainText('DAL1');
+  await expect(page.locator('#touchdown')).toBeHidden();                     // it was not watched landing: no banner
+});
+
+test('arrivals from the side: a plane whose last reading on the runway has no height has landed', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const run = (rows) => page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [rows, scene]);
+  const scene = heathrowQueue(now), dal = (lon, ft) => [['a', 51.465, lon, 270, '', 'DAL1', ft, 125, -1], ...HEATHROW_NOW];
+  await page.evaluate((s) => window.tvTest.scene(s), scene);
+  expect(await run(dal(-0.39, 700))).toEqual([]);
+  expect(await run(dal(-0.439, null))).toEqual(['DAL1']);                    // 1.1 km from the middle of the airport: on the runway
+  // Further out, no height is a gap in its readings; gone after that, it was last known low.
+  await page.evaluate((s) => window.tvTest.scene(s), scene);
+  expect(await run(dal(-0.39, 700))).toEqual([]);
+  expect(await run(dal(-0.40, null))).toEqual([]);
+  expect(await run(HEATHROW_NOW)).toEqual(['DAL1']);
+  // No planes at all is a gap in the feed: the queue stays.
+  expect(await page.evaluate((s) => { window.tvTest.scene(s); return window.tvTest.queue([], s); }, scene)).toEqual(['DAL1', 'AFR38SJ', 'DLH7LM']);
+  expect(await page.evaluate(([r, s]) => window.tvTest.queue(r, s), [HEATHROW_NOW, scene])).toEqual(['AFR38SJ', 'DLH7LM']);
+});
+
 test('arrivals from the side, crowded: no name over the title, another name or a plane; a landing moves the card on to the next plane', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);
@@ -1361,6 +1414,17 @@ test('London live: six cameras on the card, each numbered as its pin on the map,
   });
   expect(fit).toEqual({ cut: 0, inside: true });
   await expect(page.locator('#source')).toContainText('Powered by TfL Open Data');
+  // A screen without the Inter font has taller, wider letters: still uncut.
+  const other = await page.evaluate((s) => {
+    const css = document.createElement('style');
+    css.textContent = '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; }';
+    document.head.append(css);
+    window.tvTest.fill(s);
+    const card = document.getElementById('scene'), cut = card.scrollHeight - card.clientHeight;
+    css.remove();
+    return { cut, wall: document.querySelectorAll('#cams figure').length };
+  }, london);
+  expect(other).toEqual({ cut: 0, wall: 6 });
   // No train codes among the pins.
   expect(await page.evaluate(() => window.tvTest.headcodes([['t', 51.51, -0.12, 0, '1A23']]))).toEqual([]);
   // The next story takes the wall down, clips and all.

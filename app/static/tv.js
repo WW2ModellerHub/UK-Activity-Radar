@@ -631,6 +631,7 @@
     return (await r.json()).rows || [];
   }
   function applyRows(rows) {
+    if (!switching && queueNow(scene, rows)) fillCard(scene);   // (a reading sent mid-flight is of the last story's map)
     drawDots(rows);
     drawHeadcodes(rows);
     // A landing queue moves on every reading: the planes come in and touch
@@ -778,7 +779,7 @@
   // data (on the ground, or gone from the feed just short of the runway),
   // never from the countdown's guess.
   let approaching = new Map(), landed = new Set();
-  const TOUCHDOWN_KM = 6;
+  const TOUCHDOWN_KM = 6, ON_RUNWAY_KM = 2;
   const kmTo = (lat, lon, s) => Math.hypot(lat - s.lat, (lon - s.lon) * Math.cos((s.lat * Math.PI) / 180)) * 111.2;
   function runwayOf(s) {
     const line = (s.lines || []).find((l) => l.tone === 'air' && (l.points || []).length);
@@ -791,14 +792,79 @@
     const seen = new Map(rows.filter((r) => r[0] === 'a' && queued.has(String(r[5] || '').trim())).map((r) => [String(r[5]).trim(), r]));
     for (const callsign of queued) {
       if (landed.has(callsign)) continue;
-      const r = seen.get(callsign), was = approaching.get(callsign);
-      const down = r && kmTo(r[1], r[2], runway) <= TOUCHDOWN_KM && ((r[6] !== null && r[6] !== undefined && r[6] <= 200) || (r[7] && r[7] < 90));
+      const was = approaching.get(callsign);
+      let r = seen.get(callsign);
+      // A plane on the runway often reports no height at all. One without a
+      // height further out keeps its last: gone next time, it still counts as low.
+      const noHeight = r && (r[6] === null || r[6] === undefined);
+      const down = r && ((kmTo(r[1], r[2], runway) <= TOUCHDOWN_KM && ((!noHeight && r[6] <= 200) || (r[7] && r[7] < 90)))
+        || (noHeight && kmTo(r[1], r[2], runway) <= ON_RUNWAY_KM));
+      if (noHeight && was) { r = [...r]; r[6] = was[6]; }
       // Planes on the ground drop out of the feed: one last seen low and close, now gone, has landed.
       const gone = !r && was && was[6] !== null && was[6] <= 1500 && kmTo(was[1], was[2], runway) <= 12;
       if (down || gone) { landed.add(callsign); now.push(callsign); }
       if (r) approaching.set(callsign, r);
     }
     return now;
+  }
+  // A story is up to two minutes old when it comes on, and planes move on: one
+  // may have landed meanwhile. It is in no reading, so it was drawn where the
+  // story had it, miles out, and marked "Landing" ahead of the planes really
+  // next (Heathrow: DAL1 "landing" five miles out behind AFR38SJ, still in the
+  // air). So each reading brings the story itself up to date: due by now and
+  // in no reading, it is down, and leaves the slope, the list and the count;
+  // the others' times come from where they are. True when the card must be redrawn.
+  const DUE_SECONDS = 90, FINAL_KT = 145, THRESHOLD_KM = 1.5;
+  const whoIs = (r) => String(r.main || '').trim().split(/\s+/)[0];
+  function landsAt(km, kt) {               // the last ten kilometres are flown at landing speed
+    const left = Math.max(0, km - THRESHOLD_KM), last = Math.min(left, 10);
+    return Math.round(Date.now() / 1000 + ((last / Math.min(kt, FINAL_KT) + (left - last) / kt) / 1.852) * 3600);
+  }
+  function queueNow(s, rows) {
+    if (!s || s.kind !== 'landings' || !s.marks) return false;
+    const live = new Map((rows || []).filter((r) => r[0] === 'a').map((r) => [String(r[5] || '').trim(), r]));
+    if (!live.size) return false;                            // no planes at all: a gap in the feed, not a landing
+    const flying = (s.profile && s.profile.planes) || [], list = s.list || [], due = new Map();
+    for (const p of flying) {
+      const r = live.get(p.name), km = r && alongKm(r[1], r[2], s);
+      for (const row of r ? list : []) {
+        if (whoIs(row) === p.name && /^\d+ km out$/.test(row.sub || '')) row.sub = `${Math.max(1, Math.round(km))} km out`;
+      }
+      if (r && r[7] >= 90 && km > 0) {
+        const at = landsAt(km, r[7]);
+        if (Math.abs(at - p.at) > 20) {                      // less than that is only the speed's wobble
+          p.at = at;
+          for (const row of list) if (whoIs(row) === p.name) row.at = at;
+        }
+      }
+      due.set(p.name, p.at);
+    }
+    for (const row of list) if (typeof row.at === 'number') due.set(whoIs(row), row.at);
+    const now = Date.now() / 1000;
+    const down = new Set([...due].filter(([name, at]) => !live.has(name) && !approaching.has(name) && !landed.has(name) && at - now <= DUE_SECONDS).map(([name]) => name));
+    const marked = (m) => (m.tone === 'air' ? String(m.label || '').split(' · ')[0].trim() : '');
+    if (down.size) {                                         // with those that landed while the story was on: the card is drawn afresh
+      const off = (name) => down.has(name) || landed.has(name);
+      s.list = list.filter((row) => !off(whoIs(row)));
+      const fewer = Math.max(down.size, list.length - s.list.length);
+      s.marks = s.marks.filter((m) => !off(marked(m)));
+      if (s.profile) s.profile.planes = flying.filter((p) => !off(p.name));
+      for (const st of s.stats || []) if (st.label === 'on the way in' && /^\d+$/.test(st.value)) st.value = String(Math.max(0, st.value - fewer));
+      s.why = String(s.why || '').replace(/^\d+(?= aircraft)/, (n) => String(Math.max(0, n - fewer)));
+    }
+    for (const m of s.marks) if (due.has(marked(m))) m.label = `${marked(m)} · ${Math.max(1, Math.round((due.get(marked(m)) - now) / 60))} min`;   // "Lands in" on the map
+    if (s.list && cardScene !== s) s.list.sort((a, b) => (a.at || 0) - (b.at || 0));
+    const next = (s.list || []).filter((row) => typeof row.at === 'number' && !landed.has(whoIs(row))).reduce((a, row) => Math.min(a, row.at), Infinity);
+    for (const st of s.stats || []) if (st.label === 'next touchdown' && next < Infinity) st.at = next;
+    if (cardScene === s && !down.size) {                     // the same planes: only their times on the card change
+      for (const el of $('list').querySelectorAll('.row')) {
+        const row = s.list.find((r) => whoIs(r) === whoIs({ main: el.querySelector('.main').textContent })), b = el.querySelector('b[data-at]');
+        if (row && b) b.dataset.at = row.at;
+        if (row && / km out$/.test(row.sub || '')) el.querySelector('small').textContent = row.sub;
+      }
+      for (const st of $('stats').querySelectorAll('.stat')) if (st.querySelector('span').textContent === 'next touchdown' && next < Infinity) st.querySelector('b').dataset.at = next;
+    }
+    return down.size > 0 && cardScene === s;
   }
   // A plane that is down leaves "Next to land" and the queue moves up: the
   // next one's row comes in, and the next touchdown counts down to it. (With
@@ -1421,6 +1487,7 @@
       g.classList.toggle('next', p === next);
       g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       g.querySelector('.drop').setAttribute('y2', String(Math.max(6, 192 - y)));
+      g.querySelector('.when').dataset.at = p.at;
       spots.push({ g, p, x, y });
     }
     for (const g of [...layer.children]) if (!keep.has(g.dataset.name)) g.remove();
@@ -1876,7 +1943,12 @@
         const half = map.getSize().divideBy(2), c = map.project(centre, zoom);
         const target = L.latLngBounds(map.unproject(c.subtract(half), zoom), map.unproject(c.add(half), zoom));
         railDetailFor(target, zoom);
-        if (layers !== 'x') ahead = { key: s.key, rows: fetchRows(target.pad(0.1), layers).catch(() => null) };
+        if (layers !== 'x') {
+          ahead = { key: s.key, rows: fetchRows(target.pad(0.1), layers).catch(() => null) };
+          // The queue as it is now, before the card comes on (or on the card, if it was first).
+          approaching = new Map(); landed = new Set();
+          ahead.rows.then((rows) => { if (rows && scene === s && queueNow(s, rows)) fillCard(s); });
+        }
       } catch (_) { /* fetched on landing instead */ }
       // A short hop is quick, across the country takes longer: never a long
       // slow drift to somewhere next door.
@@ -2378,6 +2450,7 @@
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
+    queue: (rows, s) => { queueNow(s, rows); return s.list.map(whoIs); },
     touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s), nextInvite, airline,
     marks: (s) => { marks(s); return [...document.querySelectorAll('.road-tag')].map((e) => { const b = rectOf(e); return { text: e.textContent, box: b }; }); },
     ring: () => ring && { lat: ring.getLatLng().lat, lon: ring.getLatLng().lng, on: ring.getElement().style.opacity !== '0' },
