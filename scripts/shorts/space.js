@@ -22,10 +22,10 @@ const own = (name) => path.join(__dirname, 'sounds', `${name}.opus`);
 // A soft, slowly swelling chord.
 const pad = `aevalsrc='${[110, 164.8, 220, 277.2, 329.6].map((f, i) => `${(0.09 / (1 + i * 0.35)).toFixed(3)}*sin(2*PI*${f}*t)*(0.65+0.35*sin(2*PI*${(0.11 + i * 0.04).toFixed(2)}*t+${i}))`).join('+')}':d=13:s=44100`;
 const hum = { name: 'hum', src: pad, lavfi: true, at: 0, gain: 1 };
-// No ticks and no swish as the card lands: they sounded like a chop.
+// No ticks, whoosh or swish: they sounded like a chop.
 const SOUNDS = {
-  iss: [hum, { name: 'whoosh', src: own('whoosh'), at: 2.9, gain: 0.3 }, { name: 'ding', src: own('ding'), at: 4.75, gain: 0.7 }],
-  starlink: [hum, { name: 'ding', src: own('ding'), at: 3.6, gain: 0.7 }, { name: 'whoosh', src: own('whoosh'), at: 6.9, gain: 0.3 }],
+  iss: [hum, { name: 'ding', src: own('ding'), at: 4.75, gain: 0.7 }],
+  starlink: [hum, { name: 'ding', src: own('ding'), at: 3.6, gain: 0.7 }],
 };
 
 (async () => {
