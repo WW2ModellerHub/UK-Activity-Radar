@@ -94,6 +94,21 @@ says the time.
 
 ## Every new Short: the opening second
 
+**First, from our own figures (YouTube Studio, 22 December 2026): ask the
+question in big words on the first frame, over a clean map of the whole UK.**
+How many stayed instead of swiping away:
+
+| Opens with | Stayed |
+|---|---|
+| A question or "look up", clean map of the whole UK: Santa, slow trains, Starlinks, Space Station | 54% to 66% |
+| Clean map, no question: unidentified aircraft, UK v Germany (opens on Germany) | 38% to 41% |
+| Busy grey map full of dots, question or not: buses, airports, delays, military | 21% to 40% |
+
+Fourteen Shorts, the newest only hours old: strong enough to follow, not proof.
+It comes before the rules below, which are advice, not our figures. Where they
+clash (rule 2: "one number, nothing else"), the question wins and the number
+is the answer. Check again with the weekly score sheet.
+
 From vidIQ's review of the first month-of-trains Short:
 
 1. **Moving from the first frame.** Never a still map: start mid-zoom, and let
