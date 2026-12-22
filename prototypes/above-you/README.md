@@ -1,18 +1,20 @@
-# Who's watching Britain?
+# What's over the UK right now?
 
-A live map of the satellites that can photograph, scan or listen to Britain as they pass over, made to be streamed to YouTube from OBS. No website is needed.
+A live map of the Starlinks and other satellites over Britain, made to be streamed to YouTube from OBS. No website is needed.
 
 On screen:
 
-- **The satellite overhead now**: whose it is, what it does, its height and speed, and how long until it leaves.
-- **Can it see the ground?** Worked out from the type of satellite, daylight, and the cloud forecast beneath it.
-- **Passes since midnight**, counted live, and whose they were.
-- **Arriving next**, with countdowns, and the next Space Station pass people can see.
-- **Real satellite photos.** Every few minutes, viewers guess a UK town from its photo (A, B or C). When a Sentinel-2 satellite crosses Britain, its fleet's last clear photo of the nearest town comes up. The date is always shown.
-- **Look up tonight**, after every second photo: the next Space Station pass people can see, the chance of northern lights, the next meteor shower (or the Moon, when none is close), and where the sky should be clear. The picture shows the path to look for.
-- **A panel that takes turns** (bottom left): whose satellites they were, a live world map, the day hour by hour, the lowest overhead, the newest and oldest in orbit, British satellites due, the biggest fleets, the clearest and cloudiest towns, launches on this day, and space weather. A panel with nothing to show is skipped.
-- **World map**, between photos: every listed satellite that can pass within sight of the UK, and where the one on screen goes next.
-- **Just arrived** labels, a line of live facts along the bottom, and when cameras gain or lose daylight.
+- **Starlinks over the UK now**, as a big number and as bright dots with tails. Below it, what else is overhead.
+- **The spinning Earth**, full screen after every fourth satellite, taking turns with the photos: everything that can pass within sight of the UK, at its real height, with the UK and the Space Station marked. Positions are live; only the view turns.
+- **The Space Station countdown**, always at the bottom left: the next pass people can see from the middle of Britain, and which way to look.
+- **The satellite we are following** (right): whose it is, what it does, its height and speed. Every other one is a Starlink. For cameras and radar: can it see the ground? For the rest: can you see it?
+- **After dark**, towns light up, and ordinary cameras are left out because they see nothing.
+- **Real satellite photos.** Viewers guess a UK town from its photo (A, B or C). When a Sentinel-2 satellite crosses Britain, its fleet's last clear photo of the nearest town comes up. The date is always shown.
+- **Look up tonight**: the next Space Station pass, the chance of northern lights, the next meteor shower (or the Moon), and where the sky should be clear.
+- **A panel that takes turns** (left): passes by satellites that can photograph, scan or listen, whose they were, Starlinks in sunlight, the lowest overhead, the newest and oldest, and more. A panel with nothing to show is skipped.
+- **Along the bottom**, live facts, with an invitation to subscribe, chat or like after every second one.
+
+"Over the UK" means the point beneath the satellite is inside the dotted line. More can be seen low in the sky.
 
 The YouTube title, description, tags and thumbnail are in `docs/youtube/satellites.md`.
 
