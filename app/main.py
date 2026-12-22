@@ -16,8 +16,6 @@ import threading
 import sqlite3
 import time
 
-import anyio
-import anyio.to_thread
 import requests
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -1118,7 +1116,6 @@ def runtime_report(detail: bool = False) -> dict:
         "loop_lag_max_ms_5min": _runtime["loop_lag_max_ms"],
         "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
         "memory_shed": _runtime.get("memory_shed", 0),
-        "pages_turned_away": _runtime.get("pages_turned_away", 0),     # by _wait_for_slot
         "memory_census": _runtime.get("memory_census"),
         "memory_by_part": _runtime.get("memory_by_part"),
         # The last record of the process before this one (crashes show here).
@@ -2034,28 +2031,7 @@ HEAVY_BUILD_WAIT_SECONDS = 8
 # ahead (5 to 20 seconds), and two planners at once pushed the server past
 # its memory and restarted it.
 PLANNER_WAIT_SECONDS = 25
-# A page waiting for a slot holds one of the server's 40 worker threads while it
-# waits. A search engine asking for train routes faster than they are built
-# filled all 40 with waiting pages, and nothing else on the site was answered,
-# the TV stream included. So only a few may wait; the rest are told to come back.
-PAGES_WAITING = 4
-_heavy_line = threading.BoundedSemaphore(PAGES_WAITING)
-_planner_line = threading.BoundedSemaphore(PAGES_WAITING)
 _seo_cache_lock = threading.Lock()
-
-
-def _wait_for_slot(slots, line, seconds: float) -> bool:
-    """A build slot: at once if one is free, else after a wait of at most
-    ``seconds``, if there is still room in the line for one more."""
-    if slots.acquire(blocking=False):
-        return True
-    if not line.acquire(blocking=False):
-        _runtime["pages_turned_away"] = _runtime.get("pages_turned_away", 0) + 1
-        return False
-    try:
-        return slots.acquire(timeout=seconds)
-    finally:
-        line.release()
 
 
 def _seo_lock_for(key: str) -> threading.Lock:
@@ -2105,8 +2081,7 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
             elif hit or light is not None:
                 heavy_slot = slots.acquire(blocking=False)
             else:
-                heavy_slot = (_wait_for_slot(slots, _planner_line, PLANNER_WAIT_SECONDS) if planner
-                              else _wait_for_slot(slots, _heavy_line, HEAVY_BUILD_WAIT_SECONDS))
+                heavy_slot = slots.acquire(timeout=PLANNER_WAIT_SECONDS if planner else HEAVY_BUILD_WAIT_SECONDS)
             if not heavy_slot:
                 if hit:
                     return Response(hit[1], media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
@@ -2497,7 +2472,7 @@ def fleet_operator_route(code: str, request: Request):
         if not vehicles:
             raise HTTPException(status_code=404, detail="No buses seen for this operator")
         return fleet_page(origin, code, operator_label(code, history_store.operator_names()), vehicles, set(_bus_ids_live(code)))
-    return _cached_page(f"fleet:{code}", 300, build, heavy=True)
+    return _cached_page(f"fleet:{code}", 300, build)
 
 
 @app.get("/fleet/{code}/find", include_in_schema=False)
@@ -2536,7 +2511,7 @@ def fleet_vehicle_route(code: str, vehicle: str, request: Request):
     def build() -> str:
         return vehicle_page(origin, code, operator_label(code, history_store.operator_names()), match,
                             history_store.bus_vehicle(code, match), _bus_ids_live(code).get(match))
-    return _cached_page(f"fleet:{code}:{match}", 120, build, heavy=True)
+    return _cached_page(f"fleet:{code}:{match}", 120, build)
 
 
 @app.get("/buses", include_in_schema=False)
@@ -5402,21 +5377,7 @@ def _tv_page_hash(stamp: tuple) -> str:
     return digest.hexdigest()[:12]
 
 
-# The TV stream's own worker threads: however busy the rest of the site is, its
-# page and its data never wait behind it. (Its photos, fetched from elsewhere
-# and sometimes slow, are not in this lane: they must not hold it up either.)
-_tv_lane = anyio.CapacityLimiter(6)
-
-
-def _in_tv_lane(endpoint):
-    @functools.wraps(endpoint)
-    async def run(*args, **kwargs):
-        return await anyio.to_thread.run_sync(functools.partial(endpoint, *args, **kwargs), limiter=_tv_lane)
-    return run
-
-
 @app.get("/tv", include_in_schema=False)
-@_in_tv_lane
 def tv_page():
     """A 1920x1080 screen made to be streamed live (see app/tv.py), stamped
     with its version. Never kept by a cache without asking again: a screen
@@ -5475,7 +5436,6 @@ async def _tv_keep_warm_loop() -> None:
 
 
 @app.get("/api/tv")
-@_in_tv_lane
 def tv_snapshot(request: Request):
     """Where the TV screen goes next and why. Answers at once with the last
     snapshot and builds the next one in the background, so a screen never waits
@@ -5615,7 +5575,6 @@ def watch_live():
 
 
 @app.get("/api/tv/youtube", include_in_schema=False)
-@_in_tv_lane
 def tv_youtube_now(request: Request):
     """The stream's viewers and chat for the TV screen (polled from YouTube by one server thread)."""
     _enforce_public_budget(request, tile_request_budget)
@@ -5626,7 +5585,6 @@ _TV_QR_PATH = re.compile(r"^/[A-Za-z0-9/:?&=._%-]{0,200}$")
 
 
 @app.get("/api/tv/qr.svg", include_in_schema=False)
-@_in_tv_lane
 def tv_qr(request: Request, path: str = "/"):
     """A QR code for the TV screen: a phone scans it to open this scene live.
     Only our own site's paths, so the screen cannot be made to point elsewhere."""
@@ -6084,7 +6042,6 @@ def tv_place_photo(request: Request, key: str):
 
 
 @app.get("/api/tv/positions")
-@_in_tv_lane
 def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta", trails: int = 0):
     """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy.
 
