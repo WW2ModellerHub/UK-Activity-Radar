@@ -109,6 +109,11 @@ CelesTrak has not yet said which of the two satellites launched together
 (2026-286A and B) it is. They fly the same path two minutes apart, so times are
 given to 5 minutes. Refresh the orbit if it is posted more than a few days later.
 
+`--story drive` drives straight up at 70 mph past every satellite in
+`prototypes/above-you/sats.csv` at its real height: space, the Space Station,
+Starlink, the end of low Earth orbit (2,000 km) and the TV satellites. `--at` is
+the date of the list. The times on the signs are worked out from it.
+
 ## The Santa Short (for the days before Christmas)
 
 ```

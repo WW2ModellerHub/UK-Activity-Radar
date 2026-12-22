@@ -18,6 +18,7 @@ canvas{position:absolute;inset:0}
 .card{position:absolute;left:56px;right:150px;top:1130px;background:#fff;color:#0c1a26;border-radius:30px;padding:38px 42px 40px;box-shadow:0 30px 90px #000a}
 .card h2{margin:0;font-size:60px;line-height:1.04;font-weight:900;letter-spacing:-.03em}.card p{margin:16px 0 0;font-size:40px;line-height:1.25;font-weight:600;color:#33475a}
 .chips{display:flex;gap:14px;margin-top:26px}.chips b{font-size:44px;font-weight:900;padding:12px 22px 14px;border-radius:16px;background:#ffd166;color:#04121d}
+.clock{position:absolute;left:64px;top:500px}.clock b{display:block;font-size:120px;line-height:1;font-weight:900;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:#ffd166}.clock span{font-size:40px;font-weight:800;color:#d5e3ee;font-variant-numeric:tabular-nums}
 .live{display:inline-flex;align-items:center;gap:14px;margin-top:28px;font-size:38px;font-weight:900;background:#e4002f;color:#fff;padding:14px 24px 16px;border-radius:16px}.live i{width:20px;height:20px;border-radius:50%;background:#fff}
 #src{position:absolute;left:64px;right:170px;top:1500px;font-size:26px;font-weight:600;color:#a9bccb;text-shadow:0 0 8px #020812}
 </style></head><body>
@@ -161,8 +162,56 @@ const umbrella={
   [...$('s2').querySelectorAll('.chips b')].forEach((e,i)=>{const k=ease(span(t,7.3+i*1.3,7.6+i*1.3));e.style.opacity=.18+.82*k;e.style.transform=`scale(${1+.18*Math.sin(Math.PI*k)})`});
   show('card',ease(span(t,11,11.5)),160);lines(t,11.2);show('src',ease(span(t,7,7.4))*(1-ease(span(t,10.8,11))),0);$('bar').style.opacity=0}
 };
+// ---- Low Earth orbit by car: straight up at 70 mph, past every satellite at its real height
+const drive={
+ MPH:70*1.609344,X:640,
+ // [seconds, km up, pixels to a km, where the car is on the screen]
+ KEYS:[[0,.6,24,1200],[3.6,100,5,1200],[7.2,417,2.7,1200],[9.9,520,2.9,1200],[13,2000,.5,1180],[15.6,35786,.016,860],[20,35786,.0165,860]],
+ // A smooth curve through the keys that never turns back.
+ key(t,i,f=x=>x,g=x=>x){const K=this.KEYS,X=K.map(k=>k[0]),Y=K.map(k=>f(k[i])),n=X.length,d=[],m=[];for(let j=0;j<n-1;j++)d[j]=(Y[j+1]-Y[j])/(X[j+1]-X[j]);m[0]=d[0];m[n-1]=0;for(let j=1;j<n-1;j++)m[j]=d[j-1]*d[j]<=0?0:2*d[j-1]*d[j]/(d[j-1]+d[j]);
+  let j=0;while(j<n-2&&t>X[j+1])j++;const h=X[j+1]-X[j],s=clamp((t-X[j])/h),q=s*s,c=q*s;return g((2*c-3*q+1)*Y[j]+(c-2*q+s)*h*m[j]+(-2*c+3*q)*Y[j+1]+(c-q)*h*m[j+1])},
+ time(km){const h=km/this.MPH;if(h<1)return Math.round(h*60)+' min';if(h<24){const m=Math.round(h*60);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m'}return Math.floor(h/24)+' days'},
+ setup(){document.body.style.setProperty('--hot','#ffd166');
+  const tall=r=>Math.cbrt(398600.4418/(r.MEAN_MOTION*2*Math.PI/86400)**2)-6378.137,mid=v=>v.sort((a,b)=>a-b)[v.length>>1];let q=7;const rnd=()=>(q=q*16807%2147483647)/2147483647;
+  const link=rows.filter(r=>r.OBJECT_NAME.startsWith('STARLINK')),station=tall(rows.find(r=>r.OBJECT_NAME.startsWith('ISS (ZARYA)'))),busy=mid(link.map(tall));
+  this.dots=rows.map(r=>[tall(r),rnd()*2-1,(rnd()-.5)*.05,r.OBJECT_NAME.startsWith('STARLINK')]);this.KEYS[2][1]=station;this.stationAt=station;
+  const low=100*this.dots.filter(d=>d[0]<2000).length/rows.length;
+  this.signs=[[100,'Space',this.time(100),'The edge, 62 miles up'],[station,'Space Station',this.time(station),'Crew on board now'],[busy,'Starlink',this.time(busy),link.length.toLocaleString('en-GB')+' ahead. Expect delays'],[2000,'Low Earth orbit ends',this.time(2000),Math.round(low)+'% of satellites are below'],[35786,'Sky TV satellites',this.time(35786),'Your dish points here']];
+  Object.assign(info,{signs:this.signs,total:rows.length});
+  const ask=['How long to <em>drive to space?</em>','How long to the <em>Space Station?</em>','Uh oh. <em>Starlink traffic</em>','Where does <em>low orbit end?</em>','And the <em>Sky TV satellites?</em>'];
+  ask.forEach((h,i)=>say('q'+i,`<small>${i?'STILL DOING 70':'STRAIGHT UP AT 70 MPH'}</small><h1>${h}</h1>`));
+  const c=document.createElement('div');c.className='clock';c.innerHTML='<b></b><span></span>';$('says').append(c);this.clock=c;
+  $('card').innerHTML=`<h2>${this.time(35786)} to reach Sky TV</h2><p>Space is only <b>${this.time(100)}</b> away. The Space Station is <b>${this.time(station)}</b>.</p><p><b style="color:#0c1a26">Who’s in your passenger seat? 👇</b></p>${LIVE}`;
+  $('src').textContent=`Every dot is a real satellite at its real height, bunched up to fit. Orbits: CelesTrak, ${new Date(info.at).toLocaleDateString('en-GB',{day:'numeric',month:'long'})}.`},
+ car(x,y,s){g.save();g.translate(x,y);g.scale(s,s);g.fillStyle='#0008';g.beginPath();g.roundRect(-38,-66,84,152,24);g.fill();g.fillStyle='#10161c';for(const [a,b] of [[-47,-50],[35,-50],[-47,36],[35,36]]){g.beginPath();g.roundRect(a,b,12,32,5);g.fill()}
+  g.fillStyle='#e4002f';g.beginPath();g.roundRect(-42,-76,84,152,26);g.fill();g.fillStyle='#fff';g.fillRect(-9,-76,7,30);g.fillRect(3,-76,7,30);g.fillStyle='#16324a';g.beginPath();g.roundRect(-32,-40,64,26,8);g.fill();g.beginPath();g.roundRect(-30,42,60,18,7);g.fill();g.fillStyle='#fff';g.beginPath();g.roundRect(-31,-12,62,52,9);g.fill();
+  g.save();g.beginPath();g.roundRect(-31,-12,62,52,9);g.clip();g.fillStyle='#012169';g.fillRect(-31,-12,62,52);g.strokeStyle='#fff';g.lineWidth=11;g.beginPath();g.moveTo(-31,-12);g.lineTo(31,40);g.moveTo(31,-12);g.lineTo(-31,40);g.stroke();g.strokeStyle='#e4002f';g.lineWidth=4;g.stroke();g.fillStyle='#fff';g.fillRect(-9,-12,18,52);g.fillRect(-31,5,62,18);g.fillStyle='#e4002f';g.fillRect(-5,-12,10,52);g.fillRect(-31,9,62,10);g.restore();
+  g.fillStyle='#fff6cf';for(const a of [-33,17]){g.beginPath();g.roundRect(a,-73,16,10,4);g.fill()}const q=g.createLinearGradient(0,-75,0,-230);q.addColorStop(0,'#fff3b070');q.addColorStop(1,'#fff3b000');g.fillStyle=q;for(const a of [-25,25]){g.beginPath();g.moveTo(a-6,-72);g.lineTo(a-34,-230);g.lineTo(a+34,-230);g.lineTo(a+6,-72);g.fill()}g.restore()},
+ render(t){
+  const up=this.key(t,1,v=>Math.log(v+30),v=>Math.exp(v)-30),z=this.key(t,2,Math.log,Math.exp),cy=this.key(t,3),X=this.X,R=ER*z,mid=cy+up*z+R,high=h=>cy-(h-up)*z;
+  const night=ease(span(up,8,95)),tone=(a,b)=>`rgb(${a.map((v,i)=>Math.round(mix(v,b[i],night)))})`,s=g.createLinearGradient(0,0,0,1920);s.addColorStop(0,tone([26,96,168],[2,8,18]));s.addColorStop(1,tone([140,208,245],[4,16,34]));g.globalAlpha=1;g.fillStyle=s;g.fillRect(0,0,1080,1920);
+  g.fillStyle='#fff';for(const [x,y,b,k] of STARS){g.globalAlpha=night*(.12+b*.5);g.fillRect(x,(y+t*(8+20*k))%1920,1+k*2.2,1+k*2.2)}g.globalAlpha=1;
+  // The Earth, to scale.
+  if(mid-R<1990){const air=clamp(100*z,10,500);let q=g.createRadialGradient(X,mid,Math.max(0,R-2),X,mid,R+air);q.addColorStop(0,'#7fd0ffb0');q.addColorStop(1,'#7fd0ff00');if(night>.05&&R<2e4){g.fillStyle=q;g.beginPath();g.arc(X,mid,R+air,0,7);g.fill()}
+   if(R>2e4){g.fillStyle='#2f8f4e';g.fillRect(0,mid-R,1080,1920);g.fillStyle='#257a40';for(let i=0;i<7;i++){g.beginPath();g.ellipse(i*190-20,mid-R+8,150,34+i%3*12,0,Math.PI,0);g.fill()}}else{g.fillStyle='#1c6fb0';g.beginPath();g.arc(X,mid,R,0,7);g.fill()}}
+  if(up<60){g.fillStyle='#fff';for(const [x,h,r] of [[170,2.2,60],[930,3.4,72],[330,5.6,50],[980,7.8,46],[120,9,58]]){const y=high(h);g.globalAlpha=.85;g.beginPath();g.arc(x-r*.8,y,r*.6,0,7);g.arc(x,y-r*.3,r*.8,0,7);g.arc(x+r*.9,y,r*.55,0,7);g.fill()}g.globalAlpha=1}
+  const wide=clamp((up-60)/80);
+  if(wide>0){const spots=[[],[]],ring=ease(span(t,13.6,15.3));for(const [h,u,v,l] of this.dots){if(h>45000)continue;const r=R+h*z;let k=u+v*t;k=((k+1)%2+2)%2-1;const a=k*mix(Math.min(Math.PI,720/r),Math.PI,ring),x=X+r*Math.sin(a),y=mid-r*Math.cos(a);if(x<-5||x>1085||y<560||y>1925)continue;spots[l?1:0].push([x,y])}
+   const size=clamp(2.9*(z/.5)**.12,1.7,3.4);for(const l of [0,1]){g.fillStyle=l?'#7fd0ff':'#ffe3a0';g.globalAlpha=wide*(l?.62:.85);g.beginPath();for(const [x,y] of spots[l]){g.moveTo(x+size,y);g.arc(x,y,size,0,7)}g.fill()}g.globalAlpha=1}
+  // The road
+  const w=mix(176,110,span(t,13,15.6)),low=Math.min(1920,mid-R+4),q=g.createLinearGradient(0,470,0,900);q.addColorStop(0,'#2b343d00');q.addColorStop(1,'#2b343dee');g.fillStyle=q;g.fillRect(X-w/2,470,w,low-470);g.save();g.beginPath();g.rect(X-w,720,w*2,low-720);g.clip();g.fillStyle='#ffffffd0';g.fillRect(X-w/2+7,470,5,low);g.fillRect(X+w/2-12,470,5,low);const roll=(820*(t<15.2?t:15.2+.6*(1-(1-span(t,15.2,16.4))**2)))%120;for(let y=360;y<1920;y+=120)g.fillRect(X-4,y+roll,8,62);g.restore();
+  const plane=high(11);if(plane<1950&&up<60){g.font='92px "Noto Color Emoji"';g.textAlign='center';g.fillText('✈️',250+t*95,plane)}
+  const sy=high(this.stationAt);if(sy>560&&sy<1960&&z>1){g.globalAlpha=ease(span(z,1,1.8));station(905,sy,.62,.25);g.globalAlpha=1}
+  // The signs, as on a motorway
+  this.signs.forEach(([h,name,time,note],i)=>{const y=high(h),near=i===4?ease(span(t,14.7,15.3)):clamp((y-765)/60)*clamp((1640-y)/120)*(i===2?ease(span(up,436,446)):i===1?1-ease(span(up,426,436)):1)*(z>.25?1:0);if(near<=0||y>1700)return;g.globalAlpha=near*(1-ease(span(t,16,16.3)));const W=440,H=176,x=56,Y=y-H/2;g.strokeStyle='#fff';g.setLineDash([10,10]);g.lineWidth=4;g.beginPath();g.moveTo(x+W,y);g.lineTo(X-w/2,y);g.stroke();g.setLineDash([]);
+   g.fillStyle='#fff';g.beginPath();g.roundRect(x,Y,W,H,20);g.fill();g.fillStyle='#0b5fb4';g.beginPath();g.roundRect(x+6,Y+6,W-12,H-12,15);g.fill();g.fillStyle='#fff';g.textAlign='left';g.font=`800 ${name.length>17?36:40}px Inter`;g.fillText(name,x+26,Y+54);g.font='900 58px Inter';g.fillText(time,x+26,Y+113);g.font='700 25px Inter';g.fillStyle='#d6e9ff';g.fillText(note,x+26,Y+150);g.globalAlpha=1});
+  this.car(X,cy,mix(1.12,.72,span(t,13,15.6)));
+  const cut=[0,3.9,7.6,10.3,13.2,99];for(let i=0;i<5;i++)show('q'+i,(i?ease(span(t,cut[i],cut[i]+.3)):1)*(1-ease(span(t,cut[i+1]-.25,cut[i+1]))),30);
+  const h=up/this.MPH;this.clock.firstChild.textContent=h<24?`${Math.floor(h)}h ${String(Math.floor(h*60+1e-6)%60).padStart(2,'0')}m`:`${Math.floor(h/24)} day${h<48?'':'s'} ${Math.floor(h%24)}h`;this.clock.lastChild.textContent=`${Math.round(up/1.609344).toLocaleString('en-GB')} miles up`;
+  show('card',ease(span(t,16,16.5)),160);lines(t,16.2);show('src',ease(span(t,4.2,4.6))*(1-ease(span(t,15.7,16))),0);$('src').style.top='1690px';$('bar').style.opacity=0}
+};
 window.ready=(async()=>{
  const J=f=>fetch('/prototypes/above-you/'+f).then(r=>r.text());const page=await J('index.html');zone=JSON.parse(page.match(/ZONE=(\[\[.*?\]\])/)[1]);
  uk=JSON.parse(await J('uk.json')).uk;world=JSON.parse(await J('world.json'));rows=d3.csvParse(await J('sats.csv')).map(o=>{const q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;return q});
- info={at:new URLSearchParams(location.search).get('at')};await document.fonts.load('900 40px Inter');if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
+ info={at:new URLSearchParams(location.search).get('at')};await document.fonts.load('900 40px Inter');if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella,drive}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
 </script></body></html>
