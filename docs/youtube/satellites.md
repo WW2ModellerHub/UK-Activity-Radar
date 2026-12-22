@@ -6,7 +6,7 @@ is `satellites-thumbnail.jpg` (made from `satellites-thumbnail.html`).
 ## Title
 
 ```
-LIVE Satellite Map: Satellites Over the UK Now | ISS & Starlink
+LIVE Satellite Map: ISS & Satellites Over the UK Now | Starlink
 ```
 
 Others to try later, one change at a time, each for at least two weeks:
@@ -23,7 +23,7 @@ Add "24/7" only once it really runs around the clock.
 ## Description
 
 ```
-Live satellite map of the UK: see the satellites over the UK right now, including Starlink and the International Space Station (ISS), who owns them, and whether they could see you.
+Live satellite map of the UK: see the ISS (International Space Station), Starlink and other satellites over the UK right now, who owns them, and whether they could see you.
 
 Every satellite on the map is worked out in real time from public orbit data. When one crosses Britain, we show whose it is, what it does, how high and fast it is, and whether cloud or darkness is blocking its view.
 
@@ -71,7 +71,7 @@ Before posting:
 Tags do very little on YouTube, so this is a short list:
 
 ```
-live satellite map, live satellite, satellites uk, satellites over uk, satellite map uk, live satellite uk, iss live, international space station, space station over uk tonight, starlink, starlink live map, starlink satellites uk, northern lights uk tonight, satellite tracker, satellites in real time, what satellites are above me, satellite images, spy satellites, activity radar uk
+live satellite map, iss live, iss, live satellite, satellites uk, satellites over uk, satellite map uk, live satellite uk, international space station, space station over uk tonight, starlink, starlink live map, starlink satellites uk, northern lights uk tonight, satellite tracker, satellites in real time, what satellites are above me, satellite images, spy satellites, activity radar uk
 ```
 
 ## Settings
@@ -103,13 +103,16 @@ Worldwide YouTube searches a month (vidIQ estimates, 22 December 2026). Competit
 
 ### In the UK alone
 
-TubeRanker, set to United Kingdom, 22 December 2026. Every YouTube figure was "under 500".
+TubeRanker, set to United Kingdom, 22 December 2026. Every YouTube figure was "under 500" unless shown.
 
 | Search | Google searches a month | YouTube competition |
 |---|---|---|
 | northern lights uk tonight | 8,100 | not shown |
 | northern lights tonight | 5,400 | 34 |
 | live satellite map | 2,400 | not shown |
+| satellites uk | 1,000 | 14 |
+| iss live (about 830 on YouTube) | 880 | not shown |
+| iss (about 29,000 on YouTube, much of it not about space) | 41,000 | 73 |
 | live satellite | 880 | 55 |
 | spy satellite | 210 | 62 |
 | uk live map | 110 | 16 |
