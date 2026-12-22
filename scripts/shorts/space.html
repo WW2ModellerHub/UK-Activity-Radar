@@ -19,6 +19,7 @@ canvas{position:absolute;inset:0}
 .card h2{margin:0;font-size:60px;line-height:1.04;font-weight:900;letter-spacing:-.03em}.card p{margin:16px 0 0;font-size:40px;line-height:1.25;font-weight:600;color:#33475a}
 .chips{display:flex;gap:14px;margin-top:26px}.chips b{font-size:44px;font-weight:900;padding:12px 22px 14px;border-radius:16px;background:#ffd166;color:#04121d}
 .clock{position:absolute;left:64px;top:500px}.clock b{display:block;font-size:120px;line-height:1;font-weight:900;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:#ffd166}.clock span{font-size:40px;font-weight:800;color:#d5e3ee;font-variant-numeric:tabular-nums}
+.bars{position:absolute;left:215px;top:0;display:flex;align-items:flex-end;gap:10px;height:112px}.bars i{width:28px;border-radius:7px}
 .live{display:inline-flex;align-items:center;gap:14px;margin-top:28px;font-size:38px;font-weight:900;background:#e4002f;color:#fff;padding:14px 24px 16px;border-radius:16px}.live i{width:20px;height:20px;border-radius:50%;background:#fff}
 #src{position:absolute;left:64px;right:170px;top:1500px;font-size:26px;font-weight:600;color:#a9bccb;text-shadow:0 0 8px #020812}
 </style></head><body>
@@ -255,8 +256,50 @@ const dish={
   show('s0',1-ease(span(t,4.2,4.45)));show('s1',inout(t,4.5,8.5));show('s2',ease(span(t,8.9,9.25)));
   show('card',ease(span(t,13.7,14.2)),160);lines(t,13.7);const date=new Date(T0).toLocaleDateString('en-GB',{day:'numeric',month:'long'});$('src').textContent=t<8.8?`Real satellites from CelesTrak, ${date}, 10 times faster. Which one is used is our guess.`:'Heights to scale. A trip is up, down and back again, slowed down so you can see it.';$('src').style.top=t<8.8?'1560px':'1640px';show('src',ease(span(t,.2,.5))*(1-ease(span(t,8.5,8.75)))+ease(span(t,9.3,9.6))*(1-ease(span(t,13.4,13.6))),0);$('bar').style.opacity=0}
 };
+// ---- Santa's internet: none at the North Pole but Starlink, then on to London without losing it
+const signal={
+ PATH:[[0,90],[8.6,90],[10.5,72.5],[11.5,66.5],[13.2,60.3],[14.6,51.6],[18,51.5]],SLOT:.55,
+ where(t){return {lat:t<8.6?90:Math.min(90,drive.key.call({KEYS:this.PATH},t,1)),lon:mix(-1.4,-.1,span(t,12,14.6))}},
+ seen(p,ecf){const C={latitude:p.lat*RAD,longitude:p.lon*RAD,height:.1};return satellite.ecfToLookAngles(C,ecf).elevation/RAD},
+ setup(){document.body.style.setProperty('--hot','#ffd166');T0=Date.parse(info.at);this.recs=rows.filter(r=>r.OBJECT_NAME.startsWith('STARLINK')).map(r=>satellite.json2satrec(r)).filter(r=>!r.error);
+  const mean=lat=>{let k=0;for(let m=0;m<12;m++)for(const r of this.recs){const p=at(r,T0+m*3e5);if(p&&this.seen({lat,lon:-1},p.ecf)>25)k++}return Math.round(k/12)};
+  Object.assign(info,{pole:mean(89.99),shetland:mean(60.3),london:mean(51.5)});
+  // Which satellite carries the signal is our guess: one of the six highest each time, never the last one again.
+  this.pick=[];let q=5;for(let i=0;i*this.SLOT<18;i++){const t=(i+.5)*this.SLOT,p=this.where(t),best=this.recs.map(r=>[r,at(r,T0+t*1e4)]).filter(x=>x[1]).map(x=>[x[0],this.seen(p,x[1].ecf)]).filter(x=>x[1]>25&&x[0]!==this.pick.at(-1)).sort((a,b)=>b[1]-a[1]).slice(0,6);q=q*16807%2147483647;this.pick.push(best[q%best.length][0])}
+  say('s0','<small>OFF GRID AT THE NORTH POLE</small><h1>What if Santa <em>loses his internet?</em></h1><p>No sat nav. No presents.</p>');
+  say('s1','<small>NORMAL SATELLITE INTERNET?</small><h1><em style="color:#ff6b6b">No signal</em></h1><p>Its satellites sit over the equator, hidden behind the Earth.</p>');
+  say('s2',`<small>STARLINK INTERNET?</small><h1><em>Yes!</em> About ${info.pole} pass overhead</h1>`);
+  say('s3','<small>SANTA’S STARLINK SETUP</small><h1>Will he<br><em>lose signal?</em></h1>');
+  const c=document.createElement('div');c.className='clock';c.innerHTML='<b></b><span>Starlinks above Santa</span><div class="bars"><i></i><i></i><i></i><i></i><i></i></div>';$('says').append(c);this.clock=c;
+  $('card').innerHTML=`<h2>He stayed online! 🎅</h2><p>From about ${info.pole} Starlinks at the North Pole to about ${info.london} over London.</p><p><b style="color:#0c1a26">What’s he watching on the way? 👇</b></p>${LIVE}`;
+  let z=3;const n=()=>(z=z*16807%2147483647)/2147483647;this.snow=Array.from({length:90},()=>[n()*1080,n()*1920,2+n()*5,n()]);
+  this.ice=Array.from({length:180},(_,i)=>{const a=i*2*RAD;return 81.6+.8*Math.sin(a*3+1)+.45*Math.sin(a*7)+.25*Math.sin(a*13+2)+.15*Math.sin(a*29)})},
+ render(t){
+  const p=this.where(t),R=mix(mix(2300,2500,span(t,0,8.6)),3000,ease(span(t,8.6,14.6))),tilt=28;look(p.lat-tilt,p.lon,R,1230+R*Math.sin(tilt*RAD));space();globe();
+  if(p.lat>62){g.beginPath();this.ice.forEach((la,i)=>{const [x,y]=put(la,i*2);i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath();g.fillStyle='#5f97b8';g.globalAlpha=.75;g.fill();g.strokeStyle='#d8ebf7';g.lineWidth=5;g.stroke();g.globalAlpha=1;
+   const [x,y]=put(90,0);g.lineWidth=17;g.lineCap='round';g.strokeStyle='#fff';g.beginPath();g.moveTo(x+96,y+8);g.lineTo(x+96,y-96);g.stroke();g.strokeStyle='#e4002f';g.lineWidth=17;g.lineCap='butt';g.setLineDash([15,15]);g.stroke();g.setLineDash([]);g.fillStyle='#ffd166';g.beginPath();g.arc(x+96,y-108,17,0,7);g.fill()}
+  const [sx,sy]=put(p.lat,p.lon),i=Math.floor(t/this.SLOT),part=t/this.SLOT-i,found=ease(span(t,6.3,6.8)),spots=[];let count=0,to=null;
+  for(const r of this.recs){const q=at(r,T0+t*1e4);if(!q)continue;const [x,y,ok]=put(q.lat,q.lon,q.h);const up=this.seen(p,q.ecf)>25;if(up)count++;if(!ok||x<-10||x>1090||y<0||y>1930)continue;if(r===this.pick[i])to=[x,y];else spots.push([x,y,up])}
+  for(const [x,y,u] of spots){const on=u?found:0;g.globalAlpha=found*(u?1:.4)+.0;if(!g.globalAlpha)continue;g.fillStyle=u?'#e4f5ff':'#5f9cc4';g.shadowColor='#7fd0ff';g.shadowBlur=on*16;g.beginPath();g.arc(x,y,u?9:5,0,7);g.fill()}g.shadowBlur=0;g.globalAlpha=1;
+  const low=t>11.3&&t<13.5,hue=low?'#ffb02e':'#4dffb0';
+  if(found>.05&&to){const k=ease(span(part,0,.22));g.strokeStyle=hue;g.shadowColor=hue;g.shadowBlur=28;g.lineWidth=11;g.globalAlpha=found;g.beginPath();g.moveTo(sx,sy);g.lineTo(mix(sx,to[0],k),mix(sy,to[1],k));g.stroke();g.shadowBlur=0;dish.bird(to[0],to[1],1.3,hue);g.globalAlpha=1}
+  if(t<6.4){const a=1-span(t,6.1,6.4);for(let k=0;k<3;k++){const f=(t*.55+k/3+.2)%1;g.globalAlpha=a*(1-f)*.8;g.strokeStyle='#ff6b6b';g.lineWidth=7;g.beginPath();g.arc(sx,sy,60+230*f,0,7);g.stroke()}g.globalAlpha=1}
+  const far=inout(t,3.3,6);if(far>0){g.globalAlpha=far;g.strokeStyle='#ff6b6b';g.lineWidth=9;g.setLineDash([24,18]);g.lineDashOffset=-t*90;const end=mix(sy+150,1560,ease(span(t,3.4,4.1)));g.beginPath();g.moveTo(sx,sy+146);g.lineTo(sx,end);g.stroke();g.setLineDash([]);if(t>4){const y=1590,s=ease(span(t,4,4.25));g.fillStyle='#e4002f';g.beginPath();g.arc(sx,y,46*s,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=11;g.lineCap='round';for(const d of [-1,1]){g.beginPath();g.moveTo(sx-18*s,y-18*s*d);g.lineTo(sx+18*s,y+18*s*d);g.stroke()}g.lineCap='butt'}g.globalAlpha=1}
+  // Santa and his reindeer
+  const wob=Math.sin(t*5)*.06,fly=span(t,8.6,9.2)*(1-span(t,14.3,14.8));if(fly>0){for(let k=0;k<14;k++){g.globalAlpha=fly*(1-k/14)*.8;g.fillStyle='#ffe08a';g.beginPath();g.arc(sx+Math.sin(k*2.1+t*9)*(7+k*1.6),sy-62-k*16,7-k*.35,0,7);g.fill()}g.globalAlpha=1}
+  const gl=g.createRadialGradient(sx,sy,0,sx,sy,120);gl.addColorStop(0,'#ffe08aee');gl.addColorStop(.4,'#ffb22e70');gl.addColorStop(1,'#ffb22e00');g.fillStyle=gl;g.beginPath();g.arc(sx,sy,120,0,7);g.fill();g.save();g.translate(sx,sy);g.rotate(wob);g.fillStyle='#c8102e';g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.arc(0,0,54,0,7);g.fill();g.stroke();g.font='72px "Noto Color Emoji"';g.textAlign='center';g.textBaseline='middle';g.fillText('🎅',0,5);g.textBaseline='alphabetic';g.restore();
+  const word=t<6.35?['NO SIGNAL','#e4002f','#fff']:t<11.3?['CONNECTED','#4dffb0','#04121d']:low?['SIGNAL DROPPING','#ffb02e','#04121d']:t<14.6?['SIGNAL BACK','#4dffb0','#04121d']:['HELLO LONDON!','#4dffb0','#04121d'];
+  g.font='900 36px Inter';const w=g.measureText(word[0]).width+44;g.globalAlpha=t<6.35?.72+.28*Math.cos(t*9):1;g.fillStyle=word[1];g.beginPath();g.roundRect(sx-w/2,sy+74,w,66,16);g.fill();g.fillStyle=word[2];g.textAlign='center';g.fillText(word[0],sx,sy+120);g.globalAlpha=1;
+  g.fillStyle='#fff';for(const [x,y,r,s] of this.snow){g.globalAlpha=.3+.4*s;g.beginPath();g.arc((x+Math.sin(t+s*9)*24+1080)%1080,(y+t*(70+120*s))%1920,r,0,7);g.fill()}g.globalAlpha=1;
+  // Number overhead, and the bars
+  const hud=ease(span(t,8.8,9.2));this.clock.style.top='505px';this.clock.style.opacity=hud;this.clock.firstChild.textContent=count;this.clock.firstChild.style.color=hue;
+  const lit=Math.max(1,Math.min(5,Math.round(count/13)));[...this.clock.lastChild.children].forEach((b,k)=>{b.style.height=34+k*19+'px';b.style.background=k<lit?hue:'#ffffff38'});
+  show('s0',1-ease(span(t,3,3.25)));show('s1',inout(t,3.3,6));show('s2',inout(t,6.3,8.3));show('s3',ease(span(t,8.6,8.95)));
+  $('src').textContent=`Real Starlink positions worked out for ${new Date(T0).toLocaleDateString('en-GB',{day:'numeric',month:'long'})}. Orbits: CelesTrak. Santa’s route is a guess.`;$('src').style.top='1690px';show('src',ease(span(t,6.8,7.2))*(1-ease(span(t,14.6,14.8))),0);
+  show('card',ease(span(t,15,15.45)),160);lines(t,15);$('bar').style.opacity=0}
+};
 window.ready=(async()=>{
  const J=f=>fetch('/prototypes/above-you/'+f).then(r=>r.text());const page=await J('index.html');zone=JSON.parse(page.match(/ZONE=(\[\[.*?\]\])/)[1]);
  uk=JSON.parse(await J('uk.json')).uk;world=JSON.parse(await J('world.json'));rows=d3.csvParse(await J('sats.csv')).map(o=>{const q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;return q});
- info={at:new URLSearchParams(location.search).get('at')};await document.fonts.load('900 40px Inter');if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella,drive,dish}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
+ info={at:new URLSearchParams(location.search).get('at')};await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('72px "Noto Color Emoji"','🎅✈️')]);if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella,drive,dish,signal}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
 </script></body></html>

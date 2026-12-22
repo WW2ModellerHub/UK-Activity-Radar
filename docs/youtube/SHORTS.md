@@ -119,6 +119,11 @@ are real; which one a dish uses isn't public, so ours is a guess and the video
 says so. Studies found the choice is made again every 15 seconds (arXiv
 2601.13790): it *can* change then, so don't write that it always does.
 
+`--story signal` is "What if Santa loses his internet?", for Christmas Eve: the
+Starlinks above him from the North Pole to London (`--at` is that evening).
+"Above" means higher than 25 degrees in the sky. Satellites over the equator are
+below the horizon at the Pole, so ordinary satellite internet can't reach it.
+
 ## The Santa Short (for the days before Christmas)
 
 ```

@@ -6,6 +6,7 @@
 //   node scripts/shorts/space.js --story umbrella  # China's new radar satellite (taijing.json) and its nightly passes
 //   node scripts/shorts/space.js --story drive     # driving straight up at 70 mph, past every satellite at its real height
 //   node scripts/shorts/space.js --story dish      # how Starlink internet works: the dish changing satellite, and why low is quick
+//   node scripts/shorts/space.js --story signal    # what if Santa loses his internet? The North Pole to London, for Christmas Eve
 //
 // Needs ffmpeg and Playwright's Chromium. The orbits are prototypes/above-you/sats.csv: for the Space
 // Station use a list no more than a day or two old (the stream keeps one in prototypes/above-you/cache).
@@ -15,13 +16,14 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
 const { soundArgs } = require('./sound.js');
 const { music } = require('./tune.js');
+const { jingle } = require('./jingle.js');
 const { encode } = require('./encode.js');
 
 const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4;
 const arg = (name, or) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : or; };
 const story = arg('story', 'iss'), at = arg('at', new Date().toISOString()), out = path.resolve(arg('out', 'shorts-output'));
-const SECONDS = { iss: 13, starlink: 13, umbrella: 16, drive: 20, dish: 18 }[story];
-if (!SECONDS) throw new Error('--story is iss, starlink, umbrella, drive or dish');
+const SECONDS = { iss: 13, starlink: 13, umbrella: 16, drive: 20, dish: 18, signal: 18 }[story];
+if (!SECONDS) throw new Error('--story is iss, starlink, umbrella, drive, dish or signal');
 const stills = arg('stills', '').split(',').filter(Boolean).map(Number); // seconds: check frames, no video
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const own = (name) => path.join(__dirname, 'sounds', `${name}.opus`);
@@ -37,6 +39,7 @@ const SOUNDS = {
   umbrella: [{ ...bell, at: 0 }, ...[7.3, 8.6, 9.9].map((t) => ({ ...bell, at: t }))],
   drive: [0, 3.6, 7.2, 13, 15.6].map((t) => ({ ...bell, at: t })),
   dish: [0, 1.5, 3, 4.5, 6, 7.5].map((t, i) => ({ ...bell, at: t, gain: i ? 0.25 : 0.4 })),
+  signal: [0, 6.6, 14.6].map((t) => ({ ...bell, at: t, gain: 0.5 })),
 };
 const TUNES = { umbrella: 11, drive: 16, dish: 14 }; // with the tune, and when its end card comes in
 
@@ -72,6 +75,7 @@ const TUNES = { umbrella: 11, drive: 16, dish: 14 }; // with the tune, and when 
     }));
     if (stills.length) return;
     const sound = path.join(work, 'sound.wav');
+    if (story === 'signal') { const tune = path.join(work, 'tune.wav'); jingle(tune, SECONDS, 8); SOUNDS.signal.unshift({ name: 'tune', src: tune, at: 0, gain: 1 }); }
     if (TUNES[story]) { const tune = path.join(work, 'tune.wav'); music(tune, SECONDS, TUNES[story]); SOUNDS[story].unshift({ name: 'tune', src: tune, at: 0, gain: 1 }); }
     execFileSync('ffmpeg', soundArgs(SOUNDS[story], SECONDS, sound));
     fs.mkdirSync(out, { recursive: true });
