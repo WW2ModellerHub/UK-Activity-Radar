@@ -98,8 +98,9 @@ What a month of train travel costs across Europe, and then in Britain: whole
 countries light up, then one line.
 
 ```
-node scripts/shorts/countries.js --out shorts-output            # 18 s, 60 fps
-node scripts/shorts/countries.js --out shorts-output --stills   # a contact sheet first
+node scripts/shorts/countries.js --out shorts-output              # 7 s: all of Germany against one line in Britain
+node scripts/shorts/countries.js --out shorts-output --cut full   # 18 s: six countries, Britain last
+node scripts/shorts/countries.js --out shorts-output --stills     # a contact sheet first
 ```
 
 The prices are not live. Each is in `scripts/shorts/countries-prices.json` with

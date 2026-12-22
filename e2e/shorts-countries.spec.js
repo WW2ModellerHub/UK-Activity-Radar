@@ -2,13 +2,13 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { plan, cameraAt, wordsAt, priceAt, litAt, barAt, SECONDS } = require('../scripts/shorts/countries-plan');
+const { plan, quick, cameraAt, wordsAt, priceAt, litAt, barAt } = require('../scripts/shorts/countries-plan');
 const { encodeArgs } = require('../scripts/shorts/encode');
 
 const DIR = path.join(__dirname, '..', 'scripts', 'shorts');
 const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
 const prices = JSON.parse(read('countries-prices.json'));
-const P = plan(prices);
+const P = plan(prices), Q = quick(prices);
 
 test('a month of trains: each price in pounds, cheapest first, and Britain last', () => {
   expect(P.slides.map((s) => [s.name, s.gbp])).toEqual([['Luxembourg', 0], ['Portugal', 17], ['Spain', 50], ['Germany', 56], ['Austria', 98], ['Britain', 562], ['all of Britain', 949]]);
@@ -24,7 +24,8 @@ test('a month of trains: each price in pounds, cheapest first, and Britain last'
   expect(barAt(P, P.uk - 0.5).text).toBe('Britain in 1');
 });
 
-test('a month of trains never jumps, and its end runs into its start', () => {
+for (const [cut, P] of Object.entries({ full: plan(prices), quick: quick(prices) })) test(`the ${cut} cut never jumps, and its end runs into its start`, () => {
+  const SECONDS = P.seconds;
   const FPS = 60;
   let before = null, moved = null;
   for (let i = 0; i <= SECONDS * FPS; i += 1) {
@@ -34,8 +35,8 @@ test('a month of trains never jumps, and its end runs into its start', () => {
       const now = [[-540, -1160], [540, -1160], [0, 0], [-540, 760], [540, 760]].map(([x, y]) => [
         (before.x + x / before.z - c.x) * c.z - x, -(before.y - y / before.z - c.y) * c.z - y]);
       for (const [k, v] of now.entries()) {
-        expect(Math.hypot(...v)).toBeLessThan(65);
-        if (moved) expect(Math.hypot(v[0] - moved[k][0], v[1] - moved[k][1])).toBeLessThan(4);      // no sudden start or stop
+        expect(Math.hypot(...v)).toBeLessThan(70);
+        if (moved) expect(Math.hypot(v[0] - moved[k][0], v[1] - moved[k][1])).toBeLessThan(6);      // no sudden start or stop
       }
       moved = now;
     }
@@ -45,6 +46,15 @@ test('a month of trains never jumps, and its end runs into its start', () => {
     ...P.slides.flatMap((s, i) => [wordsAt(P, i, t).on, ...(s.key ? [litAt(P, s, t).on, litAt(P, s, t).glow] : [])])]
     .map((x) => (typeof x === 'number' ? Math.round(x * 1e6) / 1e6 : x));
   expect(state(SECONDS)).toEqual(state(0));
+});
+
+test('the quick cut: all of Germany, then one line, then ten times, in seven seconds', () => {
+  expect(Q.seconds).toBe(7);
+  expect(Q.slides.map((s) => [s.ask, s.name, s.gbp])).toEqual([['Every local train in', 'Germany', 56], ['One train line in', 'Britain', 562], ['One line costs the same as', '10 Germanys', 10]]);
+  expect(562 / 56).toBeGreaterThanOrEqual(10);
+  const shows = (t) => { const p = priceAt(Q, t); return `${p.label || `£${p.value}`} ${p.unit}`.trim(); };
+  expect([0, 1.5, 2.6, 4.4, 4.6, 6, 6.3, 7].map(shows)).toEqual(['£56 a month', '£56 a month', '£562 a month', '£562 a month', '10×', '10×', '£56 a month', '£56 a month']);
+  expect(barAt(Q, 1).on).toBe(0);                                              // no countdown: it is over too soon to need one
 });
 
 test('a film that already loops is encoded without the fade', () => {

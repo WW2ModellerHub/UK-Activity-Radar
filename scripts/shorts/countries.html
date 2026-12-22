@@ -19,6 +19,7 @@
   #price { position: absolute; left: 54px; top: 380px; font-size: 268px; line-height: 1; font-weight: 900; letter-spacing: -.05em; font-variant-numeric: tabular-nums; transform-origin: 0 60%; }
   #price small { font-size: 62px; font-weight: 800; letter-spacing: -.01em; color: #c9d6e6; margin-left: 18px; }
   .covers { position: absolute; left: 64px; right: 64px; top: 662px; font-size: 54px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+  .flags { font-family: "Noto Color Emoji"; font-size: 60px; letter-spacing: 8px; font-weight: 400; }
   .pin { position: absolute; transform: translate(-50%, -50%); font-size: 40px; font-weight: 900; padding: 8px 16px; border-radius: 14px; background: #54d7a5; color: #06231a; white-space: nowrap; }
   .pin.red { background: #ff5a4d; color: #fff; }
   .town { position: absolute; font-size: 42px; font-weight: 900; text-shadow: 0 0 10px #071019, 0 0 20px #071019; white-space: nowrap; }
@@ -43,6 +44,8 @@ let P = null, GEO = null, NOW = null;
 
 window.setup = (plan, geo) => {
   P = plan; GEO = geo;
+  // Countries this cut says nothing about are just part of the map.
+  for (const key of Object.keys(GEO.countries)) if (!P.slides.some((s) => s.key === key)) GEO.land.push(GEO.countries[key]);
   // Each country's railway spreads out from its middle: how far each line is from there, 0 to 1.
   for (const s of P.slides) {
     if (!s.key || !GEO.rails[s.key]) continue;
@@ -77,8 +80,10 @@ window.render = (t) => {
     for (const x of s.lines || []) {
       // The front runs from the middle to the edge as `on` goes from 0 to 1.
       const k = s.red ? 0 : clamp((on * 1.25 - x.d) / 0.25);
+      // In the quick cut a pulse runs out along the lines, like trains setting off.
+      const wave = P.pulses && !s.red ? glow * Math.max(0, 1 - Math.abs(((t * P.pulses) / P.seconds % 1) * 1.3 - x.d - 0.05) / 0.16) : 0;
       g.beginPath(); trace(g, x.l, c);
-      g.lineWidth = width * (1 + 0.5 * k); g.strokeStyle = k > 0 ? `rgba(${rgb},${(0.2 + (0.35 + 0.45 * glow) * k).toFixed(3)})` : s.red ? '#3c5674' : '#2a4058'; g.stroke();
+      g.lineWidth = width * (1 + 0.5 * k + 0.9 * wave); g.strokeStyle = k > 0 ? `rgba(${rgb.split(',').map((v) => Math.round(Number(v) + (255 - v) * 0.75 * wave))},${Math.min(1, 0.2 + (0.35 + 0.45 * glow) * k + 0.3 * wave).toFixed(3)})` : s.red ? '#3c5674' : '#2a4058'; g.stroke();
     }
   }
   // Britain's one line.
@@ -98,7 +103,7 @@ window.render = (t) => {
     el.style.opacity = w.on.toFixed(3); el.style.visibility = w.on > 0.004 ? 'visible' : 'hidden'; el.style.transform = `translateY(${w.y.toFixed(2)}px)`;
   });
   const price = priceAt(P, t);
-  $('price').innerHTML = `£${price.value}<small>${price.unit}</small>`;
+  $('price').innerHTML = `${price.label || `£${price.value}`}<small>${price.unit}</small>`;
   $('price').style.color = `rgb(${price.rgb.join(',')})`;
   $('price').style.transform = `scale(${price.scale.toFixed(4)})`;
   P.pins.forEach((p, i) => {
