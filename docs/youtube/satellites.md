@@ -6,7 +6,7 @@ is `satellites-thumbnail.jpg` (made from `satellites-thumbnail.html`).
 ## Title
 
 ```
-LIVE Satellite Map: Spy Satellites Over the UK Right Now
+LIVE Satellite Map: Satellites Over the UK Now | ISS & Starlink
 ```
 
 Others to try later, one change at a time, each for at least two weeks:
@@ -23,7 +23,7 @@ Add "24/7" only once it really runs around the clock.
 ## Description
 
 ```
-Live satellite map of the UK: see the spy satellites, Starlinks and space stations passing over Britain right now, who owns them, and whether they could see you.
+Live satellite map of the UK: see the satellites over the UK right now, including Starlink and the International Space Station (ISS), who owns them, and whether they could see you.
 
 Every satellite on the map is worked out in real time from public orbit data. When one crosses Britain, we show whose it is, what it does, how high and fast it is, and whether cloud or darkness is blocking its view.
 
@@ -55,6 +55,7 @@ Cloud: MET Norway (CC BY 4.0)
 Northern lights: NOAA Space Weather Prediction Center
 Town photos: contains modified Copernicus Sentinel data
 Map: Natural Earth
+Music: Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 http://creativecommons.org/licenses/by/4.0/
 Positions are calculated, not official. Not for navigation or safety.
 
 #satellite #space #uk
@@ -63,7 +64,6 @@ Positions are calculated, not official. Not for navigation or safety.
 Before posting:
 
 - `@activityradaruk/live` opens only one of your live streams. With two running, use the trains stream's own link.
-- Add your music credit under DATA AND CREDITS if the tracks need one.
 - When chat guessing is on, add this under ON SCREEN: `• Play along: type A, B or C in the chat when a town photo appears`
 
 ## Tags
@@ -71,7 +71,7 @@ Before posting:
 Tags do very little on YouTube, so this is a short list:
 
 ```
-live satellite, satellite live, live satellite map, spy satellite, spy satellites, satellites over uk, satellite map uk, satellite images, satellite tracker, international space station, iss live, space station live, starlink, starlink satellites uk, northern lights uk tonight, who is watching britain, activity radar uk, live satellite uk, starlink live map, what satellites are above me, satellites in real time, space station over uk tonight
+live satellite map, live satellite, satellites uk, satellites over uk, satellite map uk, live satellite uk, iss live, international space station, space station over uk tonight, starlink, starlink live map, starlink satellites uk, northern lights uk tonight, satellite tracker, satellites in real time, what satellites are above me, satellite images, spy satellites, activity radar uk
 ```
 
 ## Settings
@@ -95,7 +95,8 @@ Worldwide YouTube searches a month (vidIQ estimates, 22 December 2026). Competit
 | satellite tracker, live satellite tracker, starlink tracker | under 750 each | 27 to 38 |
 
 - "Live satellite" is the best mix of demand and low competition, so it starts the title and description.
-- "Spy satellite" is growing, and it is what sets this stream apart. Only some of the satellites shown are military or secretive, and the description says so.
+- "Spy satellite" is popular worldwide but not in the UK (210 Google searches a month, competition 62), so it is not in the title. The thumbnail does the job of making people curious.
+- "Satellites uk" has 1,000 UK Google searches a month and the lowest competition found (14).
 - "Tracker" is left out of the title: almost nobody searches for it.
 - Similar streams from small channels can work: "LIVE Earth From Space · Every Satellite in Real Time" had 29,800 views in under seven weeks from a channel with 276 subscribers, and "UK Live – Real Time Events Across The UK" had 8,900 in four days with 776. Others with almost the same idea had under 250 views, so the title alone is no guarantee.
 - YouTube says to put the main words first in the title, that tags play a minimal role, and that lists of keywords in a description break its rules.
@@ -114,8 +115,7 @@ TubeRanker, set to United Kingdom, 22 December 2026. Every YouTube figure was "u
 | uk live map | 110 | 16 |
 
 UK search on YouTube is small for all of these, so expect most viewers to come from
-recommendations, Shorts and the trains stream. "Spy satellites" stays in the title because it
-makes people curious, not because many search for it. The northern lights are the real
+recommendations, Shorts and the trains stream. The northern lights are the real
 UK demand, and it is mostly on Google.
 
 ### Which searches are open
