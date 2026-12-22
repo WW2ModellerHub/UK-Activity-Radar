@@ -86,14 +86,14 @@ const iss={
   for(let s=0;s<2*86400;s+=5){const d=new Date(from+s*1000),p=at(this.rec,+d),l=satellite.ecfToLookAngles(C,p.ecf),el=l.elevation/RAD,su=satellite.ecfToLookAngles(C,(q=>({x:q.x*1.5e8,y:q.y*1.5e8,z:q.z*1.5e8}))(satellite.eciToEcf(sun(d),satellite.gstime(d))));
    if(el>=10&&su.elevation/RAD<-6&&lit(p.eci,d)){run=run||[];run.push([+d,l.azimuth/RAD,el])}else if(run){if(Math.max(...run.map(x=>x[2]))>=25)break;run=null}}
   pass=run;const top=run.reduce((a,b)=>b[2]>a[2]?b:a),W=['north','north-east','east','south-east','south','south-west','west','north-west'],way=a=>W[Math.round(((a%360)+360)%360/45)%8];
-  Object.assign(info,{from:hhmm(run[0][0]),top:hhmm(top[0]),to:hhmm(run.at(-1)[0]),face:way(run[0][1]),height:Math.round(run[0][2]),highest:Math.round(top[2]),end:way(run.at(-1)[1])});this.top=top;
+  Object.assign(info,{from:hhmm(run[0][0]),top:hhmm(top[0]),to:hhmm(run.at(-1)[0]),face:way(run[0][1]),height:Math.round(run[0][2]),highest:Math.round(top[2]),end:way(run.at(-1)[1])});this.top=top;this.peak=4.9+4.7*run.indexOf(top)/(run.length-1);info.peak=this.peak;
   const time=info.from.replace(/^0/,'')+'am',day=new Date(run[0][0]).toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).toUpperCase().replace(',','');
   say('s0',`<small>${day}</small><h1>Look up at <em>${time}</em> tomorrow</h1><p>The Space Station flies over the UK.</p>`);
   say('s1',`<small>FACE ${info.face.toUpperCase()}</small><h1>It appears <em>from nowhere</em></h1><p>It flies out of the Earth’s shadow and lights up, already high in the sky.</p>`);
   $('card').innerHTML=`<h2>Bright, steady, no flashing</h2><p>If it flashes, it’s a plane. From London and the south coast, look west.</p>${LIVE}`;
   $('src').textContent=`Orbit from CelesTrak, ${new Date(rows.find(r=>r.OBJECT_NAME.startsWith('ISS (ZARYA)')).EPOCH.slice(0,19)+'Z').toLocaleDateString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'long',year:'numeric'})}. Drawn for the middle of Britain. You need a clear sky.`},
  render(t){
-  const sky=ease(span(t,3.3,3.9));space();
+  const sky=ease(span(t,3.1,4.1));space();
   if(sky<1){const now=pass[0][0]-mix(330,-45,span(t,0,3.9))*1000,p=at(this.rec,now);look(47,mix(-17,-7,ease(span(t,0,3.9))),mix(1750,2000,span(t,0,3.9)),1330);globe();
    g.beginPath();let pen=false;for(let s=-900;s<=420;s+=10){const q=at(this.rec,pass[0][0]+s*1000),[x,y,ok]=put(q.lat,q.lon,q.h);ok?(pen?g.lineTo(x,y):g.moveTo(x,y)):0;pen=ok}g.setLineDash([22,18]);g.strokeStyle='#ffd166b0';g.lineWidth=7;g.stroke();g.setLineDash([]);
    const [x,y]=put(p.lat,p.lon,p.h),n=at(this.rec,now+15e3),[x2,y2]=put(n.lat,n.lon,n.h);station(x,y,.95,Math.atan2(y2-y,x2-x)+Math.PI/2)}
@@ -108,7 +108,7 @@ const iss={
   g.globalAlpha=a;const k=span(t,4.9,9.6),i=k*(pass.length-1),n=Math.floor(i),f=i-n,P=pass[n],Q=pass[Math.min(n+1,pass.length-1)],px=flip(mix(P[1],Q[1],f)),py=up(mix(P[2],Q[2],f));
   g.beginPath();pass.forEach((p,j)=>j?g.lineTo(flip(p[1]),up(p[2])):g.moveTo(flip(p[1]),up(p[2])));g.setLineDash([18,16]);g.strokeStyle='#ffd16690';g.lineWidth=6;g.stroke();g.setLineDash([]);
   const tag=(p,words,dy)=>{const x=flip(p[1]),y=up(p[2]);g.fillStyle='#ffd166';g.beginPath();g.arc(x,y,10,0,7);g.fill();g.font='900 40px Inter';const w=g.measureText(words).width+32,l=clamp(x-w/2,24,1056-w);g.fillStyle='#04121de6';g.beginPath();g.roundRect(l,y+dy-34,w,62,14);g.fill();g.fillStyle='#fff';g.textAlign='left';g.fillText(words,l+16,y+dy+12)};
-  tag(pass[0],info.from,70);if(t>5.6){g.globalAlpha=a*span(t,5.6,5.9);tag(this.top,'Highest '+info.top,-66)}if(t>8.2){g.globalAlpha=a*span(t,8.2,8.5)*(1-span(t,8.8,9));tag(pass.at(-1),info.to,66)}g.globalAlpha=a;
+  tag(pass[0],info.from,70);if(t>this.peak-.15){const w=span(t,this.peak,this.peak+1);if(w<1){const x=flip(this.top[1]),y=up(this.top[2]);g.strokeStyle='#ffd166';g.lineWidth=9*(1-w);g.globalAlpha=a*(1-w);g.beginPath();g.arc(x,y,20+150*ease(w),0,7);g.stroke()}g.globalAlpha=a*span(t,this.peak-.15,this.peak+.15);tag(this.top,'Highest '+info.top,-66)}if(t>8.2){g.globalAlpha=a*span(t,8.2,8.5)*(1-span(t,8.8,9));tag(pass.at(-1),info.to,66)}g.globalAlpha=a;
   if(t>4.7){const on=span(t,4.7,5),flare=1+1.6*(1-span(t,4.8,5.5)),r=74*flare,q=g.createRadialGradient(px,py,0,px,py,r);q.addColorStop(0,'#ffffff');q.addColorStop(.16,'#fffbe8');q.addColorStop(.3,'#fff3c470');q.addColorStop(1,'#fff3c400');g.globalAlpha=a*on;g.fillStyle=q;g.beginPath();g.arc(px,py,r,0,7);g.fill();g.globalAlpha=a}
   g.fillStyle='#04090f';g.beginPath();g.moveTo(0,1920);for(let x=0;x<=1080;x+=8)g.lineTo(x,ground+14*Math.sin(x/120)+9*Math.sin(x/47+2));g.lineTo(1080,1920);g.fill();
   g.font='900 38px Inter';g.textAlign='center';for(const [q,w] of [[90,'EAST'],[135,'SOUTH-EAST'],[180,'SOUTH'],[225,'SOUTH-WEST'],[270,'WEST']]){const x=flip(q);if(x<90||x>1000)continue;g.fillStyle=w==='SOUTH-WEST'?'#ffd166':'#ffffffb0';g.globalAlpha=a*(1-span(t,8.8,9));g.fillText(w,x,ground+72)}

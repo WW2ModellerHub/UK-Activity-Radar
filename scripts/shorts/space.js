@@ -23,8 +23,10 @@ const own = (name) => path.join(__dirname, 'sounds', `${name}.opus`);
 const pad = `aevalsrc='${[110, 164.8, 220, 277.2, 329.6].map((f, i) => `${(0.09 / (1 + i * 0.35)).toFixed(3)}*sin(2*PI*${f}*t)*(0.65+0.35*sin(2*PI*${(0.11 + i * 0.04).toFixed(2)}*t+${i}))`).join('+')}':d=13:s=44100`;
 const hum = { name: 'hum', src: pad, lavfi: true, at: 0, gain: 1 };
 // No ticks, whoosh or swish: they sounded like a chop.
+// A soft bell as the Space Station reaches the top of its arc.
+const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true, gain: 0.4 };
 const SOUNDS = {
-  iss: [hum, { name: 'ding', src: own('ding'), at: 4.75, gain: 0.7 }],
+  iss: [hum, { name: 'ding', src: own('ding'), at: 4.75, gain: 0.7 }, { ...bell, at: 6.23 }],
   starlink: [hum, { name: 'ding', src: own('ding'), at: 3.6, gain: 0.7 }],
 };
 
@@ -44,6 +46,7 @@ const SOUNDS = {
       await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/space.html?story=${story}&at=${encodeURIComponent(at)}`);
       const info = await page.evaluate(() => window.ready);
       if (!n) console.log(JSON.stringify(info));
+      if (info.peak) SOUNDS.iss.find((s) => s.name === 'bell').at = info.peak;
       for (let i = n; i < frames; i += PAGES) {
         await page.evaluate((t) => window.render(t), i / FPS);
         await page.screenshot({ path: path.join(work, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 93 });
