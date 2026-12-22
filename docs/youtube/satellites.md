@@ -1,7 +1,8 @@
 # "Who's watching Britain?": the YouTube listing
 
 Paste-ready title, description and tags for the satellite stream. The thumbnail
-is `satellites-thumbnail.jpg` (made from `satellites-thumbnail.html`).
+is `satellites-thumbnail-2.jpg` (made from `satellites-thumbnail-2.html`). The first one,
+`satellites-thumbnail.jpg` ("Who's watching Britain?"), is there to test against it.
 
 ## Title
 
