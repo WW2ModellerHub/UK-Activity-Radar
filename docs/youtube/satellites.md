@@ -6,7 +6,7 @@ is `satellites-thumbnail.jpg` (made from `satellites-thumbnail.html`).
 ## Title
 
 ```
-LIVE Satellite Map: ISS & Satellites Over the UK Now | Starlink
+LIVE Satellite Map UK: Starlink, ISS & Satellites Overhead Now
 ```
 
 Others to try later, one change at a time, each for at least two weeks:
@@ -23,7 +23,7 @@ Add "24/7" only once it really runs around the clock.
 ## Description
 
 ```
-Live satellite map of the UK: see the ISS (International Space Station), Starlink and other satellites over the UK right now, who owns them, and whether they could see you.
+Live satellite map of the UK: see Starlink, the ISS (International Space Station) and other satellites over the UK right now, who owns them, and whether they could see you.
 
 Every satellite on the map is worked out in real time from public orbit data. When one crosses Britain, we show whose it is, what it does, how high and fast it is, and whether cloud or darkness is blocking its view.
 
@@ -71,7 +71,7 @@ Before posting:
 Tags do very little on YouTube, so this is a short list:
 
 ```
-live satellite map, iss live, iss, live satellite, satellites uk, satellites over uk, satellite map uk, live satellite uk, international space station, space station over uk tonight, starlink, starlink live map, starlink satellites uk, northern lights uk tonight, satellite tracker, satellites in real time, what satellites are above me, satellite images, spy satellites, activity radar uk
+live satellite map, starlink uk, starlink, iss live, iss, live satellite, satellites uk, satellites over uk, satellite map uk, live satellite uk, international space station, space station over uk tonight, starlink live map, starlink satellites uk, northern lights uk tonight, satellite tracker, satellites in real time, what satellites are above me, satellite images, spy satellites, activity radar uk
 ```
 
 ## Settings
@@ -111,6 +111,9 @@ TubeRanker, set to United Kingdom, 22 December 2026. Every YouTube figure was "u
 | northern lights tonight | 5,400 | 34 |
 | live satellite map | 2,400 | not shown |
 | satellites uk | 1,000 | 14 |
+| starlink (about 28,000 on YouTube, up 36%, mostly about buying the broadband) | 200,000 | 55 |
+| starlink uk (about 6,200 on YouTube) | 33,000 | not shown |
+| what is starlink (about 1,200 on YouTube) | 6,600 | not shown |
 | iss live (about 830 on YouTube) | 880 | not shown |
 | iss (about 29,000 on YouTube, much of it not about space) | 41,000 | 73 |
 | live satellite | 880 | 55 |
