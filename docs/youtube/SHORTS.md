@@ -114,6 +114,11 @@ given to 5 minutes. Refresh the orbit if it is posted more than a few days later
 Starlink, the end of low Earth orbit (2,000 km) and the TV satellites. `--at` is
 the date of the list. The times on the signs are worked out from it.
 
+`--story dish` is how Starlink internet works, over Birmingham. The satellites
+are real; which one a dish uses isn't public, so ours is a guess and the video
+says so. Studies found the choice is made again every 15 seconds (arXiv
+2601.13790): it *can* change then, so don't write that it always does.
+
 ## The Santa Short (for the days before Christmas)
 
 ```

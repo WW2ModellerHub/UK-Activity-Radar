@@ -5,6 +5,7 @@
 //   node scripts/shorts/space.js --story starlink   # how many Starlinks are over the UK, then all of them
 //   node scripts/shorts/space.js --story umbrella  # China's new radar satellite (taijing.json) and its nightly passes
 //   node scripts/shorts/space.js --story drive     # driving straight up at 70 mph, past every satellite at its real height
+//   node scripts/shorts/space.js --story dish      # how Starlink internet works: the dish changing satellite, and why low is quick
 //
 // Needs ffmpeg and Playwright's Chromium. The orbits are prototypes/above-you/sats.csv: for the Space
 // Station use a list no more than a day or two old (the stream keeps one in prototypes/above-you/cache).
@@ -19,8 +20,8 @@ const { encode } = require('./encode.js');
 const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4;
 const arg = (name, or) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : or; };
 const story = arg('story', 'iss'), at = arg('at', new Date().toISOString()), out = path.resolve(arg('out', 'shorts-output'));
-const SECONDS = { iss: 13, starlink: 13, umbrella: 16, drive: 20 }[story];
-if (!SECONDS) throw new Error('--story is iss, starlink, umbrella or drive');
+const SECONDS = { iss: 13, starlink: 13, umbrella: 16, drive: 20, dish: 18 }[story];
+if (!SECONDS) throw new Error('--story is iss, starlink, umbrella, drive or dish');
 const stills = arg('stills', '').split(',').filter(Boolean).map(Number); // seconds: check frames, no video
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const own = (name) => path.join(__dirname, 'sounds', `${name}.opus`);
@@ -35,8 +36,9 @@ const SOUNDS = {
   starlink: [hum, { name: 'ding', src: own('ding'), at: 3.6, gain: 0.7 }],
   umbrella: [{ ...bell, at: 0 }, ...[7.3, 8.6, 9.9].map((t) => ({ ...bell, at: t }))],
   drive: [0, 3.6, 7.2, 13, 15.6].map((t) => ({ ...bell, at: t })),
+  dish: [0, 1.5, 3, 4.5, 6, 7.5].map((t, i) => ({ ...bell, at: t, gain: i ? 0.25 : 0.4 })),
 };
-const TUNES = { umbrella: 11, drive: 16 }; // with the tune, and when its end card comes in
+const TUNES = { umbrella: 11, drive: 16, dish: 14 }; // with the tune, and when its end card comes in
 
 (async () => {
   const server = http.createServer((q, a) => {
