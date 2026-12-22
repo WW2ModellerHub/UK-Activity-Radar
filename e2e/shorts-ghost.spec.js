@@ -2,7 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { story, recorded, miles, SECONDS } = require('../scripts/shorts/ghost');
+const { story, recorded, miles, cues, SECONDS, TIMES } = require('../scripts/shorts/ghost');
 
 const T0 = Date.parse('2026-12-16T06:45:40Z');
 const spots = [[49.867, -2.148], [52.543, -1.326], [50.267, -1.929], [51.747, -0.141], [53.522, -2.88], [51.465, -2.548]];
@@ -39,7 +39,7 @@ test('the morning only ever runs forwards, through every place, with time left t
   for (let f = 0; f < SECONDS * 60; f += 1) { const r = recorded(s, f / 60); expect(r).toBeGreaterThan(before); before = r; }
   expect(recorded(s, 0)).toBe(0);
   expect(recorded(s, 1.6)).toBeLessThan(s.places[1].from);                      // still in its first place while the first words are read
-  expect(recorded(s, 5)).toBeGreaterThan(s.places[s.places.length - 1].from);   // and in its last before the speed is shown
+  expect(recorded(s, TIMES.speed)).toBeGreaterThan(s.places[s.places.length - 1].from);   // and in its last before the speed is shown
 });
 
 test('the page: moving from the first frame, two lines of words to begin with, and no jump at the join', async ({ page }) => {
@@ -50,13 +50,21 @@ test('the page: moving from the first frame, two lines of words to begin with, a
     ? r.fulfill({ contentType: 'text/javascript', body: read('countries-plan.js') })
     : r.fulfill({ contentType: 'text/html; charset=utf-8', body: read('ghost.html') })));
   await page.goto('http://shorts.local/');
-  const s = story(readings), when = { seconds: SECONDS, jumps: 1.7, speed: 5.1, back: 7.05 };
+  const s = story(readings), when = TIMES;
   await page.evaluate(([a, w]) => window.setup(a, [], w), [s, when]);
   const seen = () => page.evaluate(() => ['h0', 'h1', 'when'].filter((id) => Number(document.getElementById(id).style.opacity) > 0.02));
   const shown = [];
-  for (const t of [0, 0.62, 0.92, 1.3, 7.55]) { await page.evaluate(([x, r]) => window.render(x, r), [t, recorded(s, t)]); shown.push(await seen()); }
+  for (const t of [0, 0.62, 0.92, 1.3, SECONDS - 0.05]) { await page.evaluate(([x, r]) => window.render(x, r), [t, recorded(s, t)]); shown.push(await seen()); }
   expect(shown).toEqual([[], ['h0'], ['h0', 'h1'], ['h0', 'h1', 'when'], []]);
   await expect(page.locator('#s0')).toContainText('No name');
+  // The speed: the number alone, then Concorde, then the question.
+  const ends = () => page.evaluate(() => ['c0', 'c1'].filter((id) => Number(document.getElementById(id).style.opacity) > 0.5));
+  const staged = [];
+  for (const t of [TIMES.speed + 0.4, TIMES.concorde + 0.3, TIMES.ask + 0.3]) { await page.evaluate(([x, r]) => window.render(x, r), [t, recorded(s, t)]); staged.push(await ends()); }
+  expect(staged).toEqual([[], ['c0'], ['c0', 'c1']]);
+  // The other planes step back while it jumps, and are themselves again at the join.
+  const hush = await page.evaluate((ts) => ts.map((t) => window['hush'](t)), [0, 3.4, TIMES.speed + 1, SECONDS]);
+  expect(hush[0]).toBe(1); expect(hush[1]).toBeLessThan(0.4); expect(hush[2]).toBeLessThan(0.4); expect(hush[3]).toBe(1);
   // How far the corners and middle of the picture go from one frame to the next, round the join too.
   const { fastest, jolt, opening } = await page.evaluate((secs) => {
     const cam = window['camera'], n = Math.round(secs * 60); let top = 0, worst = 0, was = null;
@@ -70,4 +78,12 @@ test('the page: moving from the first frame, two lines of words to begin with, a
   }, SECONDS);
   expect(fastest).toBeLessThan(70); expect(jolt).toBeLessThan(6); expect(opening).toBeGreaterThan(1.05);
   expect(errors).toEqual([]);
+});
+
+test('the speed stays up long enough to sink in, and lands with a sound', () => {
+  expect(TIMES.back - TIMES.speed).toBeGreaterThanOrEqual(2.4);
+  expect(SECONDS).toBeLessThan(8);                                             // still a quick hit
+  const booms = cues(story(readings)).filter((c) => c.name === 'boom').map((c) => c.at);
+  expect(booms).toHaveLength(2); expect(booms[0]).toBe(TIMES.concorde);
+  expect(TIMES.back - TIMES.ask).toBeGreaterThanOrEqual(1.1);                  // time to read the question
 });
