@@ -92,6 +92,48 @@ from `scripts/shorts/stories.js` (tested in `e2e/shorts-stories.spec.js`); the
 look is `scripts/shorts/story.html`. Post them while they are true: the hook
 says the time.
 
+## Every new Short: the opening second
+
+From vidIQ's review of the first month-of-trains Short:
+
+1. **Moving from the first frame.** Never a still map: start mid-zoom, and let
+   the end of the film run into it so the loop has no stop.
+2. **One number and what it is, nothing else.** The other lines slide in one at
+   a time over the first second.
+3. **Fill the screen.** The map or the thing being talked about runs nearly the
+   full width by the end of the first second.
+
+`e2e/shorts-countries.spec.js` and `e2e/shorts-ghost.spec.js` check the first two.
+
+## A month of trains, country by country
+
+What a month of train travel costs across Europe, and then in Britain: whole
+countries light up, then one line.
+
+```
+node scripts/shorts/countries.js --out shorts-output              # 7 s: all of Germany against one line in Britain
+node scripts/shorts/countries.js --out shorts-output --cut full   # 18 s: six countries, Britain last
+node scripts/shorts/countries.js --out shorts-output --stills     # a contact sheet first
+```
+
+The prices are not live. Each is in `scripts/shorts/countries-prices.json` with
+the ticket it is for and the day it was checked: check them again, and the
+exchange rate, before making it again (Germany's changes each January).
+
+## Unidentified aircraft
+
+A blip with no name, height or speed that turns up in one place after another,
+filmed from a recording made by `lapse.js`:
+
+```
+node scripts/shorts/ghost.js --from shorts-output/<file>.ndjson --out shorts-output   # 7.6 s, 60 fps
+```
+
+It stops if the recording has no such blip, or has two at once. Say in the
+pinned comment what it most likely is: a real aircraft that does not share its
+position, put at the rough middle of what the ground receiver that heard it
+covers. The live TV shows these as a red "?" (`tv.unidentified`).
+
 ## Time-lapses and ride-alongs
 
 `scripts/shorts/lapse.js` records the live positions for a while, then films them sped up: real movements, never made up.

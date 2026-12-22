@@ -482,6 +482,29 @@
   const grounded = (alt, speed) => (typeof speed === 'number' && speed < 50)
     || (alt === 0 && (typeof speed !== 'number' || speed < 100));
   let lastPlanes = null;
+  // An unidentified aircraft (flag "u"): the feed knows only that it is
+  // military. Its place is a guess, so it is a "?", never a plane, and the
+  // key says so while one is on the map.
+  function unknownKey() {
+    const on = keyed.includes('a') && (lastPlanes || []).some((r) => r[0] === 'a' && r[4] === 'u' && map.getBounds().contains([r[1], r[2]]));
+    const shown = document.querySelector('#legend .unknown-key');
+    if (on && !shown) $('legend').insertAdjacentHTML('beforeend', '<span class="unknown-key"><i>?</i>Unidentified</span>');
+    else if (!on && shown) shown.remove();
+  }
+  function drawUnknown(row, small, taken, seen) {
+    const [, lat, lon] = row, key = `?${lat.toFixed(2)},${lon.toFixed(2)}`, size = small ? 26 : 36;
+    seen.add(key);
+    // What it is, beside it, where there is room: the other side of it, or nothing.
+    let tag = '';
+    if (!small) {
+      const p = map.latLngToContainerPoint([lat, lon]), w = 178, h = 42, gap = size / 2 + 8;
+      const side = [1, -1].find((s) => { const x = s > 0 ? p.x + gap : p.x - gap - w, box = [x, p.y - h / 2, x + w, p.y + h / 2]; return !taken.some((t) => overlaps(box, t)) && taken.push(box); });
+      if (side) tag = `<span class="unknown-tag${side < 0 ? ' left' : ''}"><b>Unidentified</b><small>Military. Place is a guess</small></span>`;
+      taken.push([p.x - size / 2, p.y - size / 2, p.x + size / 2, p.y + size / 2]);
+    }
+    const html = `<div class="unknown" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.68)}px">?</div>${tag}`;
+    place(key, lat, lon, L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), html);
+  }
   function drawPlanes(rows) {
     lastPlanes = rows;
     const seen = new Set();
@@ -497,8 +520,10 @@
       .map((m) => { const [who, ...rest] = m.label.split(' · '); return [who, rest.join(' · ')]; }));
     // A scene about one plane: that one stands out, the rest stay back (smaller, fainter, untagged).
     const focus = followed(scene);
+    for (const row of rows) if (row[0] === 'a' && row[4] === 'u') drawUnknown(row, small, taken, seen);
+    unknownKey();
     for (const row of rows) {
-      if (row[0] !== 'a') continue;
+      if (row[0] !== 'a' || row[4] === 'u') continue;
       const [, lat, lon, heading, flag, callsign, alt, speed, trend] = row;
       const key = callsign || `${lat.toFixed(2)},${lon.toFixed(2)}`;
       seen.add(key);
@@ -534,7 +559,7 @@
           map.panTo(map.unproject(map.project([me[1], me[2]], z).add(CLEAR_SHIFT), z), { duration: 2 });
         }
       } else {
-        const near = rows.filter((r) => r[0] === 'a' && r[4]).sort((a, b) => dist(a, ring.getLatLng()) - dist(b, ring.getLatLng()))[0];
+        const near = rows.filter((r) => r[0] === 'a' && r[4] && r[4] !== 'u').sort((a, b) => dist(a, ring.getLatLng()) - dist(b, ring.getLatLng()))[0];
         if (near && dist(near, ring.getLatLng()) < 0.6) ring.setLatLng([near[1], near[2]]);
       }
     }
@@ -1139,6 +1164,7 @@
     } catch (_) { /* no rain picture this time */ }
   }
 
+  let keyed = '';      // what the key is showing now: trains, buses, aircraft
   function legend(kinds) {
     const items = [];
     if (kinds === 'race') { items.push(['#129b55', 'Train route'], ['#e0301e', 'Car route']); kinds = ''; }
@@ -1152,6 +1178,8 @@
     if (kinds.includes('b')) items.push([busColour(), 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
     $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
+    keyed = kinds;
+    unknownKey();
   }
 
   // --- scenes
@@ -2504,7 +2532,7 @@
   }
   if (VLIVE) setInterval(nextInvite, 12000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { selfCare: { on: SELF_CARE, build: MY_BUILD, reason: freshReason, watchdog, modes: (q) => selfCareOn(new URLSearchParams(q)), stall: (ms) => { feedOkAt -= ms; sceneAt -= ms; }, feed: loadFeed }, pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS, endNames, extras: () => [...document.querySelectorAll('#extra .extra-part h3')].map((h) => h.textContent), steady: (hist) => steady(hist),
+  if (params.has('test')) window.tvTest = { selfCare: { on: SELF_CARE, build: MY_BUILD, reason: freshReason, watchdog, modes: (q) => selfCareOn(new URLSearchParams(q)), stall: (ms) => { feedOkAt -= ms; sceneAt -= ms; }, feed: loadFeed }, pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, legend, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS, endNames, extras: () => [...document.querySelectorAll('#extra .extra-part h3')].map((h) => h.textContent), steady: (hist) => steady(hist),
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     trailLength: (row) => { const pts = trailPoints(row, row[0] === 't' ? TRAIL_PX.train : TRAIL_PX.plane); let n = 0; for (let i = 1; i < pts.length; i += 1) n += pts[i].distanceTo(pts[i - 1]); return n; },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },

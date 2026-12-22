@@ -168,6 +168,12 @@ _SQUAWK_EMERGENCIES = {
 AIRCRAFT_REPORT_MAX_AGE_SECONDS = 180
 
 
+def _callsign(row: dict) -> str:
+    """What it calls itself. A transponder with none set sends "@@@@@@@@": that is no name."""
+    text = str(row.get("flight") or row.get("callsign") or "").strip()
+    return text if any(ch.isalnum() for ch in text) else ""
+
+
 def _position_age_seconds(row: dict) -> float:
     return max(0.0, _num(row.get("seen_pos")) or 0.0)
 
@@ -307,7 +313,7 @@ def parse_interesting_aircraft_response(
         if not isinstance(row, dict):
             continue
         total += 1
-        callsign = str(row.get("flight") or row.get("callsign") or "").strip()
+        callsign = _callsign(row)
         reg = str(row.get("r") or row.get("reg") or "").strip() or None
         if _is_public_service(callsign, reg) or not _is_interesting_aircraft(row):
             continue
@@ -495,7 +501,7 @@ def parse_adsb_response(
         if not isinstance(row, dict):
             continue
         total += 1
-        callsign = str(row.get("flight") or row.get("callsign") or "").strip()
+        callsign = _callsign(row)
         reg = str(row.get("r") or row.get("reg") or "").strip() or None
         if not _is_public_service(callsign, reg):
             continue
@@ -573,7 +579,7 @@ def parse_nearby_aircraft_response(
         lat, lon = _num(row.get("lat")), _num(row.get("lon"))
         if lat is None or lon is None or not (48.0 <= lat <= 62.5 and -13.5 <= lon <= 5.0):
             continue
-        callsign = str(row.get("flight") or row.get("callsign") or "").strip()
+        callsign = _callsign(row)
         reg = str(row.get("r") or row.get("reg") or "").strip() or None
         hex_id = str(row.get("hex") or row.get("icao") or callsign or reg or "").strip().lower()
         if not hex_id:

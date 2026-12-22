@@ -149,10 +149,34 @@ def _feet(item) -> str:
 
 # --- positions ------------------------------------------------------------
 
+# What the feed's reader calls an aircraft with no callsign and no registration.
+_NO_NAME = re.compile(r"^(?:special aircraft|aircraft) ~?[0-9a-f]{6}$", re.I)
+
+
+def unidentified(item) -> bool:
+    """A blip that says it is military and nothing else: no callsign,
+    registration, type, height or speed.
+
+    Its place is a guess. When a plane does not share its position, the feed
+    can put it at the rough middle of what the ground receiver that heard it
+    covers (readsb's "mode_s" type, "no position transmitted"), so it stands
+    still, then turns up somewhere else: 31 places in 110 minutes on 16
+    December. Drawn as a plane it said something untrue; the TV shows a "?"."""
+    if not _NO_NAME.match(str(item.name or "")) or item.aircraft_model or item.aircraft_type_code:
+        return False
+    if getattr(item, "position_source", None) == "Mode S":
+        return True
+    return (str(item.name).lower().startswith("special") and getattr(item, "altitude_ft", None) is None
+            and getattr(item, "speed", None) is None and getattr(item, "status", None) != "On ground")
+
+
 def _label(name) -> str:
     """A plane's map label, whole words only: 'HM Coastguard G-MCGY' is
-    'Coastguard', never 'HM Coastgu'."""
+    'Coastguard', never 'HM Coastgu'. One with no name has no label: 'Aircraft
+    4259D2' tells nobody anything."""
     text = re.sub(r"^HM\s+", "", str(name or "").strip())
+    if _NO_NAME.match(text):
+        return ""
     if len(text) <= 16:
         return text
     words, out = text.split(), ""
@@ -252,7 +276,8 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta",
 
     * train ``["t", lat, lon, delay or None, headcode]``
     * aircraft ``["a", lat, lon, heading, flag, callsign, altitude ft or None,
-      ground speed kt or None, 1 climbing / -1 descending / 0 level]``
+      ground speed kt or None, 1 climbing / -1 descending / 0 level]``; the flag is
+      ``_flag``'s, or "u" for an ``unidentified`` one, whose place is a guess
     * bus ``["b", lat, lon, delay or None, route]``
 
     With ``trails`` (a tv_trails.TrailBook), each train and aircraft row ends
@@ -275,7 +300,8 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta",
                 continue
             alt = height_now(item, now or datetime.now(timezone.utc))
             speed, rate = getattr(item, "speed", None), getattr(item, "vertical_rate_fpm", None) or 0
-            out.append(["a", round(at[0], 4), round(at[1], 4), round(item.heading or item.bearing or 0), _flag(item),
+            out.append(["a", round(at[0], 4), round(at[1], 4), round(item.heading or item.bearing or 0),
+                        "u" if unidentified(item) and _flag(item) != "e" else _flag(item),
                         _label(item.name), round(alt) if alt else None,
                         round(speed) if speed is not None and getattr(item, "speed_unit", "kt") in (None, "kt") else None,
                         1 if rate >= 400 else -1 if rate <= -400 else 0])

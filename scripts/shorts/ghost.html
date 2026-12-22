@@ -1,0 +1,133 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- The "unidentified aircraft" Short, 1080 x 1920, one frame at a time:
+     render(t, r) draws film second t, when the recording is at second r. -->
+<style>
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #071019; }
+  body { font-family: "Inter", system-ui, sans-serif; color: #fff; }
+  canvas { position: absolute; inset: 0; }
+  .shade { position: absolute; left: 0; right: 0; top: 0; height: 960px; background: linear-gradient(#071019 0, #071019f4 62%, #07101900); }
+  .slide { position: absolute; left: 64px; right: 40px; top: 190px; }
+  .ask { font-size: 58px; font-weight: 800; color: #c9d6e6; letter-spacing: -.01em; }
+  .big { margin-top: 6px; font-size: 208px; line-height: 1.1; font-weight: 900; letter-spacing: -.05em; color: #ff5a4d; white-space: nowrap; font-variant-numeric: tabular-nums; transform-origin: 0 60%; }
+  .big small { font-size: 104px; letter-spacing: -.03em; margin-left: 22px; }
+  .then { margin-top: 10px; font-size: 62px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+  .then span { display: inline-block; }
+  .fine { margin-top: 12px; font-size: 36px; font-weight: 700; color: #9fb1c6; font-variant-numeric: tabular-nums; }
+  .fine.loud { font-size: 54px; font-weight: 800; color: #ffd23f; }
+</style></head>
+<body>
+<canvas id="ink" width="1080" height="1920"></canvas>
+<div class="shade"></div>
+<div class="slide" id="s0"><div class="ask">Unidentified aircraft</div><div class="big">No name</div><div class="then"><span id="h0">No height.</span> <span id="h1">No speed.</span></div><div class="fine" id="when"></div></div>
+<div class="slide" id="s1"><div class="ask">Then it kept jumping</div><div class="big"><span id="count"></span><small id="unit">places</small></div><div class="then" id="over"></div><div class="fine" id="clock"></div></div>
+<div class="slide" id="s2"><div class="ask">If the map's right, it did over</div><div class="big"><span id="mph"></span><small>mph</small></div><div class="then">Faster than Concorde.</div><div class="fine loud">Real plane, or ghost signal?</div></div>
+<script src="/plan.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const merc = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+const WIDE = { x: -0.85, y: 60.65, z: 152 }, IN = 1.3, OUT = [1.4, 2.25];
+let NEAR = null, S = null, LAND = null, W = null;
+const hm = (r) => new Date(S.started + r * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+
+// The camera pushes in on the blip across the join of the loop, so it is moving from the first frame.
+const swing = (x) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(x));
+function camera(t) {
+  const from = W.back - 0.25, end = W.seconds + IN, late = t < IN ? t + W.seconds : t;
+  if (late > from) return glide(WIDE, NEAR, swing(span(late, from, end)));
+  return t < OUT[0] ? NEAR : glide(NEAR, WIDE, swing(span(t, ...OUT)));
+}
+
+window.setup = (story, land, when) => {
+  S = story; LAND = land; W = when;
+  for (const p of S.places) p.y = merc(p.lat);
+  NEAR = { x: S.places[0].lon + 0.75, y: S.places[0].y + 0.75, z: 250 };
+  for (const p of S.planes) p.track = p.track.map(([t, lat, lon]) => [t, lon, merc(lat)]);
+  $('when').textContent = `Our live map, ${new Date(S.started).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' })}, ${hm(0)}`;
+  $('over').textContent = `in ${S.minutes} minutes`;
+  $('mph').textContent = S.mph.toLocaleString('en-GB');
+  // Which planes carry their name at the start: airline flights, clear of each other, of the blip and of every other plane.
+  const c = camera(0), px = (x, y) => [540 + (x - c.x) * c.z, 1240 - (y - c.y) * c.z], first = px(S.places[0].lon, S.places[0].y), taken = [[first[0] - 130, first[1] - 130, first[0] + 130, first[1] + 130]];
+  const others = S.planes.map((p) => { const w = where(p.track, 0); return w && { p, q: px(w[0], w[1]) }; }).filter(Boolean);
+  for (const p of S.planes) {
+    const w = /^[A-Z]{3}\d/.test(p.name) && where(p.track, 0); if (!w) continue;
+    const q = px(w[0], w[1]), box = [q[0] - 30, q[1] - 34, q[0] + 165, q[1] + 34];
+    if (q[0] < 30 || box[2] > 1060 || q[1] < 850 || taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+    if (others.some((o) => o.p !== p && o.q[0] > q[0] - 4 && o.q[0] < box[2] && Math.abs(o.q[1] - q[1]) < 30)) continue;
+    p.named = true; taken.push(box);
+  }
+  return Promise.all(['900 100px Inter', '800 50px Inter', '700 30px Inter'].map((f) => document.fonts.load(f)));
+};
+
+// A plane's place at recording second r, between its readings; null while it is off the map.
+function where(track, r) {
+  let a = 0, b = track.length - 1;
+  if (r < track[0][0] || r > track[b][0]) return null;
+  while (b - a > 1) { const m = (a + b) >> 1; if (track[m][0] <= r) a = m; else b = m; }
+  const p = track[a], q = track[b] || p, gap = q[0] - p[0];
+  if (gap > 200) return null;
+  const k = gap ? (r - p[0]) / gap : 0;
+  return [p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k, q[1] - p[1], q[2] - p[2]];
+}
+
+window.render = (t, r) => {
+  const g = $('ink').getContext('2d'), c = camera(t), z = c.z;
+  const at = (x, y) => [540 + (x - c.x) * z, 1240 - (y - c.y) * z];
+  g.fillStyle = '#071019'; g.fillRect(0, 0, 1080, 1920); g.lineJoin = g.lineCap = 'round';
+  g.beginPath();
+  for (const rings of LAND) for (const ring of rings) { ring.forEach((p, i) => { const q = at(p[0], p[1]); i ? g.lineTo(...q) : g.moveTo(...q); }); g.closePath(); }
+  g.fillStyle = '#13233a'; g.fill('evenodd'); g.lineWidth = 2; g.strokeStyle = '#2f4a68'; g.stroke();
+
+  // Everyone else, each with a name. The end crosses over to the start for the loop.
+  const again = smooth(span(t, W.back, W.seconds));
+  const names = (1 - smooth(span(t, W.jumps - 0.1, W.jumps + 0.3))) * 0.85;
+  const sky = (when, on, named) => {
+    if (on <= 0) return;
+    g.font = '700 28px Inter';
+    for (const p of S.planes) {
+      const w = where(p.track, when); if (!w) continue;
+      const q = at(w[0], w[1]); if (q[0] < -40 || q[0] > 1120 || q[1] < 700 || q[1] > 1960) continue;
+      const fly = Math.atan2(w[2], w[3]);
+      const tail = [0.5, 1, 1.5, 2, 3].map((k) => where(p.track, when - k * 60)).filter(Boolean);
+      if (tail.length) { g.beginPath(); g.moveTo(...q); tail.forEach((b) => g.lineTo(...at(b[0], b[1]))); g.lineWidth = 3; g.strokeStyle = `rgba(84,215,165,${0.28 * on})`; g.stroke(); }
+      g.save(); g.translate(...q); g.rotate(fly); g.beginPath(); g.moveTo(0, -14); g.lineTo(10, 11); g.lineTo(0, 5); g.lineTo(-10, 11); g.closePath(); g.fillStyle = `rgba(84,215,165,${0.95 * on})`; g.fill(); g.restore();
+      if (named > 0 && p.named) { g.fillStyle = `rgba(150,205,186,${named * on})`; g.fillText(p.name, q[0] + 14, q[1] + 8); }
+    }
+  };
+  sky(r, 1 - again, names); sky(0, again, 0.85);
+
+  // The blip: where it has been, joined up, and where it is now.
+  const been = S.places.filter((p) => p.from <= r), gone = 1 - again;
+  const q = been.map((p) => at(p.lon, p.y));
+  for (let i = 1; i < q.length; i += 1) {
+    const age = r - been[i].from, fresh = clamp(1 - age / 700);
+    g.beginPath(); g.moveTo(...q[i - 1]); g.lineTo(...q[i]); g.lineWidth = 3 + 6 * fresh; g.strokeStyle = `rgba(255,90,77,${(0.34 + 0.6 * fresh) * gone})`; g.stroke();
+  }
+  q.forEach((p, i) => { if (i < q.length - 1) { g.beginPath(); g.arc(...p, 8, 0, 7); g.fillStyle = `rgba(255,90,77,${0.85 * gone})`; g.fill(); } });
+  const blip = (p, on) => {
+    if (on <= 0) return;
+    for (const off of [0, 0.5]) { const k = (t * (6 / W.seconds) + off) % 1; g.beginPath(); g.arc(...p, 36 + k * 90, 0, 7); g.lineWidth = 7 * (1 - k); g.strokeStyle = `rgba(255,90,77,${0.9 * (1 - k) * on})`; g.stroke(); }
+    g.beginPath(); g.arc(...p, 38, 0, 7); g.fillStyle = `rgba(255,90,77,${on})`; g.fill(); g.lineWidth = 5; g.strokeStyle = `rgba(255,255,255,${on})`; g.stroke();
+    g.fillStyle = `rgba(255,255,255,${on})`; g.font = '900 54px Inter'; g.textAlign = 'center'; g.fillText('?', p[0], p[1] + 19); g.textAlign = 'left';
+  };
+  const now = been[been.length - 1];
+  blip(q[q.length - 1], (r <= now.to + 20 || t > W.speed ? 1 : 0.35) * gone);
+  blip(at(S.places[0].lon, S.places[0].y), again);
+
+  const words = (id, a, b) => {
+    const up = smooth(span(t, a, a + 0.2)), down = smooth(span(t, b - 0.16, b)), el = $(id), on = up * (1 - down);
+    el.style.opacity = on.toFixed(3); el.style.visibility = on > 0.004 ? 'visible' : 'hidden'; el.style.transform = `translateY(${(30 * (1 - up) - 24 * down).toFixed(2)}px)`;
+  };
+  if (t > W.back) words('s0', W.back + 0.05, 99); else words('s0', -1, W.jumps);
+  words('s1', W.jumps, W.speed); words('s2', W.speed, W.back + 0.05);
+  // The name first, then the rest a line at a time; only the first two lines are there at the join.
+  for (const [id, wait] of [['h0', 0.35], ['h1', 0.65], ['when', 0.95]]) { const k = t > W.back ? 0 : smooth(span(t, wait, wait + 0.22)); $(id).style.opacity = k.toFixed(3); $(id).style.transform = `translateX(${(40 * (1 - k)).toFixed(2)}px)`; }
+  $('count').textContent = String(been.length); $('unit').textContent = been.length === 1 ? 'place' : 'places';
+  $('clock').textContent = hm(r);
+  document.querySelector('#s2 .big').style.transform = `scale(${(1 + 0.08 * Math.sin(Math.PI * span(t, W.speed + 0.05, W.speed + 0.4))).toFixed(4)})`;
+};
+</script>
+</body></html>

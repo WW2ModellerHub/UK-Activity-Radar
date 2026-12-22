@@ -215,6 +215,31 @@ test('zoomed in, planes are drawn radar style: data block on a leader line, bloc
   expect(country).toBe(0);
 });
 
+test('an unidentified aircraft is a red "?" that says what it is, never a plane', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const rows = [['a', 51.47, -0.62, 0, 'u', '', null, null, 0], ['a', 51.35, -0.15, 200, 'm', 'RRR4521', 24000, 380, -1], ['a', 51.62, -0.3, 0, '', '', null, null, 0]];
+  const look = (r, lat, lon, z) => page.evaluate(([rs, a, b, c]) => {
+    window.tvTest.view(a, b, c); window.tvTest.planes(rs);
+    const key = document.querySelector('#legend .unknown-key'), mark = document.querySelector('.unknown');
+    return { marks: document.querySelectorAll('.unknown').length, planes: document.querySelectorAll('.plane').length, tag: [...document.querySelectorAll('.unknown-tag')].map((e) => e.innerText.replace(/\s+/g, ' ')),
+      key: Boolean(key), size: mark && mark.getBoundingClientRect().width, colour: mark && getComputedStyle(mark).backgroundColor };
+  }, [r, lat, lon, z]);
+  await page.evaluate(() => window.tvTest.legend('ta'));
+  const near = await look(rows, 51.45, -0.4, 9.8);
+  expect(near).toMatchObject({ marks: 1, planes: 2, key: true, colour: 'rgb(215, 55, 47)' });
+  expect(near.tag).toEqual(['Unidentified Military. Place is a guess']);
+  // It turns up somewhere else: gone from here, not flown across the country.
+  const moved = await look([['a', 51.3, -0.9, 0, 'u', '', null, null, 0]], 51.45, -0.4, 9.8);
+  expect(moved.marks).toBe(1);
+  // The whole country: smaller, no words beside it, but the key says what it is.
+  const country = await look(rows, 54.3, -2.6, 6);
+  expect(country).toMatchObject({ marks: 1, tag: [], key: true });
+  expect(country.size).toBeLessThan(near.size);
+  // None about: nothing in the key.
+  expect(await look(rows.slice(1), 54.3, -2.6, 6)).toMatchObject({ marks: 0, key: false });
+});
+
 test('data blocks stay on the screen and keep clear of each other, even crowded at the edge', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);
