@@ -49,7 +49,7 @@ REFRESH, REFUSED, OFFLINE, OWNERS_EVERY, CLOUD_EVERY, LIGHTS_EVERY = 8 * HOUR, 1
 MAX_REFUSALS = 2
 COLUMNS = ["OBJECT_NAME", "OBJECT_ID", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
            "ARG_OF_PERICENTER", "MEAN_ANOMALY", "NORAD_CAT_ID", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"]
-FILES = ["index.html", "uk.json", "photos.json", "lib/d3.min.js", "lib/satellite.min.js"]
+FILES = ["index.html", "uk.json", "world.json", "photos.json", "lib/d3.min.js", "lib/satellite.min.js"]
 SERVED = {"/": "index.html", **{"/" + name: name for name in FILES}}
 KEPT_FRESH = {"/sats.csv", "/owners.csv", "/cloud.json", "/lights.json"}      # the cache's copy if there is one, else the one supplied
 
