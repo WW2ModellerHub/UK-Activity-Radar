@@ -697,7 +697,7 @@ def _overview(rail: dict, sky: dict) -> dict:
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
            rain_near=None, board=None, now: datetime, specials: list = (), facts: list = (),
            operators: list = (), airports: dict | None = None, cameras: list = (), races: list = (),
-           boards: list = ()) -> list[dict]:
+           boards: list = (), camera_look=None) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
@@ -716,7 +716,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += rare_scenes(trains)
     found += fact_scenes(facts, now)
     from .tv_traffic import traffic_scenes
-    found += traffic_scenes(events, list(cameras), now)
+    found += traffic_scenes(events, list(cameras), now, camera_look)
     from .tv_landings import landing_scenes
     found += landing_scenes(aircraft, now)
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
