@@ -258,8 +258,10 @@ const dish={
 };
 // ---- Santa's internet: none at the North Pole but Starlink, then on to London without losing it
 const signal={
- PATH:[[0,90],[8.6,90],[10.5,72.5],[11.5,66.5],[13.2,60.3],[14.6,51.6],[18,51.5]],SLOT:.55,
- where(t){return {lat:t<8.6?90:Math.min(90,drive.key.call({KEYS:this.PATH},t,1)),lon:mix(-1.4,-.1,span(t,12,14.6))}},
+ // Degrees past the North Pole (before it, less than nothing): he is already flying on the first frame.
+ PATH:[[0,-8.6],[2.4,-3.4],[6.5,-.2],[8.6,4.5],[10.5,17.5],[11.6,23.5],[13.2,29.7],[14.6,38.4],[18,38.6]],
+ ZOOM:[[0,5900],[2.4,4900],[6.5,2450],[8.6,2450],[14.6,3000],[18,3050]],SLOT:.55,
+ where(t){const s=drive.key.call({KEYS:this.PATH},t,1),L=-45*(1-ease(span(s,6,38.4)))-.1;return {lat:90-Math.abs(s),lon:s<0?L+180:L,s,L}},
  seen(p,ecf){const C={latitude:p.lat*RAD,longitude:p.lon*RAD,height:.1};return satellite.ecfToLookAngles(C,ecf).elevation/RAD},
  setup(){document.body.style.setProperty('--hot','#ffd166');T0=Date.parse(info.at);this.recs=rows.filter(r=>r.OBJECT_NAME.startsWith('STARLINK')).map(r=>satellite.json2satrec(r)).filter(r=>!r.error);
   const mean=lat=>{let k=0;for(let m=0;m<12;m++)for(const r of this.recs){const p=at(r,T0+m*3e5);if(p&&this.seen({lat,lon:-1},p.ecf)>25)k++}return Math.round(k/12)};
@@ -273,23 +275,50 @@ const signal={
   const c=document.createElement('div');c.className='clock';c.innerHTML='<b></b><span>Starlinks above Santa</span><div class="bars"><i></i><i></i><i></i><i></i><i></i></div>';$('says').append(c);this.clock=c;
   $('card').innerHTML=`<h2>He stayed online! 🎅</h2><p>From about ${info.pole} Starlinks at the North Pole to about ${info.london} over London.</p><p><b style="color:#0c1a26">What’s he watching on the way? 👇</b></p>${LIVE}`;
   let z=3;const n=()=>(z=z*16807%2147483647)/2147483647;this.snow=Array.from({length:90},()=>[n()*1080,n()*1920,2+n()*5,n()]);
+  this.cracks=Array.from({length:230},()=>{const r=8*Math.sqrt(n()),a=n()*360;return Array.from({length:5},(_,k)=>[90-Math.min(8.2,Math.max(.05,r+(k-2)*.22*(n()-.2))),a+(k-2)*(1.6+n()*3)/Math.max(1,r*.5)])});
+  this.bears=[[86.6,128],[87.2,151],[87.6,40],[86.4,-62],[84.2,-20]];
   this.ice=Array.from({length:180},(_,i)=>{const a=i*2*RAD;return 81.6+.8*Math.sin(a*3+1)+.45*Math.sin(a*7)+.25*Math.sin(a*13+2)+.15*Math.sin(a*29)})},
+ at(x,y,k,a,px,py){return [x+k*(px*Math.cos(a)-py*Math.sin(a)),y+k*(px*Math.sin(a)+py*Math.cos(a))]},
+ // The sleigh and three reindeer from the side, flying right; (x, y) is the middle of the team.
+ team(x,y,k,a,t){
+  for(let i=0;i<34;i++){const f=((i/34+t*.9)%1),[u,v]=this.at(x,y,k,a,-235-f*330,18+Math.sin(i*2.4+t*3)*(10+f*44));g.globalAlpha=(1-f)*.95;g.fillStyle=i%3?'#ffe08a':'#fff';g.beginPath();g.arc(u,v,(7-f*5)*k,0,7);g.fill()}g.globalAlpha=1;
+  g.save();g.translate(x,y);g.rotate(a);g.scale(k,k);g.lineCap='round';g.lineJoin='round';
+  const glow=g.createRadialGradient(0,0,20,0,0,290);glow.addColorStop(0,'#ffcf6a66');glow.addColorStop(1,'#ffcf6a00');g.fillStyle=glow;g.fillRect(-300,-300,600,600);
+  const line=(w,c,...q)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();q.forEach(([a,b],i)=>i?g.lineTo(a,b):g.moveTo(a,b));g.stroke()};
+  line(5,'#ffd166',[-92,8],[20,-4],[110,-4],[215,-6]);
+  for(let i=0;i<3;i++){const X=18+i*92,b=Math.sin(t*13+i*1.5)*4,G=(q)=>Math.sin(t*13+i*1.5+q);g.save();g.translate(X,b);
+   for(const [hx,q,c] of [[-22,2.4,'#6e421f'],[20,2.9,'#6e421f'],[-26,0,'#8d5829'],[24,.6,'#8d5829']]){const w=G(q)*20;line(9,c,[hx,12],[hx+w*.55,32],[hx+w-6,52]);line(9,'#2b1a10',[hx+w-6,52],[hx+w-4,55])}
+   g.fillStyle='#a4682f';g.beginPath();g.ellipse(0,0,40,20,0,0,7);g.fill();g.fillStyle='#f3e3cf';g.beginPath();g.ellipse(-39,-8,9,7,-.5,0,7);g.fill();
+   line(17,'#a4682f',[28,-6],[44,-34]);g.fillStyle='#a4682f';g.beginPath();g.ellipse(54,-40,19,11,.25,0,7);g.fill();g.beginPath();g.ellipse(36,-50,9,4.5,-.7,0,7);g.fill();
+   line(5,'#e8d2ad',[44,-49],[38,-72],[26,-86]);line(5,'#e8d2ad',[39,-68],[52,-84]);line(4.5,'#e8d2ad',[33,-78],[40,-93]);
+   g.fillStyle='#160c06';g.beginPath();g.arc(56,-44,2.8,0,7);g.fill();if(i===2){g.shadowColor='#ff2020';g.shadowBlur=30;g.fillStyle='#ff2b2b';g.beginPath();g.arc(74,-37,9,0,7);g.fill();g.fill();g.shadowBlur=0}else{g.fillStyle='#2b1a10';g.beginPath();g.arc(72,-37,4.5,0,7);g.fill()}
+   line(8,'#e4002f',[-6,-19],[-6,18]);line(8,'#e4002f',[25,-17],[34,2]);g.fillStyle='#ffd166';for(const [u,v] of [[-6,18],[34,2]]){g.beginPath();g.arc(u,v,5,0,7);g.fill()}g.restore()}
+  // Sack and presents, Santa, then the sleigh in front of them
+  g.fillStyle='#7a4d26';g.beginPath();g.ellipse(-196,-26,36,42,-.15,0,7);g.fill();for(const [u,v,w,c] of [[-216,-78,28,'#2fa35b'],[-186,-86,24,'#3f8fe0']]){g.fillStyle=c;g.fillRect(u,v,w,w);g.fillStyle='#fff';g.fillRect(u+w/2-3,v,6,w)}
+  g.fillStyle='#d11a2d';g.beginPath();g.roundRect(-150,-38,50,58,18);g.fill();g.fillStyle='#fff';g.fillRect(-150,-2,50,9);line(13,'#d11a2d',[-112,-18],[-88,-4]);g.fillStyle='#fff';g.beginPath();g.arc(-85,-3,8,0,7);g.fill();g.font='74px "Noto Color Emoji"';g.textAlign='center';g.textBaseline='middle';g.fillText('🎅',-126,-66);g.textBaseline='alphabetic';
+  g.fillStyle='#c8102e';g.strokeStyle='#ffd166';g.lineWidth=5;g.beginPath();g.moveTo(-244,-30);g.quadraticCurveTo(-226,-6,-190,-2);g.lineTo(-116,2);g.quadraticCurveTo(-92,0,-80,-26);g.quadraticCurveTo(-66,-34,-62,-18);g.quadraticCurveTo(-72,36,-112,40);g.lineTo(-206,40);g.quadraticCurveTo(-240,30,-244,-30);g.fill();g.stroke();
+  line(6,'#ffd166',[-200,40],[-200,58]);line(6,'#ffd166',[-120,40],[-120,58]);g.strokeStyle='#ffd166';g.lineWidth=8;g.beginPath();g.moveTo(-232,58);g.lineTo(-92,58);g.quadraticCurveTo(-52,56,-52,24);g.stroke();
+  // His Starlink dish
+  line(6,'#dfe8ee',[-232,-26],[-232,-52]);g.save();g.translate(-232,-62);g.rotate(-.25);g.fillStyle='#fff';g.strokeStyle='#9fb3c2';g.lineWidth=2.5;g.beginPath();g.roundRect(-31,-7,62,14,5);g.fill();g.stroke();g.restore();g.restore()},
  render(t){
-  const p=this.where(t),R=mix(mix(2300,2500,span(t,0,8.6)),3000,ease(span(t,8.6,14.6))),tilt=28;look(p.lat-tilt,p.lon,R,1230+R*Math.sin(tilt*RAD));space();globe();
-  if(p.lat>62){g.beginPath();this.ice.forEach((la,i)=>{const [x,y]=put(la,i*2);i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath();g.fillStyle='#5f97b8';g.globalAlpha=.75;g.fill();g.strokeStyle='#d8ebf7';g.lineWidth=5;g.stroke();g.globalAlpha=1;
+  const p=this.where(t),R=drive.key.call({KEYS:this.ZOOM},t,1,Math.log,Math.exp),tilt=28;const ay=mix(1230,905,ease(span(t,14.7,15.4)));look(90-p.s-tilt,p.L,R,ay+R*Math.sin(tilt*RAD));space();globe();
+  if(p.lat>62){g.beginPath();this.ice.forEach((la,i)=>{const [x,y]=put(la,i*2);i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath();g.fillStyle='#5f97b8';g.globalAlpha=.75;g.fill();g.strokeStyle='#d8ebf7';g.lineWidth=5;g.stroke();
+   g.strokeStyle='#e4f3fb';g.globalAlpha=.5;g.lineWidth=clamp(R/1100,1.5,5);for(const c of this.cracks){g.beginPath();c.forEach(([a,b],k)=>{const [x,y]=put(a,b);k?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}g.globalAlpha=1;
+   g.textAlign='center';for(const [a,b] of this.bears){const [x,y]=put(a,b);g.font=`${Math.round(clamp(R/58,34,96))}px "Noto Color Emoji"`;g.fillText('🐻‍❄️',x,y)}
    const [x,y]=put(90,0);g.lineWidth=17;g.lineCap='round';g.strokeStyle='#fff';g.beginPath();g.moveTo(x+96,y+8);g.lineTo(x+96,y-96);g.stroke();g.strokeStyle='#e4002f';g.lineWidth=17;g.lineCap='butt';g.setLineDash([15,15]);g.stroke();g.setLineDash([]);g.fillStyle='#ffd166';g.beginPath();g.arc(x+96,y-108,17,0,7);g.fill()}
-  const [sx,sy]=put(p.lat,p.lon),i=Math.floor(t/this.SLOT),part=t/this.SLOT-i,found=ease(span(t,6.3,6.8)),spots=[];let count=0,to=null;
+  // He swoops in from the top left: big, tipped forward, then level.
+  const [mx,my]=put(p.lat,p.lon),swoop=(1-span(t,0,1.5))**2.4,sx=mx-300*swoop,sy=my-215*swoop,size=mix(1.5,1,ease(span(t,.8,5)))+.5*swoop,lean=.42+.2*swoop+Math.sin(t*3.1)*.035,bob=Math.sin(t*4.3)*9,[dx,dy]=this.at(sx,sy+bob,size,lean,-232,-62),i=Math.floor(t/this.SLOT),part=t/this.SLOT-i,found=ease(span(t,6.3,6.8)),spots=[];let count=0,to=null;
   for(const r of this.recs){const q=at(r,T0+t*1e4);if(!q)continue;const [x,y,ok]=put(q.lat,q.lon,q.h);const up=this.seen(p,q.ecf)>25;if(up)count++;if(!ok||x<-10||x>1090||y<0||y>1930)continue;if(r===this.pick[i])to=[x,y];else spots.push([x,y,up])}
   for(const [x,y,u] of spots){const on=u?found:0;g.globalAlpha=found*(u?1:.4)+.0;if(!g.globalAlpha)continue;g.fillStyle=u?'#e4f5ff':'#5f9cc4';g.shadowColor='#7fd0ff';g.shadowBlur=on*16;g.beginPath();g.arc(x,y,u?9:5,0,7);g.fill()}g.shadowBlur=0;g.globalAlpha=1;
   const low=t>11.3&&t<13.5,hue=low?'#ffb02e':'#4dffb0';
-  if(found>.05&&to){const k=ease(span(part,0,.22));g.strokeStyle=hue;g.shadowColor=hue;g.shadowBlur=28;g.lineWidth=11;g.globalAlpha=found;g.beginPath();g.moveTo(sx,sy);g.lineTo(mix(sx,to[0],k),mix(sy,to[1],k));g.stroke();g.shadowBlur=0;dish.bird(to[0],to[1],1.3,hue);g.globalAlpha=1}
-  if(t<6.4){const a=1-span(t,6.1,6.4);for(let k=0;k<3;k++){const f=(t*.55+k/3+.2)%1;g.globalAlpha=a*(1-f)*.8;g.strokeStyle='#ff6b6b';g.lineWidth=7;g.beginPath();g.arc(sx,sy,60+230*f,0,7);g.stroke()}g.globalAlpha=1}
-  const far=inout(t,3.3,6);if(far>0){g.globalAlpha=far;g.strokeStyle='#ff6b6b';g.lineWidth=9;g.setLineDash([24,18]);g.lineDashOffset=-t*90;const end=mix(sy+150,1560,ease(span(t,3.4,4.1)));g.beginPath();g.moveTo(sx,sy+146);g.lineTo(sx,end);g.stroke();g.setLineDash([]);if(t>4){const y=1590,s=ease(span(t,4,4.25));g.fillStyle='#e4002f';g.beginPath();g.arc(sx,y,46*s,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=11;g.lineCap='round';for(const d of [-1,1]){g.beginPath();g.moveTo(sx-18*s,y-18*s*d);g.lineTo(sx+18*s,y+18*s*d);g.stroke()}g.lineCap='butt'}g.globalAlpha=1}
+  if(found>.05&&to){const k=ease(span(part,0,.22));g.strokeStyle=hue;g.shadowColor=hue;g.shadowBlur=28;g.lineWidth=11;g.globalAlpha=found;g.beginPath();g.moveTo(dx,dy);g.lineTo(mix(dx,to[0],k),mix(dy,to[1],k));g.stroke();g.shadowBlur=0;dish.bird(to[0],to[1],1.3,hue);g.globalAlpha=1}
+  if(t<6.4){const a=1-span(t,6.1,6.4);for(let k=0;k<3;k++){const f=(t*.55+k/3+.2)%1;g.globalAlpha=a*(1-f)*.8;g.strokeStyle='#ff6b6b';g.lineWidth=7;g.beginPath();g.arc(dx,dy,40+260*f,0,7);g.stroke()}g.globalAlpha=1}
+  const far=inout(t,3.3,6);if(far>0){g.globalAlpha=far;g.strokeStyle='#ff6b6b';g.lineWidth=9;g.setLineDash([24,18]);g.lineDashOffset=-t*90;const end=mix(my+280,1590,ease(span(t,3.4,4.1)));g.beginPath();g.moveTo(mx,my+276);g.lineTo(mx,end);g.stroke();g.setLineDash([]);if(t>4){const y=1625,s=ease(span(t,4,4.25));g.fillStyle='#e4002f';g.beginPath();g.arc(mx,y,46*s,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=11;g.lineCap='round';for(const d of [-1,1]){g.beginPath();g.moveTo(mx-18*s,y-18*s*d);g.lineTo(mx+18*s,y+18*s*d);g.stroke()}g.lineCap='butt'}g.globalAlpha=1}
   // Santa and his reindeer
-  const wob=Math.sin(t*5)*.06,fly=span(t,8.6,9.2)*(1-span(t,14.3,14.8));if(fly>0){for(let k=0;k<14;k++){g.globalAlpha=fly*(1-k/14)*.8;g.fillStyle='#ffe08a';g.beginPath();g.arc(sx+Math.sin(k*2.1+t*9)*(7+k*1.6),sy-62-k*16,7-k*.35,0,7);g.fill()}g.globalAlpha=1}
-  const gl=g.createRadialGradient(sx,sy,0,sx,sy,120);gl.addColorStop(0,'#ffe08aee');gl.addColorStop(.4,'#ffb22e70');gl.addColorStop(1,'#ffb22e00');g.fillStyle=gl;g.beginPath();g.arc(sx,sy,120,0,7);g.fill();g.save();g.translate(sx,sy);g.rotate(wob);g.fillStyle='#c8102e';g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.arc(0,0,54,0,7);g.fill();g.stroke();g.font='72px "Noto Color Emoji"';g.textAlign='center';g.textBaseline='middle';g.fillText('🎅',0,5);g.textBaseline='alphabetic';g.restore();
+  const rush=1-ease(span(t,2.2,3.6))+.6*inout(t,8.8,14);if(rush>0){const c=Math.cos(lean),z=Math.sin(lean);g.strokeStyle='#fff';g.lineCap='round';for(let k=0;k<26;k++){const f=(t*(1.5+k%5*.22)+k*.377)%1,o=((k*137)%1500)-750,d=1050-2100*f,l=90+k%4*55,x=540+d*c-o*z,y=1180+d*z+o*c;g.globalAlpha=rush*.34*Math.sin(Math.PI*f);g.lineWidth=2.5+k%3*1.5;g.beginPath();g.moveTo(x,y);g.lineTo(x-l*c,y-l*z);g.stroke()}g.lineCap='butt';g.globalAlpha=1}
+  this.team(sx,sy+bob,size,lean,t);
   const word=t<6.35?['NO SIGNAL','#e4002f','#fff']:t<11.3?['CONNECTED','#4dffb0','#04121d']:low?['SIGNAL DROPPING','#ffb02e','#04121d']:t<14.6?['SIGNAL BACK','#4dffb0','#04121d']:['HELLO LONDON!','#4dffb0','#04121d'];
-  g.font='900 36px Inter';const w=g.measureText(word[0]).width+44;g.globalAlpha=t<6.35?.72+.28*Math.cos(t*9):1;g.fillStyle=word[1];g.beginPath();g.roundRect(sx-w/2,sy+74,w,66,16);g.fill();g.fillStyle=word[2];g.textAlign='center';g.fillText(word[0],sx,sy+120);g.globalAlpha=1;
+  g.font='900 36px Inter';const w=g.measureText(word[0]).width+44;g.globalAlpha=(t<6.35?.8+.2*Math.cos(t*9):1)*(1-span(t,14.9,15.1));g.fillStyle=word[1];g.beginPath();g.roundRect(mx-w/2,my+206,w,66,16);g.fill();g.fillStyle=word[2];g.textAlign='center';g.fillText(word[0],mx,my+252);g.globalAlpha=1;
   g.fillStyle='#fff';for(const [x,y,r,s] of this.snow){g.globalAlpha=.3+.4*s;g.beginPath();g.arc((x+Math.sin(t+s*9)*24+1080)%1080,(y+t*(70+120*s))%1920,r,0,7);g.fill()}g.globalAlpha=1;
   // Number overhead, and the bars
   const hud=ease(span(t,8.8,9.2));this.clock.style.top='505px';this.clock.style.opacity=hud;this.clock.firstChild.textContent=count;this.clock.firstChild.style.color=hue;
@@ -301,5 +330,5 @@ const signal={
 window.ready=(async()=>{
  const J=f=>fetch('/prototypes/above-you/'+f).then(r=>r.text());const page=await J('index.html');zone=JSON.parse(page.match(/ZONE=(\[\[.*?\]\])/)[1]);
  uk=JSON.parse(await J('uk.json')).uk;world=JSON.parse(await J('world.json'));rows=d3.csvParse(await J('sats.csv')).map(o=>{const q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;return q});
- info={at:new URLSearchParams(location.search).get('at')};await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('72px "Noto Color Emoji"','🎅✈️')]);if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella,drive,dish,signal}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
+ info={at:new URLSearchParams(location.search).get('at')};await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('72px "Noto Color Emoji"','🎅✈️🐻‍❄️')]);if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella,drive,dish,signal}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
 </script></body></html>
