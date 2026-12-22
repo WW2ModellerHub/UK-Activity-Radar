@@ -71,7 +71,7 @@ Before posting:
 Tags do very little on YouTube, so this is a short list:
 
 ```
-live satellite, satellite live, live satellite map, spy satellite, spy satellites, satellites over uk, satellite map uk, satellite images, satellite tracker, international space station, iss live, space station live, starlink, starlink satellites uk, northern lights uk tonight, who is watching britain, activity radar uk
+live satellite, satellite live, live satellite map, spy satellite, spy satellites, satellites over uk, satellite map uk, satellite images, satellite tracker, international space station, iss live, space station live, starlink, starlink satellites uk, northern lights uk tonight, who is watching britain, activity radar uk, live satellite uk, starlink live map, what satellites are above me, satellites in real time, space station over uk tonight
 ```
 
 ## Settings
@@ -117,5 +117,22 @@ UK search on YouTube is small for all of these, so expect most viewers to come f
 recommendations, Shorts and the trains stream. "Spy satellites" stays in the title because it
 makes people curious, not because many search for it. The northern lights are the real
 UK demand, and it is mostly on Google.
+
+### Which searches are open
+
+YouTube search pages set to the UK, signed out, 22 December 2026.
+
+| Search | Live streams on page one | Notes |
+|---|---|---|
+| satellites over uk | 0 | top results are 3 to 7 years old |
+| northern lights uk tonight | 0 | first is an old stream with 19 views |
+| space station over uk tonight | 0 | first has 87 views |
+| what satellites are above me | 0 | first has 17 views, the rest are songs |
+| starlink live map | 0 | small channels, 87 views |
+| live satellite uk | 7 | none is a UK satellite map |
+| live satellite map | 3 | Sen 333 watching, ORBITAL VIEW 31 |
+| live satellite | 11 | crowded: Sen, afarTV, Spaceflight Now |
+
+Answer each open one with its own Short, titled with those words and linked to the stream.
 
 After two weeks, look at YouTube Studio > Analytics > Reach: the search terms that found the stream, and the click-through rate. Change the title or the thumbnail, never both at once.
