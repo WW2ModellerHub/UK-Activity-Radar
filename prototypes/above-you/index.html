@@ -52,6 +52,7 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
 #ask{font-size:28px;line-height:1.15;font-weight:750;letter-spacing:-.02em;text-wrap:balance}
 #opts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}#opts:empty{display:none}
 #opts span{border:2px solid var(--line);border-radius:10px;padding:4px 12px;font-weight:650}#opts .yes{background:var(--mint);border-color:var(--mint);color:#071019}
+#won{white-space:pre-line;margin:8px 0 0;font-size:16px;font-weight:650}#won:empty{display:none}
 #small{margin:8px 0 0;font-size:14px;color:var(--muted)}
 @media(max-width:1080px){
  .app{display:flex;flex-direction:column;height:auto;min-height:0}h1{font-size:28px}
@@ -76,7 +77,7 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
 .stream dl{gap:10px 20px;margin-top:16px}.stream dt{font-size:20px}.stream dd{font-size:29px;line-height:1.2;white-space:nowrap}
 .stream #soon h2{margin-top:18px}.stream .row{display:none}
 .stream #stamp{font-size:16px;left:20px;right:20px;bottom:12px}
-.stream #cap{padding:24px 34px}.stream #ask{font-size:50px}.stream #opts{gap:14px;margin-top:16px}.stream #opts span{font-size:32px;padding:8px 22px}.stream #small{font-size:22px;margin-top:14px}
+.stream #cap{padding:24px 34px}.stream #ask{font-size:50px}.stream #opts{gap:14px;margin-top:16px}.stream #opts span{font-size:32px;padding:8px 22px}.stream #won{font-size:29px;line-height:1.3;margin-top:16px}.stream #small{font-size:22px;margin-top:14px}
 </style>
 </head>
 <body>
@@ -92,7 +93,7 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
   <canvas id="base"></canvas><canvas id="cv" role="img" aria-label="Map of Britain with satellites passing over it"></canvas>
   <div id="load">Loading satellites…</div>
   <div id="stamp"></div>
-  <div id="photo"><img id="img" alt=""><div id="cap"><div id="ask"></div><div id="opts"></div><p id="small"></p></div></div>
+  <div id="photo"><img id="img" alt=""><div id="cap"><div id="ask"></div><div id="opts"></div><p id="won"></p><p id="small"></p></div></div>
  </main>
  <aside id="right">
   <span class="tag" id="kind"></span>
@@ -191,7 +192,7 @@ const what=n=>{for(const [r,k,f,t,x] of WHAT)if(r.test(n))return {k,f,t:t||n,hea
 // Places used for cloud, and to say what a satellite is over.
 const PLACES=[{"name":"London","lat":51.503,"lon":-0.09},{"name":"Edinburgh","lat":55.95,"lon":-3.19},{"name":"Cardiff","lat":51.475,"lon":-3.17},{"name":"Belfast","lat":54.605,"lon":-5.91},{"name":"Glasgow","lat":55.86,"lon":-4.27},{"name":"Birmingham","lat":52.48,"lon":-1.9},{"name":"Manchester","lat":53.48,"lon":-2.25},{"name":"Liverpool","lat":53.41,"lon":-2.99},{"name":"Leeds","lat":53.8,"lon":-1.55},{"name":"Newcastle upon Tyne","lat":54.975,"lon":-1.6},{"name":"Bristol","lat":51.455,"lon":-2.61},{"name":"Sheffield","lat":53.38,"lon":-1.47},{"name":"Hull","lat":53.745,"lon":-0.31},{"name":"Plymouth","lat":50.37,"lon":-4.14},{"name":"Portsmouth","lat":50.81,"lon":-1.09},{"name":"Brighton","lat":50.83,"lon":-0.14},{"name":"Aberdeen","lat":57.15,"lon":-2.09},{"name":"Inverness","lat":57.485,"lon":-4.23},{"name":"Dundee","lat":56.46,"lon":-2.96},{"name":"Swansea","lat":51.62,"lon":-3.93},{"name":"Norwich","lat":52.63,"lon":1.3},{"name":"Dover","lat":51.125,"lon":1.32},{"name":"Blackpool","lat":53.82,"lon":-3.03},{"name":"Bath","lat":51.38,"lon":-2.36},{"name":"York","lat":53.96,"lon":-1.08},{"name":"Oxford","lat":51.75,"lon":-1.25},{"name":"Cambridge","lat":52.205,"lon":0.12},{"name":"Milton Keynes","lat":52.04,"lon":-0.75},{"name":"Southend-on-Sea","lat":51.53,"lon":0.72},{"name":"Derry","lat":55.0,"lon":-7.32},{"name":"Penzance","lat":50.12,"lon":-5.54},{"name":"Aberystwyth","lat":52.42,"lon":-4.08},{"name":"Stornoway","lat":58.21,"lon":-6.39},{"name":"Lerwick","lat":60.15,"lon":-1.14},{"name":"Kirkwall","lat":58.98,"lon":-2.96},{"name":"Oban","lat":56.41,"lon":-5.47},{"name":"Carlisle","lat":54.89,"lon":-2.93},{"name":"Whitby","lat":54.49,"lon":-0.61},{"name":"Holyhead","lat":53.31,"lon":-4.63},{"name":"Skegness","lat":53.14,"lon":0.34}];
 const STREAM=location.hash==='#stream',Z=STREAM?1.5:1,reduce=!STREAM&&matchMedia('(prefers-reduced-motion:reduce)').matches;
-const FOLLOW=15000,GUESS=18000,REVEAL=11000,PHOTO_EVERY=6;   // a photo after every six satellites
+const FOLLOW=15000,GUESS=18000,REVEAL=11000,CHAT_GUESS=35000,CHAT_LATE=5000,CHAT_REVEAL=20000,PHOTO_EVERY=6;   // a photo after every six satellites
 if(STREAM){
  document.documentElement.classList.add('stream');
  const fit=()=>{const k=Math.min(innerWidth/1920,innerHeight/1080)||1,a=document.querySelector('.app').style;a.transform=`scale(${k})`;a.left=(innerWidth-1920*k)/2+'px';a.top=(innerHeight-1080*k)/2+'px'};
@@ -297,7 +298,7 @@ const cloudAt=name=>cloud&&Date.now()-cloud.at<3*36e5&&cloud.places[name]!==unde
 function verdict(s){
  const p=where(s.a),near=p.name,dark=sunUp(new Date(),s.a)<3,c=cloudAt(near);
  if(s.k==='radar')return ['Yes, it could',`Radar works in the dark and through cloud. It is nearest to ${near} now.`];
- if(s.k==='ears')return ['No, it listens',`It picks up radio signals rather than taking pictures. It is nearest to ${near} now.`];
+ if(s.k==='ears')return ['No, it listens',`It picks up radio signals, not pictures. ${near} is the nearest place now.`];
  if(s.k==='gov')return ['Nobody will say',dark?`It is dark near ${near}. Radar would still work, but an ordinary camera would not.`:c>=80?`Cloud covers ${Math.round(c)}% of the sky near ${near}. Radar would still work, but an ordinary camera would not.`:`It is daylight near ${near}. What this satellite carries has not been made public.`];
  if(s.k==='cam'){
   if(dark&&!s.heat)return ['No, too dark',`An ordinary camera needs daylight, and there is not enough near ${near}.`];
@@ -358,12 +359,26 @@ function findIss(){
 
 // Photos: a town to guess, or, while a Sentinel-2 satellite is overhead, the town it is nearest to.
 let shot=null,pics=[],followed=0,askedFor=new Set();
+// Guesses from the YouTube chat. stream.py reads it; without it the photos simply have no names on them.
+const PAGE=Math.random().toString(36).slice(2);
+async function chat(phase){
+ const s=shot;if(!STREAM||!s||s.live)return;
+ const q=new URLSearchParams({page:PAGE,phase,from:s.from,to:(s.revealed?s.at:Date.now())+CHAT_LATE,answer:s.opts.indexOf(s.p.town)});for(const o of s.opts)q.append('o',o);
+ let a={on:false};try{const r=await fetch('quiz?'+q,{headers:{'X-Quiz':'1'},signal:AbortSignal.timeout(12000)});if(r.ok)a=await r.json()}catch{}
+ if(shot!==s)return;                       // too late: something else is on screen
+ if(phase==='start'){if(!s.revealed)s.chat=a.on;return}
+ if(a.guesses)[...$('opts').children].forEach((e,i)=>e.textContent=`${'ABC'[i]}. ${s.opts[i]}${a.guesses[i]?` (${a.guesses[i]})`:''}`);
+ if(phase!=='end')return;
+ if(!a.on||!a.guesses)return set('won','');
+ const all=a.guesses.reduce((x,y)=>x+y,0),n=a.right.length+a.more,list=a.right.join(', ')+(a.more?(a.right.length?` and ${a.more} more`:`${a.more} of you`):'');
+ set('won',(!all?'No guesses that time. Another photo is coming soon.':!n?'Nobody got that one!':`Well done ${list}!`)+(a.best.length&&a.best[0][1]>1?`\nBest today: ${a.best.map(([w,c])=>`${w} ${c}`).join(', ')}.`:''));
+}
 function showPhoto(p,live){
  const i=$('img');i.onload=()=>{
-  shot={p,live,at:Date.now(),revealed:false,full:false};
-  const near3=d3.shuffle(photos.filter(x=>x!==p)).slice(0,2);
+  const opts=live?[]:d3.shuffle([p,...d3.shuffle(photos.filter(x=>x!==p)).slice(0,2)]).map(x=>x.town);
+  shot={p,live,opts,at:Date.now(),from:Date.now(),revealed:false,full:false};set('won','');chat('start');
   set('ask',live?`${live.t} is over Britain now`:'Which town is this, seen from space?');
-  html('opts',live?'':d3.shuffle([p,...near3]).map((x,j)=>`<span data-t="${x.town}">${'ABC'[j]}. ${x.town}</span>`).join(''));
+  html('opts',live?'':opts.map((x,j)=>`<span data-t="${x}">${'ABC'[j]}. ${x}</span>`).join(''));
   set('small',live?'':'About 7 miles across. North is at the top.');
   i.alt=live?`Satellite photo of ${p.town}`:'Satellite photo of a UK town';if(live)reveal();
   $('photo').classList.remove('on');void $('photo').offsetWidth;$('photo').classList.add('on');setTimeout(()=>{if(shot)shot.full=true},700);
@@ -371,7 +386,7 @@ function showPhoto(p,live){
  i.onerror=()=>{shot=null;photos=photos.filter(x=>x!==p);pics=pics.filter(x=>x!==p)};i.src=p.file;
 }
 function reveal(){
- const {p,live}=shot;shot.revealed=true;shot.at=Date.now();
+ const {p,live}=shot;shot.revealed=true;shot.at=Date.now();if(shot.chat)set('won','Checking your guesses\u2026');
  const days=Math.max(0,Math.floor((Date.now()-new Date(p.taken+'T12:00Z'))/864e5)),ago=days<1?'today':days===1?'yesterday':days<60?`${days} days ago`:`${Math.round(days/30.4)} months ago`;
  if(!live){set('ask',`It is ${p.town}`);for(const e of $('opts').children)e.classList.toggle('yes',e.dataset.t===p.town);$('img').alt=`Satellite photo of ${p.town}`}
  set('small',`${live?`This is ${p.town}. `:''}Real photo taken ${ago}, on ${day(p.taken,true)}, by ${p.sat} from about 490 miles up. It is the last clear one we have. Contains modified Copernicus Sentinel data ${p.taken.slice(0,4)}.`);
@@ -380,7 +395,11 @@ function hide(){shot=null;$('photo').classList.remove('on');changed=Date.now();f
 function guess(){if(!photos.length)return;if(!pics.length)pics=d3.shuffle(photos.slice());showPhoto(pics.pop())}
 function direct(){ // what is on screen next
  const now=Date.now();
- if(shot){const t=now-shot.at;if(!shot.revealed&&t>GUESS)reveal();else if(shot.revealed&&t>REVEAL){hide();if(playing&&(!cur||!over(cur)))pick()}return}
+ if(shot){
+  const t=now-shot.at,s=shot;
+  if(s.chat&&!s.revealed){set('won',`Type A, B or C in the chat. ${Math.max(0,Math.ceil((CHAT_GUESS-t)/1000))} seconds left`);if(t>20000&&!s.mid){s.mid=true;chat('mid')}}
+  if(s.chat&&s.revealed&&t>CHAT_LATE+1000&&!s.end){s.end=true;chat('end')}
+  if(!s.revealed&&t>(s.chat?CHAT_GUESS:GUESS))reveal();else if(s.revealed&&t>(s.chat?CHAT_REVEAL:REVEAL)){hide();if(playing&&(!cur||!over(cur)))pick()}return}
  if(!playing)return;
  const vip=near.find(s=>s.star&&over(s)&&s!==cur&&!recent.slice(-4).includes(s.id));if(vip&&(!cur||!cur.star))return follow(vip);
  if(cur&&cur.two&&over(cur)&&now-changed>9000&&photos.length&&!askedFor.has(cur.id+cur.gone)){askedFor=new Set([cur.id+cur.gone]);return showPhoto(closest(cur.a,photos),cur)}

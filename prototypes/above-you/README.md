@@ -20,6 +20,26 @@ On screen:
 
 Refresh the browser source about once a week. Without `#stream`, the same address is an ordinary page with buttons.
 
+## Turn on chat guessing (optional)
+
+Viewers type A, B or C, or the town's name, in the YouTube chat. The screen shows how many picked each one, then who got it right and the day's best guessers.
+
+1. At console.cloud.google.com, make a project, turn on **YouTube Data API v3**, and create an **API key**. Limit the key to that one API. It is free and needs no card.
+2. Make a file called `youtube.txt` in this folder with two lines:
+
+       key = your API key
+       video = the link to your live stream
+
+3. Go live. Within about five minutes the black window says **Chat guessing is on**.
+
+For a new stream, change the link in the file; there is no need to restart. In YouTube Studio, choose **Low latency**, so viewers see each question sooner.
+
+- Each viewer's first guess counts. Guesses are accepted until five seconds after the answer appears, because viewers see the stream late.
+- Names with links or swear words are never shown. Messages you delete before the answer do not count, and a viewer you ban loses their score.
+- Only names and scores are kept, in `cache/scores.json` on this computer, and they start again each day.
+- YouTube allows each Google project 10,000 units a day. This uses up to about 7,000 and stops itself at 8,000. **If the key comes from the same Google project as Activity Radar's, the two share that allowance**: add a line `units = 2000` here, and guessing stops for the day once that is used.
+- Keep `youtube.txt` private. Never show it on stream or send it to anyone.
+
 ## Get newer photos (optional, about once a month)
 
     pip install rasterio pillow mgrs

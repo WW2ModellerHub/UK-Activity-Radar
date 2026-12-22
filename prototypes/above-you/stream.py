@@ -26,11 +26,14 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, NamedTuple
+
+from chat import Chat
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / "cache"
@@ -222,7 +225,32 @@ def keep_cloud() -> None:
         time.sleep(CLOUD_EVERY)
 
 
+CHAT = Chat(HERE / "youtube.txt", CACHE / "scores.json", say)
+
+
 class Page(SimpleHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path.startswith("/quiz?"):
+            return self.quiz()
+        return super().do_GET()
+
+    def quiz(self) -> None:
+        # Only the stream's own page may ask: other websites cannot send this header here.
+        if self.headers.get("X-Quiz") != "1" or self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+            return self.send_error(403)
+        asked = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            start, end = (float(asked[name][0]) / 1000 for name in ("from", "to"))
+            answer = CHAT.quiz(asked["page"][0], asked["phase"][0], start, end, int(asked["answer"][0]), asked["o"][:3])
+        except (KeyError, ValueError):
+            return self.send_error(400)
+        body = json.dumps(answer).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def translate_path(self, path: str) -> str:
         path = path.split("?")[0].split("#")[0]
         if path in KEPT_FRESH:

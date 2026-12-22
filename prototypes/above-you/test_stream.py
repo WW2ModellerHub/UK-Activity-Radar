@@ -1,5 +1,6 @@
 """python -m unittest test_stream (from this folder). Never goes online."""
 import email.message
+import email.utils
 import io
 import json
 import tempfile
@@ -8,6 +9,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
+import chat
 import stream
 
 LIST = (stream.HERE / "sats.csv").read_text(encoding="utf-8")
@@ -77,6 +79,96 @@ class Refresh(unittest.TestCase):
         get = mock.Mock(side_effect=refuse)
         self.assertFalse(stream.cloud("me@example.org", get, lambda: 0, 0))
         get.assert_called_once()
+
+
+class Guesses(unittest.TestCase):
+    TOWNS = ["Oxford", "Newcastle upon Tyne", "Hull"]
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "youtube.txt").write_text("key = secret\nvideo = https://www.youtube.com/watch?v=abcdefghijk&t=1", encoding="utf-8-sig")
+        self.time, self.calls, self.items, self.said = 1_800_000_000.0, [], [], []
+        self.chat = self.start()
+
+    def start(self):
+        return chat.Chat(self.folder / "youtube.txt", self.folder / "scores.json", self.said.append, self.get, lambda: self.time)
+
+    def get(self, path, params):
+        self.calls.append((path, params))
+        date = email.utils.formatdate(self.time + 30, usegmt=True)      # YouTube's clock is 30 seconds ahead of this one
+        if path == "videos":
+            return {"items": [{"liveStreamingDetails": {"activeLiveChatId": "c"}}]}, date
+        items, self.items = self.items, []
+        return {"items": items, "nextPageToken": "t"}, date
+
+    def says(self, who, text, after, name=None):
+        at = stream.time.strftime("%Y-%m-%dT%H:%M:%SZ", stream.time.gmtime(1_800_000_000 + 30 + after))
+        self.items.append({"id": f"{who}{after}", "snippet": {"type": "textMessageEvent", "publishedAt": at, "textMessageDetails": {"messageText": text}},
+                           "authorDetails": {"channelId": who, "displayName": name or who}})
+
+    def ask(self, phase, start=1_800_000_000.0, page="p", answer=1):
+        return self.chat.quiz(page, phase, start, start + 40, answer, self.TOWNS)
+
+    def test_what_counts_as_a_guess(self):
+        for text, want in {"B": 1, " b! ": 1, "!c": 2, "It's a": 0, "newcastle??": 1, "B. Hull": 2, "HULL obviously": 2, "a nice stream": None,
+                           "oxford or hull": None, "hello": None, "ab": None, "": None, "hully gully": None}.items():
+            self.assertEqual(chat.guess(text, self.TOWNS), want, text)
+
+    def test_first_guess_in_time_counts_on_youtubes_clock(self):
+        self.assertEqual(self.ask("start"), {"on": True})
+        self.says("early", "b", -20); self.says("sam", "b", 5); self.says("sam", "a", 9)
+        self.says("jo", "a", 6); self.says("jo", "b", 8); self.says("al", "newcastle", 39); self.says("late", "b", 45)
+        got = self.ask("end")
+        self.assertEqual((got["guesses"], got["right"], got["more"]), ([1, 2, 0], ["sam", "al"], 0))
+
+    def test_asking_twice_does_not_score_twice_and_scores_survive_a_restart(self):
+        self.says("sam", "b", 5)
+        self.assertEqual(self.ask("end"), self.ask("end"))
+        self.chat = self.start()
+        self.time += 200
+        self.says("sam", "b", 205)
+        self.assertEqual(self.ask("end", self.time)["best"], [["sam", 2]])
+        self.assertNotIn("secret", (self.folder / "scores.json").read_text() + str(self.said))
+
+    def test_rude_names_and_links_are_counted_but_not_shown(self):
+        self.says("1", "b", 5, "f.u.c.k you"); self.says("2", "b", 6, "win at www.example.com"); self.says("3", "b", 7, "@Kind Viewer")
+        got = self.ask("end")
+        self.assertEqual((got["right"], got["more"], got["best"]), (["Kind Viewer"], 2, [["Kind Viewer", 1]]))
+
+    def test_deleted_and_banned_do_not_count(self):
+        self.says("1", "b", 5); self.says("2", "b", 6); self.says("2", "b", 7)
+        self.items += [{"snippet": {"type": "messageDeletedEvent", "messageDeletedDetails": {"deletedMessageId": "15"}}},
+                       {"snippet": {"type": "userBannedEvent", "userBannedDetails": {"bannedUserDetails": {"channelId": "2"}}}}]
+        self.assertEqual(self.ask("end")["guesses"], [0, 0, 0])
+
+    def test_a_second_page_is_left_out(self):
+        self.ask("start")
+        self.assertEqual(self.ask("start", page="other"), {"on": False})
+
+    def test_a_full_day_stays_inside_the_allowance(self):
+        for _ in range(86400 // 145):
+            for phase in ("start", "mid", "end"):
+                self.ask(phase, self.time)
+            self.time += 145
+        self.assertLess(self.chat.used, 8000)
+        self.assertTrue(self.ask("start")["on"])
+
+    def test_used_up_or_refused_turns_the_chat_off(self):
+        self.ask("start")
+        self.chat.used = self.chat.units
+        self.assertEqual(self.ask("end"), {"on": False})
+        self.chat = self.start()
+        self.chat._get = mock.Mock(side_effect=urllib.error.HTTPError("", 403, "", email.message.Message(), io.BytesIO(b'{"error":{"errors":[{"reason":"quotaExceeded"}]}}')))
+        self.assertEqual(self.ask("start"), {"on": False})
+        self.ask("start")
+        self.chat._get.assert_called_once()
+
+    def test_off_without_a_key(self):
+        (self.folder / "youtube.txt").unlink()
+        self.assertEqual(self.ask("start"), {"on": False})
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
