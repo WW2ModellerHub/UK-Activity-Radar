@@ -206,11 +206,50 @@ sheet is saved as `shorts-output/scores-YYYY-MM-DD.md`.
 
 ## Posting
 
+**Every video is posted in one layout**, written by `scripts/shorts/post.js`.
+Each film maker saves it as a .txt beside the video: copy it into Studio.
+
+```
+{the hook: one sentence, with the number}
+{what you are looking at: one sentence}
+
+🔴 Every train, plane and bus live, 24/7: https://activityradar.uk/live
+
+• {two or three things they will learn}
+
+{whose data and map it is}
+
+{one line that sends them to the live stream}
+
+#Shorts #{topic} #{topic}
+```
+
+- **Nothing after the live link** but the hashtags: no "Ever wondered…" or
+  "Whether you are a fan of…" paragraph. If vidIQ or YouTube adds one, delete it.
+- **The credit line stays.** The map and data licences ask for it.
+- **Three hashtags**, all YouTube shows, with the subject in them.
+- **Fill the tag field**: 400 to 500 characters, the most searched first, our
+  own name ("activity radar uk") always. YouTube counts the commas, and
+  quotation marks round any tag with a space.
+- **Only tags the video is about.** Plane tags bring searches ("plane spotting",
+  446,000 a month) but YouTube treats unrelated tags as misleading. Rail phrases
+  have next to no searches, so a train Short's title matters more than its tags.
+- **No "uk" on the plane tags**: only about 1 in 20 of those searches is British.
+
+For a film made somewhere else (the satellite ones), put its words in a file:
+
+```
+node scripts/shorts/post.js words.json
+# { "title", "hook", "seeing", "learn": [2 or 3], "subjects": ["space"], "topics": ["Starlink"], "tags": [], "data", "pinned" }
+# subjects: planes, trains, buses, space, weather
+```
+
+Then:
+
 - **YouTube Shorts:** upload in YouTube Studio. Link the live stream as the
   Short's related video, so viewers can tap through to it.
 - **TikTok / Instagram Reels:** post from the app, or through vidIQ once the
   accounts are connected there (free; X posts cost vidIQ credits).
 
-A title that names the moment works best, e.g. "9 planes lining up to land at
-Heathrow right now" or "Every train in Britain, live", with #trains #aviation
-#uk #shorts.
+A title that asks or names the moment works best, e.g. "9 planes lining up to
+land at Heathrow right now".

@@ -12,6 +12,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { post, asText, AIRCRAFT } = require('./post.js');
 
 // The speed stays up for two and a half seconds, a line at a time: the number,
 // then Concorde (with its double boom), then the question.
@@ -68,6 +69,20 @@ function cues(S) {
   return out;
 }
 
+// The words it is posted with, in the layout every video uses.
+function words(S) {
+  const day = new Date(S.started).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' });
+  return post({
+    title: `What is this unidentified aircraft? 👀 ${S.places.length} places in ${S.minutes} minutes`,
+    hook: `An aircraft with no name, height or speed turned up in ${S.places.length} places in ${S.minutes} minutes`,
+    seeing: `You're watching our live map on ${day}, sped up, with every other plane in green`,
+    learn: ['What a plane that hides its name looks like on a flight tracker', `Why it would have to fly at over ${S.mph.toLocaleString('en-GB')} mph to be in all of them`, 'What it most likely was: see the pinned comment'],
+    subjects: ['planes'], topics: ['#UnidentifiedAircraft'], tags: ['unidentified aircraft', 'mystery plane', 'ghost plane', 'military aircraft', 'concorde'],
+    data: `Aircraft: ${AIRCRAFT}. Map: Natural Earth`,
+  });
+}
+const PINNED = "Plane or ghost? 👇 Our best answer: a real plane in the wrong places. It's marked military and wasn't sharing where it was, so the map most likely used the rough area of whichever receiver on the ground heard it. Each time a different one picked it up, it \"jumped\". Got a better theory?";
+
 async function main() {
   const { chromium } = require('@playwright/test');
   const { encode } = require('./encode.js');
@@ -107,10 +122,11 @@ async function main() {
     const sound = path.join(frames, 'sound.wav');
     execFileSync('ffmpeg', soundArgs(cues(S), SECONDS, sound));
     encode({ frames, sound, out: name, fps: FPS, seconds: SECONDS, fade: false });   // it already ends where it begins
+    fs.writeFileSync(name.replace(/\.mp4$/, '.txt'), asText(words(S), PINNED));
   }
   fs.rmSync(frames, { recursive: true, force: true });
   console.log(`saved ${name}`);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-module.exports = { story, recorded, miles, cues, SECONDS, TIMES };
+module.exports = { story, recorded, miles, cues, words, SECONDS, TIMES };
