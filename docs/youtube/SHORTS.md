@@ -112,6 +112,16 @@ node scripts/shorts/santa.js                    # "Which UK town does Santa visi
 `santa-route.json` is the shortest path found from Lerwick through every UK
 place of 1,000 people or more (GeoNames, CC BY 4.0: credit it).
 
+## The train race
+
+```
+node scripts/shorts/race.js                     # "Why are British trains so slow?", 26 seconds
+```
+
+China, Japan, Eurostar, Britain and Mallard (1938) race London to Edinburgh at
+top speed. `race-line.json` is the line itself, traced from
+`app/assets/rail_track_geometry.geojson`: keep its credit (CC BY-SA 4.0).
+
 ## Time-lapses and ride-alongs
 
 `scripts/shorts/lapse.js` records the live positions for a while, then films them sped up: real movements, never made up.
