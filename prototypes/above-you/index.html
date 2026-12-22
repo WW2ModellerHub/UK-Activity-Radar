@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Above you</title>
+<meta name="claude:search" content="A live satellite tracker for the UK. Pick a UK town and see every active satellite above it at this moment, moving across a dark map of Britain and on a round sky chart. It follows one satellite at a time with its height, speed and where to look, filters by type such as Starlink or navigation, and counts down to the next Space Station pass you could see. Like a flight tracker for space.">
+<style>
+:root{color-scheme:dark;--bg:#071019;--panel:#101d28;--panel2:#0b1620;--line:#294052;--ink:#eef7fb;--muted:#a8bbc7;--mint:#6ee7be}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr) 350px;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;min-height:640px}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:32px;line-height:1.05;margin:0;letter-spacing:-.02em;text-wrap:balance}
+form{display:flex;gap:8px;margin-left:auto}
+input{width:210px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:0 12px}
+.btn{height:44px;min-width:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-weight:600}
+.btn.main{background:var(--mint);color:#071019;border-color:var(--mint)}
+#msg{flex-basis:100%;color:#ffb4a8;font-size:14px}#msg:empty{display:none}
+aside{background:var(--panel);padding:18px 20px;overflow-y:auto}
+#left{border-right:1px solid var(--line)}#right{border-left:1px solid var(--line)}
+#stage{position:relative;overflow:hidden;background:#050c13}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#cv{cursor:pointer}
+#load{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--muted)}
+#stamp{position:absolute;left:14px;bottom:12px;right:14px;font-size:13px;color:var(--muted);pointer-events:none;text-shadow:0 1px 3px #000}
+#stamp b{color:var(--ink);font-variant-numeric:tabular-nums}
+.big{font-size:64px;line-height:1;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.sub{margin:4px 0 16px;color:var(--muted);font-size:15px}
+h2{font-size:15px;margin:22px 0 8px}
+.kind{display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 8px;border:1px solid transparent;border-radius:8px;background:none;text-align:left;font-size:15px}
+@media(min-width:1081px) and (pointer:fine){.kind{min-height:34px}#sky{max-width:min(290px,34vh)}}
+.kind:hover{background:var(--panel2)}
+.kind[aria-pressed=true]{border-color:var(--mint);background:var(--panel2)}
+.kind i{width:12px;height:12px;border-radius:50%}
+.kind b{font-variant-numeric:tabular-nums}
+#sky{display:block;width:100%;aspect-ratio:1;max-width:300px;margin:0 auto}
+.hint{font-size:13px;color:var(--muted);margin:6px 0 0}
+.tag{display:inline-block;border-radius:6px;padding:2px 9px;font-size:13px;font-weight:650;color:#071019}
+#name{font-size:27px;font-weight:700;line-height:1.1;margin:10px 0 6px;overflow-wrap:anywhere}
+#fact{margin:0 0 14px}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin:0;padding:14px 0;border-block:1px solid var(--line)}
+dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:19px;font-weight:650;font-variant-numeric:tabular-nums}
+#see{margin:14px 0;font-size:15px}
+.row{display:flex;gap:8px}
+#iss{margin-top:22px;padding:16px;border-radius:12px;background:#f4f1e8;color:#14202a}
+#iss h2{margin:0;font-size:15px}
+#iss .cd{font-size:34px;font-weight:750;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#iss p{margin:4px 0 0;font-size:14px}
+@media(max-width:1080px){
+ .app{display:flex;flex-direction:column;height:auto;min-height:0}
+ #stage{height:56vh;min-height:340px;flex:none}
+ #right{order:2;border:0}#left{order:3;border:0;border-top:1px solid var(--line)}
+ form{margin-left:0;width:100%}input{flex:1;width:auto}h1{font-size:28px}
+ aside{overflow:visible}
+}
+</style>
+</head>
+<body>
+<div class="app">
+ <header>
+  <h1>What's above <span id="town">London</span></h1>
+  <form id="f"><input id="q" list="towns" placeholder="Type a UK town" aria-label="UK town" autocomplete="off"><datalist id="towns"></datalist><button class="btn main">Look up</button></form>
+  <div id="msg" role="alert"></div>
+ </header>
+ <aside id="left">
+  <div class="big" id="n">–</div>
+  <div class="sub">active satellites above <span class="tn"></span> right now</div>
+  <div id="kinds"></div>
+  <h2>Your sky, looking straight up</h2>
+  <canvas id="sky" role="img" aria-label="Sky chart: satellites by direction and height above the horizon"></canvas>
+  <p class="hint">The middle is directly overhead and the edge is the horizon. East is on the left because you are looking up.</p>
+ </aside>
+ <main id="stage">
+  <canvas id="base"></canvas><canvas id="cv" role="img" aria-label="Map of the UK with satellites passing over it"></canvas>
+  <div id="load">Loading satellites…</div>
+  <div id="stamp"></div>
+ </main>
+ <aside id="right">
+  <span class="tag" id="kind"></span>
+  <div id="name" role="heading" aria-level="2"></div>
+  <p id="fact"></p>
+  <dl>
+   <div><dt>Height</dt><dd id="h"></dd></div><div><dt>Speed</dt><dd id="v"></dd></div>
+   <div><dt>Look</dt><dd id="az"></dd></div><div><dt>Above horizon</dt><dd id="el"></dd></div>
+   <div><dt>Launched</dt><dd id="yr"></dd></div><div><dt>Drops low in</dt><dd id="out"></dd></div>
+  </dl>
+  <p id="see"></p>
+  <div class="row"><button class="btn" id="next">Next satellite</button><button class="btn" id="play">Pause tour</button></div>
+  <div id="iss"><h2>Next Space Station pass you could see</h2><div class="cd" id="cd">…</div><p id="cdt"></p></div>
+ </aside>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@6.0.0/dist/satellite.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),RAD=Math.PI/180,MIN=10;   // counted as "above" from 10 degrees up
+const KINDS={starlink:['Starlink','#8fb8ff'],net:['Other internet and phone','#c4a1ff'],nav:['Navigation','#6ee7be'],
+ eye:['Earth watching and weather','#ffd166'],gov:['Military and government','#ff8f7a'],other:['Everything else','#c9d6de'],station:['Space stations','#ffffff']};
+// First match wins. What a satellite is comes from its name in the public list.
+const WHAT=[
+ [/^ISS \(ZARYA\)/,'station','The International Space Station. People have lived on board without a break since November 2000.','International Space Station'],
+ [/^CSS/,'station','Tiangong, China\u2019s space station.','Tiangong space station'],
+ [/^STARLINK/,'starlink','One of SpaceX\u2019s Starlink satellites, which beam broadband to dishes on the ground.'],
+ [/^ONEWEB/,'net','Part of OneWeb, a broadband network for ships, planes and remote places.'],
+ [/^KUIPER/,'net','Part of Amazon\u2019s satellite broadband network.'],
+ [/^HULIANWANG/,'net','Part of Guowang, China\u2019s national satellite internet network.'],
+ [/^QIANFAN/,'net','Part of Qianfan, or Thousand Sails, a Chinese broadband network.'],
+ [/^RASSVET/,'net','Part of a Russian satellite broadband network.'],
+ [/^IRIDIUM/,'net','Part of Iridium, which connects satellite phones anywhere on Earth.'],
+ [/^GLOBALSTAR/,'net','Part of Globalstar, a satellite phone and messaging network.'],
+ [/^ORBCOMM/,'net','Relays short messages from machines such as trucks and shipping containers.'],
+ [/^(INTELSAT|EUTELSAT|SES|ASTRA|INMARSAT|HOTBIRD|HISPASAT|TURKSAT|ARABSAT|VIASAT|KA-SAT|AMOS|NILESAT|BADR|TELSTAR|YAHSAT|THOR|GALAXY)\b/,'net','A communications satellite in high orbit, carrying television, phone or data links.'],
+ [/^(NAVSTAR|GPS)/,'nav','A GPS satellite. Your phone works out where you are by timing signals from several of these.'],
+ [/GALILEO/,'nav','Part of Galileo, Europe\u2019s own version of GPS. Most phones use it too.'],
+ [/^COSMOS.*\(\d{3}K?\)/,'nav','Part of GLONASS, Russia\u2019s version of GPS.'],
+ [/^BEIDOU/,'nav','Part of BeiDou, China\u2019s version of GPS.'],
+ [/^CENTISPACE/,'nav','A Chinese satellite that improves the accuracy of navigation signals.'],
+ [/^SKYNET/,'gov','Part of Skynet, the UK military\u2019s communications network. That really is its name.'],
+ [/^YAOGAN/,'gov','A Chinese observation satellite. Analysts widely believe this series is military.'],
+ [/^COSMOS/,'gov','A Russian government satellite. Moscow gives most military satellites the name Cosmos and says little about them.'],
+ [/^USA\b/,'gov','A US military satellite. Its job is not made public.'],
+ [/^FLOCK/,'eye','One of Planet\u2019s small imaging satellites, which together photograph most of the Earth\u2019s land every day.'],
+ [/^SKYSAT/,'eye','A high-resolution imaging satellite run by Planet.'],
+ [/^LEMUR/,'eye','A small Spire satellite that gathers weather data and tracks ships and aircraft.'],
+ [/^ICEYE/,'eye','A Finnish-built radar satellite. It can see the ground through cloud and at night.'],
+ [/^(CAPELLA|UMBRA|STRIX|QPS)/,'eye','A radar imaging satellite. It can see the ground through cloud and at night.'],
+ [/^HAWK/,'eye','A HawkEye 360 satellite, which pinpoints radio signals such as ships\u2019 radar.'],
+ [/^SENTINEL/,'eye','Part of Europe\u2019s Copernicus programme, which watches land, sea and air and gives its data away free.'],
+ [/^(NOAA|METOP|METEOSAT|MSG|MTG|FENGYUN|METEOR|SUOMI|JPSS|TOMORROW|YUNHAI|TIANMU)/,'eye','A weather satellite. Its measurements feed the forecasts.'],
+ [/^LANDSAT/,'eye','Part of Landsat, which has photographed the Earth\u2019s surface since 1972.'],
+ [/^(JILIN|GAOFEN|SUPERVIEW|TIANHUI|PIESAT)/,'eye','A Chinese satellite that photographs the Earth.'],
+ [/^(IRIDE|NUSAT|GRUS|WORLDVIEW|PLEIADES|SPOT|LEGION|PELICAN)/,'eye','An Earth imaging satellite.'],
+ [/^(TERRA|AQUA|AURA)$/,'eye','A NASA research satellite studying the Earth\u2019s climate.'],
+ [/^KINEIS/,'eye','Part of a French network that picks up signals from trackers on wildlife, boats and buoys.'],
+ [/^OBJECT|OBJECT [A-Z]+$|^(TRANSPORTER|BANDWAGON)/,'other','A recent arrival that has not been publicly matched to a name yet.']];
+const what=n=>{for(const [r,k,f,t] of WHAT)if(r.test(n))return {k,f,t:t||n};return {k:'other',f:'The public list gives this satellite\u2019s name and orbit, but not what it does.',t:n,dull:true}};
+const T=`Aberdeen 57.15 -2.09|Aberystwyth 52.42 -4.08|Ayr 55.46 -4.63|Bangor 53.23 -4.13|Barnsley 53.55 -1.48|Barrow-in-Furness 54.11 -3.23|Basingstoke 51.27 -1.09|Bath 51.38 -2.36|Bedford 52.14 -0.46|Belfast 54.60 -5.93|Berwick-upon-Tweed 55.77 -2.00|Birmingham 52.48 -1.90|Blackburn 53.75 -2.48|Blackpool 53.82 -3.05|Bolton 53.58 -2.43|Bournemouth 50.72 -1.88|Bradford 53.79 -1.75|Brighton 50.82 -0.14|Bristol 51.45 -2.59|Cambridge 52.21 0.12|Canterbury 51.28 1.08|Cardiff 51.48 -3.18|Carlisle 54.89 -2.93|Chelmsford 51.74 0.47|Cheltenham 51.90 -2.08|Chester 53.19 -2.89|Colchester 51.89 0.90|Coventry 52.41 -1.51|Crawley 51.11 -0.19|Crewe 53.10 -2.44|Darlington 54.52 -1.55|Derby 52.92 -1.48|Derry 55.00 -7.32|Doncaster 53.52 -1.13|Dover 51.13 1.31|Dumfries 55.07 -3.61|Dundee 56.46 -2.97|Durham 54.78 -1.58|Eastbourne 50.77 0.28|Edinburgh 55.95 -3.19|Enniskillen 54.34 -7.64|Exeter 50.72 -3.53|Fort William 56.82 -5.11|Glasgow 55.86 -4.25|Gloucester 51.86 -2.24|Grimsby 53.57 -0.08|Guildford 51.24 -0.57|Halifax 53.72 -1.86|Harrogate 53.99 -1.54|Hastings 50.85 0.57|Hereford 52.06 -2.72|Holyhead 53.31 -4.63|Huddersfield 53.65 -1.78|Hull 53.74 -0.34|Inverness 57.48 -4.22|Ipswich 52.06 1.16|Kendal 54.33 -2.74|Kilmarnock 55.61 -4.50|King's Lynn 52.75 0.40|Kirkwall 58.98 -2.96|Lancaster 54.05 -2.80|Leeds 53.80 -1.55|Leicester 52.64 -1.13|Lerwick 60.15 -1.14|Lincoln 53.23 -0.54|Lisburn 54.51 -6.04|Liverpool 53.41 -2.98|Llandudno 53.32 -3.83|London 51.51 -0.13|Luton 51.88 -0.42|Maidstone 51.27 0.52|Manchester 53.48 -2.24|Margate 51.39 1.39|Middlesbrough 54.57 -1.24|Milton Keynes 52.04 -0.76|Newcastle upon Tyne 54.97 -1.61|Newport 51.58 -3.00|Newquay 50.41 -5.08|Newry 54.18 -6.34|Northampton 52.24 -0.90|Norwich 52.63 1.30|Nottingham 52.95 -1.15|Oban 56.41 -5.47|Oldham 53.54 -2.12|Oxford 51.75 -1.26|Penzance 50.12 -5.54|Perth 56.40 -3.43|Peterborough 52.57 -0.24|Plymouth 50.38 -4.14|Poole 50.72 -1.98|Portsmouth 50.82 -1.09|Preston 53.76 -2.70|Reading 51.45 -0.97|Rochdale 53.62 -2.16|Rotherham 53.43 -1.36|Salisbury 51.07 -1.79|Scarborough 54.28 -0.40|Sheffield 53.38 -1.47|Shrewsbury 52.71 -2.75|Slough 51.51 -0.59|Southampton 50.90 -1.40|Southend-on-Sea 51.54 0.71|St Andrews 56.34 -2.80|St Helens 53.45 -2.74|Stirling 56.12 -3.94|Stockport 53.41 -2.16|Stoke-on-Trent 53.00 -2.18|Stornoway 58.21 -6.39|Stranraer 54.90 -5.03|Sunderland 54.91 -1.38|Swansea 51.62 -3.94|Swindon 51.56 -1.78|Taunton 51.02 -3.10|Telford 52.68 -2.45|Torquay 50.46 -3.53|Truro 50.26 -5.05|Tunbridge Wells 51.13 0.26|Ullapool 57.90 -5.16|Wakefield 53.68 -1.50|Warrington 53.39 -2.60|Watford 51.66 -0.40|Whitby 54.49 -0.61|Wick 58.44 -3.09|Wigan 53.55 -2.63|Wolverhampton 52.59 -2.13|Worcester 52.19 -2.22|Worthing 50.82 -0.37|Wrexham 53.05 -2.99|York 53.96 -1.08`
+ .split('|').map(s=>{const [,name,lat,lon]=s.match(/^(.+) (\S+) (\S+)$/);return {name,lat:+lat,lon:+lon,id:name.toLowerCase().replace(/[^a-z]+/g,'-')}});
+$('towns').innerHTML=T.map(t=>`<option value="${t.name.replace(/"/g,'')}">`).join('');
+const key=s=>s.toLowerCase().replace(/[^a-z]/g,'');
+const find=s=>{const k=key(s);return k.length<2?null:T.find(t=>key(t.name)===k)||T.find(t=>key(t.name).startsWith(k))};
+const mem=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+let town=find(location.hash.slice(1))||find(mem('above-town')||'')||find('London');
+let sats=[],near=[],cur=null,filter=null,playing=!reduce,changed=0,recent=[],rings=null,proj=null,W=0,H=0,passes=null,epoch=null;
+const geo=(t,h=.05)=>({latitude:t.lat*RAD,longitude:t.lon*RAD,height:h});
+const CENTRE=geo({lat:54.5,lon:-3});
+
+// Where a satellite is at a time: its ground point, and its direction seen from a place.
+function at(s,date,from){
+ const pv=satellite.propagate(s.rec,date);if(!pv||!pv.position||Number.isNaN(pv.position.x))return null;
+ const g=satellite.gstime(date),ecf=satellite.eciToEcf(pv.position,g),gd=satellite.eciToGeodetic(pv.position,g),l=satellite.ecfToLookAngles(from,ecf);
+ return {lat:gd.latitude/RAD,lon:gd.longitude/RAD,h:gd.height,el:l.elevation/RAD,az:l.azimuth/RAD,eci:pv.position,v:Math.hypot(pv.velocity.x,pv.velocity.y,pv.velocity.z)};
+}
+// Direction of the Sun (unit vector, inertial frame), good to a fraction of a degree.
+function sun(date){
+ const n=date/864e5-10957.5,g=(357.528+.9856003*n)*RAD,L=(280.46+.9856474*n+1.915*Math.sin(g)+.02*Math.sin(2*g))*RAD,e=23.439*RAD;
+ return {x:Math.cos(L),y:Math.cos(e)*Math.sin(L),z:Math.sin(e)*Math.sin(L)};
+}
+function sunUp(date,t){const s=sun(date),a=satellite.gstime(date)+t.lon*RAD,p=t.lat*RAD;
+ return Math.asin(Math.cos(p)*Math.cos(a)*s.x+Math.cos(p)*Math.sin(a)*s.y+Math.sin(p)*s.z)/RAD}
+function lit(eci,date){const s=sun(date),d=eci.x*s.x+eci.y*s.y+eci.z*s.z;
+ return d>0||Math.hypot(eci.x-d*s.x,eci.y-d*s.y,eci.z-d*s.z)>6378}
+
+// Every satellite is checked in turn, a slice at a time; only those near the UK are worked out every second.
+let sweep=0;
+function sweepSome(count){
+ const d=new Date();
+ for(let i=0;i<count&&sats.length;i++){const s=sats[sweep=(sweep+1)%sats.length],p=at(s,d,CENTRE);s.near=!!p&&p.el>-14}
+ near=sats.filter(s=>s.near);
+}
+let tickAt=0;
+function tick(){
+ const t=Date.now(),a=new Date(t),b=new Date(t+1000),o=geo(town);
+ for(const s of near){s.a=at(s,a,o);s.b=at(s,b,o)}
+ tickAt=t;
+}
+const up=s=>s.a&&s.a.el>=MIN;
+const shown=s=>!filter||s.k===filter;
+const lerp=(s,f)=>{if(!s.a||!s.b)return s.a;let d=s.b.lon-s.a.lon;if(Math.abs(d)>180)d=0;return {lat:s.a.lat+(s.b.lat-s.a.lat)*f,lon:s.a.lon+d*f}};
+
+function size(){
+ const r=$('stage').getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);W=r.width;H=r.height;
+ for(const c of [$('base'),$('cv')]){c.width=W*dpr;c.height=H*dpr;c.getContext('2d').setTransform(dpr,0,0,dpr,0,0)}
+ proj=d3.geoMercator().fitExtent([[W*.06,H*.04],[W*.94,H*.95]],{type:'MultiPoint',coordinates:[[-9.5,49.7],[3,49.7],[3,60.9],[-9.5,60.9]]});
+ base();
+}
+function base(){
+ if(!rings)return;const c=$('base').getContext('2d');c.clearRect(0,0,W,H);
+ const draw=(set,fill,line)=>{c.beginPath();for(const r of set){r.forEach((p,i)=>{const [x,y]=proj(p);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}c.fillStyle=fill;c.fill('evenodd');if(line){c.strokeStyle=line;c.lineWidth=1;c.stroke()}};
+ draw(rings.far,'#0c1822','#152634');draw(rings.near,'#10202c','#1d3344');draw(rings.uk,'#1f3a4c','#4d7690');
+ c.font='500 13px system-ui,sans-serif';c.fillStyle='#8fa9b8';
+ for(const n of ['London','Cardiff','Belfast','Edinburgh','Manchester','Inverness']){const t=find(n);if(t===town)continue;const [x,y]=proj([t.lon,t.lat]);c.beginPath();c.arc(x,y,2,0,7);c.fill();c.fillText(n,x+6,y+4)}
+}
+function track(s){ // five minutes behind, five ahead
+ const o=geo(town),t=Date.now(),out=[];for(let m=-300;m<=300;m+=15){const p=at(s,new Date(t+m*1000),o);if(p)out.push([p.lon,p.lat,m])}return out;
+}
+function frame(){
+ requestAnimationFrame(frame);
+ if(!proj||!sats.length)return;
+ const c=$('cv').getContext('2d'),f=reduce?0:Math.min(1.5,(Date.now()-tickAt)/1000);c.clearRect(0,0,W,H);
+ const [tx,ty]=proj([town.lon,town.lat]);
+ for(const s of near){
+  if(!s.a||s===cur||!shown(s))continue;const p=lerp(s,f),[x,y]=proj([p.lon,p.lat]);s.x=x;s.y=y;
+  if(x<-5||y<-5||x>W+5||y>H+5)continue;
+  c.globalAlpha=up(s)?.95:.3;c.fillStyle=KINDS[s.k][1];c.beginPath();c.arc(x,y,s.k==='starlink'?2.3:3.6,0,7);c.fill();
+ }
+ c.globalAlpha=1;
+ if(cur&&cur.a){
+  const p=lerp(cur,f),[x,y]=proj([p.lon,p.lat]),col=KINDS[cur.k][1];cur.x=x;cur.y=y;
+  for(const ahead of [false,true]){c.beginPath();let on=false;for(const q of cur.track||[]){if(ahead?q[2]<0:q[2]>0)continue;const [a,b]=proj(q);on?c.lineTo(a,b):c.moveTo(a,b);on=true}
+   c.strokeStyle=col;c.globalAlpha=ahead?.9:.35;c.lineWidth=2;c.setLineDash(ahead?[7,6]:[]);c.stroke()}
+  c.setLineDash([]);c.globalAlpha=.7;c.strokeStyle='#eef7fb';c.lineWidth=1.2;c.beginPath();c.moveTo(tx,ty);c.lineTo(x,y);c.stroke();c.globalAlpha=1;
+  c.fillStyle=col;c.beginPath();c.arc(x,y,7,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x,y,12,0,7);c.stroke();
+  if(x>0&&y>0&&x<W&&y<H){c.font='650 15px system-ui,sans-serif';const w=c.measureText(cur.t).width+20,lx=Math.max(8,Math.min(W-w-8,x-w/2)),ly=y>60?y-50:y+22;
+   c.fillStyle='#eef7fb';c.beginPath();c.roundRect(lx,ly,w,30,8);c.fill();c.fillStyle='#071019';c.fillText(cur.t,lx+10,ly+20)}
+ }
+ c.fillStyle='#6ee7be';c.beginPath();c.arc(tx,ty,6,0,7);c.fill();c.strokeStyle='#071019';c.lineWidth=2;c.stroke();
+ c.font='700 15px system-ui,sans-serif';c.lineWidth=4;c.strokeStyle='#071019';c.strokeText(town.name,tx+11,ty+5);c.fillStyle='#fff';c.fillText(town.name,tx+11,ty+5);
+}
+function sky(){
+ const e=$('sky'),z=e.clientWidth,dpr=Math.min(2,devicePixelRatio||1),c=e.getContext('2d');if(!z)return;
+ if(e.width!==Math.round(z*dpr)||e.height!==e.width){e.width=e.height=Math.round(z*dpr)}c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,z,z);
+ const m=z/2,R=m-20;c.fillStyle='#050c13';c.beginPath();c.arc(m,m,R,0,7);c.fill();c.strokeStyle='#294052';
+ for(const k of [1,2/3,1/3]){c.beginPath();c.arc(m,m,R*k,0,7);c.stroke()}
+ c.fillStyle='#a8bbc7';c.font='600 13px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';
+ c.fillText('N',m,9);c.fillText('S',m,z-9);c.fillText('E',9,m);c.fillText('W',z-9,m);
+ const pt=a=>{const r=R*(90-a.el)/90;return [m-r*Math.sin(a.az*RAD),m-r*Math.cos(a.az*RAD)]};
+ for(const s of near){if(!up(s)||!shown(s)||s===cur)continue;const [x,y]=pt(s.a);c.fillStyle=KINDS[s.k][1];c.globalAlpha=.85;c.beginPath();c.arc(x,y,s.k==='starlink'?1.6:2.6,0,7);c.fill()}
+ c.globalAlpha=1;if(cur&&cur.a&&cur.a.el>0){const [x,y]=pt(cur.a);c.fillStyle=KINDS[cur.k][1];c.beginPath();c.arc(x,y,5,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x,y,9,0,7);c.stroke();c.lineWidth=1}
+}
+const DIR=['north','north-east','east','south-east','south','south-west','west','north-west'];
+const dir=a=>DIR[Math.round(a/45)%8],num=n=>Math.round(n).toLocaleString('en-GB'),set=(i,v)=>{if($(i).textContent!==v)$(i).textContent=v};
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+function panels(){
+ const o=near.filter(up),n={};for(const s of o)n[s.k]=(n[s.k]||0)+1;
+ set('n',num(o.length));
+ for(const b of $('kinds').children){const v=num(n[b.dataset.k]||0),t=b.querySelector('b');if(t.textContent!==v)t.textContent=v}
+ if(cur&&cur.a){
+  const a=cur.a;set('h',num(a.h*.621371)+' miles');set('v',num(a.v*2236.94)+' mph');set('az',cap(dir(a.az)));
+  set('el',a.el<0?'Below it':a.el>80?'Overhead':Math.round(a.el)+'°');
+  const s=cur.gone===null?'Stays up':(cur.gone-Date.now())/1000;
+  set('out',typeof s==='string'?s:s<=0?'Now':s<60?Math.ceil(s)+' sec':s<3600?Math.floor(s/60)+' min '+Math.floor(s%60)+' s':Math.floor(s/3600)+' hr '+Math.floor(s%3600/60)+' min');
+  const d=new Date(),dark=sunUp(d,town)<-6;
+  set('see',!dark?`It is too light in ${town.name} to see it at the moment.`:!lit(a.eci,d)?'It is dark, but this one is in the Earth\u2019s shadow, so you can\u2019t see it.':cur.k==='station'?'It is dark here and it is in sunlight, so if the sky is clear, look now.':a.h>3000?'It is in sunlight, but too far away to see without a telescope.':'It is dark here and it is in sunlight. If it is bright enough, it looks like a moving star.');
+ }
+ countdown();
+ const age=(Date.now()-epoch)/864e5;
+ $('stamp').innerHTML=`<b>${new Date().toLocaleTimeString('en-GB',{timeZone:'Europe/London'})}</b> UK time. Positions worked out from orbits measured up to ${epoch.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})} (CelesTrak).${age>3?' <b>These are over 3 days old, so positions may be off.</b>':''}`;
+}
+function goneAt(s){ // when it next sinks below 10 degrees; null if not within a day
+ const o=geo(town),t=Date.now();if(!s.a||s.a.el<MIN)return t;
+ const step=s.a.h>3000?300:10;for(let m=step;m<86400;m+=step){const p=at(s,new Date(t+m*1000),o);if(!p||p.el<MIN)return t+m*1000}return null;
+}
+function follow(s){
+ cur=s;changed=Date.now();recent=[...recent.slice(-25),s.id];s.track=s.a&&s.a.h>3000?[]:track(s);s.gone=goneAt(s);
+ set('name',s.t);set('fact',s.f);set('yr',s.year);set('kind',KINDS[s.k][0]);$('kind').style.background=KINDS[s.k][1];panels();sky();
+}
+let turn=0;
+function pick(){
+ const iss=near.find(s=>s.iss&&up(s));if(iss&&cur!==iss&&!recent.slice(-3).includes(iss.id)&&shown(iss))return follow(iss);
+ const onMap=s=>{if(!s.a)return false;const [x,y]=proj([s.a.lon,s.a.lat]);return x>20&&y>20&&x<W-20&&y<H-20};
+ const ok=near.filter(s=>up(s)&&shown(s)&&!recent.includes(s.id)),here=ok.filter(onMap);let pool=here.length?here:ok;
+ // The sky is mostly Starlink: show one in every four, and otherwise something with a story.
+ turn++;if(!filter){const star=turn%4===0,p=pool.filter(s=>star?s.k==='starlink':s.k!=='starlink'&&!s.dull);if(p.length)pool=p}
+ if(!pool.length){if(recent.length){recent=[];const again=near.filter(s=>up(s)&&shown(s)&&s!==cur);if(again.length)return follow(again[0])}return}
+ pool.sort((a,b)=>b.a.el-a.a.el);follow(pool[Math.floor(Math.random()*Math.min(5,pool.length))]);
+}
+// The next Space Station pass that is dark enough, sunlit and high enough to see.
+function findPass(){
+ const s=sats.find(x=>x.iss),o=geo(town);passes=null;if(!s)return;
+ const t0=Date.now();let run=null;
+ for(let m=0;m<12*86400;m+=20){
+  const d=new Date(t0+m*1000),p=at(s,d,o),ok=p&&p.el>=MIN&&sunUp(d,town)<-6&&lit(p.eci,d);
+  if(ok){if(!run)run={from:+d,az:p.az,max:0};if(p.el>run.max){run.max=p.el;run.top=p.az}run.to=+d}
+  else if(run){if(run.max>=25&&run.to-run.from>=120000){passes=run;return}run=null}
+ }
+}
+function countdown(){
+ const p=passes;if(!p){set('cd','None soon');set('cdt',`No good view from ${town.name} in the next 12 days.`);return}
+ const s=(p.from-Date.now())/1000;
+ if(p.to<Date.now())return findPass();
+ const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+ set('cd',s<=0?'Look up now':d?`${d} day${d>1?'s':''} ${h} hr`:h?`${h} hr ${m} min`:`${m} min ${Math.floor(s%60)} s`);
+ const f=new Date(p.from).toLocaleString('en-GB',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
+ set('cdt',`${f} from ${town.name}, if the sky is clear. Look ${dir(p.az)}. It climbs to ${Math.round(p.max)}° in the ${dir(p.top)} and is up for ${Math.max(1,Math.round((p.to-p.from)/60000))} min.${d>2?' The time may shift by a few minutes.':''}`);
+}
+function setTown(t){
+ town=t;$('town').textContent=t.name;document.querySelectorAll('.tn').forEach(e=>e.textContent=t.name);
+ $('msg').textContent='';mem('above-town',t.name);base();
+ if(!sats.length)return;tick();findPass();recent=[];pick();panels();sky();
+}
+function kinds(){$('kinds').innerHTML=Object.entries(KINDS).map(([k,[n,c]])=>`<button class="kind" data-k="${k}" aria-pressed="${filter===k}"><i style="background:${c}"></i><span>${n}</span><b>0</b></button>`).join('')}
+
+$('f').onsubmit=e=>{e.preventDefault();const t=find($('q').value);
+ if(!t){$('msg').textContent='That town is not in this prototype\u2019s list. Try a larger place nearby.';return}
+ $('q').value='';$('q').blur();if(location.hash.slice(1)===t.id)setTown(t);else location.hash=t.id};
+$('q').oninput=()=>$('msg').textContent='';
+addEventListener('hashchange',()=>{const t=find(location.hash.slice(1));if(t)setTown(t)});
+$('kinds').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=filter===b.dataset.k?null:b.dataset.k;
+ for(const x of $('kinds').children)x.setAttribute('aria-pressed',filter===x.dataset.k);recent=[];if(!cur||!shown(cur))pick();panels();sky()};
+$('next').onclick=()=>pick();
+const setPlay=p=>{playing=p;changed=Date.now();$('play').textContent=p?'Pause tour':'Play tour'};setPlay(playing);
+$('play').onclick=()=>setPlay(!playing);
+$('cv').onclick=e=>{const r=$('cv').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,d=22;
+ for(const s of near){if(!s.a||!shown(s)||s.x===undefined)continue;const q=Math.hypot(s.x-x,s.y-y);if(q<d){d=q;best=s}}if(best){setPlay(false);follow(best)}};
+
+const text=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);return r.text()};
+async function start(){
+ kinds();$('town').textContent=town.name;document.querySelectorAll('.tn').forEach(e=>e.textContent=town.name);
+ const ro=new ResizeObserver(size);ro.observe($('stage'));
+ const mapped=text('uk.json').then(t=>{rings=JSON.parse(t);if(proj)base()});
+ const rows=d3.csvParse(await text('sats.csv'));
+ for(const o of rows){
+  const w=what(o.OBJECT_NAME),q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;
+  const rec=satellite.json2satrec(q);if(rec.error)continue;
+  sats.push({id:o.NORAD_CAT_ID,rec,...w,year:o.OBJECT_ID.slice(0,4)||'Unknown',iss:/^ISS \(ZARYA\)/.test(o.OBJECT_NAME)});
+ }
+ const now=Date.now(),ep=rows.map(o=>+new Date(o.EPOCH.slice(0,23)+'Z')).filter(t=>t<=now).sort((a,b)=>a-b);epoch=new Date(ep.length?ep[Math.floor(ep.length*.99)]:now);
+ await mapped;sweepSome(sats.length);size();setTown(town);$('load').remove();requestAnimationFrame(frame);
+ let n=0;setInterval(()=>{
+  tick();sweepSome(Math.ceil(sats.length/20));
+  if(cur&&++n%10===0&&cur.a&&cur.a.h<=3000)cur.track=track(cur);
+  if(playing&&(Date.now()-changed>16000||!cur||!up(cur)))pick();
+  panels();sky();
+ },1000);
+}
+start().catch(e=>{console.error(e);const l=$('load');if(l)l.textContent='The satellite data did not load. Reload the page to try again.'});
+}
+</script>
+</body>
+</html>
