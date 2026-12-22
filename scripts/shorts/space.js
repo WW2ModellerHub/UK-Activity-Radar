@@ -19,12 +19,13 @@ const story = arg('story', 'iss'), at = arg('at', new Date().toISOString()), out
 if (!['iss', 'starlink'].includes(story)) throw new Error('--story is iss or starlink');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const own = (name) => path.join(__dirname, 'sounds', `${name}.opus`);
-const pad = "aevalsrc='0.10*sin(2*PI*55*t)*(0.6+0.4*sin(2*PI*0.25*t))+0.06*sin(2*PI*110.5*t)+0.04*sin(2*PI*164.8*t)+0.03*sin(2*PI*220*t)*(0.5+0.5*sin(2*PI*0.5*t))':d=13:s=44100";
+// A soft, slowly swelling chord.
+const pad = `aevalsrc='${[110, 164.8, 220, 277.2, 329.6].map((f, i) => `${(0.09 / (1 + i * 0.35)).toFixed(3)}*sin(2*PI*${f}*t)*(0.65+0.35*sin(2*PI*${(0.11 + i * 0.04).toFixed(2)}*t+${i}))`).join('+')}':d=13:s=44100`;
 const hum = { name: 'hum', src: pad, lavfi: true, at: 0, gain: 1 };
+// No ticks and no swish as the card lands: they sounded like a chop.
 const SOUNDS = {
-  iss: [hum, { name: 'whoosh', src: own('whoosh'), at: 2.9, gain: 0.55 }, { name: 'ding', src: own('ding'), at: 4.75, gain: 0.9 }, { name: 'swish', src: own('swish'), at: 8.9, gain: 0.5 }],
-  starlink: [hum, ...[0.6, 1.6, 2.6].map((t) => ({ name: 'tick', src: own('tick'), at: t, gain: 3.2 })), { name: 'ding', src: own('ding'), at: 3.6, gain: 0.9 },
-    { name: 'whoosh', src: own('whoosh'), at: 6.9, gain: 0.6 }, { name: 'swish', src: own('swish'), at: 9.2, gain: 0.5 }],
+  iss: [hum, { name: 'whoosh', src: own('whoosh'), at: 2.9, gain: 0.3 }, { name: 'ding', src: own('ding'), at: 4.75, gain: 0.7 }],
+  starlink: [hum, { name: 'ding', src: own('ding'), at: 3.6, gain: 0.7 }, { name: 'whoosh', src: own('whoosh'), at: 6.9, gain: 0.3 }],
 };
 
 (async () => {
