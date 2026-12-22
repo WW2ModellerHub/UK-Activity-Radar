@@ -89,6 +89,7 @@ from .schedule_store import ScheduleStore, sync_schedule_data
 from .request_budget import FixedWindowBudget
 from .rail_snapshot import RailPositionSnapshot
 from .rail_lines import RailLineLayer
+from .camera_check import CameraLooks
 from .flight_routes import FlightRouteLookup, facing, track_of
 from .rail_sections import delay_hotspots, line_at
 from .rdm import RailDataMarketplace
@@ -221,6 +222,9 @@ activity_search = ActivitySearch(state, settings.nominatim_url, enabled=settings
                                  places=lambda: road_journey_planner.places)
 product_analytics = ProductAnalytics(PRODUCT_DB, enabled=settings.product_analytics_enabled)
 traffic_cameras = TrafficCameraService(settings.tfl_api_base, settings.tfl_app_key)
+# Each camera the TV is about to show has its picture looked at first: TfL's
+# are often smeared, a grey "in use" card, or a lens covered in raindrops.
+tv_camera_looks = CameraLooks()
 viewer_counts: dict[str, int] = {}
 viewer_lock = asyncio.Lock()
 tile_request_budget = FixedWindowBudget(
@@ -5829,7 +5833,7 @@ def _tv_build(quick: bool = False) -> dict:
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=None if quick else board, now=now,
                    specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
-                   airports=_tv_airports.widget(now), cameras=cameras,
+                   airports=_tv_airports.widget(now), cameras=cameras, camera_look=tv_camera_looks,
                    races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [], boards=boards)
     took("scenes")
     found += _tv_chat_scenes(trains, aircraft, board, now, specials=specials, events=events,

@@ -103,10 +103,13 @@ def newsworthy(event, plain: dict) -> bool:
     return True
 
 
-def _camera_near(cameras: list, lat: float, lon: float, km: float) -> dict | None:
+def _camera_near(cameras: list, lat: float, lon: float, km: float, look=None) -> dict | None:
+    """The nearest camera within ``km``. With ``look`` (camera_check.CameraLooks),
+    the nearest whose latest picture has been looked at and is fine: a smeared
+    one, TfL's grey card or a lens of raindrops is no picture."""
     near = sorted(((_km(lat, lon, c["lat"], c["lon"]), c) for c in cameras if c.get("available", True) and c.get("image_url")),
                   key=lambda r: r[0])
-    return near[0][1] if near and near[0][0] <= km else None
+    return next((c for d, c in near if d <= km and (look is None or look(c))), None)
 
 
 def _camera(camera: dict) -> dict:
@@ -169,7 +172,7 @@ def _highlights(pairs: list) -> tuple[list, list]:
     return marks, lines
 
 
-def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
+def _incident_scene(event, plain: dict, problems: list, cameras: list, look=None) -> dict:
     details = event.details or {}
     nearby = [(e, p) for e, p in problems if e is not event and _km(e.lat, e.lon, event.lat, event.lon) <= 25]
     impact = (f"{details['delay_minutes']} min" if details.get("delay_minutes")
@@ -200,7 +203,7 @@ def _incident_scene(event, plain: dict, problems: list, cameras: list) -> dict:
         rows.append({"main": str(plain["note"])[:120], "sub": event.source or "", "value": "", "tone": ""})
     rows += [{"main": p["title"], "sub": _where(p), "value": p["when"] if len(p["when"]) <= 12 else "",
               "tone": _tone(p)} for _, p in nearby[:3]]
-    camera = _camera_near(cameras, event.lat, event.lon, 1.0)
+    camera = _camera_near(cameras, event.lat, event.lon, 1.0, look)
     scene = {
         "key": f"roads:{event.id}", "kind": "roads", "place": _place(event.lat, event.lon),
         "lat": event.lat, "lon": event.lon, "zoom": 11.4, "layers": "b", "road": True,
@@ -247,14 +250,14 @@ def _city_scene(city: dict, problems: list, now: datetime) -> dict:
     }
 
 
-def _camera_scene(cameras: list, problems: list, turn: int, now: datetime | None = None) -> dict | None:
+def _camera_scene(cameras: list, problems: list, turn: int, now: datetime | None = None, look=None) -> dict | None:
     usable = [c for c in cameras if c.get("available", True) and c.get("image_url") and c.get("lat") and c.get("lon")]
     if not usable:
         return None
     # Near the worst trouble in London first, else a junction people know,
     # a different one as the day goes on.
     london = [(e, p) for e, p in problems if _km(e.lat, e.lon, 51.505, -0.11) <= 25]
-    camera = next((c for e, _ in london if (c := _camera_near(usable, e.lat, e.lon, 0.8))), None)
+    camera = next((c for e, _ in london if (c := _camera_near(usable, e.lat, e.lon, 0.8, look))), None)
     trouble = None
     if camera:
         trouble = next(p for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 0.8)
@@ -265,7 +268,10 @@ def _camera_scene(cameras: list, problems: list, turn: int, now: datetime | None
         famous = sorted((c for c in usable if FAMOUS.search(c.get("name") or "")), key=lambda c: c.get("id", ""))
         if not famous or (now is not None and is_night(now, 51.505, -0.11)):
             return None
-        camera = famous[turn % len(famous)]
+        start = turn % len(famous)
+        camera = next((c for c in famous[start:] + famous[:start] if look is None or look(c)), None)
+        if camera is None:
+            return None
     near = [(e, p) for e, p in london if _km(e.lat, e.lon, camera["lat"], camera["lon"]) <= 3]
     return {
         "key": f"camera:{camera.get('id')}", "kind": "camera", "place": "London", "lat": camera["lat"], "lon": camera["lon"],
@@ -304,9 +310,10 @@ def _league(problems: list) -> dict | None:
             "source": "National Highways and local councils", "score": 22}
 
 
-def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
+def traffic_scenes(events: list, cameras: list, now: datetime, look=None) -> list[dict]:
     """Every traffic scene worth a turn: the worst incidents, two cities'
-    traffic (taking turns through the day), a London camera, the league."""
+    traffic (taking turns through the day), a London camera, the league.
+    ``look(camera)`` says whether its picture is fine to show (camera_check)."""
     problems = road_problems(events, now)
     found = []
     for event, plain in problems:
@@ -314,7 +321,7 @@ def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
             continue
         if any(_km(event.lat, event.lon, s["lat"], s["lon"]) < 5 for s in found):
             continue
-        found.append(_incident_scene(event, plain, problems, cameras))
+        found.append(_incident_scene(event, plain, problems, cameras, look))
     turn = now.hour * 6 + now.minute // 10
     # Two cities in turn, the ones with trouble to show: with no speed colours
     # a quiet city is only an empty map.
@@ -326,7 +333,7 @@ def traffic_scenes(events: list, cameras: list, now: datetime) -> list[dict]:
     busy = [c for c in TRAFFIC_CITIES if busy_city(c)]
     for n in range(min(2, len(busy))):
         found.append(_city_scene(busy[(turn * 2 + n) % len(busy)], problems, now))
-    if (camera := _camera_scene(cameras, problems, turn, now)):
+    if (camera := _camera_scene(cameras, problems, turn, now, look)):
         found.append(camera)
     if (league := _league([(e, p) for e, p in problems if newsworthy(e, p)])):
         found.append(league)
