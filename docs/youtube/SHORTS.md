@@ -107,6 +107,18 @@ The prices are not live. Each is in `scripts/shorts/countries-prices.json` with
 the ticket it is for and the day it was checked: check them again, and the
 exchange rate, before making it again (Germany's changes each January).
 
+## Unidentified aircraft
+
+A blip with no name, height or speed that turns up in one place after another,
+filmed from a recording made by `lapse.js`:
+
+```
+node scripts/shorts/ghost.js --from shorts-output/<file>.ndjson --out shorts-output   # 7.6 s, 60 fps
+```
+
+It stops if the recording has no such blip, or has two at once. Say in the
+pinned comment that it is probably a ghost signal.
+
 ## Time-lapses and ride-alongs
 
 `scripts/shorts/lapse.js` records the live positions for a while, then films them sped up: real movements, never made up.
