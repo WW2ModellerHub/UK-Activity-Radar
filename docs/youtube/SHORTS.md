@@ -92,6 +92,20 @@ from `scripts/shorts/stories.js` (tested in `e2e/shorts-stories.spec.js`); the
 look is `scripts/shorts/story.html`. Post them while they are true: the hook
 says the time.
 
+## A month of trains, country by country
+
+What a month of train travel costs across Europe, and then in Britain: whole
+countries light up, then one line.
+
+```
+node scripts/shorts/countries.js --out shorts-output            # 18 s, 60 fps
+node scripts/shorts/countries.js --out shorts-output --stills   # a contact sheet first
+```
+
+The prices are not live. Each is in `scripts/shorts/countries-prices.json` with
+the ticket it is for and the day it was checked: check them again, and the
+exchange rate, before making it again (Germany's changes each January).
+
 ## Time-lapses and ride-alongs
 
 `scripts/shorts/lapse.js` records the live positions for a while, then films them sped up: real movements, never made up.

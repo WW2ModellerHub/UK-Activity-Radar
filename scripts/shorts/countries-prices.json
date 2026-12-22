@@ -1,0 +1,68 @@
+{
+  "checked": "2026-12-22",
+  "eur_per_gbp": 1.193,
+  "eur_per_gbp_source": "Bank of England, 4pm London, 21 December 2026",
+  "countries": [
+    {
+      "key": "LU",
+      "name": "Luxembourg",
+      "flag": "🇱🇺",
+      "eur": 0,
+      "covers": "Every train, tram and bus. Free.",
+      "note": "Second class; free for everyone since 2020",
+      "ticket": "Second class, free for everyone since 2020"
+    },
+    {
+      "key": "PT",
+      "name": "Portugal",
+      "flag": "🇵🇹",
+      "eur": 20,
+      "covers": "All but the fastest trains",
+      "note": "Passe Ferroviário Verde, €20 for 30 days; not Alfa Pendular",
+      "ticket": "Passe Ferroviário Verde, €20"
+    },
+    {
+      "key": "ES",
+      "name": "Spain",
+      "flag": "🇪🇸",
+      "eur": 60,
+      "covers": "Regional trains and coaches",
+      "note": "Abono Único, €60 for 30 days, the same price in 2027; not AVE high-speed trains",
+      "ticket": "Abono Único, €60"
+    },
+    {
+      "key": "DE",
+      "name": "Germany",
+      "flag": "🇩🇪",
+      "eur": 66.8,
+      "covers": "Local trains, trams and buses",
+      "note": "Deutschlandticket, €66.80 a month from 1 January 2027 (€63 until then); not ICE, IC or EC",
+      "ticket": "Deutschlandticket, €66.80 from January"
+    },
+    {
+      "key": "AT",
+      "name": "Austria",
+      "flag": "🇦🇹",
+      "eur": 116.67,
+      "covers": "Nearly every train. Paid yearly.",
+      "note": "KlimaTicket Ö, €1,400 a year in 2026",
+      "ticket": "KlimaTicket, €1,400 a year"
+    }
+  ],
+  "britain": {
+    "key": "GB",
+    "name": "Britain",
+    "flag": "🇬🇧",
+    "gbp": 562,
+    "covers": "Just Reading to London.",
+    "note": "Monthly season ticket, Reading to London Terminals, standard class (weekly £146.50)",
+    "pass": {
+      "gbp": 949,
+      "ask": "A ticket for",
+      "covers": "And it only lasts 14 days.",
+      "name": "all of Britain",
+      "ticket": "All Line Rover, standard class"
+    },
+    "ticket": "Monthly season ticket, standard class"
+  }
+}

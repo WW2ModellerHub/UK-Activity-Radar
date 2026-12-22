@@ -1,0 +1,114 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- "A month of trains, country by country", 1080 x 1920, drawn one frame at a
+     time by countries.js: render(t) sets everything for t seconds in. The end
+     runs into the start (render(SECONDS) is render(0)), so it loops unseen. -->
+<style>
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #071019; }
+  body { font-family: "Inter", system-ui, sans-serif; color: #fff; }
+  canvas { position: absolute; inset: 0; }
+  .shade { position: absolute; left: 0; right: 0; top: 0; height: 990px; background: linear-gradient(#071019 0, #071019f4 66%, #07101900); }
+  #bar { position: absolute; left: 64px; right: 64px; top: 128px; display: flex; align-items: center; gap: 18px; }
+  #bar .track { flex: 1; height: 12px; border-radius: 6px; background: #ffffff24; overflow: hidden; }
+  #bar .fill { height: 100%; width: 0; border-radius: 6px; background: #54d7a5; }
+  #bar b { font-size: 34px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 236px; text-align: right; }
+  .slide { position: absolute; left: 64px; right: 64px; top: 194px; }
+  .ask { font-size: 54px; font-weight: 800; color: #c9d6e6; letter-spacing: -.01em; }
+  .name { margin-top: 2px; display: flex; align-items: center; gap: 26px; font-size: 118px; line-height: 1.12; font-weight: 900; letter-spacing: -.03em; }
+  .name i { font-style: normal; font-size: 96px; font-family: "Noto Color Emoji"; line-height: 1; }
+  #price { position: absolute; left: 54px; top: 380px; font-size: 268px; line-height: 1; font-weight: 900; letter-spacing: -.05em; font-variant-numeric: tabular-nums; transform-origin: 0 60%; }
+  #price small { font-size: 62px; font-weight: 800; letter-spacing: -.01em; color: #c9d6e6; margin-left: 18px; }
+  .covers { position: absolute; left: 64px; right: 64px; top: 662px; font-size: 54px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+  .pin { position: absolute; transform: translate(-50%, -50%); font-size: 40px; font-weight: 900; padding: 8px 16px; border-radius: 14px; background: #54d7a5; color: #06231a; white-space: nowrap; }
+  .pin.red { background: #ff5a4d; color: #fff; }
+  .town { position: absolute; font-size: 42px; font-weight: 900; text-shadow: 0 0 10px #071019, 0 0 20px #071019; white-space: nowrap; }
+  .ticket { margin-top: 12px; font-size: 34px; font-weight: 700; letter-spacing: 0; color: #9fb1c6; }
+</style></head>
+<body>
+<canvas id="ink" width="1080" height="1920"></canvas>
+<div class="shade"></div>
+<div id="pins"></div>
+<div class="town" id="reading">Reading</div><div class="town" id="london">London</div>
+<div id="bar"><div class="track"><div class="fill"></div></div><b></b></div>
+<div id="slides"></div>
+<div id="price"></div>
+<script src="/plan.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const smooth = (x) => { x = clamp(x); return x * x * x * (x * (6 * x - 15) + 10); };
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const MINT = '84,215,165', RED = '255,90,77';
+let P = null, GEO = null, NOW = null;
+
+window.setup = (plan, geo) => {
+  P = plan; GEO = geo;
+  // Each country's railway spreads out from its middle: how far each line is from there, 0 to 1.
+  for (const s of P.slides) {
+    if (!s.key || !GEO.rails[s.key]) continue;
+    const c = s.centre, lines = GEO.rails[s.key].map((l) => { const m = l[Math.floor(l.length / 2)]; return { l, d: Math.hypot(m[0] - c[0], m[1] - c[1]) }; });
+    const far = Math.max(...lines.map((x) => x.d)) || 1;
+    s.lines = lines.map((x) => ({ l: x.l, d: x.d / far }));
+  }
+  $('slides').innerHTML = P.slides.map((s, i) => `<div id="s${i}"><div class="slide"><div class="ask">${s.ask}</div><div class="name">${s.name}${s.flag ? ` <i>${s.flag}</i>` : ''}</div></div><div class="covers">${s.covers}<div class="ticket">${s.ticket}</div></div></div>`).join('');
+  $('pins').innerHTML = P.pins.map((p, i) => `<div class="pin${p.red ? ' red' : ''}" id="p${i}">${p.text}</div>`).join('');
+  return document.fonts.ready.then(() => Promise.all(['900 100px Inter', '800 50px Inter'].map((f) => document.fonts.load(f))));
+};
+
+const at = (x, y, c) => [540 + (x - c.x) * c.z, P.middle - (y - c.y) * c.z];
+function trace(g, ring, c) { ring.forEach((p, i) => { const q = at(p[0], p[1], c); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); }
+
+window.render = (t) => {
+  const c = cameraAt(P, t), g = $('ink').getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#071019'; g.fillRect(0, 0, 1080, 1920);
+  g.lineJoin = g.lineCap = 'round';
+  // The rest of Europe, quiet.
+  g.beginPath(); for (const rings of GEO.land) for (const r of rings) { trace(g, r, c); g.closePath(); }
+  g.fillStyle = '#101c2a'; g.fill('evenodd'); g.lineWidth = 2; g.strokeStyle = '#22344a'; g.stroke();
+  // The featured countries: dark until their turn, then lit from the middle outwards.
+  for (const s of P.slides) {
+    if (!s.key) continue;
+    const lit = litAt(P, s, t), on = lit.on, glow = lit.glow, rgb = s.red ? RED : MINT;
+    g.beginPath(); for (const r of GEO.countries[s.key]) { trace(g, r, c); g.closePath(); }
+    g.fillStyle = '#15263a'; g.fill('evenodd');
+    if (!s.red && on > 0) { g.fillStyle = `rgba(${rgb},${(0.16 * on + 0.2 * glow).toFixed(3)})`; g.fill('evenodd'); }
+    g.lineWidth = 2 + 3 * glow * (s.red ? 0 : 1); g.strokeStyle = s.red ? '#4a6483' : on > 0 ? `rgba(${rgb},${(0.35 + 0.65 * on).toFixed(3)})` : '#2c4460'; g.stroke();
+    const width = clamp(c.z / 60, 1, 2.6);
+    for (const x of s.lines || []) {
+      // The front runs from the middle to the edge as `on` goes from 0 to 1.
+      const k = s.red ? 0 : clamp((on * 1.25 - x.d) / 0.25);
+      g.beginPath(); trace(g, x.l, c);
+      g.lineWidth = width * (1 + 0.5 * k); g.strokeStyle = k > 0 ? `rgba(${rgb},${(0.2 + (0.35 + 0.45 * glow) * k).toFixed(3)})` : s.red ? '#3c5674' : '#2a4058'; g.stroke();
+    }
+  }
+  // Britain's one line.
+  const run = span(t, ...P.line.draw), gone = span(t, ...P.line.out), len = GEO.line.length - 1;
+  if (run > 0 && gone < 1) {
+    const upto = smooth(run) * len, whole = Math.floor(upto), pts = GEO.line.slice(0, whole + 1).map((p) => at(p[0], p[1], c));
+    if (whole < len) { const a = GEO.line[whole], b = GEO.line[whole + 1], f = upto - whole; pts.push(at(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, c)); }
+    const w = clamp(c.z / 26, 5, 15);
+    for (const [lw, a] of [[w * 3.4, 0.16], [w * 2, 0.3], [w, 1]]) { g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q))); g.lineWidth = lw; g.strokeStyle = `rgba(${RED},${a * (1 - gone)})`; g.stroke(); }
+    for (const [q, r] of [[pts[0], 1], [pts[pts.length - 1], run >= 1 ? 1 : 0.8]]) { g.beginPath(); g.arc(q[0], q[1], w * 1.25 * r, 0, 7); g.fillStyle = `rgba(255,255,255,${1 - gone})`; g.fill(); }
+  }
+  const towns = span(t, ...P.line.towns) * (1 - span(t, ...P.line.townsOut));
+  for (const [id, p, dx, side] of [['reading', GEO.line[0], 0, -0.5], ['london', GEO.line[len], 0, -0.5]]) { const q = at(p[0], p[1], c); $(id).style.opacity = towns; $(id).style.left = `${q[0] + dx}px`; $(id).style.top = `${q[1] + 30}px`; $(id).style.transform = `translateX(${side * 100}%)`; }
+  // The words: the old ones lift away as the new ones rise in, never both readable at once.
+  P.slides.forEach((s, i) => {
+    const w = wordsAt(P, i, t), el = $(`s${i}`);
+    el.style.opacity = w.on.toFixed(3); el.style.visibility = w.on > 0.004 ? 'visible' : 'hidden'; el.style.transform = `translateY(${w.y.toFixed(2)}px)`;
+  });
+  const price = priceAt(P, t);
+  $('price').innerHTML = `£${price.value}<small>${price.unit}</small>`;
+  $('price').style.color = `rgb(${price.rgb.join(',')})`;
+  $('price').style.transform = `scale(${price.scale.toFixed(4)})`;
+  P.pins.forEach((p, i) => {
+    const q = at(p.at[0], p.at[1], c), k = span(t, p.in, p.in + 0.35) * (1 - span(t, P.fade[0], P.fade[1])) * span(q[1], 815, 875), el = $(`p${i}`);   // never under the words
+    el.style.left = `${q[0]}px`; el.style.top = `${q[1]}px`; el.style.opacity = smooth(k).toFixed(3); el.style.transform = `translate(-50%, -50%) scale(${(0.7 + 0.3 * smooth(k)).toFixed(3)})`;
+  });
+  const b = barAt(P, t);
+  document.querySelector('#bar .fill').style.width = `${(b.fill * 100).toFixed(2)}%`;
+  document.querySelector('#bar b').textContent = b.text;
+  $('bar').style.opacity = b.on.toFixed(3);
+};
+</script>
+</body></html>
