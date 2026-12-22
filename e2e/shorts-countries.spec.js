@@ -2,7 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { plan, quick, cameraAt, wordsAt, priceAt, litAt, barAt } = require('../scripts/shorts/countries-plan');
+const { plan, quick, cameraAt, wordsAt, lineAt, priceAt, litAt, barAt } = require('../scripts/shorts/countries-plan');
 const { encodeArgs } = require('../scripts/shorts/encode');
 
 const DIR = path.join(__dirname, '..', 'scripts', 'shorts');
@@ -55,6 +55,17 @@ test('the quick cut: all of Germany, then one line, then ten times, in seven sec
   const shows = (t) => { const p = priceAt(Q, t); return `${p.label || `£${p.value}`} ${p.unit}`.trim(); };
   expect([0, 1.5, 2.6, 4.4, 4.6, 6, 6.3, 7].map(shows)).toEqual(['£56 a month', '£56 a month', '£562 a month', '£562 a month', '10×', '10×', '£56 a month', '£56 a month']);
   expect(barAt(Q, 1).on).toBe(0);                                              // no countdown: it is over too soon to need one
+});
+
+test('the quick cut is moving from its first frame, and opens on the number and the country alone', () => {
+  // vidIQ's notes on the first cut: a still opening, four lines of words at once, small maps.
+  const size = (t) => cameraAt(Q, t).z;
+  for (let t = 0; t < 1; t += 0.1) expect(size(t + 0.1)).toBeGreaterThan(size(t));   // closing in on Germany
+  expect(size(0.5) / size(0)).toBeGreaterThan(1.05);
+  const lines = (t) => ['ask', 'covers', 'ticket'].filter((l) => lineAt(Q, 0, l, t).on > 0.02);
+  expect([0, 0.6, 0.9, 1.25].map(lines)).toEqual([[], ['ask'], ['ask', 'covers'], ['ask', 'covers', 'ticket']]);
+  expect(lines(Q.seconds)).toEqual([]);                                        // and so it is at the join
+  expect(lineAt(P, 0, 'covers', 0).on).toBe(1);                                // the long cut is as it was
 });
 
 test('a film that already loops is encoded without the fade', () => {

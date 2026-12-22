@@ -10,7 +10,7 @@
   const VIEWS = {
     LU: { x: 6.13, y: 57.66, z: 250 }, PT: { x: -7.7, y: 43.2, z: 100 }, ES: { x: -3.2, y: 44.1, z: 76 }, DE: { x: 10.4, y: 60.5, z: 64 }, AT: { x: 13.2, y: 54.5, z: 104 },
     GB: { x: -2.4, y: 65.4, z: 58 }, LINE: { x: -0.57, y: 60.1, z: 560 }, ALL: { x: 3.7, y: 55.3, z: 32.5 },
-    SOUTH: { x: -0.7, y: 60.2, z: 330 }, BOTH: { x: 4.6, y: 61.4, z: 47 },
+    NEAR: { x: 10.4, y: 60.3, z: 92 }, SOUTH: { x: -0.6, y: 60.0, z: 760 }, BOTH: { x: 5.7, y: 61.2, z: 56 },
   };
   const CENTRES = { LU: [6.13, 57.66], PT: [-8.2, 43.6], ES: [-3.7, 44.6], DE: [10.2, 59.9], AT: [14.2, 54.3], GB: [-1.6, 61] };
   const PINS = { LU: [6.13, 57.6], PT: [-8.1, 43.4], ES: [-3.6, 44.2], DE: [10.3, 60.0], AT: [14.2, 54.4], GB: [-1.4, 61.6] };
@@ -42,13 +42,14 @@
     const de = prices.countries.find((c) => c.key === 'DE'), gb = prices.britain, gbp = pounds(de.eur, prices.eur_per_gbp);
     const uk = 1.9, pass = 4.5, back = QUICK - 0.75, times = Math.floor(gb.gbp / gbp);
     return {
-      seconds: QUICK, middle: 1160, first: VIEWS.DE, uk, pass, back, fade: [back - 0.1, back + 0.3], again: [pass, pass + 0.4], breaths: 1, pulses: 7, bar: false,
+      // Moving from the very first frame: the glide back to Germany at the end carries on over the join.
+      seconds: QUICK, middle: 1240, first: VIEWS.NEAR, over: { from: QUICK - 1.15, to: QUICK + 1.2, view: VIEWS.NEAR }, uk, pass, back, fade: [back - 0.1, back + 0.3], again: [pass, pass + 0.4], breaths: 1, pulses: 7, bar: false,
       slides: [
-        { key: 'DE', ask: 'Every local train in', name: de.name, flag: de.flag, covers: 'And every tram and bus.', ticket: de.ticket, gbp, unit: 'a month', start: 0, centre: CENTRES.DE },
-        { key: 'GB', red: true, ask: 'One train line in', name: gb.name, flag: gb.flag, covers: gb.covers, ticket: gb.ticket, gbp: gb.gbp, unit: 'a month', start: uk, roll: 0.45, pop: 0.07, centre: CENTRES.GB },
+        { key: 'DE', ask: 'Every local train in', name: de.name, flag: de.flag, covers: 'And every tram and bus.', ticket: de.ticket, gbp, unit: 'a month', start: 0, centre: CENTRES.DE, steps: { ask: 0.3, covers: 0.65, ticket: 0.95 } },
+        { key: 'GB', red: true, ask: 'One train line in', name: gb.name, flag: gb.flag, covers: gb.covers, ticket: gb.ticket, gbp: gb.gbp, unit: 'a month', start: uk, roll: 0.45, pop: 0.07, centre: CENTRES.GB, steps: { ask: 0, covers: 0.45, ticket: 0.8 } },
         { red: true, ask: 'One line costs the same as', name: `${times} Germanys`, flag: '', covers: `<span class="flags">${de.flag.repeat(times)}</span>`, ticket: '', gbp: times, label: `${times}×`, unit: '', start: pass, roll: 0.3, pop: 0.12 },
       ],
-      moves: [{ from: uk - 0.45, to: uk + 0.85, view: VIEWS.SOUTH }, { from: pass - 0.35, to: pass + 0.75, view: VIEWS.BOTH }, { from: QUICK - 1.1, to: QUICK, view: VIEWS.DE }],
+      moves: [{ from: uk - 0.5, to: uk + 1.05, view: VIEWS.SOUTH }, { from: pass - 0.5, to: pass + 0.95, view: VIEWS.BOTH }],
       pins: [{ text: `£${gbp}`, at: PINS.DE, in: pass + 0.25 }, { text: `£${gb.gbp}`, red: true, at: PINS.GB, in: pass + 0.25 }],
       line: { draw: [uk + 0.15, uk + 0.9], towns: [uk + 0.55, uk + 0.85], townsOut: [pass - 0.3, pass - 0.05], out: [back, back + 0.4] },
     };
@@ -70,7 +71,9 @@
   // The camera, gliding from view to view, with a slow breath in the zoom.
   function cameraAt(P, t) {
     let from = P.first, c = { ...from };
-    for (const m of P.moves) {
+    const over = P.over, late = over && t < over.to - P.seconds ? t + P.seconds : t;
+    if (over && late > over.from) c = glide(P.moves[P.moves.length - 1].view, over.view, swing(span(late, over.from, over.to)));
+    else for (const m of P.moves) {
       if (t >= m.to) { from = m.view; c = { ...from }; continue; }
       if (t > m.from) c = glide(from, m.view, swing(span(t, m.from, m.to)));
       break;
@@ -99,6 +102,15 @@
     return shown(s.start - 0.03, end);
   }
 
+  // A line of a slide's words (ask, covers, ticket): the number and the country
+  // first, then the rest slides in a line at a time. All there at once without steps.
+  function lineAt(P, i, line, t) {
+    const s = P.slides[i], wait = s.steps && s.steps[line];
+    if (wait == null) return { on: 1, x: 0 };
+    const k = i === 0 && t > P.back ? 0 : smooth(span(t, s.start + wait, s.start + wait + 0.25));
+    return { on: k, x: -46 * (1 - k) };
+  }
+
   // The big number, rolling on from the last price to the next.
   function priceAt(P, t) {
     let i = P.slides.length - 1;
@@ -124,6 +136,6 @@
     return { fill: t > P.back ? 0 : span(t, 0, P.uk), text: `Britain in ${t > P.back ? Math.ceil(P.uk) : Math.max(1, Math.ceil(left - 1e-6))}`, on };
   }
 
-  const api = { plan, quick, cameraAt, litAt, wordsAt, priceAt, barAt, pounds, SECONDS, QUICK, VIEWS };
+  const api = { plan, quick, glide, cameraAt, litAt, wordsAt, lineAt, priceAt, barAt, pounds, SECONDS, QUICK, VIEWS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else Object.assign(root, api);
 }(typeof window === 'undefined' ? globalThis : window));

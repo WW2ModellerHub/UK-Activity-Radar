@@ -51,7 +51,7 @@ async function main() {
   const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
   const P = (CUT === 'quick' ? quick : plan)(JSON.parse(read('countries-prices.json'))), geo = JSON.parse(read('countries-map.json'));
   const frames = fs.mkdtempSync(path.join(OUT, '.frames-'));
-  const stills = option('at') ? option('at').split(',').map(Number) : (CUT === 'quick' ? [0, 1, 1.8, 2.1, 2.4, 2.8, 3.6, 4.6, 4.9, 5.6, 6.4, 6.8] : [0, 1.7, 3.4, 5.3, 7.1, 9.2, 9.9, 10.6, 12.6, 13.6, 15.6, 16.6]);
+  const stills = option('at') ? option('at').split(',').map(Number) : (CUT === 'quick' ? [0, 0.35, 0.8, 1.3, 1.9, 2.3, 2.8, 3.8, 4.6, 5.4, 6.4, 6.9] : [0, 1.7, 3.4, 5.3, 7.1, 9.2, 9.9, 10.6, 12.6, 13.6, 15.6, 16.6]);
   const times = STILLS ? stills : [...Array(P.seconds * FPS).keys()].map((f) => f / FPS);
   // Several browsers, each filming its own share of the frames in order.
   await Promise.all([...Array(PAGES).keys()].map(async (n) => {

@@ -92,6 +92,19 @@ from `scripts/shorts/stories.js` (tested in `e2e/shorts-stories.spec.js`); the
 look is `scripts/shorts/story.html`. Post them while they are true: the hook
 says the time.
 
+## Every new Short: the opening second
+
+From vidIQ's review of the first month-of-trains Short:
+
+1. **Moving from the first frame.** Never a still map: start mid-zoom, and let
+   the end of the film run into it so the loop has no stop.
+2. **One number and what it is, nothing else.** The other lines slide in one at
+   a time over the first second.
+3. **Fill the screen.** The map or the thing being talked about runs nearly the
+   full width by the end of the first second.
+
+`e2e/shorts-countries.spec.js` and `e2e/shorts-ghost.spec.js` check the first two.
+
 ## A month of trains, country by country
 
 What a month of train travel costs across Europe, and then in Britain: whole

@@ -22,7 +22,8 @@
   .flags { font-family: "Noto Color Emoji"; font-size: 60px; letter-spacing: 8px; font-weight: 400; }
   .pin { position: absolute; transform: translate(-50%, -50%); font-size: 40px; font-weight: 900; padding: 8px 16px; border-radius: 14px; background: #54d7a5; color: #06231a; white-space: nowrap; }
   .pin.red { background: #ff5a4d; color: #fff; }
-  .town { position: absolute; font-size: 42px; font-weight: 900; text-shadow: 0 0 10px #071019, 0 0 20px #071019; white-space: nowrap; }
+  .town { position: absolute; font-size: 50px; font-weight: 900; text-shadow: 0 0 10px #071019, 0 0 20px #071019; white-space: nowrap; }
+  .covers > span { display: inline-block; }
   .ticket { margin-top: 12px; font-size: 34px; font-weight: 700; letter-spacing: 0; color: #9fb1c6; }
 </style></head>
 <body>
@@ -53,7 +54,7 @@ window.setup = (plan, geo) => {
     const far = Math.max(...lines.map((x) => x.d)) || 1;
     s.lines = lines.map((x) => ({ l: x.l, d: x.d / far }));
   }
-  $('slides').innerHTML = P.slides.map((s, i) => `<div id="s${i}"><div class="slide"><div class="ask">${s.ask}</div><div class="name">${s.name}${s.flag ? ` <i>${s.flag}</i>` : ''}</div></div><div class="covers">${s.covers}<div class="ticket">${s.ticket}</div></div></div>`).join('');
+  $('slides').innerHTML = P.slides.map((s, i) => `<div id="s${i}"><div class="slide"><div class="ask">${s.ask}</div><div class="name">${s.name}${s.flag ? ` <i>${s.flag}</i>` : ''}</div></div><div class="covers"><span>${s.covers}</span><div class="ticket">${s.ticket}</div></div></div>`).join('');
   $('pins').innerHTML = P.pins.map((p, i) => `<div class="pin${p.red ? ' red' : ''}" id="p${i}">${p.text}</div>`).join('');
   return document.fonts.ready.then(() => Promise.all(['900 100px Inter', '800 50px Inter'].map((f) => document.fonts.load(f))));
 };
@@ -101,6 +102,7 @@ window.render = (t) => {
   P.slides.forEach((s, i) => {
     const w = wordsAt(P, i, t), el = $(`s${i}`);
     el.style.opacity = w.on.toFixed(3); el.style.visibility = w.on > 0.004 ? 'visible' : 'hidden'; el.style.transform = `translateY(${w.y.toFixed(2)}px)`;
+    if (s.steps) for (const line of ['ask', 'covers', 'ticket']) { const l = lineAt(P, i, line, t), e = el.querySelector(line === 'covers' ? '.covers span' : `.${line}`); e.style.opacity = l.on.toFixed(3); e.style.transform = `translateX(${l.x.toFixed(2)}px)`; }
   });
   const price = priceAt(P, t);
   $('price').innerHTML = `${price.label || `£${price.value}`}<small>${price.unit}</small>`;

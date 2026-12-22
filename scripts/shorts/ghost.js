@@ -76,13 +76,16 @@ async function main() {
   const FPS = 60, PAGES = 4, frames = fs.mkdtempSync(path.join(OUT, '.frames-')), geo = JSON.parse(fs.readFileSync(path.join(__dirname, 'countries-map.json'), 'utf8'));
   const land = [...geo.land, ...Object.values(geo.countries)];
   const film = [...Array(Math.round(SECONDS * FPS)).keys()].map((f) => { const t = f / FPS; return [t, recorded(S, t)]; });
-  const times = STILLS ? [0, 1.5, 2, 2.6, 3.4, 4.2, 5, 5.4, 6.5, 7.15, 7.35, 7.55].map((t) => film[Math.round(t * FPS)]) : film;
+  const times = STILLS ? [0, 0.3, 0.7, 1.3, 1.9, 2.5, 3.4, 4.6, 5.5, 6.9, 7.3, 7.55].map((t) => film[Math.round(t * FPS)]) : film;
   await Promise.all([...Array(PAGES).keys()].map(async (n) => {
     const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
     try {
       const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
       page.on('pageerror', (e) => { console.error(e); process.exitCode = 1; });
-      await page.route('http://shorts.local/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(__dirname, 'ghost.html'), 'utf8') }));
+      await page.route('http://shorts.local/**', (r) => {
+        const script = new URL(r.request().url()).pathname === '/plan.js';
+        return r.fulfill({ contentType: script ? 'text/javascript' : 'text/html; charset=utf-8', body: fs.readFileSync(path.join(__dirname, script ? 'countries-plan.js' : 'ghost.html'), 'utf8') });
+      });
       await page.goto('http://shorts.local/');
       await page.evaluate(([s, l, w]) => window.setup(s, l, w), [S, land, { seconds: SECONDS, jumps: JUMPS, speed: SPEED, back: BACK }]);
       const size = Math.ceil(times.length / PAGES);

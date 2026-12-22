@@ -12,38 +12,51 @@
   .big { margin-top: 6px; font-size: 208px; line-height: 1.1; font-weight: 900; letter-spacing: -.05em; color: #ff5a4d; white-space: nowrap; font-variant-numeric: tabular-nums; transform-origin: 0 60%; }
   .big small { font-size: 104px; letter-spacing: -.03em; margin-left: 22px; }
   .then { margin-top: 10px; font-size: 62px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+  .then span { display: inline-block; }
   .fine { margin-top: 12px; font-size: 36px; font-weight: 700; color: #9fb1c6; font-variant-numeric: tabular-nums; }
   .fine.loud { font-size: 54px; font-weight: 800; color: #ffd23f; }
 </style></head>
 <body>
 <canvas id="ink" width="1080" height="1920"></canvas>
 <div class="shade"></div>
-<div class="slide" id="s0"><div class="ask">Unidentified aircraft</div><div class="big">No name</div><div class="then">No height. No speed.</div><div class="fine" id="when"></div></div>
+<div class="slide" id="s0"><div class="ask">Unidentified aircraft</div><div class="big">No name</div><div class="then"><span id="h0">No height.</span> <span id="h1">No speed.</span></div><div class="fine" id="when"></div></div>
 <div class="slide" id="s1"><div class="ask">Then it kept jumping</div><div class="big"><span id="count"></span><small id="unit">places</small></div><div class="then" id="over"></div><div class="fine" id="clock"></div></div>
 <div class="slide" id="s2"><div class="ask">If it's real, it did over</div><div class="big"><span id="mph"></span><small>mph</small></div><div class="then">Faster than Concorde.</div><div class="fine loud">Real plane, or ghost signal?</div></div>
+<script src="/plan.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
 const span = (t, a, b) => clamp((t - a) / (b - a));
 const merc = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
-const VIEW = { x: -1.05, y: 60.9, z: 118 };
-let S = null, LAND = null, W = null;
+const WIDE = { x: -0.85, y: 60.65, z: 152 }, IN = 1.3, OUT = [1.4, 2.25];
+let NEAR = null, S = null, LAND = null, W = null;
 const hm = (r) => new Date(S.started + r * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+
+// The camera pushes in on the blip across the join of the loop, so it is moving from the first frame.
+const swing = (x) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(x));
+function camera(t) {
+  const from = W.back - 0.25, end = W.seconds + IN, late = t < IN ? t + W.seconds : t;
+  if (late > from) return glide(WIDE, NEAR, swing(span(late, from, end)));
+  return t < OUT[0] ? NEAR : glide(NEAR, WIDE, swing(span(t, ...OUT)));
+}
 
 window.setup = (story, land, when) => {
   S = story; LAND = land; W = when;
   for (const p of S.places) p.y = merc(p.lat);
+  NEAR = { x: S.places[0].lon + 0.75, y: S.places[0].y + 0.75, z: 250 };
   for (const p of S.planes) p.track = p.track.map(([t, lat, lon]) => [t, lon, merc(lat)]);
   $('when').textContent = `Our live map, ${new Date(S.started).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' })}, ${hm(0)}`;
   $('over').textContent = `in ${S.minutes} minutes`;
   $('mph').textContent = S.mph.toLocaleString('en-GB');
-  // Which planes carry their name at the start: airline flights, clear of each other and of the blip.
-  const px = (x, y) => [540 + (x - VIEW.x) * VIEW.z, 1180 - (y - VIEW.y) * VIEW.z], first = px(S.places[0].lon, S.places[0].y), taken = [[first[0] - 130, first[1] - 130, first[0] + 130, first[1] + 130]];
+  // Which planes carry their name at the start: airline flights, clear of each other, of the blip and of every other plane.
+  const c = camera(0), px = (x, y) => [540 + (x - c.x) * c.z, 1240 - (y - c.y) * c.z], first = px(S.places[0].lon, S.places[0].y), taken = [[first[0] - 130, first[1] - 130, first[0] + 130, first[1] + 130]];
+  const others = S.planes.map((p) => { const w = where(p.track, 0); return w && { p, q: px(w[0], w[1]) }; }).filter(Boolean);
   for (const p of S.planes) {
     const w = /^[A-Z]{3}\d/.test(p.name) && where(p.track, 0); if (!w) continue;
     const q = px(w[0], w[1]), box = [q[0] - 30, q[1] - 34, q[0] + 165, q[1] + 34];
     if (q[0] < 30 || box[2] > 1060 || q[1] < 850 || taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+    if (others.some((o) => o.p !== p && o.q[0] > q[0] - 4 && o.q[0] < box[2] && Math.abs(o.q[1] - q[1]) < 30)) continue;
     p.named = true; taken.push(box);
   }
   return Promise.all(['900 100px Inter', '800 50px Inter', '700 30px Inter'].map((f) => document.fonts.load(f)));
@@ -61,8 +74,8 @@ function where(track, r) {
 }
 
 window.render = (t, r) => {
-  const g = $('ink').getContext('2d'), z = VIEW.z * (1 + 0.012 * Math.sin((2 * Math.PI * t) / W.seconds));
-  const at = (x, y) => [540 + (x - VIEW.x) * z, 1180 - (y - VIEW.y) * z];
+  const g = $('ink').getContext('2d'), c = camera(t), z = c.z;
+  const at = (x, y) => [540 + (x - c.x) * z, 1240 - (y - c.y) * z];
   g.fillStyle = '#071019'; g.fillRect(0, 0, 1080, 1920); g.lineJoin = g.lineCap = 'round';
   g.beginPath();
   for (const rings of LAND) for (const ring of rings) { ring.forEach((p, i) => { const q = at(p[0], p[1]); i ? g.lineTo(...q) : g.moveTo(...q); }); g.closePath(); }
@@ -73,14 +86,14 @@ window.render = (t, r) => {
   const names = (1 - smooth(span(t, W.jumps - 0.1, W.jumps + 0.3))) * 0.85;
   const sky = (when, on, named) => {
     if (on <= 0) return;
-    g.font = '700 26px Inter';
+    g.font = '700 28px Inter';
     for (const p of S.planes) {
       const w = where(p.track, when); if (!w) continue;
       const q = at(w[0], w[1]); if (q[0] < -40 || q[0] > 1120 || q[1] < 700 || q[1] > 1960) continue;
       const fly = Math.atan2(w[2], w[3]);
       const tail = [0.5, 1, 1.5, 2, 3].map((k) => where(p.track, when - k * 60)).filter(Boolean);
       if (tail.length) { g.beginPath(); g.moveTo(...q); tail.forEach((b) => g.lineTo(...at(b[0], b[1]))); g.lineWidth = 3; g.strokeStyle = `rgba(84,215,165,${0.28 * on})`; g.stroke(); }
-      g.save(); g.translate(...q); g.rotate(fly); g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.fillStyle = `rgba(84,215,165,${0.95 * on})`; g.fill(); g.restore();
+      g.save(); g.translate(...q); g.rotate(fly); g.beginPath(); g.moveTo(0, -14); g.lineTo(10, 11); g.lineTo(0, 5); g.lineTo(-10, 11); g.closePath(); g.fillStyle = `rgba(84,215,165,${0.95 * on})`; g.fill(); g.restore();
       if (named > 0 && p.named) { g.fillStyle = `rgba(150,205,186,${named * on})`; g.fillText(p.name, q[0] + 14, q[1] + 8); }
     }
   };
@@ -110,6 +123,8 @@ window.render = (t, r) => {
   };
   if (t > W.back) words('s0', W.back + 0.05, 99); else words('s0', -1, W.jumps);
   words('s1', W.jumps, W.speed); words('s2', W.speed, W.back + 0.05);
+  // The name first, then the rest a line at a time; only the first two lines are there at the join.
+  for (const [id, wait] of [['h0', 0.35], ['h1', 0.65], ['when', 0.95]]) { const k = t > W.back ? 0 : smooth(span(t, wait, wait + 0.22)); $(id).style.opacity = k.toFixed(3); $(id).style.transform = `translateX(${(40 * (1 - k)).toFixed(2)}px)`; }
   $('count').textContent = String(been.length); $('unit').textContent = been.length === 1 ? 'place' : 'places';
   $('clock').textContent = hm(r);
   document.querySelector('#s2 .big').style.transform = `scale(${(1 + 0.08 * Math.sin(Math.PI * span(t, W.speed + 0.05, W.speed + 0.4))).toFixed(4)})`;
