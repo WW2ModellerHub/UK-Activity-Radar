@@ -5558,7 +5558,8 @@ def _tv_race_loop() -> None:
 tv_chat_poster = ChatPoster(settings.youtube_client_id, settings.youtube_client_secret, settings.youtube_refresh_token)
 tv_announcer = Announcer(DATA_DIR / "youtube-posts.json", per_day=settings.youtube_chat_posts_per_day) if tv_chat_poster.configured else None
 tv_youtube = YouTubeLive(settings.youtube_api_key, settings.youtube_video_id, settings.youtube_channel_id,
-                         settings.youtube_chat_on_screen, poster=tv_chat_poster if tv_announcer else None, announcer=tv_announcer)
+                         settings.youtube_chat_on_screen, poster=tv_chat_poster if tv_announcer else None, announcer=tv_announcer,
+                         skip_titles=settings.youtube_skip_titles.split(","))
 
 
 @app.get("/live", include_in_schema=False)

@@ -21,7 +21,7 @@
 <div class="shade"></div>
 <div class="slide" id="s0"><div class="ask">Unidentified aircraft</div><div class="big">No name</div><div class="then"><span id="h0">No height.</span> <span id="h1">No speed.</span></div><div class="fine" id="when"></div></div>
 <div class="slide" id="s1"><div class="ask">Then it kept jumping</div><div class="big"><span id="count"></span><small id="unit">places</small></div><div class="then" id="over"></div><div class="fine" id="clock"></div></div>
-<div class="slide" id="s2"><div class="ask">If the map's right, it did over</div><div class="big"><span id="mph"></span><small>mph</small></div><div class="then">Faster than Concorde.</div><div class="fine loud">Real plane, or ghost signal?</div></div>
+<div class="slide" id="s2"><div class="ask">If the map's right, it did over</div><div class="big"><span id="mph"></span><small>mph</small></div><div class="then" id="c0">Faster than Concorde.</div><div class="fine loud" id="c1">Real plane, or ghost signal?</div></div>
 <script src="/plan.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -73,6 +73,9 @@ function where(track, r) {
   return [p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k, q[1] - p[1], q[2] - p[2]];
 }
 
+// Everyone else steps back while the blip is jumping, so the eye stays on it.
+function hush(t) { return 1 - 0.68 * smooth(span(t, W.jumps - 0.2, W.jumps + 0.4)) * (1 - smooth(span(t, W.back, W.seconds))); }
+
 window.render = (t, r) => {
   const g = $('ink').getContext('2d'), c = camera(t), z = c.z;
   const at = (x, y) => [540 + (x - c.x) * z, 1240 - (y - c.y) * z];
@@ -97,24 +100,25 @@ window.render = (t, r) => {
       if (named > 0 && p.named) { g.fillStyle = `rgba(150,205,186,${named * on})`; g.fillText(p.name, q[0] + 14, q[1] + 8); }
     }
   };
-  sky(r, 1 - again, names); sky(0, again, 0.85);
+  sky(r, (1 - again) * hush(t), names); sky(0, again, 0.85);
 
   // The blip: where it has been, joined up, and where it is now.
   const been = S.places.filter((p) => p.from <= r), gone = 1 - again;
   const q = been.map((p) => at(p.lon, p.y));
   for (let i = 1; i < q.length; i += 1) {
     const age = r - been[i].from, fresh = clamp(1 - age / 700);
-    g.beginPath(); g.moveTo(...q[i - 1]); g.lineTo(...q[i]); g.lineWidth = 3 + 6 * fresh; g.strokeStyle = `rgba(255,90,77,${(0.34 + 0.6 * fresh) * gone})`; g.stroke();
+    g.beginPath(); g.moveTo(...q[i - 1]); g.lineTo(...q[i]); g.lineWidth = 2.5 + 8 * fresh; g.strokeStyle = `rgba(255,90,77,${(0.2 + 0.78 * fresh) * gone})`; g.stroke();
   }
-  q.forEach((p, i) => { if (i < q.length - 1) { g.beginPath(); g.arc(...p, 8, 0, 7); g.fillStyle = `rgba(255,90,77,${0.85 * gone})`; g.fill(); } });
+  q.forEach((p, i) => { if (i < q.length - 1) { g.beginPath(); g.arc(...p, 7, 0, 7); g.fillStyle = `rgba(255,90,77,${0.6 * gone})`; g.fill(); } });
   const blip = (p, on) => {
     if (on <= 0) return;
-    for (const off of [0, 0.5]) { const k = (t * (6 / W.seconds) + off) % 1; g.beginPath(); g.arc(...p, 36 + k * 90, 0, 7); g.lineWidth = 7 * (1 - k); g.strokeStyle = `rgba(255,90,77,${0.9 * (1 - k) * on})`; g.stroke(); }
-    g.beginPath(); g.arc(...p, 38, 0, 7); g.fillStyle = `rgba(255,90,77,${on})`; g.fill(); g.lineWidth = 5; g.strokeStyle = `rgba(255,255,255,${on})`; g.stroke();
-    g.fillStyle = `rgba(255,255,255,${on})`; g.font = '900 54px Inter'; g.textAlign = 'center'; g.fillText('?', p[0], p[1] + 19); g.textAlign = 'left';
+    const dark = g.createRadialGradient(...p, 30, ...p, 150);           // a dark halo, so nothing beside it competes
+    dark.addColorStop(0, `rgba(7,16,25,${0.85 * on})`); dark.addColorStop(1, 'rgba(7,16,25,0)'); g.beginPath(); g.arc(...p, 150, 0, 7); g.fillStyle = dark; g.fill();
+    for (const off of [0, 0.5]) { const k = (t * (6 / W.seconds) + off) % 1; g.beginPath(); g.arc(...p, 44 + k * 90, 0, 7); g.lineWidth = 7 * (1 - k); g.strokeStyle = `rgba(255,90,77,${0.9 * (1 - k) * on})`; g.stroke(); }
+    g.beginPath(); g.arc(...p, 46, 0, 7); g.fillStyle = `rgba(255,90,77,${on})`; g.fill(); g.lineWidth = 5; g.strokeStyle = `rgba(255,255,255,${on})`; g.stroke();
+    g.fillStyle = `rgba(255,255,255,${on})`; g.font = '900 66px Inter'; g.textAlign = 'center'; g.fillText('?', p[0], p[1] + 24); g.textAlign = 'left';
   };
-  const now = been[been.length - 1];
-  blip(q[q.length - 1], (r <= now.to + 20 || t > W.speed ? 1 : 0.35) * gone);
+  blip(q[q.length - 1], gone);                                        // where it was last seen
   blip(at(S.places[0].lon, S.places[0].y), again);
 
   const words = (id, a, b) => {
@@ -125,6 +129,7 @@ window.render = (t, r) => {
   words('s1', W.jumps, W.speed); words('s2', W.speed, W.back + 0.05);
   // The name first, then the rest a line at a time; only the first two lines are there at the join.
   for (const [id, wait] of [['h0', 0.35], ['h1', 0.65], ['when', 0.95]]) { const k = t > W.back ? 0 : smooth(span(t, wait, wait + 0.22)); $(id).style.opacity = k.toFixed(3); $(id).style.transform = `translateX(${(40 * (1 - k)).toFixed(2)}px)`; }
+  for (const [id, at] of [['c0', W.concorde], ['c1', W.ask]]) { const k = smooth(span(t, at, at + 0.2)); $(id).style.opacity = k.toFixed(3); $(id).style.transform = `translateX(${(-40 * (1 - k)).toFixed(2)}px)`; }
   $('count').textContent = String(been.length); $('unit').textContent = been.length === 1 ? 'place' : 'places';
   $('clock').textContent = hm(r);
   document.querySelector('#s2 .big').style.transform = `scale(${(1 + 0.08 * Math.sin(Math.PI * span(t, W.speed + 0.05, W.speed + 0.4))).toFixed(4)})`;

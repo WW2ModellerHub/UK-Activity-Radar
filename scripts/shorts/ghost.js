@@ -13,7 +13,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const SECONDS = 7.6, JUMPS = 1.7, SPEED = 5.1, BACK = 7.05, SLOW = 42;
+// The speed stays up for two and a half seconds, a line at a time: the number,
+// then Concorde (with its double boom), then the question.
+const SECONDS = 7.95, JUMPS = 1.7, SPEED = 4.9, BACK = 7.4, SLOW = 42, CONCORDE = SPEED + 0.65, ASK = SPEED + 1.3;
+const TIMES = { seconds: SECONDS, jumps: JUMPS, speed: SPEED, back: BACK, concorde: CONCORDE, ask: ASK };
 const miles = (a, b) => {
   const r = Math.PI / 180, h = Math.sin(((b[0] - a[0]) * r) / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(((b[1] - a[1]) * r) / 2) ** 2;
   return 3958.8 * 2 * Math.asin(Math.sqrt(h));
@@ -59,7 +62,8 @@ function cues(S) {
   for (const t of [0.03, 0.85]) out.push({ name: 'ping', src: ping(1150, 6), lavfi: true, at: t, gain: 0.8 });
   let t = JUMPS;
   S.places.slice(1).forEach((p, i) => { while (recorded(S, t) < p.from) t += 1 / 240; out.push({ name: 'ping', src: ping(900 + i * 22, 22), lavfi: true, at: t, gain: 0.5 }); });
-  out.push({ name: 'swish', src: file('swish'), at: JUMPS - 0.1, gain: 0.4 }, { name: 'thump', src: thump, lavfi: true, at: SPEED, gain: 1 }, { name: 'ding', src: file('ding'), at: SPEED + 0.02, gain: 0.55 });
+  out.push({ name: 'swish', src: file('swish'), at: JUMPS - 0.1, gain: 0.4 }, { name: 'thump', src: thump, lavfi: true, at: SPEED, gain: 1 }, { name: 'ding', src: file('ding'), at: ASK, gain: 0.5 });
+  for (const [t, gain] of [[CONCORDE, 0.95], [CONCORDE + 0.13, 0.8]]) out.push({ name: 'boom', src: thump, lavfi: true, at: t, gain });
   out.push({ name: 'whoosh', src: file('whoosh'), at: BACK - 0.45, gain: 0.3 });
   return out;
 }
@@ -78,7 +82,7 @@ async function main() {
   const FPS = 60, PAGES = 4, frames = fs.mkdtempSync(path.join(OUT, '.frames-')), geo = JSON.parse(fs.readFileSync(path.join(__dirname, 'countries-map.json'), 'utf8'));
   const land = [...geo.land, ...Object.values(geo.countries)];
   const film = [...Array(Math.round(SECONDS * FPS)).keys()].map((f) => { const t = f / FPS; return [t, recorded(S, t)]; });
-  const times = STILLS ? [0, 0.3, 0.7, 1.3, 1.9, 2.5, 3.4, 4.6, 5.5, 6.9, 7.3, 7.55].map((t) => film[Math.round(t * FPS)]) : film;
+  const times = STILLS ? [0, 0.7, 1.3, 1.9, 2.5, 3.4, 4.4, 5.2, 5.8, 6.8, 7.6, 7.9].map((t) => film[Math.round(t * FPS)]) : film;
   await Promise.all([...Array(PAGES).keys()].map(async (n) => {
     const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
     try {
@@ -89,7 +93,7 @@ async function main() {
         return r.fulfill({ contentType: script ? 'text/javascript' : 'text/html; charset=utf-8', body: fs.readFileSync(path.join(__dirname, script ? 'countries-plan.js' : 'ghost.html'), 'utf8') });
       });
       await page.goto('http://shorts.local/');
-      await page.evaluate(([s, l, w]) => window.setup(s, l, w), [S, land, { seconds: SECONDS, jumps: JUMPS, speed: SPEED, back: BACK }]);
+      await page.evaluate(([s, l, w]) => window.setup(s, l, w), [S, land, TIMES]);
       const size = Math.ceil(times.length / PAGES);
       for (let i = n * size; i < Math.min(times.length, (n + 1) * size); i += 1) {
         await page.evaluate(([t, r]) => { window.render(t, r); return new Promise((ok) => requestAnimationFrame(() => ok())); }, times[i]);
@@ -109,4 +113,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-module.exports = { story, recorded, miles, SECONDS };
+module.exports = { story, recorded, miles, cues, SECONDS, TIMES };

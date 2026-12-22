@@ -103,7 +103,16 @@ From vidIQ's review of the first month-of-trains Short:
 3. **Fill the screen.** The map or the thing being talked about runs nearly the
    full width by the end of the first second.
 
-`e2e/shorts-countries.spec.js` and `e2e/shorts-ghost.spec.js` check the first two.
+From its review of the unidentified aircraft Short (it liked the hook: keep 1 to 3):
+
+4. **Let the big reveal sink in.** The payoff stays up about two and a half
+   seconds, a line at a time, with a sound of its own on the comparison. Take
+   the time from the middle, not from the length: still under 8 seconds.
+5. **One bright thing.** When the map gets busy, everything but the thing to
+   watch drops to about a third of its brightness, and that one gets bigger
+   with a dark halo round it.
+
+`e2e/shorts-countries.spec.js` and `e2e/shorts-ghost.spec.js` check these.
 
 ## A month of trains, country by country
 
@@ -126,7 +135,7 @@ A blip with no name, height or speed that turns up in one place after another,
 filmed from a recording made by `lapse.js`:
 
 ```
-node scripts/shorts/ghost.js --from shorts-output/<file>.ndjson --out shorts-output   # 7.6 s, 60 fps
+node scripts/shorts/ghost.js --from shorts-output/<file>.ndjson --out shorts-output   # 8 s, 60 fps
 ```
 
 It stops if the recording has no such blip, or has two at once. Say in the

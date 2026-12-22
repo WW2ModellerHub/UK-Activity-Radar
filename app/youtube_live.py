@@ -13,9 +13,11 @@ YouTube; errors keep the status code, never the address (which holds the key).
 
 A dual-format broadcast (the landscape stream and a vertical one for the Shorts
 feed, at once) can be two live videos on the channel. Both are found (the
-uploads checked every 5 minutes, 2 units), their viewers added up, and if they
+uploads checked every 5 minutes, 2 units; up to 6 with none on), their viewers added up, and if they
 have a chat each, both chats read, taking turns: each is read half as often, so
-the day's quota stays the same.
+the day's quota stays the same. A different programme live on the same channel
+(the satellite map) is not the other half of this one: a stream with one of
+``skip_titles`` in its title is left alone, its chat and viewers with it.
 
 Viewers steer the screen from the chat: ``!show Leeds``, ``!train 1Q15``,
 ``!board York``, ``!plane BAW117``, and with nothing more to type ``!steam``,
@@ -50,6 +52,7 @@ SEARCH_EVERY = 300        # no stream on: look for one this often (2 quota units
 # reconnected as a new video): look every two minutes for a while.
 RESTART_SEARCH_EVERY = 120
 RESTART_WINDOW = 1800
+UPLOAD_PAGES = 3          # how far back to look for a live stream: 50 uploads a page
 KEEP = 8                  # chat messages held for the screen
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\S+\.(com|co\.uk|net|org|io|ly|gg|tv)\S*)", re.I)
 # A short list of words never shown on the stream. YouTube's own filters (hold
@@ -126,8 +129,9 @@ def clean(text: str, limit: int = 140) -> str | None:
 
 class YouTubeLive:
     def __init__(self, api_key: str, video_id: str = "", channel_id: str = "", chat_on_screen: bool = True,
-                 fetch=None, clock=time.monotonic, poster=None, announcer=None) -> None:
+                 fetch=None, clock=time.monotonic, poster=None, announcer=None, skip_titles=()) -> None:
         self.api_key, self.channel_id, self.chat_on_screen = api_key, channel_id, chat_on_screen
+        self.skip_titles = tuple(t.strip().lower() for t in skip_titles if t.strip())
         self.fixed_video = video_id
         self.video_id = video_id or None
         # A second live video at the same time: the vertical half of a dual-format broadcast.
@@ -220,20 +224,32 @@ class YouTubeLive:
                                        "value": line.get("value") or "", "at": now, "served": None, "keep": SHOWN, "own": True})
 
     def _live_uploads(self) -> list[str]:
-        """The channel's newest uploads that are live now (2 quota units)."""
-        uploads = "UU" + self.channel_id[2:]
-        listed = self._fetch("playlistItems", {"part": "contentDetails", "playlistId": uploads, "maxResults": 5})
-        ids = [((i.get("contentDetails") or {}).get("videoId")) for i in listed.get("items") or []]
-        ids = [i for i in ids if i]
-        if not ids:
-            return []
-        found = self._fetch("videos", {"part": "liveStreamingDetails", "id": ",".join(ids)})
-        live = []
-        for item in found.get("items") or []:
-            details = item.get("liveStreamingDetails") or {}
-            if details.get("actualStartTime") and not details.get("actualEndTime") and item.get("id"):
-                live.append(item["id"])
-        return live
+        """The channel's uploads that are live now, newest first, other
+        programmes left out (2 quota units a page of 50).
+
+        A stream is listed by the day it started, so every Short posted since
+        is ahead of it. With only the newest 5 looked at, a day of seven
+        Shorts hid a running stream from a server that had just restarted: no
+        chat commands and no viewers on screen."""
+        uploads, token = "UU" + self.channel_id[2:], None
+        for _ in range(UPLOAD_PAGES):
+            listed = self._fetch("playlistItems", {"part": "contentDetails", "playlistId": uploads, "maxResults": 50,
+                                                   **({"pageToken": token} if token else {})})
+            ids = [((i.get("contentDetails") or {}).get("videoId")) for i in listed.get("items") or []]
+            ids = [i for i in ids if i]
+            if not ids:
+                return []
+            found = self._fetch("videos", {"part": "liveStreamingDetails,snippet", "id": ",".join(ids)})
+            live = []
+            for item in found.get("items") or []:
+                details, title = item.get("liveStreamingDetails") or {}, str((item.get("snippet") or {}).get("title") or "").lower()
+                if (details.get("actualStartTime") and not details.get("actualEndTime") and item.get("id")
+                        and not any(word in title for word in self.skip_titles)):
+                    live.append(item["id"])
+            token = listed.get("nextPageToken")
+            if live or not token:
+                return live
+        return []
 
     def _find_live_video(self) -> None:
         """The channel's live video: its newest uploads, checked for one that is
