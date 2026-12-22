@@ -717,6 +717,8 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += fact_scenes(facts, now)
     from .tv_traffic import traffic_scenes
     found += traffic_scenes(events, list(cameras), now, camera_look)
+    from .tv_london import london_scene
+    found += [s for s in (london_scene(list(cameras), now, camera_look),) if s]
     from .tv_landings import landing_scenes
     found += landing_scenes(aircraft, now)
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
@@ -766,7 +768,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
 # Which map layer the site opens with, for the link a scene's QR code gives.
 _LINK_LAYERS = {"trains": "train", "late": "train", "special": "train", "rain": "weather", "weather": "weather",
                 "floods": "flood", "planes": "aircraft", "sky": "aircraft", "airport": "aircraft", "landings": "aircraft", "board": "train", "buses": "bus",
-                "roads": "road", "jams": "road", "camera": "road"}
+                "roads": "road", "jams": "road", "camera": "road", "london": "road"}
 
 
 def scene_link(scene: dict) -> str:

@@ -1333,3 +1333,38 @@ test('back from a self-reload, the curtain lifts as the first story arrives', as
   expect(await page.evaluate(() => [window.tvTest.selfCare.on, document.getElementById('curtain').hidden])).toEqual([false, false]);
   await page.waitForFunction(() => document.getElementById('curtain').hidden, null, { timeout: 15000 });
 });
+
+test('London live: six cameras on the card, each numbered as its pin on the map, and let go when the story ends', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.route('https://cams.test/**', (r) => (/\.jpg/.test(r.request().url())
+    ? r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="352" height="288"><rect width="352" height="288" fill="#567"/></svg>' })
+    : r.fulfill({ status: 404, body: '' })));                       // no clips: the stills stay
+  await open(page);
+  const places = [['Piccadilly Circus', 51.51, -0.1347], ['Hyde Park Corner', 51.5027, -0.1527], ['Near Tower Bridge', 51.503, -0.079],
+    ["King's Cross", 51.5308, -0.123], ['Elephant & Castle', 51.4946, -0.1005], ['Marble Arch', 51.5131, -0.1589]];
+  const london = { key: 'london:1', kind: 'london', place: 'Central London', lat: 51.509, lon: -0.125, zoom: 14, layers: 't', seconds: 50, score: 40,
+    kicker: 'London live', why: 'Live cameras around central London', stats: [], list: [], list_title: '', source: 'TfL traffic cameras. Powered by TfL Open Data',
+    cameras: places.map(([name, lat, lon], i) => ({ name, lat, lon, url: `https://cams.test/${i}.jpg`, video: `https://cams.test/${i}.mp4` })),
+    marks: places.map(([, lat, lon], i) => ({ lat, lon, pin: i + 1 })) };
+  await page.evaluate((s) => { window.tvTest.use([s]); window.tvTest.next(); }, london);
+  await expect(page.locator('.cam-pin')).toHaveText(['1', '2', '3', '4', '5', '6'], { timeout: 15000 });
+  await expect(page.locator('#cams figcaption')).toHaveText(places.map(([name], i) => `${i + 1}${name}`));
+  await expect(page.locator('#cams img').first()).toBeVisible();
+  await expect(page.locator('#cams video.on')).toHaveCount(0);       // a clip that will not play never covers its still
+  expect(await page.evaluate(() => [...document.querySelectorAll('#cams img')].every((i) => i.naturalWidth > 0))).toBe(true);
+  // The whole wall and TfL's credit are on the card, uncut, and every pin is in the clear part of the map.
+  const fit = await page.evaluate(() => {
+    const card = document.getElementById('scene'), left = card.getBoundingClientRect().left;
+    const side = document.querySelector('.widget').getBoundingClientRect().right;
+    const pins = [...document.querySelectorAll('.cam-pin')].map((e) => e.getBoundingClientRect());
+    return { cut: card.scrollHeight - card.clientHeight, inside: pins.every((r) => r.left > side && r.right < left && r.top > 100 && r.bottom < 970) };
+  });
+  expect(fit).toEqual({ cut: 0, inside: true });
+  await expect(page.locator('#source')).toContainText('Powered by TfL Open Data');
+  // No train codes among the pins.
+  expect(await page.evaluate(() => window.tvTest.headcodes([['t', 51.51, -0.12, 0, '1A23']]))).toEqual([]);
+  // The next story takes the wall down, clips and all.
+  await page.evaluate(() => window.tvTest.fill({ key: 'x', kind: 'data', kicker: 'Next', why: 'Another story', stats: [], list: [] }));
+  await expect(page.locator('#cams')).toBeHidden();
+  await expect(page.locator('#cams video')).toHaveCount(0);
+});

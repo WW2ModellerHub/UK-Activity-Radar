@@ -20,7 +20,7 @@
     airport: { colour: '#1a56db' }, floods: { colour: '#d7372f' }, weather: { colour: '#d98a00' },
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
-    roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
+    roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' }, london: { colour: '#e11d48' },
     race: { colour: '#9333ea' }, landings: { colour: '#1a56db' }, board: { colour: '#129b55' }, rare: { colour: '#a16207' }, chat: { colour: '#be123c' },
   };
   const params = new URLSearchParams(location.search);
@@ -322,7 +322,7 @@
   function drawHeadcodes(rows) {
     headcodeLayer.clearLayers();
     const z = map.getZoom();
-    if (z < HEADCODE_ZOOM || !layers.includes('t')) return;
+    if (z < HEADCODE_ZOOM || !layers.includes('t') || (scene && scene.cameras)) return;   // (the cameras' map: their pins, not codes)
     const tagged = new Set(((scene && scene.marks) || []).map((m) => String(m.label || '').split(' ')[0]));
     // A station board's own trains come first and wear the board's colour,
     // so a row on the card can be found moving on the map.
@@ -1174,6 +1174,7 @@
     $('list').innerHTML = listRows(list);
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
+    cameraWall(s);
     cardChart(s);
     // Measure the card as it will look: this scene's fact and source, and no
     // photo until this scene's own arrives. The last scene's photo still
@@ -1642,6 +1643,13 @@
     };
     let turn = 0;
     for (const m of s.marks || []) {
+      if (m.pin) {                    // a camera: its number, the one on its clip in the card
+        const at = map.latLngToContainerPoint([m.lat, m.lon]);
+        L.marker([m.lat, m.lon], { interactive: false, keyboard: false, zIndexOffset: 600,
+          icon: L.divIcon({ className: '', html: `<div class="cam-pin">${esc(m.pin)}</div>`, iconSize: [44, 44], iconAnchor: [22, 22] }) }).addTo(markLayer);
+        tagRects.push([at.x - 24, at.y - 24, at.x + 24, at.y + 24]);
+        continue;
+      }
       // An arriving plane is labelled by its own data block, which moves with
       // it: a ring left where it was would sit over the planes behind it.
       if (m.tone === 'air' && ATC_ZOOM <= (s.zoom || 0)) continue;
@@ -1697,7 +1705,11 @@
     // A road closure with its stretch drawn: frame the whole stretch (its
     // own, not the trouble nearby, which may be off to one side).
     const stretch = (s.lines || []).filter((l) => l.own).flatMap((l) => l.points || []);
-    if (s.road && stretch.length > 1) {
+    if ((s.cameras || []).length > 1) {      // every camera's pin in the clear part of the map
+      const bounds = L.latLngBounds(s.cameras.map((c) => [c.lat, c.lon]));
+      zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR) - 0.2);
+      target = bounds.getCenter();
+    } else if (s.road && stretch.length > 1) {
       const bounds = L.latLngBounds([target, ...stretch]);
       zoom = Math.max(8, Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR) - 0.3));
       target = bounds.getCenter();
@@ -1708,6 +1720,23 @@
     }
     const shifted = map.unproject(map.project(target, zoom).add(CLEAR_SHIFT), zoom);
     return [shifted, zoom];
+  }
+
+  // London live: six traffic cameras at once, each numbered as its pin on the
+  // map. The still is there first; TfL's clip (ten seconds of the same view)
+  // takes over once it is playing, and where it cannot, the still stays. The
+  // last wall's clips are let go: a screen left on for days must not keep them.
+  function cameraWall(s) {
+    const box = $('cams'), cams = s.cameras || [];
+    box.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });
+    box.hidden = !cams.length;
+    const t = Math.floor(Date.now() / 120000);
+    box.innerHTML = cams.map((c, i) => `<figure><img src="${esc(c.url)}?t=${t}" alt="">${c.video ? `<video src="${esc(c.video)}?t=${t}" muted loop playsinline preload="auto"></video>` : ''}<figcaption><b>${i + 1}</b>${esc(c.name)}</figcaption></figure>`).join('');
+    box.querySelectorAll('video').forEach((v) => {
+      v.muted = true;
+      v.addEventListener('playing', () => v.classList.add('on'), { once: true });
+      Promise.resolve(v.play()).catch(() => {});
+    });
   }
 
   function photo(s) {
@@ -1807,7 +1836,7 @@
         $('scene').classList.remove('out');
         sceneStart = sceneAt = performance.now();
         curtain(false);
-        sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
+        sceneLength = (s.seconds || (s.news ? NEWS_SECONDS : SCENE_SECONDS)) * 1000;
         sceneTimer = setTimeout(nextScene, sceneLength);
       };
       let shown = false;
