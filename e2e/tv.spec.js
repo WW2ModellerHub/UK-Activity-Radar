@@ -358,6 +358,24 @@ test('arrivals from the side: a plane that landed before the story came on is no
   await expect(page.locator('#touchdown')).toBeHidden();                     // it was not watched landing: no banner
 });
 
+test('arrivals from the side: one flown on past the airport from an old reading has landed, and one at 9,000 ft is not "Landing"', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const story = heathrowQueue(now);
+  story.list.unshift({ main: 'ACA860  Boeing 777-300ER', sub: 'From YVR', value: '1 min', at: now + 10 });
+  const past = ['a', 51.465, -0.53, 270, '', 'DAL1', 2100, 153, -1], stack = ['a', 51.33, -0.27, 330, '', 'ACA860', 9000, 270, 0];
+  const after = await page.evaluate(([s, rows]) => { window.tvTest.scene(s); const queue = window.tvTest.queue(rows, s); window.tvTest.fill(s); return { queue, side: window.tvTest.profile() }; },
+    [story, [past, stack, ...HEATHROW_NOW]]);
+  expect(after.queue).toEqual(['AFR38SJ', 'DLH7LM', 'ACA860']);
+  expect(after.side.map((p) => [p.name, p.next])).toEqual([['AFR38SJ', true], ['DLH7LM', false]]);
+  await expect(page.locator('#list .row', { hasText: 'ACA860' }).locator('b')).toHaveText('8 min');
+  // Going round is not landing: past the airport and climbing, it stays in the queue.
+  const again = await page.evaluate(([s, rows]) => { window.tvTest.scene(s); return window.tvTest.queue(rows, s); },
+    [heathrowQueue(now), [[...past.slice(0, 8), 1], ...HEATHROW_NOW]]);
+  expect(again).toContain('DAL1');
+});
+
 test('arrivals from the side: a plane whose last reading on the runway has no height has landed', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);

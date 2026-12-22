@@ -814,7 +814,7 @@
   // air). So each reading brings the story itself up to date: due by now and
   // in no reading, it is down, and leaves the slope, the list and the count;
   // the others' times come from where they are. True when the card must be redrawn.
-  const DUE_SECONDS = 90, FINAL_KT = 145, THRESHOLD_KM = 1.5;
+  const DUE_SECONDS = 90, FINAL_KT = 145, THRESHOLD_KM = 1.5, HIGH_FT = 4000, DESCENT_FPM = 1200;
   const whoIs = (r) => String(r.main || '').trim().split(/\s+/)[0];
   function landsAt(km, kt) {               // the last ten kilometres are flown at landing speed
     const left = Math.max(0, km - THRESHOLD_KM), last = Math.min(left, 10);
@@ -824,7 +824,7 @@
     if (!s || s.kind !== 'landings' || !s.marks) return false;
     const live = new Map((rows || []).filter((r) => r[0] === 'a').map((r) => [String(r[5] || '').trim(), r]));
     if (!live.size) return false;                            // no planes at all: a gap in the feed, not a landing
-    const flying = (s.profile && s.profile.planes) || [], list = s.list || [], due = new Map();
+    const flying = (s.profile && s.profile.planes) || [], list = s.list || [], due = new Map(), past = new Set();
     for (const p of flying) {
       const r = live.get(p.name), km = r && alongKm(r[1], r[2], s);
       for (const row of r ? list : []) {
@@ -837,11 +837,21 @@
           for (const row of list) if (whoIs(row) === p.name) row.at = at;
         }
       }
+      // Lined up to land, and now out the far side without climbing: carried on
+      // from an old reading, it has landed.
+      if (r && km < -1 && !(r[8] > 0)) past.add(p.name);
       due.set(p.name, p.at);
     }
-    for (const row of list) if (typeof row.at === 'number') due.set(whoIs(row), row.at);
+    // One still high must come down first: at 9,000 ft it is not "Landing".
+    for (const row of list) {
+      const r = live.get(whoIs(row));
+      if (typeof row.at !== 'number') continue;
+      if (r && r[6] > HIGH_FT) row.at = Math.max(row.at, Math.round(Date.now() / 1000 + (r[6] / DESCENT_FPM) * 60));
+      due.set(whoIs(row), row.at);
+    }
+    for (const p of flying) p.at = due.get(p.name);
     const now = Date.now() / 1000;
-    const down = new Set([...due].filter(([name, at]) => !live.has(name) && !approaching.has(name) && !landed.has(name) && at - now <= DUE_SECONDS).map(([name]) => name));
+    const down = new Set([...due].filter(([name, at]) => !landed.has(name) && (past.has(name) || (!live.has(name) && !approaching.has(name) && at - now <= DUE_SECONDS))).map(([name]) => name));
     const marked = (m) => (m.tone === 'air' ? String(m.label || '').split(' · ')[0].trim() : '');
     if (down.size) {                                         // with those that landed while the story was on: the card is drawn afresh
       const off = (name) => down.has(name) || landed.has(name);

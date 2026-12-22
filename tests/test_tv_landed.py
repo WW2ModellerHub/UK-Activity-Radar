@@ -92,3 +92,38 @@ def test_by_an_airport_a_plane_pointing_back_at_it_is_only_turned_round_when_it_
     # Circling to land at Luxembourg, pointing away from it: as published.
     lat, lon = _between(0.95)
     assert facing(route, lat, lon, 300, -600)["origin"]["iata"] == "STN"
+
+
+HEATHROW = next(a for a in AIRPORTS if a["place"] == "Heathrow")
+
+
+def _heathrow(name: str, km_east: float, ft: float, seconds_ago: float, **kw):
+    """Coming in to land westbound on 27, ``km_east`` out."""
+    return _ryanair(name, 0, ft, seconds_ago, **({"lat": 51.47, "lon": -0.4543 + km_east / 69.35, "heading": 270, "bearing": 270,
+                                                  "speed": 153, "destination": "London Heathrow"} | kw))
+
+
+def test_a_plane_last_read_at_two_thousand_feet_minutes_ago_is_not_flown_past_the_airport():
+    # As seen: BAW2X, 12.9 km out and 2,100 ft up when last read, was drawn over
+    # Windsor at 2,100 ft three minutes later, and "next to land".
+    baw2x = _heathrow("BAW2X", 12.9, 2100, 190)
+    assert plane_now(baw2x, NOW) is None
+    behind = [_heathrow("EWG6K", 14, 2600, 40), _heathrow("BAW9", 22, 3800, 30), _heathrow("BAW10", 30, 5000, 20)]
+    scene = landing_scene(HEATHROW, [baw2x, *behind], NOW)
+    assert [r["main"].split()[0] for r in scene["list"]] == ["EWG6K", "BAW9", "BAW10"]
+    assert [p["name"] for p in scene["profile"]["planes"]] == ["EWG6K", "BAW9", "BAW10"]
+
+
+def test_the_story_has_each_plane_where_it_is_now_not_where_it_was_last_read():
+    planes = [_heathrow("EWG6K", 14, 2600, 60), _heathrow("BAW9", 22, 3800, 0), _heathrow("BAW10", 30, 5000, 0)]
+    scene = landing_scene(HEATHROW, planes, NOW)
+    first = scene["profile"]["planes"][0]
+    assert first["name"] == "EWG6K" and abs(first["km"] - (14 - 153 * 1.852 / 60)) < 0.1      # a minute further in
+    assert first["ft"] == 2600 - 700
+    assert planes[0].altitude_ft == 2600 and abs(planes[0].lon - (-0.4543 + 14 / 69.35)) < 1e-9    # the live record is not touched
+
+
+def test_a_plane_high_in_the_stack_beside_the_airport_is_not_landing_in_a_minute():
+    stack = _heathrow("ACA860", 0, 9000, 0, lat=51.33, lon=-0.27, heading=330, bearing=330, speed=270, vertical_rate_fpm=-500)   # over Epsom
+    minutes = {a.name: m for m, a, _ in arrivals(HEATHROW, [stack, _heathrow("BAW9", 12, 2100, 0)], NOW)}
+    assert minutes["ACA860"] >= 7 and minutes["BAW9"] < 3
