@@ -124,12 +124,13 @@ def on_final(airport: dict, way: str | None, a, km: float) -> bool:
     return math.cos(off) > 0 and km * math.sin(off) <= FINAL_KM
 
 
-def landing_scene(airport: dict, aircraft: list, now: datetime, coming: list | None = None) -> dict | None:
+def landing_scene(airport: dict, aircraft: list, now: datetime, coming: list | None = None, least: int = LEAST) -> dict | None:
     """``coming``: its arrivals, when already worked out (``landing_scenes``
-    shares them out between airports close together)."""
+    shares them out between airports close together). ``least``: fewer on the
+    way in than this is no story."""
     from .tv import _feet, _plane_name
     coming = arrivals(airport, aircraft, now) if coming is None else coming
-    if len(coming) < LEAST:
+    if len(coming) < max(1, least):
         return None
     at = now.timestamp()
     first_minutes, first, _ = coming[0]
@@ -185,7 +186,7 @@ def _fit(a, airport: dict, km: float) -> tuple:
     return (0 if _bound_for(a, airport) else 1, abs((a.altitude_ft or 0) - km * GLIDE_FT_PER_KM))
 
 
-def landing_scenes(aircraft: list, now: datetime) -> list[dict]:
+def landing_scenes(aircraft: list, now: datetime, least: int = LEAST) -> list[dict]:
     """A landing sequence for each airport with one. Airports close together
     share their skies (Heathrow's arrivals cross London City's): each aircraft
     counts once, at the airport it suits best."""
@@ -201,6 +202,6 @@ def landing_scenes(aircraft: list, now: datetime) -> list[dict]:
     found = []
     for airport in AIRPORTS:
         mine = [c for c in coming[airport["place"]] if best[id(c[1])][1] == airport["place"]]
-        if scene := landing_scene(airport, aircraft, now, coming=mine):
+        if scene := landing_scene(airport, aircraft, now, coming=mine, least=least):
             found.append(scene)
     return found

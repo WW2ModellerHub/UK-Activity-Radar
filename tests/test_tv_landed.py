@@ -127,3 +127,24 @@ def test_a_plane_high_in_the_stack_beside_the_airport_is_not_landing_in_a_minute
     stack = _heathrow("ACA860", 0, 9000, 0, lat=51.33, lon=-0.27, heading=330, bearing=330, speed=270, vertical_rate_fpm=-500)   # over Epsom
     minutes = {a.name: m for m, a, _ in arrivals(HEATHROW, [stack, _heathrow("BAW9", 12, 2100, 0)], NOW)}
     assert minutes["ACA860"] >= 7 and minutes["BAW9"] < 3
+
+
+def test_each_reading_brings_the_airports_queue_as_it_is_now(monkeypatch):
+    # As seen: BAW2X was on the map five miles out, but had joined the queue
+    # after the story was made, so the card had an empty side view and no BAW2X.
+    import app.main as main
+    from fastapi.testclient import TestClient
+    now = datetime.now(timezone.utc)
+    late = [_heathrow("BAW2X", 14, 2400, 0, last_updated=now - timedelta(seconds=5)),
+            _heathrow("EWG6K", 22, 4200, 0, last_updated=now - timedelta(seconds=5)),
+            _ryanair("RYR16EW", 9, 1700, 0, last_updated=now, destination="London Stansted")]
+    monkeypatch.setattr(main.state, "all", lambda **kw: late)
+    monkeypatch.setattr(main, "_tv_positions", {})
+    monkeypatch.setattr(main, "_tv_landings_now", {})
+    client = TestClient(main.app)
+    view = {"w": -0.9, "s": 51.2, "e": 0.4, "n": 51.75, "kinds": "a"}
+    story = client.get("/api/tv/positions", params={**view, "landing": "Heathrow"}).json()["story"]
+    assert story["key"] == "landings:Heathrow" and story["why"] == "2 aircraft lining up to land at Heathrow"     # two is enough to keep a story up to date
+    assert [p["name"] for p in story["profile"]["planes"]] == ["BAW2X", "EWG6K"]
+    assert "story" not in client.get("/api/tv/positions", params=view).json()
+    assert client.get("/api/tv/positions", params={**view, "landing": "Narnia"}).json()["story"] is None
