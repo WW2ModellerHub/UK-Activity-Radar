@@ -134,7 +134,7 @@ def write(path: Path, text: str) -> None:
 
 def fetch(url: str, agent: str = "satellite-stream/2.0") -> str:
     request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip", "User-Agent": agent})
-    with urllib.request.urlopen(request, timeout=60) as reply:
+    with urllib.request.urlopen(request, timeout=30) as reply:
         if reply.status != 200:
             raise urllib.error.HTTPError(url, reply.status, "unexpected answer", reply.headers, None)
         body = reply.read()
@@ -178,8 +178,9 @@ def contact() -> str:
 
 
 def cloud(who: str, get=fetch, now=time.time, pause: float = 0.3) -> bool:
-    """The forecast cloud over each place, now and for the next 24 hours. False if refused: then stop asking."""
-    found, ahead = {}, {}
+    """The forecast cloud over each place, now and for the next 24 hours. False if refused: then stop asking.
+    Raises the reason if the first few places all fail, so that a fault is said out loud."""
+    found, ahead, failed = {}, {}, 0
     for place in json.loads((HERE / "places.json").read_text(encoding="utf-8")):
         try:
             series = json.loads(get(CLOUD_URL.format(**place), "satellite-stream/2.0 " + who))["properties"]["timeseries"]
@@ -188,12 +189,17 @@ def cloud(who: str, get=fetch, now=time.time, pause: float = 0.3) -> bool:
             cover = [[s["time"], s["data"]["instant"]["details"]["cloud_area_fraction"]] for s in steps]
             if cover:
                 found[place["name"]], ahead[place["name"]] = cover[0][1], cover
+                if len(found) == 1:
+                    say("Cloud is on. The rest of the towns take about a minute.")
         except urllib.error.HTTPError as error:
             if error.code in (403, 429):
                 say(f"MET Norway refused the cloud forecast ({error.code}). Not asking again until this is restarted.")
                 return False
-        except (OSError, ValueError, KeyError):
-            pass                        # that place has no cloud this hour
+            failed, why = failed + 1, error
+        except (OSError, ValueError, KeyError) as error:
+            failed, why = failed + 1, error     # that place has no cloud this hour
+        if failed >= 3 and not found:
+            raise why
         time.sleep(pause)
     if found:
         write(CACHE / "cloud.json", json.dumps({"at": int(now() * 1000), "places": found, "ahead": ahead}))
@@ -249,7 +255,9 @@ def keep_cloud() -> None:
             if not cloud(who):
                 return
         except Exception as error:
-            say(f"Cloud update failed ({error}). Trying again in an hour.")
+            say(f"Cloud update failed ({type(error).__name__}: {error}). Trying again in 10 minutes.")
+            time.sleep(CLOUD_EVERY / 6)
+            continue
         time.sleep(CLOUD_EVERY)
 
 
