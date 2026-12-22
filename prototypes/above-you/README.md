@@ -9,10 +9,12 @@ On screen:
 - **Passes since midnight**, counted live, and whose they were.
 - **Arriving next**, with countdowns, and the next Space Station pass people can see.
 - **Real satellite photos.** Every few minutes, viewers guess a UK town from its photo (A, B or C). When a Sentinel-2 satellite crosses Britain, its fleet's last clear photo of the nearest town comes up. The date is always shown.
-- **Look up tonight**, after every second photo: the next Space Station pass people can see, the chance of northern lights, the next meteor shower (or the Moon, when none is close), and where the sky should be clear.
+- **Look up tonight**, after every second photo: the next Space Station pass people can see, the chance of northern lights, the next meteor shower (or the Moon, when none is close), and where the sky should be clear. The picture shows the path to look for.
 - **A panel that takes turns** (bottom left): whose satellites they were, a live world map, the day hour by hour, the lowest overhead, the newest and oldest in orbit, British satellites due, the biggest fleets, the clearest and cloudiest towns, launches on this day, and space weather. A panel with nothing to show is skipped.
 - **World map**, between photos: every listed satellite that can pass within sight of the UK, and where the one on screen goes next.
 - **Just arrived** labels, a line of live facts along the bottom, and when cameras gain or lose daylight.
+
+The YouTube title, description, tags and thumbnail are in `docs/youtube/satellites.md`.
 
 ## Start the stream (Windows)
 

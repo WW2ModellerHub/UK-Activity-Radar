@@ -67,18 +67,19 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
 #opts span{border:2px solid var(--line);border-radius:10px;padding:4px 12px;font-weight:650}#opts .yes{background:var(--mint);border-color:var(--mint);color:#071019}
 #won{white-space:pre-line;margin:8px 0 0;font-size:16px;font-weight:650}#won:empty{display:none}
 #small{margin:8px 0 0;font-size:14px;color:var(--muted)}
-#tonight{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity .6s,visibility .6s;background:#050c13;display:grid;grid-template-columns:minmax(0,1fr) 42%;grid-template-rows:auto minmax(0,1fr) auto;gap:0 14px;padding:18px 20px;overflow:auto}
+#tonight{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity .6s,visibility .6s;background:#050c13;display:flex;flex-direction:column;overflow:auto}
 #tonight.on{opacity:1;visibility:visible}
-#tonight h2{grid-column:1/-1;font-size:30px;line-height:1.1;font-weight:750;letter-spacing:-.02em;margin:0 0 14px}
-#cards>div{border-top:1px solid var(--line);padding:12px 0}
-#cards h3{margin:0;font-size:15px;font-weight:600;color:var(--muted)}#cards b{display:block;font-size:22px;line-height:1.15;font-weight:750;letter-spacing:-.01em}#cards p{margin:4px 0 0;font-size:14px;line-height:1.35}
-#stage #clear{position:static;display:block;width:100%;height:100%}
-#tonight.bare{grid-template-columns:1fr}#stage #tonight.bare #clear{display:none}
-#credit{grid-column:1/-1;margin:8px 0 0;font-size:12px;color:var(--muted)}
+#hero{padding:18px 20px 12px}#hero h2{margin:0;font-size:15px;font-weight:600;color:var(--muted)}#hero b{display:block;font-size:30px;line-height:1.12;font-weight:750;letter-spacing:-.02em;margin:2px 0 4px}#hero p{margin:0;font-size:15px}
+#stage #sky{position:static;display:block;width:100%;flex:1 1 240px;min-height:220px;height:0}
+#cards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0 22px;padding:14px 20px 6px}
+#cards h3{margin:0;font-size:14px;font-weight:600;color:var(--muted)}#cards b{display:block;font-size:20px;line-height:1.15;font-weight:750;letter-spacing:-.01em;margin:2px 0 8px}#cards p{margin:8px 0 0;font-size:14px;line-height:1.35}
+#stage #cards canvas{position:static;display:block;width:100%;height:120px}
+.kp{display:flex;gap:4px;height:120px;align-items:flex-end}.kp i{flex:1;background:var(--line);border-radius:3px 3px 0 0}
+#credit{margin:0;padding:4px 20px 10px;font-size:12px;color:var(--muted)}
 @media(max-width:1080px){
  .app{display:flex;flex-direction:column;height:auto;min-height:0}h1{font-size:28px}
  #stage{height:62vh;min-height:420px;flex:none}aside{overflow:visible}
- html:not(.stream) #tonight{grid-template-columns:1fr;grid-template-rows:none}html:not(.stream) #stage #clear{height:340px}
+ html:not(.stream) #cards{grid-auto-flow:row;gap:18px}html:not(.stream) #stage #sky{flex:none;height:220px}
  #facts{margin:0;flex-wrap:wrap}#bar{order:4}
  #right{order:2;border:0}#left{order:3;border:0;border-top:1px solid var(--line)}
 }
@@ -106,8 +107,8 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
 .stream dl{gap:10px 20px;margin-top:16px}.stream dt{font-size:20px}.stream dd{font-size:29px;line-height:1.2;white-space:nowrap}
 .stream #soon h2{margin-top:18px}.stream .row{display:none}
 .stream #stamp{font-size:16px;left:20px;right:20px;bottom:12px}
-.stream #tonight{padding:30px 34px;grid-template-columns:minmax(0,1fr) 380px;gap:0 24px;overflow:hidden}.stream #tonight h2{font-size:56px;margin:0 0 18px}
-.stream #cards>div{padding:13px 0}.stream #cards h3{font-size:22px}.stream #cards b{font-size:36px}.stream #cards p{font-size:23px;line-height:1.27;margin-top:4px}.stream #credit{font-size:18px}
+.stream #tonight{overflow:hidden}.stream #hero{padding:26px 34px 14px}.stream #hero h2{font-size:26px;margin:0}.stream #hero b{font-size:60px;margin:0 0 6px}.stream #hero p{font-size:26px;line-height:1.3}
+.stream #cards{padding:20px 34px 8px;gap:0 34px}.stream #cards h3{font-size:22px}.stream #cards b{font-size:31px;margin:0 0 12px}.stream #cards p{font-size:22px;line-height:1.27;margin-top:12px}.stream #stage #cards canvas,.stream .kp{height:176px}.stream #credit{font-size:17px;padding:4px 34px 14px}
 .stream #cap{padding:24px 34px}.stream #ask{font-size:50px}.stream #opts{gap:14px;margin-top:16px}.stream #opts span{font-size:32px;padding:8px 22px}.stream #won{font-size:29px;line-height:1.3;margin-top:16px}.stream #small{font-size:22px;margin-top:14px}
 </style>
 </head>
@@ -127,7 +128,7 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
   <div id="just"><span class="tag" id="jk"></span><span id="jt"></span></div>
   <div id="world"><h2 id="wh"></h2><p id="wp"></p><canvas id="globe" role="img" aria-label="World map of the satellites that pass within sight of the UK"></canvas><p class="key" id="wk"></p></div>
   <div id="photo"><img id="img" alt=""><div id="cap"><div id="ask"></div><div id="opts"></div><p id="won"></p><p id="small"></p></div></div>
-  <div id="tonight"><h2>Look up tonight</h2><div id="cards"></div><canvas id="clear" role="img"></canvas><p id="credit"></p></div>
+  <div id="tonight"><div id="hero"></div><canvas id="sky" role="img"></canvas><div id="cards"></div><p id="credit"></p></div>
  </main>
  <aside id="right">
   <span class="tag" id="kind"></span>
@@ -233,7 +234,7 @@ if(STREAM){
  const fit=()=>{const k=Math.min(innerWidth/1920,innerHeight/1080)||1,a=document.querySelector('.app').style;a.transform=`scale(${k})`;a.left=(innerWidth-1920*k)/2+'px';a.top=(innerHeight-1080*k)/2+'px'};
  fit();addEventListener('resize',fit);
 }
-let sats=[],near=[],owners={},cur=null,playing=!reduce,changed=0,recent=[],rings=null,proj=null,W=0,H=0,epoch=null,cloud=null,photos=[],iss=null,lights=null,tonight=0,breaks=0,land=null,earth=0;
+let sats=[],near=[],owners={},cur=null,playing=!reduce,changed=0,recent=[],rings=null,proj=null,W=0,H=0,epoch=null,cloud=null,photos=[],iss=null,lights=null,tonight=0,breaks=0,land=null,earth=0,hero='';
 const CENTRE={latitude:54.5*RAD,longitude:-3*RAD,height:.05};
 const within=p=>{let hit=false;for(let i=0,j=ZONE.length-1;i<ZONE.length;j=i++){const [a,b]=ZONE[i],[c,d]=ZONE[j];if((b>p.lat)!==(d>p.lat)&&p.lon<(c-a)*(p.lat-b)/(d-b)+a)hit=!hit}return hit};
 const apart=(a,b)=>{const s=Math.sin((b.lat-a.lat)*RAD/2)**2+Math.cos(a.lat*RAD)*Math.cos(b.lat*RAD)*Math.sin((b.lon-a.lon)*RAD/2)**2;return 2*Math.asin(Math.min(1,Math.sqrt(s)))/RAD};
@@ -304,6 +305,7 @@ function base(){
 function track(s){const t=Date.now(),out=[];for(let m=-300;m<=300;m+=15){const p=at(s,new Date(t+m*1000));if(p)out.push([p.lon,p.lat,m])}return out}
 function frame(){
  requestAnimationFrame(frame);
+ if(tonight&&Date.now()-tonight>700){if(!reduce)drawSky();return}
  if(!proj||!sats.length||shot&&shot.full)return;
  const c=$('cv').getContext('2d'),f=reduce?0:Math.min(1.5,(Date.now()-tickAt)/1000);c.clearRect(0,0,W,H);
  for(const s of near){
@@ -387,7 +389,7 @@ function findIss(){
  for(let m=0;m<6.5*86400;m+=20){
   const d=new Date(t0+m*1000),pv=satellite.propagate(s.rec,d);if(!pv||!pv.position)return;
   const look=satellite.ecfToLookAngles(CENTRE,satellite.eciToEcf(pv.position,satellite.gstime(d))),el=look.elevation/RAD,ok=el>=10&&sunUp(d,{lat:54.5,lon:-3})<-6&&lit(pv.position,d);
-  if(ok){run=run||{from:+d,max:0,look:look.azimuth/RAD};run.max=Math.max(run.max,el);run.to=+d}else if(run){if(run.max>=25){iss=run;return}run=null}
+  if(ok){run=run||{from:+d,max:0,look:look.azimuth/RAD,path:[]};run.path.push([+d,look.azimuth/RAD,el]);run.max=Math.max(run.max,el);run.to=+d}else if(run){if(run.max>=25){iss=run;return}run=null}
  }
 }
 
@@ -423,36 +425,71 @@ function skyCards(now){
  if(lights&&now-lights.at<6*36e5){
   const k=Math.max(-1,...lights.kp.filter(([t])=>+new Date(t)+108e5>n.from&&+new Date(t)<n.to).map(x=>x[1]));
   if(k>=0){const [a,b]=k<4?['Not likely','Space weather is quiet, even for the far north of Scotland.']:k<5?['Slim chance','Only the far north of Scotland has a chance, low in the northern sky.']:k<6?['Possible in Scotland','Look low in the north, away from street lights. A phone camera may show more than your eyes.']:k<7?['Possible further south','Scotland, Northern Ireland and northern England have a chance. Look low in the north, away from street lights.']:k<8?['Good chance','They could be seen as far south as Wales and the Midlands. Look north, away from street lights.']:['Could be anywhere','A severe storm is forecast. They could be seen across the whole of Britain. Look north.'];
-   cards.push(['Northern lights',a,b,k]);}
+   cards.push(['Northern lights',a,b,`<div class="kp">${Array.from({length:9},(_,i)=>`<i style="height:${20+i*10}%;${i<Math.round(k)?`background:${k<4?'#6ee7be':k<6?'#ffd166':'#ff7f9f'}`:''}"></i>`).join('')}</div>`]);}
  }
  const [name,peak,rate]=SHOWERS.map(([w,l,z])=>[w,peakAfter(l,now-DAY),z]).filter(x=>eve(x[1])>=eve(n.from+36e5)-36e5).sort((a,b)=>a[1]-b[1])[0];
  const nights=Math.round((eve(peak)-eve(n.from+36e5))/DAY),m=moonLit(peak);
  if(nights<=30){const e=eve(peak),d1=new Date(e+72e6),d2=new Date(e+1008e5),f=(d,o)=>d.toLocaleDateString('en-GB',{...o,timeZone:'Europe/London'}),same=d1.getUTCMonth()===d2.getUTCMonth();
-  cards.push(['Shooting stars',nights<1?`${name} peak tonight`:`${name} in ${nights} night${nights>1?'s':''}`,
-   `${nights<1?'':`Best on the night of ${f(d1,same?{day:'numeric'}:{day:'numeric',month:'long'})} to ${f(d2,{day:'numeric',month:'long'})}. `}Up to ${rate} an hour in a perfect sky, fewer for most of us. ${m>.7?'Bright moonlight will hide many.':m<.3?'Little moonlight.':'Some moonlight.'}`]);
+  cards.push(['Shooting stars',nights<1?`${name} tonight`:`${name} in ${nights} night${nights>1?'s':''}`,
+   `${nights<1?'':`Best on the night of ${f(d1,same?{day:'numeric'}:{day:'numeric',month:'short'})} to ${f(d2,{day:'numeric',month:'short'})}. `}Up to ${rate} an hour in a perfect sky. ${m>.7?'Bright moonlight will hide many.':m<.3?'Little moonlight.':'Some moonlight.'}`,`<canvas data-moon="${peak}"></canvas>`]);
  }else{const full=nextFull(now),k=Math.round((midnight(full)-midnight(now))/DAY),l=moonLit(n.from);
-  cards.push(['The Moon',k<1?'Full Moon tonight':`Full Moon in ${k} day${k>1?'s':''}`,`${Math.round(l*100)}% of its face is lit tonight.${l>.7?' It will be bright enough to hide faint stars.':l<.3?' That makes it a good night for stars if the sky is clear.':''}`])}
+  cards.push(['The Moon',k<1?'Full Moon tonight':`Full Moon in ${k} day${k>1?'s':''}`,`${Math.round(l*100)}% of its face is lit tonight.${l>.7?' It will be bright enough to hide faint stars.':l<.3?' That makes it a good night for stars if the sky is clear.':''}`,`<canvas data-moon="${n.from}"></canvas>`])}
  return {cards,n};
 }
-function drawClear(places){
- const e=$('clear'),w=e.clientWidth,h=e.clientHeight,dpr=Math.min(2,devicePixelRatio||1);if(!w||!h||!rings)return;e.width=w*dpr;e.height=h*dpr;
- const c=e.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);const q=d3.geoMercator().fitExtent([[4,4],[w-4,h-46*Z]],{type:'MultiPoint',coordinates:[[-8.3,49.8],[1.9,49.8],[1.9,60.9],[-8.3,60.9]]});
+function ready(e){const w=e.clientWidth,h=e.clientHeight,dpr=Math.min(2,devicePixelRatio||1);if(e.width!==Math.round(w*dpr)||e.height!==Math.round(h*dpr)){e.width=Math.round(w*dpr);e.height=Math.round(h*dpr)}const c=e.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);return [c,w,h]}
+function drawClear(e,places){
+ const [c,w,h]=ready(e);if(!w||!h||!rings)return;const q=d3.geoMercator().fitExtent([[w*.5,3],[w-3,h-3]],{type:'MultiPoint',coordinates:[[-8.3,49.8],[1.9,49.8],[1.9,60.9],[-8.3,60.9]]});
  c.beginPath();for(const r of rings.uk){r.forEach((p,i)=>{const [x,y]=q(p);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}c.fillStyle='#1f3a4c';c.fill('evenodd');
  const col=v=>v<35?'#6ee7be':v<70?'#ffd166':'#7f95a3';
- for(const p of places){const [x,y]=q([p.lon,p.lat]);c.beginPath();c.arc(x,y,5.5*Z,0,7);c.fillStyle=col(p.c);c.fill();c.strokeStyle='#071019';c.lineWidth=1.5*Z;c.stroke()}
- c.font=`600 ${13*Z}px system-ui,sans-serif`;c.textBaseline='middle';let x=4;
- for(const [t,v] of [['Clear',0],['Some cloud',50],['Cloudy',99]]){c.beginPath();c.arc(x+6*Z,h-14*Z,5.5*Z,0,7);c.fillStyle=col(v);c.fill();c.fillStyle='#eef7fb';c.fillText(t,x+16*Z,h-13*Z);x+=c.measureText(t).width+28*Z}
+ for(const p of places){const [x,y]=q([p.lon,p.lat]);c.beginPath();c.arc(x,y,2.3*Z,0,7);c.fillStyle=col(p.c);c.fill()}
+ c.font=`500 ${13*Z}px system-ui,sans-serif`;c.textBaseline='middle';
+ [['Clear',0],['Some cloud',50],['Cloudy',99]].forEach(([t,v],i)=>{const y=h/2+(i-1)*24*Z;c.beginPath();c.arc(6*Z,y,4.5*Z,0,7);c.fillStyle=col(v);c.fill();c.fillStyle='#eef7fb';c.fillText(t,17*Z,y+1)});
+}
+function moonAt(c,x,y,r,part,waxing){ // the lit part of the Moon, as seen from Britain
+ c.fillStyle='#1b2b38';c.beginPath();c.arc(x,y,r,0,7);c.fill();c.save();c.translate(x,y);if(!waxing)c.scale(-1,1);
+ c.fillStyle='#f4f1e8';c.beginPath();c.arc(0,0,r,-Math.PI/2,Math.PI/2);c.ellipse(0,0,r*Math.abs(1-2*part),r,0,Math.PI/2,-Math.PI/2,part<.5);c.fill();c.restore();
+}
+const speck=Array.from({length:150},(_,i)=>{const f=n=>{const v=Math.sin(i*n)*43758.5453;return v-Math.floor(v)};return [f(12.9898),f(78.233),f(37.719)]});
+function streak(c,x,y,l,a){const g=c.createLinearGradient(x,y,x-l,y-l*.5);g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(1,'rgba(255,255,255,0)');c.strokeStyle=g;c.lineWidth=2*Z;c.beginPath();c.moveTo(x,y);c.lineTo(x-l,y-l*.5);c.stroke()}
+// The view a person would have: which way to face, and the line the Space Station takes across the sky.
+function drawSky(){
+ const [c,w,h]=ready($('sky'));if(!w||!h)return;const now=Date.now(),ground=h-34*Z,t=(now-tonight)/1000;
+ const g=c.createLinearGradient(0,0,0,ground);g.addColorStop(0,'#050c1c');g.addColorStop(.6,'#0c2140');g.addColorStop(1,'#2a4a68');c.fillStyle=g;c.fillRect(0,0,w,ground);
+ for(const [a,b,k] of speck){c.globalAlpha=.25+.55*k*(reduce?1:.75+.25*Math.sin(t*1.5+k*40));c.fillStyle='#fff';c.beginPath();c.arc(a*w,b*b*ground*.95,(.5+k)*Z,0,7);c.fill()}c.globalAlpha=1;
+ const path=hero==='Space Station'&&iss&&iss.path.length>1?iss.path:null;
+ if(hero==='Northern lights'){c.globalCompositeOperation='lighter';for(let x=0;x<w;x+=3*Z){const v=x/w*7+t*.12,base=ground-(18+14*Math.sin(v))*Z,tall=(.45+.25*Math.sin(v*2.3+t*.2)+.12*Math.sin(v*7.1))*ground,g2=c.createLinearGradient(0,base,0,base-tall);
+  g2.addColorStop(0,'rgba(60,255,160,0)');g2.addColorStop(.15,'rgba(60,255,160,.38)');g2.addColorStop(.6,'rgba(60,200,170,.14)');g2.addColorStop(1,'rgba(200,80,200,0)');c.fillStyle=g2;c.fillRect(x,base-tall,3*Z,tall)}c.globalCompositeOperation='source-over'}
+ if(hero==='Shooting stars')for(let i=0;i<4;i++){const q=(t*.35+i*.27)%1,a=Math.sin(q*Math.PI)*.95;streak(c,w*(.15+.24*i)+q*w*.12,ground*(.18+.16*((i*2)%3))+q*w*.06,w*.11,a)}
+ c.fillStyle='#071019';c.beginPath();c.moveTo(0,h);for(let x=0;x<=w;x+=8)c.lineTo(x,ground-(5+4*Math.sin(x/w*9)+3*Math.sin(x/w*23+1))*Z);c.lineTo(w,h);c.fill();
+ if(!path){if(hero==='The Moon')moonAt(c,w/2,ground*.45,Math.min(w,h)*.2,moonLit(now),moonLit(now+36e5)>moonLit(now));return}
+ const az=[path[0][1]];for(let i=1;i<path.length;i++)az.push(az[i-1]+((path[i][1]-az[i-1]+540)%360-180));
+ const mid=(Math.min(...az)+Math.max(...az))/2,wide=Math.max(150,Math.max(...az)-Math.min(...az)+70),X=a=>w/2+(a-mid)/wide*w,Y=e=>ground-Math.sin(e*RAD)*(ground-46*Z);
+ c.font=`600 ${14*Z}px system-ui,sans-serif`;c.textAlign='center';c.textBaseline='middle';c.fillStyle='#eef7fb';
+ for(let a=Math.ceil((mid-wide/2)/45)*45;a<=mid+wide/2;a+=45){const x=X(a),n=DIR[((a/45)%8+8)%8],m=c.measureText(n).width/2+6;if(x>m&&x<w-m)c.fillText(n[0].toUpperCase()+n.slice(1),x,h-15*Z)}
+ const pts=path.map((p,i)=>[X(az[i]),Y(p[2])]);c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.strokeStyle='#ffd166';c.lineWidth=2.5*Z;c.setLineDash([8*Z,7*Z]);c.stroke();c.setLineDash([]);
+ const top=path.reduce((b,p,i)=>p[2]>path[b][2]?i:b,0),last=path.length-1;
+ const tag=(i,text)=>{const [x,y]=pts[i],m=c.measureText(text).width/2+10*Z,lx=Math.max(m+6,Math.min(w-m-6,x)),ly=Math.max(16*Z,y-24*Z);c.fillStyle='#071019d9';c.beginPath();c.roundRect(lx-m,ly-13*Z,m*2,26*Z,7*Z);c.fill();c.fillStyle='#eef7fb';c.fillText(text,lx,ly);c.fillStyle='#ffd166';c.beginPath();c.arc(x,y,4*Z,0,7);c.fill()};
+ tag(0,clock(path[0][0]));if(last-top>1&&pts[last][0]!==pts[0][0]&&Math.abs(pts[last][0]-pts[0][0])>90*Z)tag(last,`${clock(path[last][0])}${path[last][2]>14?', fades':''}`);
+ if(top>1&&last-top>1&&Math.abs(pts[top][0]-pts[0][0])>110*Z&&Math.abs(pts[top][0]-pts[last][0])>110*Z)tag(top,`Highest ${clock(path[top][0])}`);
+ const k=reduce?top:(t%9)/9*last,i=Math.min(last-1,Math.floor(k)),f=k-i,x=pts[i][0]+(pts[i+1][0]-pts[i][0])*f,y=pts[i][1]+(pts[i+1][1]-pts[i][1])*f,glow=c.createRadialGradient(x,y,0,x,y,26*Z);
+ glow.addColorStop(0,'#fff');glow.addColorStop(.2,'#fffbe6cc');glow.addColorStop(1,'#fff0');c.fillStyle=glow;c.beginPath();c.arc(x,y,26*Z,0,7);c.fill();c.textAlign='left';
 }
 function showTonight(){
  const {cards,n}=skyCards(Date.now()),places=nightCloud(n);if(!cards.length)return false;
  if(places){const best=places.slice().sort((a,b)=>a.c-b.c),good=best.filter(p=>p.c<35).length;
-  cards.push(['Will it be clear?',best[0].c>=70?'Cloudy almost everywhere':good>places.length*.6?'Clear for most of us':`Best near ${brief(best[0].name)}`,
-   best[0].c>=70?'There may still be brief gaps.':`The clearest skies should be near ${best.slice(0,3).map(p=>brief(p.name)).join(', ').replace(/, ([^,]*)$/,' and $1')}.`])}
- $('cards').innerHTML=cards.map(([h,b,p])=>`<div><h3>${h}</h3><b>${b}</b><p>${p}</p></div>`).join('');
- $('tonight').classList.toggle('bare',!places);
- $('credit').textContent=[cards.some(c=>c[0]==='Northern lights')&&'Northern lights: NOAA.',places&&`Cloud: MET Norway, average ${clock(n.from)} to ${clock(n.to)}.`,'Times are for the middle of Britain.'].filter(Boolean).join(' ');
- $('clear').setAttribute('aria-label','Map of how cloudy each place is expected to be tonight');
- tonight=Date.now();$('tonight').classList.add('on');if(places)drawClear(places);return true;
+  cards.push(['Will it be clear?',best[0].c>=70?'Cloudy for most':good>places.length*.6?'Clear for most':`Best: ${brief(best[0].name)}`,
+   best[0].c>=70?'There may still be brief gaps.':`Then ${best.slice(1,3).map(p=>brief(p.name)).join(' and ')}.`,'<canvas data-map></canvas>'])}
+ const quoted=cards.some(c=>c[0]==='Northern lights'),storm=cards.findIndex(c=>c[0]==='Northern lights'&&!/Not likely|Slim/.test(c[1]));
+ // The Space Station leads; without a pass, a likely aurora; without that, the shooting stars or the Moon.
+ const lead=cards[0][0]==='Space Station'?0:storm>=0?storm:cards.findIndex(c=>/^(Shooting|The Moon)/.test(c[0]));
+ const [h,b,p]=cards.splice(lead,1)[0];hero=h;html('hero',`<h2>Look up tonight: ${h==='Space Station'?'the Space Station':h==='The Moon'?'the Moon':h.toLowerCase()}</h2><b>${b}</b><p>${p}</p>`);
+ $('cards').innerHTML=cards.map(([h,b,p,art])=>`<div><h3>${h}</h3><b>${b}</b>${art||''}<p>${p}</p></div>`).join('');
+ $('credit').textContent=[quoted&&'Northern lights: NOAA.',places&&`Cloud: MET Norway, average ${clock(n.from)} to ${clock(n.to)}.`,'Times are for the middle of Britain.'].filter(Boolean).join(' ');
+ $('sky').setAttribute('aria-label',h==='Space Station'?'The path the Space Station takes across the sky':'A drawing of the night sky');
+ tonight=Date.now();$('tonight').classList.add('on');drawSky();
+ for(const e of $('cards').querySelectorAll('canvas')){if('map' in e.dataset){e.setAttribute('role','img');e.setAttribute('aria-label','Map of how cloudy each place is expected to be tonight');drawClear(e,places);continue}
+  const [c,w,H]=ready(e),at=+e.dataset.moon,l=moonLit(at);moonAt(c,w*.72,H/2,H*.36,l,moonLit(at+36e5)>l);if(e.closest('div').firstChild.textContent==='Shooting stars')for(const [x,y,a] of [[.3,.45,1],[.48,.8,.7],[.52,.3,.5]])streak(c,w*x,H*y,w*.24,a)}
+ return true;
 }
 // A world map of everything that can pass within sight of the UK, with night shaded, and the way one satellite is going.
 function drawWorld(e,s){
@@ -645,11 +682,12 @@ async function start(){
  loaded=await text('sats.csv');read(loaded);await mapped;
  sweepSome(sats.length);size();tick();findIss();pick();startPlan();$('load').remove();requestAnimationFrame(frame);
  setInterval(reread,15*60000);setInterval(()=>workPlan(12),40);
- let n=0;setInterval(()=>{
+ let n=0,wanting=0;setInterval(()=>{
   tick();sweepSome(Math.ceil(sats.length/20));
   if(cur&&++n%10===0)cur.track=track(cur);
   if(plan&&!job&&midnight(Date.now())-plan.from>36e5)startPlan();
   if(iss&&iss.to<Date.now())findIss();
+  if((!cloud||!lights)&&++wanting%60===0)extras();      // not ready when the page opened: keep looking
   direct();panels();facts();module();speak();arrivals();
  },1000);
 }
