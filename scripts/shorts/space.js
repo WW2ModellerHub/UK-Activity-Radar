@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Satellite Shorts, 13 seconds each, from real orbits: they sell the "Live satellite map" stream.
+// Satellite Shorts, 13 to 16 seconds each, from real orbits: they sell the "Live satellite map" stream.
 //
 //   node scripts/shorts/space.js --story iss        # the next pass anyone in Britain can see (post it the evening before)
 //   node scripts/shorts/space.js --story starlink   # how many Starlinks are over the UK, then all of them
+//   node scripts/shorts/space.js --story umbrella  # China's new radar satellite (taijing.json) and its nightly passes
 //
 // Needs ffmpeg and Playwright's Chromium. The orbits are prototypes/above-you/sats.csv: for the Space
 // Station use a list no more than a day or two old (the stream keeps one in prototypes/above-you/cache).
@@ -11,12 +12,15 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
 const { soundArgs } = require('./sound.js');
+const { music } = require('./tune.js');
 const { encode } = require('./encode.js');
 
-const ROOT = path.join(__dirname, '../..'), FPS = 30, SECONDS = 13, PAGES = 4;
+const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4;
 const arg = (name, or) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : or; };
 const story = arg('story', 'iss'), at = arg('at', new Date().toISOString()), out = path.resolve(arg('out', 'shorts-output'));
-if (!['iss', 'starlink'].includes(story)) throw new Error('--story is iss or starlink');
+const SECONDS = { iss: 13, starlink: 13, umbrella: 16 }[story];
+if (!SECONDS) throw new Error('--story is iss, starlink or umbrella');
+const stills = arg('stills', '').split(',').filter(Boolean).map(Number); // seconds: check frames, no video
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const own = (name) => path.join(__dirname, 'sounds', `${name}.opus`);
 // A soft, slowly swelling chord.
@@ -28,6 +32,7 @@ const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*P
 const SOUNDS = {
   iss: [hum, { name: 'ding', src: own('ding'), at: 4.75, gain: 0.7 }, { ...bell, at: 6.23 }],
   starlink: [hum, { name: 'ding', src: own('ding'), at: 3.6, gain: 0.7 }],
+  umbrella: [{ ...bell, at: 0 }, ...[7.3, 8.6, 9.9].map((t) => ({ ...bell, at: t }))],
 };
 
 (async () => {
@@ -47,12 +52,22 @@ const SOUNDS = {
       const info = await page.evaluate(() => window.ready);
       if (!n) console.log(JSON.stringify(info));
       if (info.peak) SOUNDS.iss.find((s) => s.name === 'bell').at = info.peak;
+      if (stills.length) {
+        fs.mkdirSync(out, { recursive: true });
+        for (const t of stills.filter((_, i) => i % PAGES === n)) {
+          await page.evaluate((x) => window.render(x), t);
+          await page.screenshot({ path: path.join(out, `still-${t}.jpg`), type: 'jpeg', quality: 90 });
+        }
+        return;
+      }
       for (let i = n; i < frames; i += PAGES) {
         await page.evaluate((t) => window.render(t), i / FPS);
         await page.screenshot({ path: path.join(work, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 93 });
       }
     }));
+    if (stills.length) return;
     const sound = path.join(work, 'sound.wav');
+    if (story === 'umbrella') { const tune = path.join(work, 'tune.wav'); music(tune, SECONDS, 11); SOUNDS.umbrella.unshift({ name: 'tune', src: tune, at: 0, gain: 1 }); }
     execFileSync('ffmpeg', soundArgs(SOUNDS[story], SECONDS, sound));
     fs.mkdirSync(out, { recursive: true });
     console.log(encode({ frames: work, sound, out: path.join(out, `${story}.mp4`), fps: FPS, seconds: SECONDS }));

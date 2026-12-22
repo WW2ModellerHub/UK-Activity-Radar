@@ -103,6 +103,12 @@ node scripts/shorts/space.js --story starlink   # how many Starlinks are over th
 the Space Station, use a list no more than a day or two old). Link the
 satellite stream as the related video.
 
+`--story umbrella` is China's radar satellite Taijing-6: its orbit is
+`scripts/shorts/taijing.json` and `--at` is midnight before the passes shown.
+CelesTrak has not yet said which of the two satellites launched together
+(2026-286A and B) it is. They fly the same path two minutes apart, so times are
+given to 5 minutes. Refresh the orbit if it is posted more than a few days later.
+
 ## The Santa Short (for the days before Christmas)
 
 ```

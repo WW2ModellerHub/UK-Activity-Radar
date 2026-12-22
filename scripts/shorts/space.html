@@ -17,6 +17,7 @@ canvas{position:absolute;inset:0}
 .huge{font-size:300px;line-height:.86;font-weight:900;letter-spacing:-.06em;color:var(--hot)}
 .card{position:absolute;left:56px;right:150px;top:1130px;background:#fff;color:#0c1a26;border-radius:30px;padding:38px 42px 40px;box-shadow:0 30px 90px #000a}
 .card h2{margin:0;font-size:60px;line-height:1.04;font-weight:900;letter-spacing:-.03em}.card p{margin:16px 0 0;font-size:40px;line-height:1.25;font-weight:600;color:#33475a}
+.chips{display:flex;gap:14px;margin-top:26px}.chips b{font-size:44px;font-weight:900;padding:12px 22px 14px;border-radius:16px;background:#ffd166;color:#04121d}
 .live{display:inline-flex;align-items:center;gap:14px;margin-top:28px;font-size:38px;font-weight:900;background:#e4002f;color:#fff;padding:14px 24px 16px;border-radius:16px}.live i{width:20px;height:20px;border-radius:50%;background:#fff}
 #src{position:absolute;left:64px;right:170px;top:1500px;font-size:26px;font-weight:600;color:#a9bccb;text-shadow:0 0 8px #020812}
 </style></head><body>
@@ -25,10 +26,10 @@ canvas{position:absolute;inset:0}
 <div id="says"></div><div class="card" id="card"></div><div id="src"></div>
 <script src="/prototypes/above-you/lib/d3.min.js"></script><script src="/prototypes/above-you/lib/satellite.min.js"></script>
 <script>
-const RAD=Math.PI/180,ER=6371,$=i=>document.getElementById(i),g=$('c').getContext('2d'),STORY=new URLSearchParams(location.search).get('story');
+const RAD=Math.PI/180,ER=6371,$=i=>document.getElementById(i),STORY=new URLSearchParams(location.search).get('story');
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x<.5?4*x*x*x:1-(-2*x+2)**3/2},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k;
 const hhmm=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'});
-let uk,world,zone,rows,T0,view={},pass=null,starts=null,info={};
+let g=$('c').getContext('2d'),uk,world,zone,rows,T0,view={},pass=null,starts=null,info={};
 // ---- where things are
 const sun=d=>{const n=d/864e5-10957.5,q=(357.528+.9856003*n)*RAD,L=(280.46+.9856474*n+1.915*Math.sin(q)+.02*Math.sin(2*q))*RAD,e=23.439*RAD;return {x:Math.cos(L),y:Math.cos(e)*Math.sin(L),z:Math.sin(e)*Math.sin(L)}};
 const lit=(p,d)=>{const s=sun(d),k=p.x*s.x+p.y*s.y+p.z*s.z;return k>0||Math.hypot(p.x-k*s.x,p.y-k*s.y,p.z-k*s.z)>6378};
@@ -114,8 +115,54 @@ const iss={
   g.font='900 38px Inter';g.textAlign='center';for(const [q,w] of [[90,'EAST'],[135,'SOUTH-EAST'],[180,'SOUTH'],[225,'SOUTH-WEST'],[270,'WEST']]){const x=flip(q);if(x<90||x>1000)continue;g.fillStyle=w==='SOUTH-WEST'?'#ffd166':'#ffffffb0';g.globalAlpha=a*(1-span(t,8.8,9));g.fillText(w,x,ground+72)}
   g.globalAlpha=1}
 };
+// ---- China's new radar satellite: through the cloud, the umbrella opening, then its passes in one night
+const umbrella={
+ setup(){document.body.style.setProperty('--hot','#ffd166');this.rec=satellite.json2satrec(this.orbit);const from=Date.parse(info.at);
+  const land=p=>uk.some(r=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[a,b]=r[i],[d,e]=r[j];if((b>p.lat)!==(e>p.lat)&&p.lon<(d-a)*(p.lat-b)/(e-b)+a)c=!c}return c});
+  const list=[];for(let s=0;s<12*3600;s+=5){const now=from+s*1000,p=at(this.rec,now);if(land(p)&&(!list.length||now-list.at(-1)>30*6e4))list.push(now)}
+  if(list.length!==3)throw new Error(list.length+' passes that night, not 3');this.list=list;
+  // The satellite launched with it is two minutes away, and which of the two is which is not known yet: so, to the nearest 5 minutes.
+  info.passes=list.map(t=>hhmm(Math.round(t/3e5)*3e5).replace(/^0/,'')+'am');info.height=Math.round(at(this.rec,list[1]).h);
+  let a=list[1];while(at(this.rec,a).lon<-3)a+=1000;this.mid=a;
+  let q=11;const r=()=>(q=q*16807%2147483647)/2147483647;// Cloud in drifts, thinner at the edges, never a block.
+  this.cloud=[];while(this.cloud.length<300){const la=48.6+r()*12,lo=-11+r()*15.5,d=Math.hypot((la-54.4)/5.6,(lo+3.2)/7.2),band=.5+.5*Math.sin(la*2.1+lo*.55)*Math.cos(lo*.9-la*.4);if(r()<(1.12-d)*(.45+.75*band))this.cloud.push([la,lo,18+r()*46,.35+r()*.4])}
+  say('s0','<small>CHINA’S NEW SATELLITE</small><h1>It can see Britain <em>through the clouds</em></h1><p>Day or night, using radar.</p>');
+  say('s1','<small>JUST OPENED IN SPACE</small><h1>A <em>30 m²</em> umbrella</h1><p>It’s the satellite’s radar dish.</p>');
+  say('s2',`<small>WHILE YOU SLEEP</small><h1>It flies over us <em style="white-space:nowrap">3 times a night</em></h1><div class="chips">${info.passes.map(p=>`<b>${p}</b>`).join('')}</div>`);
+  $('card').innerHTML='<h2>What’s it looking for?</h2><p>Landslides and sinking ground, say its makers. NASA’s radar dish is twice as wide.</p><p><b style="color:#0c1a26">Useful, or a bit creepy? 👇</b></p>'+LIVE;
+  $('src').textContent=`Taijing-6, launched 16 December. Orbit from CelesTrak. Drawing is ours. Times for ${new Date(from).toLocaleDateString('en-GB',{day:'numeric',month:'long'})}.`},
+ // The dish and satellite: k is how far open, m pixels to a metre.
+ craft(x,y,m,k,turn=0){g.save();g.translate(x,y);const N=12,L=3.1*m,th=mix(.1,1.42,k),r=L*Math.sin(th),up=L*Math.cos(th),tip=i=>{const f=(i/N)*Math.PI*2+turn;return [r*Math.cos(f),-up+r*Math.sin(f)*.42,f]};
+  const b=m*.62;g.fillStyle='#15396b';g.strokeStyle='#8fc2ff';g.lineWidth=Math.max(1,m*.025);for(const s of [-1,1]){g.fillRect(s>0?b*.8:-b*.8-b*3.1,m*1.62,b*3.1,b*.95);for(let i=0;i<=4;i++)g.strokeRect((s>0?b*.8:-b*.8-b*3.1),m*1.62,b*3.1*i/4,b*.95)}
+  g.strokeStyle='#cfd9e2';g.lineWidth=m*.13;g.beginPath();g.moveTo(0,0);g.lineTo(0,m*1.5);g.stroke();g.fillStyle='#d79a2b';g.strokeStyle='#ffe3a8';g.lineWidth=Math.max(1,m*.03);g.beginPath();g.roundRect(-b*.7,m*1.4,b*1.4,b*1.7,m*.08);g.fill();g.stroke();
+  const order=Array.from({length:N},(_,i)=>i).sort((p,q)=>Math.sin(tip(p+.5)[2])-Math.sin(tip(q+.5)[2]));
+  for(const i of order){const A=tip(i),B=tip(i+1),sag=.94,M=[(A[0]+B[0])/2*sag,(A[1]+B[1])/2*sag],f=tip(i+.5)[2];g.beginPath();g.moveTo(0,0);g.lineTo(A[0],A[1]);g.quadraticCurveTo(M[0],M[1],B[0],B[1]);g.closePath();g.fillStyle=`hsl(${40+4*Math.cos(f)} 74% ${52+17*Math.cos(f-.8)}%)`;g.fill();g.strokeStyle='#fff0c8';g.lineWidth=Math.max(1,m*.035);g.stroke()}
+  g.fillStyle='#e9eef2';g.beginPath();g.arc(0,0,m*.16,0,7);g.fill();g.restore()},
+ over(now,s,beam){const p=at(this.rec,now),[x,y,ok]=put(p.lat,p.lon,p.h),[gx,gy]=put(p.lat,p.lon);if(!ok)return;
+  if(beam){const w=view.R*.05,q=g.createLinearGradient(x,y,gx,gy);q.addColorStop(0,'#ffd166b0');q.addColorStop(1,'#ffd16630');g.fillStyle=q;g.beginPath();g.moveTo(x,y);g.lineTo(gx-w,gy);g.ellipse(gx,gy,w,w*.42,0,Math.PI,0,true);g.closePath();g.fill();g.strokeStyle='#ffd166';g.lineWidth=5;g.beginPath();g.ellipse(gx,gy,w,w*.42,0,0,7);g.stroke()}
+  this.craft(x,y,s,1)},
+ render(t){
+  const b=ease(span(t,3.2,3.7)),c=ease(span(t,6.5,7));space();
+  if(t<3.75){look(mix(22,24,span(t,0,3.7)),-3.4,mix(3700,4000,span(t,0,3.7)),1240+mix(3700,4000,span(t,0,3.7))*Math.sin(mix(32.6,30.6,span(t,0,3.7))*RAD));globe();
+   const now=this.mid+mix(-88,112,span(t,0,3.6))*1000,here=at(this.rec,now).lon;
+   for(const [la,lo,r,a] of this.cloud){const [x,y]=put(la,lo+.12*t);const seen=ease(span(here,lo-1,lo+.8)),q=g.createRadialGradient(x,y,0,x,y,r*1.5);q.addColorStop(0,`rgba(236,243,249,${a*(1-.93*seen)})`);q.addColorStop(1,'rgba(236,243,249,0)');g.fillStyle=q;g.beginPath();g.arc(x,y,r*1.5,0,7);g.fill()}
+   this.over(now,34,true)}
+  if(b>0&&t<7.05){g.globalAlpha=b;g.fillStyle='#020812';g.fillRect(0,0,1080,1920);g.fillStyle='#fff';for(const [x,y,o,s] of STARS){g.globalAlpha=b*(.15+o*.6);g.fillRect(x,y,1+s*2.4,1+s*2.4)}g.globalAlpha=b;
+   const q=g.createRadialGradient(540,3150,1500,540,3150,1680);q.addColorStop(0,'#0b3a66');q.addColorStop(.86,'#1c79c4');q.addColorStop(.9,'#7fd0ff70');q.addColorStop(1,'#7fd0ff00');g.fillStyle=q;g.fillRect(0,1300,1080,620);
+   const o=span(t,3.8,5.3),k=1-(1-ease(o))*Math.cos(o*2.2),m=mix(112,122,span(t,3.3,7));this.craft(470,1010,m,clamp(k,0,1.04),.13+t*.05);
+   const n=ease(span(t,5,5.4));g.globalAlpha=b*n;g.fillStyle='#fff';g.strokeStyle='#fff';g.lineWidth=5;const px=860,f=1010+m*2.45,h=m*1.75;g.beginPath();g.arc(px,f-h*.91,h*.09,0,7);g.fill();g.beginPath();g.roundRect(px-h*.13,f-h*.8,h*.26,h*.42,h*.07);g.fill();g.fillRect(px-h*.11,f-h*.42,h*.095,h*.42);g.fillRect(px+h*.015,f-h*.42,h*.095,h*.42);
+   g.font='800 34px Inter';g.textAlign='center';g.fillText('A person',px,f+48);g.globalAlpha=1}
+  if(c>0){const R=mix(2500,2300,span(t,6.5,16));g.save();g.globalAlpha=c;const L=document.createElement('canvas');L.width=1080;L.height=1920;const keep=g;g=L.getContext('2d');look(43,-3,R,1130+R*Math.sin(11*RAD));space();globe();
+   this.list.forEach((mid,i)=>{const from=7.1+i*1.3,k=span(t,from,from+1.25);if(t<from)return;const s=x=>mid+mix(-330,330,x)*1000;g.beginPath();for(let j=0;j<=60*k;j++){const p=at(this.rec,s(j/60)),[x,y]=put(p.lat,p.lon,p.h);j?g.lineTo(x,y):g.moveTo(x,y)}g.strokeStyle='#ffd166';g.lineWidth=9;g.shadowColor='#ffd166';g.shadowBlur=20;g.stroke();g.shadowBlur=0;if(k<1)this.over(s(k),24,true)});
+   // Between and after the drawn passes, one more goes slowly by, so the end card is never over a still picture.
+   if(t>11.2)this.over(this.list[2]+mix(-260,260,span(t,11.2,16))*1000,24,true);
+   g=keep;g.drawImage(L,0,0);g.restore()}
+  show('s0',1-ease(span(t,3.1,3.4)));show('s1',inout(t,3.5,6.4));show('s2',ease(span(t,6.8,7.15)));
+  [...$('s2').querySelectorAll('.chips b')].forEach((e,i)=>{const k=ease(span(t,7.3+i*1.3,7.6+i*1.3));e.style.opacity=.18+.82*k;e.style.transform=`scale(${1+.18*Math.sin(Math.PI*k)})`});
+  show('card',ease(span(t,11,11.5)),160);lines(t,11.2);show('src',ease(span(t,7,7.4))*(1-ease(span(t,10.8,11))),0);$('bar').style.opacity=0}
+};
 window.ready=(async()=>{
  const J=f=>fetch('/prototypes/above-you/'+f).then(r=>r.text());const page=await J('index.html');zone=JSON.parse(page.match(/ZONE=(\[\[.*?\]\])/)[1]);
  uk=JSON.parse(await J('uk.json')).uk;world=JSON.parse(await J('world.json'));rows=d3.csvParse(await J('sats.csv')).map(o=>{const q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;return q});
- info={at:new URLSearchParams(location.search).get('at')};await document.fonts.load('900 40px Inter');const s={starlink:link,iss}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
+ info={at:new URLSearchParams(location.search).get('at')};await document.fonts.load('900 40px Inter');if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
 </script></body></html>
