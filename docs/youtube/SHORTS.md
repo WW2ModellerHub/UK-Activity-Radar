@@ -92,6 +92,17 @@ from `scripts/shorts/stories.js` (tested in `e2e/shorts-stories.spec.js`); the
 look is `scripts/shorts/story.html`. Post them while they are true: the hook
 says the time.
 
+## Satellite Shorts (for the satellite stream)
+
+```
+node scripts/shorts/space.js --story iss        # the next Space Station pass to see from Britain: post it the evening before
+node scripts/shorts/space.js --story starlink   # how many Starlinks are over the UK, then all of them
+```
+
+13 seconds each, from the real orbits in `prototypes/above-you/sats.csv` (for
+the Space Station, use a list no more than a day or two old). Link the
+satellite stream as the related video.
+
 ## Time-lapses and ride-alongs
 
 `scripts/shorts/lapse.js` records the live positions for a while, then films them sped up: real movements, never made up.

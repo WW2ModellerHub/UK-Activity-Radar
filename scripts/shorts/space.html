@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- The satellite Shorts, 1080 x 1920, drawn a frame at a time by space.js: render(t).
+     Real orbits (CelesTrak) from prototypes/above-you, moved on with satellite.js. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#020812;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}
+.shade{position:absolute;left:0;right:0;top:0;height:820px;background:linear-gradient(#020812,#020812d0 55%,#02081200)}
+.shade.low{top:auto;bottom:0;height:420px;background:linear-gradient(#02081200,#020812e6 60%)}
+.brand{position:absolute;left:64px;top:70px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}
+.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+#bar{position:absolute;left:64px;right:150px;top:140px;height:12px;border-radius:6px;background:#ffffff2e;overflow:hidden}#bar i{display:block;height:100%;background:var(--hot);border-radius:6px}
+.say{position:absolute;left:64px;right:120px;top:190px}
+.say small{display:inline-block;font-size:34px;font-weight:900;letter-spacing:.04em;background:var(--hot);color:#04121d;padding:8px 18px 10px;border-radius:12px}
+.say h1{margin:22px 0 0;font-size:104px;line-height:1;font-weight:900;letter-spacing:-.04em}.say em{font-style:normal;color:var(--hot)}
+.say p{margin:22px 0 0;font-size:44px;line-height:1.2;font-weight:700;color:#d5e3ee}
+.huge{font-size:300px;line-height:.86;font-weight:900;letter-spacing:-.06em;color:var(--hot)}
+.card{position:absolute;left:56px;right:150px;top:1130px;background:#fff;color:#0c1a26;border-radius:30px;padding:38px 42px 40px;box-shadow:0 30px 90px #000a}
+.card h2{margin:0;font-size:60px;line-height:1.04;font-weight:900;letter-spacing:-.03em}.card p{margin:16px 0 0;font-size:40px;line-height:1.25;font-weight:600;color:#33475a}
+.live{display:inline-flex;align-items:center;gap:14px;margin-top:28px;font-size:38px;font-weight:900;background:#e4002f;color:#fff;padding:14px 24px 16px;border-radius:16px}.live i{width:20px;height:20px;border-radius:50%;background:#fff}
+#src{position:absolute;left:64px;right:170px;top:1500px;font-size:26px;font-weight:600;color:#a9bccb;text-shadow:0 0 8px #020812}
+</style></head><body>
+<canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div><div class="shade low"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div><div id="bar"><i></i></div>
+<div id="says"></div><div class="card" id="card"></div><div id="src"></div>
+<script src="/prototypes/above-you/lib/d3.min.js"></script><script src="/prototypes/above-you/lib/satellite.min.js"></script>
+<script>
+const RAD=Math.PI/180,ER=6371,$=i=>document.getElementById(i),g=$('c').getContext('2d'),STORY=new URLSearchParams(location.search).get('story');
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x<.5?4*x*x*x:1-(-2*x+2)**3/2},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k;
+const hhmm=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'});
+let uk,world,zone,rows,T0,view={},pass=null,starts=null,info={};
+// ---- where things are
+const sun=d=>{const n=d/864e5-10957.5,q=(357.528+.9856003*n)*RAD,L=(280.46+.9856474*n+1.915*Math.sin(q)+.02*Math.sin(2*q))*RAD,e=23.439*RAD;return {x:Math.cos(L),y:Math.cos(e)*Math.sin(L),z:Math.sin(e)*Math.sin(L)}};
+const lit=(p,d)=>{const s=sun(d),k=p.x*s.x+p.y*s.y+p.z*s.z;return k>0||Math.hypot(p.x-k*s.x,p.y-k*s.y,p.z-k*s.z)>6378};
+function at(rec,t){const d=new Date(t),pv=satellite.propagate(rec,d);if(!pv||!pv.position||Number.isNaN(pv.position.x))return null;const f=satellite.eciToEcf(pv.position,satellite.gstime(d)),r=Math.hypot(f.x,f.y,f.z);return {lat:Math.asin(f.z/r)/RAD,lon:Math.atan2(f.y,f.x)/RAD,h:r-ER,eci:pv.position,ecf:f}}
+const within=p=>{let hit=false;for(let i=0,j=zone.length-1;i<zone.length;j=i++){const [a,b]=zone[i],[c,d]=zone[j];if((b>p.lat)!==(d>p.lat)&&p.lon<(c-a)*(p.lat-b)/(d-b)+a)hit=!hit}return hit};
+// ---- the globe
+function look(lat,lon,R,y){view={lat,lon,R,y,sa:Math.sin(lat*RAD),ca:Math.cos(lat*RAD)}}
+function put(lat,lon,h=0){const a=lat*RAD,b=(lon-view.lon)*RAD,k=view.R*(1+h/ER),x=Math.cos(a)*Math.sin(b),y=view.ca*Math.sin(a)-view.sa*Math.cos(a)*Math.cos(b),z=view.sa*Math.sin(a)+view.ca*Math.cos(a)*Math.cos(b);return [540+x*k,view.y-y*k,z>0||Math.hypot(x,y)*k>view.R,z]}
+let seed=5;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,STARS=Array.from({length:420},()=>[rnd()*1080,rnd()*1920,rnd(),rnd()]);
+function space(){g.globalAlpha=1;g.fillStyle='#020812';g.fillRect(0,0,1080,1920);g.fillStyle='#fff';for(const [x,y,b,s] of STARS){g.globalAlpha=.15+b*.6;g.fillRect(x,y,1+s*2.4,1+s*2.4)}g.globalAlpha=1}
+function globe(){
+ const {R,y}=view;let q=g.createRadialGradient(540,y,R*.97,540,y,R*1.09);q.addColorStop(0,'#3aa9ff70');q.addColorStop(1,'#3aa9ff00');g.fillStyle=q;g.fillRect(0,0,1080,1920);
+ g.beginPath();g.arc(540,y,R,0,7);g.fillStyle='#07203a';g.fill();
+ const p=d3.geoOrthographic().rotate([-view.lon,-view.lat]).scale(R).translate([540,y]).clipAngle(90).clipExtent([[-40,-40],[1120,1960]]).precision(.5);
+ g.beginPath();d3.geoPath(p,g)(world);g.fillStyle='#1b4257';g.fill();
+ g.beginPath();for(const ring of uk){ring.forEach(([lo,la],i)=>{const [x,yy]=put(la,lo);i?g.lineTo(x,yy):g.moveTo(x,yy)});g.closePath()}
+ if(put(54,-3)[3]>0){g.shadowColor='#4dffb0';g.shadowBlur=30;g.fillStyle='#1f8f78';g.fill('evenodd');g.shadowBlur=0;g.strokeStyle='#8dffd2';g.lineWidth=R>2500?3:1.6;g.stroke()}
+}
+function station(x,y,s,a){g.save();g.translate(x,y);g.rotate(a);g.scale(s,s);g.shadowColor='#ffd166';g.shadowBlur=30;
+ g.fillStyle='#f0a63a';g.strokeStyle='#ffe3a8';g.lineWidth=2.5;for(const w of [-190,-128,128,190])for(const [X,Y] of [[-23,-104],[3,-104],[-23,12],[3,12]]){g.fillRect(w+X,Y,20,92);g.strokeRect(w+X,Y,20,92)}
+ g.shadowBlur=0;g.fillStyle='#fff';g.fillRect(-214,-6,428,12);g.fillRect(-74,16,24,62);g.fillRect(50,16,24,62);g.fillStyle='#eef4f8';g.strokeStyle='#8fa3b3';g.lineWidth=4;g.beginPath();g.roundRect(-17,-70,34,146,13);g.fill();g.stroke();g.beginPath();g.roundRect(-50,-60,100,25,11);g.fill();g.stroke();g.restore()}
+// ---- the words
+const say=(id,html)=>{const d=document.createElement('div');d.className='say';d.id=id;d.innerHTML=html;$('says').append(d)};
+const show=(id,on,rise=50)=>{const e=$(id);e.style.opacity=on;e.style.visibility=on>.01?'visible':'hidden';e.style.transform=`translateY(${(1-on)*rise}px)`};
+const inout=(t,a,b)=>ease(span(t,a,a+.35))*(1-ease(span(t,b,b+.3)));
+const LIVE='<div class="live"><i></i>LIVE NOW ON OUR CHANNEL</div>';
+// ---- Starlink: Britain, then out to every one that can pass within sight of it
+const link={
+ setup(){document.body.style.setProperty('--hot','#7fd0ff');T0=Date.parse(info.at);
+  this.recs=rows.filter(r=>r.OBJECT_NAME.startsWith('STARLINK')).map(r=>satellite.json2satrec(r)).filter(r=>!r.error);
+  let sum=0,n=0,lo=1e9,hi=0;for(let m=0;m<1440;m+=24){let k=0;for(const r of this.recs){const p=at(r,T0+m*6e4);if(p&&within(p))k++}sum+=k;n++;lo=Math.min(lo,k);hi=Math.max(hi,k)}
+  const mean=Math.round(sum/n),share=Math.round(100*this.recs.length/rows.length);Object.assign(info,{mean,lo,hi,total:this.recs.length,share});
+  say('s0','<small>STARLINK</small><h1>How many of <em>Elon Musk’s</em> satellites are over the UK right now?</h1>');
+  say('s1',`<small>OVER THE UK</small><h1 style="margin-bottom:6px">About</h1><div class="huge">${mean}</div><p>at any moment, day and night.</p>`);
+  say('s2',`<small>AND THESE</small><h1 style="font-size:132px"><em>${this.recs.length.toLocaleString('en-GB')}</em></h1><p>Starlinks can pass within sight of the UK.</p>`);
+  $('card').innerHTML=`<h2>What is Starlink?</h2><p>Internet from space, run by Elon Musk’s company SpaceX.</p>${LIVE}`;
+  $('src').textContent=`Real orbits from CelesTrak, ${new Date(T0).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}, sped up. Average over 24 hours.`},
+ render(t){
+  const k=ease(span(t,6.1,9.2)),R=Math.exp(mix(Math.log(3900),Math.log(455),k));look(mix(54.6,38,k),mix(-3.4,-3.4+10*span(t,6.1,13),k),R,1130-k*150);
+  space();globe();
+  const now=T0+t*45e3,big=1-k,dots=[];
+  for(const r of this.recs){const p=at(r,now);if(!p)continue;const [x,y,ok]=put(p.lat,p.lon,p.h);if(!ok||x<-20||x>1100||y<-20||y>1940)continue;dots.push([x,y,big>.02&&within(p)])}
+  // Straight down, so a dot is drawn over the place beneath it: height only matters once the whole globe is in view.
+  g.fillStyle='#7fd0ff';g.globalAlpha=mix(.55,.8,k);const s=mix(7,3.1,k);g.beginPath();for(const [x,y,i] of dots)if(!i){g.moveTo(x+s,y);g.arc(x,y,s,0,7)}g.fill();g.globalAlpha=1;
+  if(big>.02){g.globalAlpha=big;g.shadowColor='#7fd0ff';g.shadowBlur=34;g.fillStyle='#fff';for(const [x,y,i] of dots)if(i){g.beginPath();g.arc(x,y,15,0,7);g.fill();g.fill()}g.shadowBlur=0;g.globalAlpha=1}
+  show('s0',1-ease(span(t,3.2,3.5)));show('s1',inout(t,3.6,6.3));show('s2',ease(span(t,7.3,7.7)));show('card',ease(span(t,9.2,9.7)),160);show('src',ease(span(t,3.6,4))*(1-ease(span(t,9,9.2))),0);
+  $('bar').style.opacity=1-span(t,3.6,4);$('bar').firstChild.style.width=100*span(t,0,3.6)+'%'}
+};
+// ---- the Space Station: its way here, then the sky as seen from the middle of Britain
+const iss={
+ setup(){document.body.style.setProperty('--hot','#ffd166');this.rec=satellite.json2satrec(rows.find(r=>r.OBJECT_NAME.startsWith('ISS (ZARYA)')));
+  const C={latitude:54.5*RAD,longitude:-3*RAD,height:.1},from=Date.parse(info.at);let run=null;
+  for(let s=0;s<2*86400;s+=5){const d=new Date(from+s*1000),p=at(this.rec,+d),l=satellite.ecfToLookAngles(C,p.ecf),el=l.elevation/RAD,su=satellite.ecfToLookAngles(C,(q=>({x:q.x*1.5e8,y:q.y*1.5e8,z:q.z*1.5e8}))(satellite.eciToEcf(sun(d),satellite.gstime(d))));
+   if(el>=10&&su.elevation/RAD<-6&&lit(p.eci,d)){run=run||[];run.push([+d,l.azimuth/RAD,el])}else if(run){if(Math.max(...run.map(x=>x[2]))>=25)break;run=null}}
+  pass=run;const top=run.reduce((a,b)=>b[2]>a[2]?b:a),W=['north','north-east','east','south-east','south','south-west','west','north-west'],way=a=>W[Math.round(((a%360)+360)%360/45)%8];
+  Object.assign(info,{from:hhmm(run[0][0]),top:hhmm(top[0]),to:hhmm(run.at(-1)[0]),face:way(run[0][1]),height:Math.round(run[0][2]),highest:Math.round(top[2]),end:way(run.at(-1)[1])});this.top=top;
+  const time=info.from.replace(/^0/,'')+'am',day=new Date(run[0][0]).toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).toUpperCase().replace(',','');
+  say('s0',`<small>${day}</small><h1>Look up at <em>${time}</em> tomorrow</h1><p>The Space Station flies over the UK.</p>`);
+  say('s1',`<small>FACE ${info.face.toUpperCase()}</small><h1>It appears <em>from nowhere</em></h1><p>It flies out of the Earth’s shadow and lights up, already high in the sky.</p>`);
+  $('card').innerHTML=`<h2>Bright, steady, no flashing</h2><p>If it flashes, it’s a plane. From London and the south coast, look west.</p>${LIVE}`;
+  $('src').textContent=`Orbit from CelesTrak, ${new Date(rows.find(r=>r.OBJECT_NAME.startsWith('ISS (ZARYA)')).EPOCH.slice(0,19)+'Z').toLocaleDateString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'long',year:'numeric'})}. Drawn for the middle of Britain. You need a clear sky.`},
+ render(t){
+  const sky=ease(span(t,3.3,3.9));space();
+  if(sky<1){const now=pass[0][0]-mix(330,-45,span(t,0,3.9))*1000,p=at(this.rec,now);look(47,mix(-17,-7,ease(span(t,0,3.9))),1900,1330);globe();
+   g.beginPath();let pen=false;for(let s=-900;s<=420;s+=10){const q=at(this.rec,pass[0][0]+s*1000),[x,y,ok]=put(q.lat,q.lon,q.h);ok?(pen?g.lineTo(x,y):g.moveTo(x,y)):0;pen=ok}g.setLineDash([22,18]);g.strokeStyle='#ffd166b0';g.lineWidth=7;g.stroke();g.setLineDash([]);
+   const [x,y]=put(p.lat,p.lon,p.h),n=at(this.rec,now+15e3),[x2,y2]=put(n.lat,n.lon,n.h);station(x,y,.95,Math.atan2(y2-y,x2-x)+Math.PI/2)}
+  if(sky>0)this.sky(t,sky);
+  show('s0',1-ease(span(t,3.2,3.5)));show('s1',ease(span(t,3.8,4.15)));show('card',ease(span(t,8.9,9.4)),160);show('src',ease(span(t,4,4.4))*(1-ease(span(t,8.7,8.9))),0);$('bar').style.opacity=0},
+ sky(t,a){
+  const ground=1400,up=e=>ground-e*12.4;
+  // Looking south, east is on the left and west on the right.
+  const flip=q=>{const lo=pass.at(-1)[1]-22,hi=pass[0][1]+38;return (q-lo)/(hi-lo)*1080};
+  g.globalAlpha=a;const s=g.createLinearGradient(0,500,0,ground);s.addColorStop(0,'#020a1c');s.addColorStop(.7,'#0c2850');s.addColorStop(1,'#1f4f7d');g.fillStyle=s;g.fillRect(0,0,1080,1920);
+  g.fillStyle='#fff';for(const [x,y,b,z] of STARS){if(y>ground-40)continue;g.globalAlpha=a*(.25+b*.6)*(1-.5*y/ground);g.beginPath();g.arc(x,y,.8+z*1.7,0,7);g.fill()}
+  g.globalAlpha=a;const k=span(t,4.9,9.6),i=k*(pass.length-1),n=Math.floor(i),f=i-n,P=pass[n],Q=pass[Math.min(n+1,pass.length-1)],px=flip(mix(P[1],Q[1],f)),py=up(mix(P[2],Q[2],f));
+  g.beginPath();pass.forEach((p,j)=>j?g.lineTo(flip(p[1]),up(p[2])):g.moveTo(flip(p[1]),up(p[2])));g.setLineDash([18,16]);g.strokeStyle='#ffd16690';g.lineWidth=6;g.stroke();g.setLineDash([]);
+  const tag=(p,words,dy)=>{const x=flip(p[1]),y=up(p[2]);g.fillStyle='#ffd166';g.beginPath();g.arc(x,y,10,0,7);g.fill();g.font='900 40px Inter';const w=g.measureText(words).width+32,l=clamp(x-w/2,24,1056-w);g.fillStyle='#04121de6';g.beginPath();g.roundRect(l,y+dy-34,w,62,14);g.fill();g.fillStyle='#fff';g.textAlign='left';g.fillText(words,l+16,y+dy+12)};
+  tag(pass[0],info.from,70);if(t>5.6){g.globalAlpha=a*span(t,5.6,5.9);tag(this.top,'Highest '+info.top,-66)}if(t>8.2){g.globalAlpha=a*span(t,8.2,8.5)*(1-span(t,8.8,9));tag(pass.at(-1),info.to,66)}g.globalAlpha=a;
+  if(t>4.7){const on=span(t,4.7,5),flare=1+1.6*(1-span(t,4.8,5.5)),r=74*flare,q=g.createRadialGradient(px,py,0,px,py,r);q.addColorStop(0,'#ffffff');q.addColorStop(.16,'#fffbe8');q.addColorStop(.3,'#fff3c470');q.addColorStop(1,'#fff3c400');g.globalAlpha=a*on;g.fillStyle=q;g.beginPath();g.arc(px,py,r,0,7);g.fill();g.globalAlpha=a}
+  g.fillStyle='#04090f';g.beginPath();g.moveTo(0,1920);for(let x=0;x<=1080;x+=8)g.lineTo(x,ground+14*Math.sin(x/120)+9*Math.sin(x/47+2));g.lineTo(1080,1920);g.fill();
+  g.font='900 38px Inter';g.textAlign='center';for(const [q,w] of [[90,'EAST'],[135,'SOUTH-EAST'],[180,'SOUTH'],[225,'SOUTH-WEST'],[270,'WEST']]){const x=flip(q);if(x<90||x>1000)continue;g.fillStyle=w==='SOUTH-WEST'?'#ffd166':'#ffffffb0';g.globalAlpha=a*(1-span(t,8.8,9));g.fillText(w,x,ground+72)}
+  g.globalAlpha=1}
+};
+window.ready=(async()=>{
+ const J=f=>fetch('/prototypes/above-you/'+f).then(r=>r.text());const page=await J('index.html');zone=JSON.parse(page.match(/ZONE=(\[\[.*?\]\])/)[1]);
+ uk=JSON.parse(await J('uk.json')).uk;world=JSON.parse(await J('world.json'));rows=d3.csvParse(await J('sats.csv')).map(o=>{const q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;return q});
+ info={at:new URLSearchParams(location.search).get('at')};await document.fonts.load('900 40px Inter');const s={starlink:link,iss}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
+</script></body></html>
