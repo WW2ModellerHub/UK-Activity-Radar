@@ -9,6 +9,7 @@ On screen:
 - **Passes since midnight**, counted live, and whose they were.
 - **Arriving next**, with countdowns, and the next Space Station pass people can see.
 - **Real satellite photos.** Every few minutes, viewers guess a UK town from its photo (A, B or C). When a Sentinel-2 satellite crosses Britain, its fleet's last clear photo of the nearest town comes up. The date is always shown.
+- **Look up tonight**, after every second photo: the next Space Station pass people can see, the chance of northern lights, the next meteor shower (or the Moon, when none is close), and where the sky should be clear.
 
 ## Start the stream (Windows)
 
@@ -54,6 +55,8 @@ It looks for each town's latest photo that is almost free of cloud and takes abo
 | Orbits, owners, launch dates | CelesTrak | Free. Its usage policy does not mention commercial use either way: **ask them before turning on ads** |
 | Photos | Copernicus Sentinel-2, from Amazon's open data | Free, including commercial use. Credit is on screen |
 | Cloud | MET Norway | CC BY 4.0. Credit is on screen |
+| Northern lights | NOAA Space Weather Prediction Center | Public domain. Credit is on screen |
+| Meteor showers, the Moon | Worked out in `index.html`; shower peaks from the International Meteor Organization | Facts, no licence needed |
 | Map | Natural Earth | Public domain |
 
 `stream.py` follows CelesTrak's limits: orbits every 8 hours, owners weekly, and it stops after two refusals until started with `--retry`. Do not make it ask more often.
@@ -63,6 +66,8 @@ It looks for each town's latest photo that is almost free of cloud and takes abo
 - A pass means the satellite was overhead, not that it took a picture. Cameras can also look sideways from outside the dotted line.
 - Many military satellites are missing from the public list, or listed without a job.
 - What each satellite does is matched from its name in `index.html` (`WHAT`). Anything unmatched says so.
+- The northern lights are hard to predict. The bands used (Kp 5 for Scotland, 6 for northern England and Northern Ireland, 7 for Wales and the Midlands, 8 for everywhere) are a rule of thumb, and sources differ.
+- "Look up tonight" is worked out for the middle of Britain. Space Station times can differ by a few minutes elsewhere.
 - Cloud is a forecast for the nearest of 40 places, not a measurement.
 
 Tests: `python -m unittest test_stream` (never goes online).

@@ -12,6 +12,8 @@ changes slowly, so that is asked for once a week, under the same rules.
 Cloud comes from MET Norway (api.met.no, CC BY 4.0), once an hour. Its rules ask
 every program to say how to reach its owner, so it stays off until contact.txt
 holds an email or web address.
+
+The northern lights forecast comes from NOAA (public domain), twice an hour.
 """
 from __future__ import annotations
 
@@ -40,15 +42,16 @@ CACHE = HERE / "cache"
 URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv"
 OWNERS_URL = "https://celestrak.org/satcat/records.php?GROUP=active&FORMAT=csv"
 CLOUD_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.2f}&lon={lon:.2f}"
+LIGHTS_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json"
 PORT = 8765
 HOUR = 3600
-REFRESH, REFUSED, OFFLINE, OWNERS_EVERY, CLOUD_EVERY = 8 * HOUR, 12 * HOUR, HOUR // 2, 7 * 24 * HOUR, HOUR
+REFRESH, REFUSED, OFFLINE, OWNERS_EVERY, CLOUD_EVERY, LIGHTS_EVERY = 8 * HOUR, 12 * HOUR, HOUR // 2, 7 * 24 * HOUR, HOUR, HOUR // 2
 MAX_REFUSALS = 2
 COLUMNS = ["OBJECT_NAME", "OBJECT_ID", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
            "ARG_OF_PERICENTER", "MEAN_ANOMALY", "NORAD_CAT_ID", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"]
 FILES = ["index.html", "uk.json", "photos.json", "lib/d3.min.js", "lib/satellite.min.js"]
 SERVED = {"/": "index.html", **{"/" + name: name for name in FILES}}
-KEPT_FRESH = {"/sats.csv", "/owners.csv", "/cloud.json"}      # the cache's copy if there is one, else the one supplied
+KEPT_FRESH = {"/sats.csv", "/owners.csv", "/cloud.json", "/lights.json"}      # the cache's copy if there is one, else the one supplied
 
 
 def trim(text: str) -> tuple[str, int]:
@@ -175,15 +178,16 @@ def contact() -> str:
 
 
 def cloud(who: str, get=fetch, now=time.time, pause: float = 0.3) -> bool:
-    """The forecast cloud over each place now. False if refused: then stop asking."""
-    found = {}
+    """The forecast cloud over each place, now and for the next 24 hours. False if refused: then stop asking."""
+    found, ahead = {}, {}
     for place in json.loads((HERE / "places.json").read_text(encoding="utf-8")):
         try:
             series = json.loads(get(CLOUD_URL.format(**place), "satellite-stream/2.0 " + who))["properties"]["timeseries"]
             hour = time.strftime("%Y-%m-%dT%H:00:00Z", time.gmtime(now() + HOUR / 2))
-            step = next((s for s in series if s["time"] >= hour), None)
-            if step:
-                found[place["name"]] = step["data"]["instant"]["details"]["cloud_area_fraction"]
+            steps = [s for s in series if s["time"] >= hour][:24]
+            cover = [[s["time"], s["data"]["instant"]["details"]["cloud_area_fraction"]] for s in steps]
+            if cover:
+                found[place["name"]], ahead[place["name"]] = cover[0][1], cover
         except urllib.error.HTTPError as error:
             if error.code in (403, 429):
                 say(f"MET Norway refused the cloud forecast ({error.code}). Not asking again until this is restarted.")
@@ -192,8 +196,32 @@ def cloud(who: str, get=fetch, now=time.time, pause: float = 0.3) -> bool:
             pass                        # that place has no cloud this hour
         time.sleep(pause)
     if found:
-        write(CACHE / "cloud.json", json.dumps({"at": int(now() * 1000), "places": found}))
+        write(CACHE / "cloud.json", json.dumps({"at": int(now() * 1000), "places": found, "ahead": ahead}))
     return True
+
+
+def lights(get=fetch, now=time.time) -> None:
+    """How disturbed the Earth's magnetic field is, and is expected to be (Kp, 0 to 9), every 3 hours."""
+    rows = json.loads(get(LIGHTS_URL))
+    if rows and isinstance(rows[0], list):      # NOAA has also sent this as a table with a heading row
+        rows = [dict(zip(rows[0], row)) for row in rows[1:]]
+    kp = [[row["time_tag"].replace(" ", "T") + "Z", float(row["kp"])] for row in rows]
+    if not kp or not all(0 <= value <= 9 for _, value in kp):
+        raise ValueError("not the northern lights forecast")
+    write(CACHE / "lights.json", json.dumps({"at": int(now() * 1000), "kp": kp}))
+
+
+def keep_lights() -> None:
+    told = False
+    while True:
+        try:
+            lights()
+            told = False
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            if not told:
+                say(f"Could not read the northern lights forecast ({error}). Trying again every 30 minutes.")
+            told = True
+        time.sleep(LIGHTS_EVERY)
 
 
 def keep_fresh(jobs=(SATS, OWNERS)) -> None:
@@ -284,6 +312,7 @@ def main() -> None:
         sys.exit(f"Port {PORT} is in use: this is probably running already in another window.")
     threading.Thread(target=keep_fresh, daemon=True).start()
     threading.Thread(target=keep_cloud, daemon=True).start()
+    threading.Thread(target=keep_lights, daemon=True).start()
     print(f"\n  Who's watching Britain? is running. In OBS, add a Browser source:\n\n    URL     http://127.0.0.1:{PORT}/#stream\n"
           "    Width   1920\n    Height  1080\n\n  Leave this window open. Press Ctrl+C to stop.\n", flush=True)
     try:

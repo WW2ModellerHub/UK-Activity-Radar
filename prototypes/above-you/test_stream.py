@@ -74,6 +74,15 @@ class Refresh(unittest.TestCase):
         self.assertTrue(stream.cloud("me@example.org", get, lambda: 2.8 * stream.HOUR, 0))
         self.assertEqual(json.loads((stream.CACHE / "cloud.json").read_text())["places"]["Leeds"], 3)
         self.assertIn("me@example.org", get.call_args.args[1])
+        self.assertEqual(json.loads((stream.CACHE / "cloud.json").read_text())["ahead"]["Leeds"][-1], ["1970-01-01T05:00:00Z", 5])
+
+    def test_lights_in_either_of_noaas_shapes(self):
+        want = [["2026-12-24T03:00:00Z", 5.0]]
+        for rows in ([{"time_tag": "2026-12-24T03:00:00", "kp": 5.00}], [["time_tag", "kp"], ["2026-12-24 03:00:00", "5.00"]]):
+            stream.lights(lambda url: json.dumps(rows), lambda: 0)
+            self.assertEqual(json.loads((stream.CACHE / "lights.json").read_text())["kp"], want)
+        with self.assertRaises(ValueError):
+            stream.lights(lambda url: "[]")
 
     def test_cloud_stops_at_the_first_refusal(self):
         get = mock.Mock(side_effect=refuse)
