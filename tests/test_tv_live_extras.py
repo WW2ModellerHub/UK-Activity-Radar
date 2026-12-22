@@ -360,6 +360,56 @@ def test_after_a_stream_ends_the_channel_is_searched_every_few_minutes_then_half
     assert q._next["search"] - qclock.t == SEARCH_EVERY
 
 
+class BusyChannel:
+    """Newest first: some Shorts, then what else is on the channel."""
+
+    def __init__(self, shorts, streams):
+        self.ids = [f"short{i}" for i in range(shorts)] + list(streams)
+        self.streams, self.calls = streams, []
+
+    def __call__(self, path, params):
+        self.calls.append(path)
+        if path == "playlistItems":
+            at = int(params.get("pageToken") or 0)
+            page = self.ids[at:at + params["maxResults"]]
+            more = at + len(page) < len(self.ids)
+            return {"items": [{"contentDetails": {"videoId": v}} for v in page], **({"nextPageToken": str(at + len(page))} if more else {})}
+        if path == "videos":
+            asked = params["id"].split(",")
+            assert len(asked) <= 50                                              # YouTube's limit for one call
+            return {"items": [{"id": v, "snippet": {"title": self.streams.get(v, "26 planes land at Gatwick")},
+                               **({"liveStreamingDetails": {"actualStartTime": "x", "concurrentViewers": "7", "activeLiveChatId": f"chat-{v}"}}
+                                  if v in self.streams else {})} for v in asked]}
+        return {"items": []}
+
+
+def test_a_running_stream_is_found_however_many_shorts_were_posted_since():
+    for shorts in (0, 7, 49, 120):
+        fake, clock = BusyChannel(shorts, {"trains": "Every Train in the UK, Live on One Map"}), Clock()
+        yt = YouTubeLive("key", channel_id="UCchannel", fetch=fake, clock=clock)
+        yt.step()
+        assert yt.video_id == "trains" and yt.snapshot()["live"] and yt.snapshot()["viewers"] == 7, shorts
+    # Nothing on: it stops looking after a few pages, whatever the channel's size.
+    fake = BusyChannel(400, {})
+    YouTubeLive("key", channel_id="UCchannel", fetch=fake, clock=Clock()).step()
+    assert len(fake.calls) == 6
+
+
+def test_another_programme_live_on_the_channel_is_left_alone():
+    both = {"space": "LIVE Satellite Map: See What's Flying Over the UK Right Now", "trains": "Every Train in the UK, Live on One Map"}
+    fake, clock = BusyChannel(7, both), Clock()
+    yt = YouTubeLive("key", channel_id="UCchannel", fetch=fake, clock=clock, skip_titles=("satellite",))
+    yt.step()
+    clock.t += 400
+    yt.step()                                                                    # and the look for a second half
+    assert yt.video_id == "trains" and yt.partner_id is None and yt.chat_ids == ["chat-trains"] and yt.snapshot()["viewers"] == 7
+    # Only the other one is on: this screen has no stream.
+    alone = YouTubeLive("key", channel_id="UCchannel", fetch=BusyChannel(7, {"space": both["space"]}), clock=Clock(), skip_titles=("satellite",))
+    alone.step()
+    assert alone.video_id is None and not alone.snapshot()["live"]
+    assert "satellite" in main.tv_youtube.skip_titles
+
+
 class DualFormat:
     """A channel live in landscape and vertical at once (a dual-format
     broadcast): two live videos, one shared chat or a chat each."""

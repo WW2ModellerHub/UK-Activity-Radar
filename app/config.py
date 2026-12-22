@@ -291,6 +291,9 @@ class Settings:
     youtube_video_id: str = os.getenv("YOUTUBE_LIVE_VIDEO_ID", "").strip()
     youtube_channel_id: str = os.getenv("YOUTUBE_CHANNEL_ID", "").strip()
     youtube_chat_on_screen: bool = _bool("YOUTUBE_CHAT_ON_SCREEN", True)
+    # Other programmes live on the same channel: a stream with one of these
+    # words in its title (comma-separated) is not this screen's.
+    youtube_skip_titles: str = os.getenv("YOUTUBE_LIVE_SKIP_TITLES", "satellite").strip()
     # Posting in the live chat as the channel needs its OAuth sign-in (scope
     # youtube.force-ssl): a client id and secret, and a refresh token for the
     # channel's account. Off until all three are set. A post costs 50 of the
