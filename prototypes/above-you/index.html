@@ -57,6 +57,26 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:19px;font-weight:650;
  form{margin-left:0;width:100%}input{flex:1;width:auto}h1{font-size:28px}
  aside{overflow:visible}
 }
+/* #stream: a fixed 1920 x 1080 picture for OBS, scaled to whatever window it is in */
+.live{display:none}
+.stream body{overflow:hidden;font-size:24px}
+.stream .app{display:grid;grid-template-columns:470px minmax(0,1fr) 520px;grid-template-rows:116px minmax(0,1fr);width:1920px;height:1080px;position:absolute;transform-origin:0 0}
+.stream header{flex-wrap:nowrap;padding:0 36px}.stream h1{font-size:64px;white-space:nowrap}
+.stream form,.stream .row,.stream .hint,.stream #msg{display:none}
+.stream .live{display:block;margin-left:auto;text-align:right;font-size:24px;line-height:1.25;color:var(--muted);white-space:nowrap}
+.stream .live b{display:block;color:var(--ink);font-size:34px}
+.stream #stage{height:auto;min-height:0}
+.stream aside{overflow:hidden;padding:22px 34px;border-top:0}
+.stream #left{order:0;border-right:1px solid var(--line)}.stream #right{order:0;border-left:1px solid var(--line)}
+.stream .big{font-size:112px}.stream .sub{font-size:25px;margin:4px 0 14px}
+.stream .kind{font-size:24px;min-height:43px;padding:0;grid-template-columns:18px minmax(0,1fr) auto;gap:14px;cursor:default}.stream .kind i{width:18px;height:18px}
+.stream h2{font-size:24px;margin:20px 0 8px}.stream #sky{max-width:330px}
+.stream .tag{font-size:22px;padding:3px 14px}.stream #name{font-size:42px;margin:10px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stream #fact{font-size:24px;line-height:1.3;min-height:3.9em;margin-bottom:14px}
+.stream dl{gap:12px 20px;padding:14px 0}.stream dt{font-size:21px}.stream dd{font-size:33px;line-height:1.2}
+.stream #see{font-size:22px;line-height:1.3;margin:14px 0 0;min-height:2.6em}
+.stream #iss{margin-top:16px;padding:16px 22px}.stream #iss h2{font-size:20px;white-space:nowrap}.stream #iss .cd{font-size:48px}.stream #iss p{font-size:20px;line-height:1.3}
+.stream #stamp{font-size:19px;left:22px;right:22px;bottom:16px}
 </style>
 </head>
 <body>
@@ -64,6 +84,7 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:19px;font-weight:650;
  <header>
   <h1>What's above <span id="town">London</span></h1>
   <form id="f"><input id="q" list="towns" placeholder="Type a UK town" aria-label="UK town" autocomplete="off"><datalist id="towns"></datalist><button class="btn main">Look up</button></form>
+  <div class="live">Next town in <span id="nt"></span><b id="nn"></b></div>
   <div id="msg" role="alert"></div>
  </header>
  <aside id="left">
@@ -93,8 +114,8 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:19px;font-weight:650;
   <div id="iss"><h2>Next Space Station pass you could see</h2><div class="cd" id="cd">…</div><p id="cdt"></p></div>
  </aside>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/satellite.js@6.0.0/dist/satellite.min.js"></script>
+<script src="lib/d3.min.js"></script>
+<script src="lib/satellite.min.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i),RAD=Math.PI/180,MIN=10;   // counted as "above" from 10 degrees up
@@ -144,7 +165,13 @@ $('towns').innerHTML=T.map(t=>`<option value="${t.name.replace(/"/g,'')}">`).joi
 const key=s=>s.toLowerCase().replace(/[^a-z]/g,'');
 const find=s=>{const k=key(s);return k.length<2?null:T.find(t=>key(t.name)===k)||T.find(t=>key(t.name).startsWith(k))};
 const mem=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
-const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const STREAM=location.hash==='#stream',Z=STREAM?1.5:1,TOWN_FOR=64000;   // four satellites a town
+const reduce=!STREAM&&matchMedia('(prefers-reduced-motion:reduce)').matches;
+if(STREAM){
+ document.documentElement.classList.add('stream');
+ const fit=()=>{const k=Math.min(innerWidth/1920,innerHeight/1080)||1,a=document.querySelector('.app').style;a.transform=`scale(${k})`;a.left=(innerWidth-1920*k)/2+'px';a.top=(innerHeight-1080*k)/2+'px'};
+ fit();addEventListener('resize',fit);
+}
 
 let town=find(location.hash.slice(1))||find(mem('above-town')||'')||find('London');
 let sats=[],near=[],cur=null,filter=null,playing=!reduce,changed=0,recent=[],rings=null,proj=null,W=0,H=0,passes=null,epoch=null;
@@ -185,7 +212,7 @@ const shown=s=>!filter||s.k===filter;
 const lerp=(s,f)=>{if(!s.a||!s.b)return s.a;let d=s.b.lon-s.a.lon;if(Math.abs(d)>180)d=0;return {lat:s.a.lat+(s.b.lat-s.a.lat)*f,lon:s.a.lon+d*f}};
 
 function size(){
- const r=$('stage').getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);W=r.width;H=r.height;
+ const dpr=Math.min(2,devicePixelRatio||1);W=$('stage').clientWidth;H=$('stage').clientHeight;
  for(const c of [$('base'),$('cv')]){c.width=W*dpr;c.height=H*dpr;c.getContext('2d').setTransform(dpr,0,0,dpr,0,0)}
  proj=d3.geoMercator().fitExtent([[W*.06,H*.04],[W*.94,H*.95]],{type:'MultiPoint',coordinates:[[-9.5,49.7],[3,49.7],[3,60.9],[-9.5,60.9]]});
  base();
@@ -194,8 +221,8 @@ function base(){
  if(!rings)return;const c=$('base').getContext('2d');c.clearRect(0,0,W,H);
  const draw=(set,fill,line)=>{c.beginPath();for(const r of set){r.forEach((p,i)=>{const [x,y]=proj(p);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}c.fillStyle=fill;c.fill('evenodd');if(line){c.strokeStyle=line;c.lineWidth=1;c.stroke()}};
  draw(rings.far,'#0c1822','#152634');draw(rings.near,'#10202c','#1d3344');draw(rings.uk,'#1f3a4c','#4d7690');
- c.font='500 13px system-ui,sans-serif';c.fillStyle='#8fa9b8';
- for(const n of ['London','Cardiff','Belfast','Edinburgh','Manchester','Inverness']){const t=find(n);if(t===town)continue;const [x,y]=proj([t.lon,t.lat]);c.beginPath();c.arc(x,y,2,0,7);c.fill();c.fillText(n,x+6,y+4)}
+ c.font=`500 ${13*Z}px system-ui,sans-serif`;c.fillStyle='#8fa9b8';
+ for(const n of ['London','Cardiff','Belfast','Edinburgh','Manchester','Inverness']){const t=find(n);if(t===town)continue;const [x,y]=proj([t.lon,t.lat]);c.beginPath();c.arc(x,y,2*Z,0,7);c.fill();c.fillText(n,x+6*Z,y+4*Z)}
 }
 function track(s){ // five minutes behind, five ahead
  const o=geo(town),t=Date.now(),out=[];for(let m=-300;m<=300;m+=15){const p=at(s,new Date(t+m*1000),o);if(p)out.push([p.lon,p.lat,m])}return out;
@@ -208,7 +235,7 @@ function frame(){
  for(const s of near){
   if(!s.a||s===cur||!shown(s))continue;const p=lerp(s,f),[x,y]=proj([p.lon,p.lat]);s.x=x;s.y=y;
   if(x<-5||y<-5||x>W+5||y>H+5)continue;
-  c.globalAlpha=up(s)?.95:.3;c.fillStyle=KINDS[s.k][1];c.beginPath();c.arc(x,y,s.k==='starlink'?2.3:3.6,0,7);c.fill();
+  c.globalAlpha=up(s)?.95:.3;c.fillStyle=KINDS[s.k][1];c.beginPath();c.arc(x,y,(s.k==='starlink'?2.3:3.6)*Z,0,7);c.fill();
  }
  c.globalAlpha=1;
  if(cur&&cur.a){
@@ -216,20 +243,20 @@ function frame(){
   for(const ahead of [false,true]){c.beginPath();let on=false;for(const q of cur.track||[]){if(ahead?q[2]<0:q[2]>0)continue;const [a,b]=proj(q);on?c.lineTo(a,b):c.moveTo(a,b);on=true}
    c.strokeStyle=col;c.globalAlpha=ahead?.9:.35;c.lineWidth=2;c.setLineDash(ahead?[7,6]:[]);c.stroke()}
   c.setLineDash([]);c.globalAlpha=.7;c.strokeStyle='#eef7fb';c.lineWidth=1.2;c.beginPath();c.moveTo(tx,ty);c.lineTo(x,y);c.stroke();c.globalAlpha=1;
-  c.fillStyle=col;c.beginPath();c.arc(x,y,7,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x,y,12,0,7);c.stroke();
-  if(x>0&&y>0&&x<W&&y<H){c.font='650 15px system-ui,sans-serif';const w=c.measureText(cur.t).width+20,lx=Math.max(8,Math.min(W-w-8,x-w/2)),ly=y>60?y-50:y+22;
-   c.fillStyle='#eef7fb';c.beginPath();c.roundRect(lx,ly,w,30,8);c.fill();c.fillStyle='#071019';c.fillText(cur.t,lx+10,ly+20)}
+  c.fillStyle=col;c.beginPath();c.arc(x,y,7*Z,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2*Z;c.beginPath();c.arc(x,y,12*Z,0,7);c.stroke();
+  if(x>0&&y>0&&x<W&&y<H){c.font=`650 ${15*Z}px system-ui,sans-serif`;const w=c.measureText(cur.t).width+20*Z,lx=Math.max(8,Math.min(W-w-8,x-w/2)),ly=y>60*Z?y-50*Z:y+22*Z;
+   c.fillStyle='#eef7fb';c.beginPath();c.roundRect(lx,ly,w,30*Z,8*Z);c.fill();c.fillStyle='#071019';c.fillText(cur.t,lx+10*Z,ly+20*Z)}
  }
- c.fillStyle='#6ee7be';c.beginPath();c.arc(tx,ty,6,0,7);c.fill();c.strokeStyle='#071019';c.lineWidth=2;c.stroke();
- c.font='700 15px system-ui,sans-serif';c.lineWidth=4;c.strokeStyle='#071019';c.strokeText(town.name,tx+11,ty+5);c.fillStyle='#fff';c.fillText(town.name,tx+11,ty+5);
+ c.fillStyle='#6ee7be';c.beginPath();c.arc(tx,ty,6*Z,0,7);c.fill();c.strokeStyle='#071019';c.lineWidth=2;c.stroke();
+ c.font=`700 ${15*Z}px system-ui,sans-serif`;c.lineWidth=4*Z;c.strokeStyle='#071019';c.strokeText(town.name,tx+11*Z,ty+5*Z);c.fillStyle='#fff';c.fillText(town.name,tx+11*Z,ty+5*Z);
 }
 function sky(){
- const e=$('sky'),z=e.clientWidth,dpr=Math.min(2,devicePixelRatio||1),c=e.getContext('2d');if(!z)return;
+ const e=$('sky'),z=e.clientWidth,dpr=Math.min(2,devicePixelRatio||1),c=e.getContext('2d'),edge=9*Z;if(!z)return;
  if(e.width!==Math.round(z*dpr)||e.height!==e.width){e.width=e.height=Math.round(z*dpr)}c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,z,z);
- const m=z/2,R=m-20;c.fillStyle='#050c13';c.beginPath();c.arc(m,m,R,0,7);c.fill();c.strokeStyle='#294052';
+ const m=z/2,R=m-20*Z;c.fillStyle='#050c13';c.beginPath();c.arc(m,m,R,0,7);c.fill();c.strokeStyle='#294052';
  for(const k of [1,2/3,1/3]){c.beginPath();c.arc(m,m,R*k,0,7);c.stroke()}
- c.fillStyle='#a8bbc7';c.font='600 13px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';
- c.fillText('N',m,9);c.fillText('S',m,z-9);c.fillText('E',9,m);c.fillText('W',z-9,m);
+ c.fillStyle='#a8bbc7';c.font=`600 ${13*Z}px system-ui,sans-serif`;c.textAlign='center';c.textBaseline='middle';
+ c.fillText('N',m,edge);c.fillText('S',m,z-edge);c.fillText('E',edge,m);c.fillText('W',z-edge,m);
  const pt=a=>{const r=R*(90-a.el)/90;return [m-r*Math.sin(a.az*RAD),m-r*Math.cos(a.az*RAD)]};
  for(const s of near){if(!up(s)||!shown(s)||s===cur)continue;const [x,y]=pt(s.a);c.fillStyle=KINDS[s.k][1];c.globalAlpha=.85;c.beginPath();c.arc(x,y,s.k==='starlink'?1.6:2.6,0,7);c.fill()}
  c.globalAlpha=1;if(cur&&cur.a&&cur.a.el>0){const [x,y]=pt(cur.a);c.fillStyle=KINDS[cur.k][1];c.beginPath();c.arc(x,y,5,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x,y,9,0,7);c.stroke();c.lineWidth=1}
@@ -292,8 +319,8 @@ function countdown(){
 }
 function setTown(t){
  town=t;$('town').textContent=t.name;document.querySelectorAll('.tn').forEach(e=>e.textContent=t.name);
- $('msg').textContent='';mem('above-town',t.name);base();
- if(!sats.length)return;tick();findPass();recent=[];pick();panels();sky();
+ $('msg').textContent='';if(!STREAM)mem('above-town',t.name);base();
+ if(!sats.length)return;tick();findPass();if(!STREAM)recent=[];pick();panels();sky();
 }
 function kinds(){$('kinds').innerHTML=Object.entries(KINDS).map(([k,[n,c]])=>`<button class="kind" data-k="${k}" aria-pressed="${filter===k}"><i style="background:${c}"></i><span>${n}</span><b>0</b></button>`).join('')}
 
@@ -301,7 +328,7 @@ $('f').onsubmit=e=>{e.preventDefault();const t=find($('q').value);
  if(!t){$('msg').textContent='That town is not in this prototype\u2019s list. Try a larger place nearby.';return}
  $('q').value='';$('q').blur();if(location.hash.slice(1)===t.id)setTown(t);else location.hash=t.id};
 $('q').oninput=()=>$('msg').textContent='';
-addEventListener('hashchange',()=>{const t=find(location.hash.slice(1));if(t)setTown(t)});
+addEventListener('hashchange',()=>{if(STREAM||location.hash==='#stream')return location.reload();const t=find(location.hash.slice(1));if(t)setTown(t)});
 $('kinds').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=filter===b.dataset.k?null:b.dataset.k;
  for(const x of $('kinds').children)x.setAttribute('aria-pressed',filter===x.dataset.k);recent=[];if(!cur||!shown(cur))pick();panels();sky()};
 $('next').onclick=()=>pick();
@@ -310,23 +337,45 @@ $('play').onclick=()=>setPlay(!playing);
 $('cv').onclick=e=>{const r=$('cv').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,d=22;
  for(const s of near){if(!s.a||!shown(s)||s.x===undefined)continue;const q=Math.hypot(s.x-x,s.y-y);if(q<d){d=q;best=s}}if(best){setPlay(false);follow(best)}};
 
+// Stream: every town in turn, in a new random order each time round.
+let queue=[],townAt=Date.now();
+const upNext=()=>{if(!queue.length){queue=d3.shuffle(T.slice());if(queue[0]===town)queue.push(queue.shift())}return queue[0]};
+function rotate(){
+ if(cur&&cur.iss&&up(cur)){set('nn','Space Station overhead');set('nt','a moment');return}   // stay with it until it has gone
+ const left=TOWN_FOR-(Date.now()-townAt);
+ if(left<=0){const t=upNext();queue.shift();townAt=Date.now();setTown(t)}
+ set('nn',upNext().name);set('nt',Math.max(1,Math.ceil((TOWN_FOR-(Date.now()-townAt))/1000))+' s');
+}
 const text=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);return r.text()};
+let loaded='';
+function read(raw){
+ const rows=d3.csvParse(raw),list=[];
+ for(const o of rows){
+  const w=what(o.OBJECT_NAME),q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;
+  const rec=satellite.json2satrec(q);if(rec.error)continue;
+  list.push({id:o.NORAD_CAT_ID,rec,...w,year:o.OBJECT_ID.slice(0,4)||'Unknown',iss:/^ISS \(ZARYA\)/.test(o.OBJECT_NAME)});
+ }
+ const now=Date.now(),ep=rows.map(o=>+new Date(o.EPOCH.slice(0,23)+'Z')).filter(t=>t<=now).sort((a,b)=>a-b);epoch=new Date(ep.length?ep[Math.floor(ep.length*.99)]:now);
+ sats=list;sweep=0;
+}
+// Pick up a newer list without a reload, keeping the satellite on screen.
+async function reread(){
+ try{const raw=await text('sats.csv');if(raw===loaded||raw.length<1e5)return;
+  read(raw);loaded=raw;const id=cur&&cur.id;sweepSome(sats.length);tick();findPass();const same=near.find(s=>s.id===id);same?follow(same):pick();
+ }catch(e){console.warn('Satellite list not refreshed',e)}
+}
 async function start(){
  kinds();$('town').textContent=town.name;document.querySelectorAll('.tn').forEach(e=>e.textContent=town.name);
  const ro=new ResizeObserver(size);ro.observe($('stage'));
  const mapped=text('uk.json').then(t=>{rings=JSON.parse(t);if(proj)base()});
- const rows=d3.csvParse(await text('sats.csv'));
- for(const o of rows){
-  const w=what(o.OBJECT_NAME),q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;
-  const rec=satellite.json2satrec(q);if(rec.error)continue;
-  sats.push({id:o.NORAD_CAT_ID,rec,...w,year:o.OBJECT_ID.slice(0,4)||'Unknown',iss:/^ISS \(ZARYA\)/.test(o.OBJECT_NAME)});
- }
- const now=Date.now(),ep=rows.map(o=>+new Date(o.EPOCH.slice(0,23)+'Z')).filter(t=>t<=now).sort((a,b)=>a-b);epoch=new Date(ep.length?ep[Math.floor(ep.length*.99)]:now);
+ loaded=await text('sats.csv');read(loaded);
  await mapped;sweepSome(sats.length);size();setTown(town);$('load').remove();requestAnimationFrame(frame);
+ townAt=Date.now();if(STREAM)setInterval(reread,15*60000);
  let n=0;setInterval(()=>{
   tick();sweepSome(Math.ceil(sats.length/20));
   if(cur&&++n%10===0&&cur.a&&cur.a.h<=3000)cur.track=track(cur);
-  if(playing&&(Date.now()-changed>16000||!cur||!up(cur)))pick();
+  if(STREAM)rotate();
+  if(playing&&!(STREAM&&cur&&cur.iss&&up(cur))&&(Date.now()-changed>16000||!cur||!up(cur)))pick();
   panels();sky();
  },1000);
 }
