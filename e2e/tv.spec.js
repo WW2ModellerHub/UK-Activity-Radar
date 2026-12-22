@@ -358,6 +358,59 @@ test('arrivals from the side: a plane that landed before the story came on is no
   await expect(page.locator('#touchdown')).toBeHidden();                     // it was not watched landing: no banner
 });
 
+test('arrivals from the side: one flown on past the airport from an old reading has landed, and one at 9,000 ft is not "Landing"', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const story = heathrowQueue(now);
+  story.list.unshift({ main: 'ACA860  Boeing 777-300ER', sub: 'From YVR', value: '1 min', at: now + 10 });
+  const past = ['a', 51.465, -0.53, 270, '', 'DAL1', 2100, 153, -1], stack = ['a', 51.33, -0.27, 330, '', 'ACA860', 9000, 270, 0];
+  const after = await page.evaluate(([s, rows]) => { window.tvTest.scene(s); const queue = window.tvTest.queue(rows, s); window.tvTest.fill(s); return { queue, side: window.tvTest.profile(), stack: s.list.find((row) => row.main.startsWith('ACA860')).at - Date.now() / 1000 }; },
+    [story, [past, stack, ...HEATHROW_NOW]]);
+  expect(after.queue).toEqual(['AFR38SJ', 'DLH7LM', 'ACA860']);
+  expect(after.side.map((p) => [p.name, p.next])).toEqual([['AFR38SJ', true], ['DLH7LM', false]]);
+  expect(Math.round(after.stack / 60)).toBe(8);            // 9,000 ft to lose at 1,200 ft a minute (its row may not fit the card)
+  // Going round is not landing: past the airport and climbing, it stays in the queue.
+  const again = await page.evaluate(([s, rows]) => { window.tvTest.scene(s); return window.tvTest.queue(rows, s); },
+    [heathrowQueue(now), [[...past.slice(0, 8), 1], ...HEATHROW_NOW]]);
+  expect(again).toContain('DAL1');
+});
+
+test('arrivals from the side: planes that join the queue while the story is on come in, and the side view is never left empty', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000), asked = [];
+  // The story was made with none of these on final; now BAW2X is, then it is down and nobody else is.
+  const fresh = (names, final) => { const q = heathrowQueue(now);
+    q.list = names.map(([n, t]) => ({ main: `${n}  Airbus A380`, sub: 'From SFO', value: '1 min', at: now + t }));
+    q.marks = names.map(([n]) => ({ lat: 51.47, lon: -0.33, label: `${n} · 1 min`, tone: 'air' }));
+    q.stats[1].value = String(names.length); q.why = `${names.length} aircraft lining up to land at Heathrow`;
+    if (final.length) q.profile.planes = final.map(([n, km, ft, t]) => ({ name: n, km, ft, at: now + t })); else { delete q.profile; delete q.chart; }
+    return q; };
+  const baw = ['a', 51.465, -0.3, 270, '', 'BAW2X', 1900, 150, -1], ewg = ['a', 51.6, 0.0, 180, '', 'EWG6K', 3900, 200, -1], dal = ['a', 51.4, 0.1, 270, '', 'DAL36', 3800, 200, -1];
+  let answer = { rows: [baw, ewg, dal], story: fresh([['BAW2X', 120], ['EWG6K', 300], ['DAL36', 400]], [['BAW2X', 10.7, 1900, 120]]) };
+  await page.route('**/api/tv/positions**', (r) => { asked.push(new URL(r.request().url()).searchParams.get('landing')); return r.fulfill({ contentType: 'application/json', body: JSON.stringify(answer) }); });
+  const story = fresh([['EWG6K', 300], ['DAL36', 400]], []);
+  await page.evaluate((s) => { window.tvTest.use([s]); window.tvTest.next(); }, story);
+  await expect(page.locator('#why')).toHaveText('3 aircraft lining up to land at Heathrow', { timeout: 15000 });
+  await expect(page.locator('#list .row').first()).toContainText('BAW2X');
+  await expect.poll(() => page.evaluate(() => window.tvTest.profile().map((p) => p.name))).toEqual(['BAW2X']);
+  expect(asked).toContain('Heathrow');
+  await expect(page.locator('#card-chart')).toBeVisible();
+  // One more joins on final: it comes in beside BAW2X, whose drawing is the same one, moved on.
+  await page.evaluate(() => { document.querySelector('.profile-planes g').dataset.kept = 'yes'; });
+  const dalFinal = ['a', 51.465, -0.1, 270, '', 'DAL36', 3600, 170, -1];
+  answer = { rows: [baw, dalFinal, ewg], story: fresh([['BAW2X', 110], ['DAL36', 290], ['EWG6K', 300], ['AFR1', 500]], [['BAW2X', 10.7, 1900, 110], ['DAL36', 24.6, 3600, 290]]) };
+  await expect(page.locator('#why')).toHaveText('4 aircraft lining up to land at Heathrow', { timeout: 15000 });
+  await expect(page.locator('#stats .stat').nth(1).locator('b')).toHaveText('4');
+  await expect.poll(() => page.evaluate(() => window.tvTest.profile().map((p) => p.name).sort())).toEqual(['BAW2X', 'DAL36']);
+  expect(await page.evaluate(() => document.querySelector('.profile-planes g').dataset.kept)).toBe('yes');
+  // Nobody on final: no empty side view, the list has its room.
+  answer = { rows: [ewg], story: fresh([['EWG6K', 200], ['AFR1', 400]], []) };
+  await expect(page.locator('#card-chart')).toBeHidden({ timeout: 15000 });
+  await expect(page.locator('#list .row')).toHaveCount(2);
+});
+
 test('arrivals from the side: a plane whose last reading on the runway has no height has landed', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);

@@ -14,6 +14,7 @@ minute (cached in main.py).
 """
 from __future__ import annotations
 
+import copy
 import math
 import re
 from collections import Counter
@@ -172,7 +173,9 @@ PLANE_CARRY_SECONDS = 300
 # with it, then it has landed. Carried on at its speed, a Ryanair last read
 # 400 ft up a mile out of Stansted flew on over the runway and out the far
 # side, and the approach drew it back out on its way in.
-LANDING_FT = 2000
+# From 4,000 ft: with readings minutes old, one last read at 2,100 ft was flown
+# on past Heathrow to Windsor, still at 2,100 ft and "next to land".
+LANDING_FT = 4000
 STEEPEST_FPM = 1000        # a steeper reading is a moment's dip: the time down is worked out at no more than this
 
 
@@ -207,6 +210,22 @@ def height_now(item, now: datetime):
     if sink is None or not age or age <= 0:
         return alt
     return max(0.0, alt - sink * age / 60)
+
+
+def as_now(item, now: datetime):
+    """The plane moved on to where it is now, or None when it is down or too long
+    unheard of. One read just now is returned as it is."""
+    age = _age(item, now)
+    if age is None or age <= 0:
+        return item
+    at = plane_now(item, now)
+    if at is None:
+        return None
+    moved = copy.copy(item)
+    moved.altitude_ft = height_now(item, now)
+    moved.lat, moved.lon = at
+    moved.last_updated = now
+    return moved
 
 
 def plane_now(item, now: datetime) -> tuple[float, float] | None:

@@ -41,6 +41,7 @@ AIRPORTS = [
 WITHIN_KM = 60            # the approach and the turns onto it
 TOP_FT = 9000             # above this an aircraft is still in a holding stack or cruising
 LEAST = 3                 # fewer than this on the way in is not a sequence
+DESCENT_FPM = 1200        # no approach comes down faster than this on average
 SHOW = 5
 PROFILE_KM = 30           # the side view of the approach: its last 30 km
 FINAL_KM = 4              # ... of those lined up with the runway: this far either side of its line at most
@@ -68,14 +69,14 @@ def arrivals(airport: dict, aircraft: list, now: datetime | None = None) -> list
     """(minutes to touchdown, aircraft, km out) for each aircraft on its way in, soonest first.
     With ``now``, one last read low and coming down that is on the ground by
     now has landed: the feed loses them a mile out, a few hundred feet up."""
-    from .tv import _km, _near, landed_by
+    from .tv import LANDING_FT, _km, _near, as_now
+    if now is not None:                                # where each is now, without those already down
+        aircraft = [a for a in (as_now(a, now) for a in aircraft) if a is not None]
     found = []
     for a in _near(aircraft, airport["lat"], airport["lon"], WITHIN_KM):
         alt, speed, rate = a.altitude_ft, a.speed, a.vertical_rate_fpm
         if not alt or alt < 150 or alt > TOP_FT or not speed or speed < 100:
             continue                                   # on the ground, or not part of the approach
-        if now is not None and landed_by(a, now):
-            continue
         if isinstance(rate, (int, float)) and rate > 300:
             continue                                   # climbing away: a departure
         km = _km(a.lat, a.lon, airport["lat"], airport["lon"])
@@ -87,6 +88,10 @@ def arrivals(airport: dict, aircraft: list, now: datetime | None = None) -> list
         # Pointing straight in: the distance is the way. Otherwise the turns onto
         # the approach add about half again.
         minutes = km * (1.0 if pointing else 1.6) / (speed * 1.852 / 60)
+        # One still high must come down first: at 9,000 ft in the holding stack
+        # beside the airport it is near, but it is not "Landing" in a minute.
+        if alt > LANDING_FT:
+            minutes = max(minutes, alt / DESCENT_FPM)
         found.append((minutes, a, km))
     return sorted(found, key=lambda f: f[0])
 
@@ -119,12 +124,13 @@ def on_final(airport: dict, way: str | None, a, km: float) -> bool:
     return math.cos(off) > 0 and km * math.sin(off) <= FINAL_KM
 
 
-def landing_scene(airport: dict, aircraft: list, now: datetime, coming: list | None = None) -> dict | None:
+def landing_scene(airport: dict, aircraft: list, now: datetime, coming: list | None = None, least: int = LEAST) -> dict | None:
     """``coming``: its arrivals, when already worked out (``landing_scenes``
-    shares them out between airports close together)."""
+    shares them out between airports close together). ``least``: fewer on the
+    way in than this is no story."""
     from .tv import _feet, _plane_name
     coming = arrivals(airport, aircraft, now) if coming is None else coming
-    if len(coming) < LEAST:
+    if len(coming) < max(1, least):
         return None
     at = now.timestamp()
     first_minutes, first, _ = coming[0]
@@ -180,10 +186,12 @@ def _fit(a, airport: dict, km: float) -> tuple:
     return (0 if _bound_for(a, airport) else 1, abs((a.altitude_ft or 0) - km * GLIDE_FT_PER_KM))
 
 
-def landing_scenes(aircraft: list, now: datetime) -> list[dict]:
+def landing_scenes(aircraft: list, now: datetime, least: int = LEAST) -> list[dict]:
     """A landing sequence for each airport with one. Airports close together
     share their skies (Heathrow's arrivals cross London City's): each aircraft
     counts once, at the airport it suits best."""
+    from .tv import as_now
+    aircraft = [a for a in (as_now(a, now) for a in aircraft) if a is not None]     # once, so each is one object below
     coming = {a["place"]: arrivals(a, aircraft, now) for a in AIRPORTS}
     best: dict[int, tuple] = {}
     for airport in AIRPORTS:
@@ -194,6 +202,6 @@ def landing_scenes(aircraft: list, now: datetime) -> list[dict]:
     found = []
     for airport in AIRPORTS:
         mine = [c for c in coming[airport["place"]] if best[id(c[1])][1] == airport["place"]]
-        if scene := landing_scene(airport, aircraft, now, coming=mine):
+        if scene := landing_scene(airport, aircraft, now, coming=mine, least=least):
             found.append(scene)
     return found

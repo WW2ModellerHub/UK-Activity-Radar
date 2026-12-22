@@ -620,16 +620,20 @@
   new MutationObserver(fitStats).observe($('stats'), { childList: true });
 
   let retry = null;
-  async function fetchRows(b, kinds) {
+  async function fetchRows(b, kinds, landing = '') {
     const q = new URLSearchParams({
       w: Math.max(-11.9, b.getWest()).toFixed(2), s: Math.max(48.1, b.getSouth()).toFixed(2),
       e: Math.min(5.9, b.getEast()).toFixed(2), n: Math.min(61.9, b.getNorth()).toFixed(2), kinds,
     });
     if (kinds.includes('t') || kinds.includes('a')) q.set('trails', '1');     // the server leaves them out of a wide view
+    if (landing) q.set('landing', landing);                                    // with that airport's queue as it is now
     const r = await fetch(`/api/tv/positions?${q}`, { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
-    return (await r.json()).rows || [];
+    const got = await r.json(), rows = got.rows || [];
+    if (got.story) rows.story = got.story;
+    return rows;
   }
+  const landingAt = (s) => (s && s.kind === 'landings' ? s.place || '' : '');
   function applyRows(rows) {
     if (!switching && queueNow(scene, rows)) fillCard(scene);   // (a reading sent mid-flight is of the last story's map)
     drawDots(rows);
@@ -660,7 +664,7 @@
     const seq = ++posSeq;
     try {
       const asked = map.getBounds().pad(0.1);
-      const rows = await fetchRows(asked, layers);
+      const rows = await fetchRows(asked, layers, landingAt(scene));
       keep(rows, asked, layers);
       offline(false);
       if (seq === posSeq) applyRows(rows);
@@ -814,17 +818,61 @@
   // air). So each reading brings the story itself up to date: due by now and
   // in no reading, it is down, and leaves the slope, the list and the count;
   // the others' times come from where they are. True when the card must be redrawn.
-  const DUE_SECONDS = 90, FINAL_KT = 145, THRESHOLD_KM = 1.5;
+  const DUE_SECONDS = 90, FINAL_KT = 145, THRESHOLD_KM = 1.5, HIGH_FT = 4000, DESCENT_FPM = 1200;
   const whoIs = (r) => String(r.main || '').trim().split(/\s+/)[0];
   function landsAt(km, kt) {               // the last ten kilometres are flown at landing speed
     const left = Math.max(0, km - THRESHOLD_KM), last = Math.min(left, 10);
     return Math.round(Date.now() / 1000 + ((last / Math.min(kt, FINAL_KT) + (left - last) / kt) / 1.852) * 3600);
   }
+  // The queue as the server has it now, sent with each reading: planes that
+  // joined since the story was made come in, and the side view has those now
+  // on final. (Its chart was empty once those it came with were down, with a
+  // plane five miles out on the map.) One seen to land here stays off.
+  const queueOf = (s) => [(s.list || []).map(whoIs).sort(), ((s.profile && s.profile.planes) || []).map((p) => p.name).sort(),
+    ((s.stats || []).find((st) => st.label === 'on the way in') || {}).value].join('|');
+  function joinQueue(s, story) {
+    if (!story || story.key !== s.key) return false;
+    const was = queueOf(s), up = (name) => !landed.has(name), all = story.list || [];
+    const fresh = JSON.parse(JSON.stringify(story));                       // two readings may share a copy
+    // A countdown under way runs on: moved only when it is well out, as below.
+    const before = new Map((s.list || []).map((row) => [whoIs(row), row.at])), final = new Map(((s.profile && s.profile.planes) || []).map((p) => [p.name, p.at]));
+    for (const p of (fresh.profile && fresh.profile.planes) || []) if (final.has(p.name)) p.at = final.get(p.name);
+    for (const row of fresh.list) {
+      const at = final.has(whoIs(row)) ? final.get(whoIs(row)) : before.get(whoIs(row));
+      if (typeof at === 'number' && (final.has(whoIs(row)) || Math.abs(at - row.at) <= 20)) row.at = at;
+    }
+    s.list = fresh.list.filter((row) => up(whoIs(row)));
+    s.marks = fresh.marks.filter((m) => up(marked(m)));
+    const off = all.length - s.list.length, less = (n) => String(Math.max(0, n - off));
+    s.stats = fresh.stats.map((st) => (st.label === 'on the way in' && /^\d+$/.test(st.value) ? { ...st, value: less(st.value) } : st));
+    s.why = fresh.why.replace(/^\d+(?= aircraft)/, less);
+    const planes = ((fresh.profile && fresh.profile.planes) || []).filter((p) => up(p.name));
+    s.profile = planes.length ? { ...fresh.profile, planes } : undefined;
+    s.chart = planes.length ? 'approach' : undefined;
+    if (!(s.lines || []).length) s.lines = fresh.lines;
+    return queueOf(s) !== was;
+  }
+  // Planes joined or left while the card is up: its words and rows change in
+  // place, and the side view is left alone, so the planes on it glide on.
+  function moveUp(s) {
+    $('why').textContent = s.why;
+    for (const el of $('stats').querySelectorAll('.stat')) {
+      const st = (s.stats || []).find((x) => x.label === el.querySelector('span').textContent), b = el.querySelector('b');
+      if (st && typeof st.at === 'number') b.dataset.at = st.at;
+      else if (st) b.textContent = st.value;
+    }
+    $('list').innerHTML = listRows(s.list);
+    $('list-title').textContent = s.list.length ? s.list_title || '' : '';
+    countdowns(Date.now() / 1000);
+    fitCard();
+  }
+  const marked = (m) => (m.tone === 'air' ? String(m.label || '').split(' · ')[0].trim() : '');
   function queueNow(s, rows) {
     if (!s || s.kind !== 'landings' || !s.marks) return false;
+    const chart = s.chart, joined = joinQueue(s, rows && rows.story);
     const live = new Map((rows || []).filter((r) => r[0] === 'a').map((r) => [String(r[5] || '').trim(), r]));
     if (!live.size) return false;                            // no planes at all: a gap in the feed, not a landing
-    const flying = (s.profile && s.profile.planes) || [], list = s.list || [], due = new Map();
+    const flying = (s.profile && s.profile.planes) || [], list = s.list || [], due = new Map(), past = new Set();
     for (const p of flying) {
       const r = live.get(p.name), km = r && alongKm(r[1], r[2], s);
       for (const row of r ? list : []) {
@@ -837,12 +885,21 @@
           for (const row of list) if (whoIs(row) === p.name) row.at = at;
         }
       }
+      // Lined up to land, and now out the far side without climbing: carried on
+      // from an old reading, it has landed.
+      if (r && km < -1 && !(r[8] > 0)) past.add(p.name);
       due.set(p.name, p.at);
     }
-    for (const row of list) if (typeof row.at === 'number') due.set(whoIs(row), row.at);
+    // One still high must come down first: at 9,000 ft it is not "Landing".
+    for (const row of list) {
+      const r = live.get(whoIs(row));
+      if (typeof row.at !== 'number') continue;
+      if (r && r[6] > HIGH_FT) row.at = Math.max(row.at, Math.round(Date.now() / 1000 + (r[6] / DESCENT_FPM) * 60));
+      due.set(whoIs(row), row.at);
+    }
+    for (const p of flying) p.at = due.get(p.name);
     const now = Date.now() / 1000;
-    const down = new Set([...due].filter(([name, at]) => !live.has(name) && !approaching.has(name) && !landed.has(name) && at - now <= DUE_SECONDS).map(([name]) => name));
-    const marked = (m) => (m.tone === 'air' ? String(m.label || '').split(' · ')[0].trim() : '');
+    const down = new Set([...due].filter(([name, at]) => !landed.has(name) && (past.has(name) || (!live.has(name) && !approaching.has(name) && at - now <= DUE_SECONDS))).map(([name]) => name));
     if (down.size) {                                         // with those that landed while the story was on: the card is drawn afresh
       const off = (name) => down.has(name) || landed.has(name);
       s.list = list.filter((row) => !off(whoIs(row)));
@@ -853,10 +910,10 @@
       s.why = String(s.why || '').replace(/^\d+(?= aircraft)/, (n) => String(Math.max(0, n - fewer)));
     }
     for (const m of s.marks) if (due.has(marked(m))) m.label = `${marked(m)} · ${Math.max(1, Math.round((due.get(marked(m)) - now) / 60))} min`;   // "Lands in" on the map
-    if (s.list && cardScene !== s) s.list.sort((a, b) => (a.at || 0) - (b.at || 0));
+    if (s.list && (joined || cardScene !== s)) s.list.sort((a, b) => (a.at || 0) - (b.at || 0));
     const next = (s.list || []).filter((row) => typeof row.at === 'number' && !landed.has(whoIs(row))).reduce((a, row) => Math.min(a, row.at), Infinity);
     for (const st of s.stats || []) if (st.label === 'next touchdown' && next < Infinity) st.at = next;
-    if (cardScene === s && !down.size) {                     // the same planes: only their times on the card change
+    if (cardScene === s && !down.size && !joined) {          // the same planes: only their times on the card change
       for (const el of $('list').querySelectorAll('.row')) {
         const row = s.list.find((r) => whoIs(r) === whoIs({ main: el.querySelector('.main').textContent })), b = el.querySelector('b[data-at]');
         if (row && b) b.dataset.at = row.at;
@@ -864,7 +921,10 @@
       }
       for (const st of $('stats').querySelectorAll('.stat')) if (st.querySelector('span').textContent === 'next touchdown' && next < Infinity) st.querySelector('b').dataset.at = next;
     }
-    return down.size > 0 && cardScene === s;
+    if (cardScene !== s) return false;
+    if (down.size || s.chart !== chart) return true;         // the side view comes, goes or is drawn afresh
+    if (joined) moveUp(s);
+    return false;
   }
   // A plane that is down leaves "Next to land" and the queue moves up: the
   // next one's row comes in, and the next touchdown counts down to it. (With
@@ -1944,7 +2004,7 @@
         const target = L.latLngBounds(map.unproject(c.subtract(half), zoom), map.unproject(c.add(half), zoom));
         railDetailFor(target, zoom);
         if (layers !== 'x') {
-          ahead = { key: s.key, rows: fetchRows(target.pad(0.1), layers).catch(() => null) };
+          ahead = { key: s.key, rows: fetchRows(target.pad(0.1), layers, landingAt(s)).catch(() => null) };
           // The queue as it is now, before the card comes on (or on the card, if it was first).
           approaching = new Map(); landed = new Set();
           ahead.rows.then((rows) => { if (rows && scene === s && queueNow(s, rows)) fillCard(s); });

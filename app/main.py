@@ -6042,7 +6042,8 @@ def tv_place_photo(request: Request, key: str):
 
 
 @app.get("/api/tv/positions")
-def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta", trails: int = 0):
+def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta", trails: int = 0,
+                 landing: str = ""):
     """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy.
 
     ``trails=1`` adds where each train and plane has been in the last few
@@ -6074,7 +6075,32 @@ def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds
             hit = (time.monotonic(), positions(items, box, kinds))
         _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
         _tv_positions[key] = hit
-    return {"box": box, "rows": hit[1]}
+    return {"box": box, "rows": hit[1], **({"story": _tv_landing_now(landing)} if landing else {})}
+
+
+_tv_landings_now: dict[str, tuple[float, dict | None]] = {}
+
+
+def _tv_landing_now(place: str) -> dict | None:
+    """The landing queue at one airport as it is now, for the screen showing it.
+
+    The story comes with the last build of the TV's tour, up to two minutes
+    old: Heathrow's queue has moved on by then, and a plane that joined it
+    since was on the map but not in the list or the side view."""
+    from .tv_landings import AIRPORTS, WITHIN_KM, landing_scenes
+    airport = next((a for a in AIRPORTS if a["place"] == place), None)
+    if airport is None:
+        return None
+    hit = _tv_landings_now.get(place)
+    if hit is None or time.monotonic() - hit[0] > 5:
+        north = WITHIN_KM / 111 + 0.05
+        east = north / math.cos(math.radians(airport["lat"]))
+        near = state.all(max_age_minutes=3, include_trains=False, include_buses=False, include_vessels=False,
+                         bbox=(airport["lon"] - east, airport["lat"] - north, airport["lon"] + east, airport["lat"] + north))
+        planes = [v for v in near if v.type in {"aircraft", "sar"}]
+        story = next((s for s in landing_scenes(planes, datetime.now(timezone.utc), least=1) if s["place"] == place), None)
+        hit = _tv_landings_now[place] = (time.monotonic(), story)
+    return hit[1]
 
 
 @app.get("/rail-now", include_in_schema=False)
