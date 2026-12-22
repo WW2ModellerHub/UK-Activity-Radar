@@ -172,6 +172,33 @@ def test_positions_are_compact_and_stay_in_the_box():
     assert positions(items, box, "b") == [["b", 52.5, -1.5, 3, "86"]]
 
 
+def test_a_blip_with_no_name_height_or_speed_is_unidentified_not_a_plane():
+    box = (-2.0, 52.0, -1.0, 53.0)
+    def flag(**kw):
+        row = positions([_vehicle(type="aircraft", cool_subtype="military-unresolved", **kw)], box)[0]
+        return row[4], row[5]
+    assert flag(name="Special aircraft 43C1A2") == ("u", "")
+    # Its place is the receiver's that heard it, whatever else it says.
+    assert flag(name="Aircraft 43C1A2", position_source="Mode S", altitude_ft=24000) == ("u", "")
+    # A name, a type, a height and speed of its own, on the ground, or an emergency: as before.
+    assert flag(name="ASCOT12") == ("m", "ASCOT12")
+    assert flag(name="Special aircraft 43C1A2", aircraft_type_code="A400") == ("m", "")
+    assert flag(name="Special aircraft 43C1A2", altitude_ft=9000, speed=300, speed_unit="kt") == ("m", "")
+    assert flag(name="Special aircraft 43C1A2", status="On ground") == ("m", "")
+    assert flag(name="Special aircraft 43C1A2", emergency="7700") == ("e", "")
+    # A parked one with a bare code is no mystery, and its code is no label.
+    assert positions([_vehicle(type="aircraft", name="Aircraft 4259D2")], box)[0][4:6] == ["", ""]
+
+
+def test_a_blank_callsign_is_no_callsign():
+    from app.collectors.adsb_lol import parse_interesting_aircraft_response, parse_nearby_aircraft_response
+    row = {"hex": "43c1a2", "flight": "@@@@@@@@", "lat": 52.5, "lon": -1.5, "dbFlags": 1, "type": "mode_s", "seen_pos": 1}
+    for parse in (parse_interesting_aircraft_response, parse_nearby_aircraft_response):
+        found = parse({"ac": [row, {**row, "hex": "43c1a3", "r": "ZM400"}, {**row, "hex": "43c1a4", "flight": "RRR12  "}]})[0]
+        assert [v.name.split()[-1] for v in found] == ["43C1A2", "ZM400", "RRR12"]
+        assert found[0].position_source == "Mode S" and positions(found[:1], (-2.0, 52.0, -1.0, 53.0))[0][4:6] == ["u", ""]
+
+
 def test_the_radar_answers_is_it_raining_here():
     lons, lats = rain_radar.output_grid()
     grid = np.full(lons.shape, np.nan)

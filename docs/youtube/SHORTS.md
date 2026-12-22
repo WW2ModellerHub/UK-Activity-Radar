@@ -130,7 +130,9 @@ node scripts/shorts/ghost.js --from shorts-output/<file>.ndjson --out shorts-out
 ```
 
 It stops if the recording has no such blip, or has two at once. Say in the
-pinned comment that it is probably a ghost signal.
+pinned comment what it most likely is: a real aircraft that does not share its
+position, put at the rough middle of what the ground receiver that heard it
+covers. The live TV shows these as a red "?" (`tv.unidentified`).
 
 ## Time-lapses and ride-alongs
 

@@ -6,7 +6,9 @@
 //
 // The words claim only what the recording shows: how many places, over how
 // long, and the average speed if it were one aircraft flying straight between
-// them. It asks whether it is a ghost signal; it never says it is a craft.
+// them. Most likely it is a real plane that does not share its position, put
+// where the ground receiver that heard it is (tv.unidentified): the pinned
+// comment says so.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -17,7 +19,7 @@ const miles = (a, b) => {
   return 3958.8 * 2 * Math.asin(Math.sqrt(h));
 };
 // A plane we know nothing about: no callsign, height or speed.
-const nameless = (r) => r[0] === 'a' && /^special aircraft\b/i.test(r[5] || '') && r[6] == null && r[7] == null;
+const nameless = (r) => r[0] === 'a' && (r[4] === 'u' || /^special aircraft\b/i.test(r[5] || '')) && r[6] == null && r[7] == null;
 
 // What the film needs from a recording's readings ([{ t (ms), rows }]).
 function story(readings) {
