@@ -89,7 +89,7 @@ from .schedule_store import ScheduleStore, sync_schedule_data
 from .request_budget import FixedWindowBudget
 from .rail_snapshot import RailPositionSnapshot
 from .rail_lines import RailLineLayer
-from .flight_routes import FlightRouteLookup
+from .flight_routes import FlightRouteLookup, facing, track_of
 from .rail_sections import delay_hotspots, line_at
 from .rdm import RailDataMarketplace
 from .billing import (
@@ -3119,7 +3119,8 @@ def _share_payload_for(item) -> dict:
     codes = all(re.fullmatch(r"[A-Z]{3,4}", str(payload.get(end) or "")) for end in ("origin", "destination"))
     if item.type == "aircraft" and not payload.get("sensitive") and (codes or not (payload.get("origin") and payload.get("destination"))):
         try:     # the airports, from the route lookup the aircraft panel has normally just made (cached)
-            route = flight_route_lookup.lookup(item.name, item.lat, item.lon) or {}
+            route = facing(flight_route_lookup.lookup(item.name, item.lat, item.lon), item.lat, item.lon,
+                           track_of(item), getattr(item, "vertical_rate_fpm", None)) or {}
             names = [(route.get(end) or {}).get("name") for end in ("origin", "destination")]
             if all(names):
                 payload["origin"], payload["destination"] = names
@@ -4865,6 +4866,8 @@ def activity_flight_route(request: Request, activity_id: str, callsign: str | No
     elif not (callsign and lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180):
         raise HTTPException(status_code=404, detail="Aircraft activity not found")
     route = flight_route_lookup.lookup(callsign, lat, lon)
+    if item is not None and item.type in {"sar", "aircraft"}:
+        route = facing(route, lat, lon, track_of(item), getattr(item, "vertical_rate_fpm", None))
     payload = {"found": route is not None, "route": route}
     if route is None:
         # Why there is no route: no published route for this callsign, or the
@@ -5915,7 +5918,8 @@ def _tv_journeys(found: list, aircraft: list) -> None:
         if item is None or not item.name or scene.get("chart"):
             continue
         try:
-            found_journey = journey(item.lat, item.lon, _tv_route(item), item.name, trails.heights(item.id))
+            found_journey = journey(item.lat, item.lon, _tv_route(item), item.name, trails.heights(item.id),
+                                    track=track_of(item), rate=getattr(item, "vertical_rate_fpm", None))
         except Exception:
             found_journey = None
         if found_journey:
@@ -5953,7 +5957,7 @@ def _tv_longest(aircraft: list) -> dict | None:
         best = None
         for a in airliners:
             known, route = flight_route_lookup.peek(a.name)
-            found = journey(a.lat, a.lon, route, a.name) if known and route else None
+            found = journey(a.lat, a.lon, route, a.name, track=track_of(a), rate=a.vertical_rate_fpm) if known and route else None
             if found and found["flown_mi"] + found["to_go_mi"] >= LONG_HAUL_MILES and (
                     best is None or found["flown_mi"] + found["to_go_mi"] > best["flown_mi"] + best["to_go_mi"]):
                 best = found

@@ -303,6 +303,27 @@ test('arrivals from the side: each plane on the glide path at its height, glidin
   expect(plain).toBe(false);
 });
 
+test('arrivals from the side: a plane carried on past the runway is not drawn back out on the approach', async ({ page }) => {
+  // As seen at Stansted: landing on 22 (in from the north-east), RYR9EX last
+  // read low a mile out, then reported 5.6 km out the far side, still 443 ft up.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const landing = { key: 'landings:Stansted', kind: 'landings', card: true, place: 'Stansted', lat: 51.885, lon: 0.235, zoom: 10.6,
+    kicker: 'Landing at Stansted', why: '3 aircraft lining up to land at Stansted', chart: 'approach', stats: [], list: [],
+    marks: ['RYR9EX · 1 min', 'RYR16EW · 2 min'].map((label) => ({ lat: 51.9, lon: 0.26, label, tone: 'air' })),
+    lines: [{ tone: 'air', label: 'Landing on runway 22', points: [[51.885, 0.235], [52.0319, 0.4492]] }],
+    profile: { runway: '22', planes: [{ name: 'RYR9EX', km: 1.95, ft: 446, at: now + 30 }, { name: 'RYR16EW', km: 7.04, ft: 1346, at: now + 90 }] } };
+  const first = await page.evaluate((s) => { window.tvTest.scene(s); window.tvTest.fill(s); return window.tvTest.profile(); }, landing);
+  const second = await page.evaluate(() => window.tvTest.profile([
+    ['a', 51.8476, 0.1805, 231, '', 'RYR9EX', 443, 149, -1],     // past the runway, out the far side
+    ['a', 51.9184, 0.2837, 222, '', 'RYR16EW', 1100, 147, -1]])); // 5 km out on the way in
+  const where = (list, name) => list.find((p) => p.name === name);
+  expect(where(second, 'RYR9EX').x).toBeLessThanOrEqual(where(first, 'RYR9EX').x);
+  expect(where(second, 'RYR16EW').x).toBeLessThan(where(first, 'RYR16EW').x);
+  expect(where(second, 'RYR9EX').x).toBeLessThan(where(second, 'RYR16EW').x);
+});
+
 test('arrivals from the side, crowded: no name over the title, another name or a plane; a landing moves the card on to the next plane', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);

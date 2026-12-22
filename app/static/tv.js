@@ -1463,13 +1463,26 @@
       if (shown) words.push(s.r);
     }
   }
-  // Each reading moves the planes along: distance to the airport and height, live.
+  // How far out along the approach: from the airport out the way they come
+  // in, below 0 once past it. (Distance alone counted a plane that had flown
+  // on over the runway as back out on its way in.)
+  function alongKm(lat, lon, s) {
+    const line = (s.lines || []).find((l) => l.tone === 'air' && (l.points || []).length > 1);
+    if (!line) return kmTo(lat, lon, s);
+    const [[lat0, lon0], [lat1, lon1]] = line.points, cos = Math.cos((lat0 * Math.PI) / 180);
+    const ux = (lon1 - lon0) * cos, uy = lat1 - lat0, len = Math.hypot(ux, uy) || 1;
+    return (((lon - lon0) * cos * ux + (lat - lat0) * uy) / len) * 111.2;
+  }
+  // Each reading moves the planes along: distance out and height, live. One
+  // past the airport has come down (or gone round): it is not moved back out.
   function profileRows(rows) {
     if (!scene || scene.chart !== 'approach' || !scene.profile) return;
     const names = new Set(scene.profile.planes.map((p) => p.name));
     for (const r of rows) {
       const name = r[0] === 'a' && String(r[5] || '').trim();
-      if (name && names.has(name) && typeof r[6] === 'number') profileLive.set(name, [kmTo(r[1], r[2], scene), r[6]]);
+      if (!name || !names.has(name) || typeof r[6] !== 'number') continue;
+      const out = alongKm(r[1], r[2], scene);
+      if (out >= -0.5) profileLive.set(name, [Math.max(0, out), r[6]]);
     }
     updateProfile(scene);
   }
