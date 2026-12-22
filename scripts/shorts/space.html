@@ -54,6 +54,8 @@ function station(x,y,s,a){g.save();g.translate(x,y);g.rotate(a);g.scale(s,s);g.s
 const say=(id,html)=>{const d=document.createElement('div');d.className='say';d.id=id;d.innerHTML=html;$('says').append(d)};
 const show=(id,on,rise=50)=>{const e=$(id);e.style.opacity=on;e.style.visibility=on>.01?'visible':'hidden';e.style.transform=`translateY(${(1-on)*rise}px)`};
 const inout=(t,a,b)=>ease(span(t,a,a+.35))*(1-ease(span(t,b,b+.3)));
+// The end card fills in a line at a time, so there is something new to read to the end.
+const lines=(t,a)=>[...$('card').children].forEach((el,i)=>{const k=ease(span(t,a+i*.7,a+i*.7+.35));el.style.opacity=k;el.style.transform=`translateY(${(1-k)*26}px)`});
 const LIVE='<div class="live"><i></i>LIVE NOW ON OUR CHANNEL</div>';
 // ---- Starlink: Britain, then out to every one that can pass within sight of it
 const link={
@@ -74,7 +76,7 @@ const link={
   // Straight down, so a dot is drawn over the place beneath it: height only matters once the whole globe is in view.
   g.fillStyle='#7fd0ff';g.globalAlpha=mix(.55,.8,k);const s=mix(7,3.1,k);g.beginPath();for(const [x,y,i] of dots)if(!i){g.moveTo(x+s,y);g.arc(x,y,s,0,7)}g.fill();g.globalAlpha=1;
   if(big>.02){g.globalAlpha=big;g.shadowColor='#7fd0ff';g.shadowBlur=34;g.fillStyle='#fff';for(const [x,y,i] of dots)if(i){g.beginPath();g.arc(x,y,15,0,7);g.fill();g.fill()}g.shadowBlur=0;g.globalAlpha=1}
-  show('s0',1-ease(span(t,3.2,3.5)));show('s1',inout(t,3.6,6.3));show('s2',ease(span(t,7.3,7.7)));show('card',ease(span(t,9.2,9.7)),160);show('src',ease(span(t,3.6,4))*(1-ease(span(t,9,9.2))),0);
+  show('s0',1-ease(span(t,3.2,3.5)));show('s1',inout(t,3.6,6.3));show('s2',ease(span(t,7.3,7.7)));show('card',ease(span(t,9.2,9.7)),160);lines(t,9.4);show('src',ease(span(t,3.6,4))*(1-ease(span(t,9,9.2))),0);
   $('bar').style.opacity=1-span(t,3.6,4);$('bar').firstChild.style.width=100*span(t,0,3.6)+'%'}
 };
 // ---- the Space Station: its way here, then the sky as seen from the middle of Britain
@@ -92,11 +94,11 @@ const iss={
   $('src').textContent=`Orbit from CelesTrak, ${new Date(rows.find(r=>r.OBJECT_NAME.startsWith('ISS (ZARYA)')).EPOCH.slice(0,19)+'Z').toLocaleDateString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'long',year:'numeric'})}. Drawn for the middle of Britain. You need a clear sky.`},
  render(t){
   const sky=ease(span(t,3.3,3.9));space();
-  if(sky<1){const now=pass[0][0]-mix(330,-45,span(t,0,3.9))*1000,p=at(this.rec,now);look(47,mix(-17,-7,ease(span(t,0,3.9))),1900,1330);globe();
+  if(sky<1){const now=pass[0][0]-mix(330,-45,span(t,0,3.9))*1000,p=at(this.rec,now);look(47,mix(-17,-7,ease(span(t,0,3.9))),mix(1750,2000,span(t,0,3.9)),1330);globe();
    g.beginPath();let pen=false;for(let s=-900;s<=420;s+=10){const q=at(this.rec,pass[0][0]+s*1000),[x,y,ok]=put(q.lat,q.lon,q.h);ok?(pen?g.lineTo(x,y):g.moveTo(x,y)):0;pen=ok}g.setLineDash([22,18]);g.strokeStyle='#ffd166b0';g.lineWidth=7;g.stroke();g.setLineDash([]);
    const [x,y]=put(p.lat,p.lon,p.h),n=at(this.rec,now+15e3),[x2,y2]=put(n.lat,n.lon,n.h);station(x,y,.95,Math.atan2(y2-y,x2-x)+Math.PI/2)}
   if(sky>0)this.sky(t,sky);
-  show('s0',1-ease(span(t,3.2,3.5)));show('s1',ease(span(t,3.8,4.15)));show('card',ease(span(t,8.9,9.4)),160);show('src',ease(span(t,4,4.4))*(1-ease(span(t,8.7,8.9))),0);$('bar').style.opacity=0},
+  show('s0',1-ease(span(t,3.2,3.5)));show('s1',ease(span(t,3.8,4.15)));show('card',ease(span(t,8.9,9.4)),160);lines(t,9.1);show('src',ease(span(t,4,4.4))*(1-ease(span(t,8.7,8.9))),0);$('bar').style.opacity=0},
  sky(t,a){
   const ground=1400,up=e=>ground-e*12.4;
   // Looking south, east is on the left and west on the right.

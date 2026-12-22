@@ -103,6 +103,15 @@ node scripts/shorts/space.js --story starlink   # how many Starlinks are over th
 the Space Station, use a list no more than a day or two old). Link the
 satellite stream as the related video.
 
+## The Santa Short (for the days before Christmas)
+
+```
+node scripts/shorts/santa.js                    # "Which UK town does Santa visit last?", 30 seconds
+```
+
+`santa-route.json` is the shortest path found from Lerwick through every UK
+place of 1,000 people or more (GeoNames, CC BY 4.0: credit it).
+
 ## Time-lapses and ride-alongs
 
 `scripts/shorts/lapse.js` records the live positions for a while, then films them sped up: real movements, never made up.
