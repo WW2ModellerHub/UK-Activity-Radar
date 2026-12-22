@@ -24,6 +24,8 @@ import json
 import math
 import os
 import re
+import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -45,6 +47,7 @@ CLOUD_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat
 LIGHTS_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json"
 PORT = 8765
 HOUR = 3600
+WINDOWS_CURL = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32" / "curl.exe"
 REFRESH, REFUSED, OFFLINE, OWNERS_EVERY, CLOUD_EVERY, LIGHTS_EVERY = 8 * HOUR, 12 * HOUR, HOUR // 2, 7 * 24 * HOUR, HOUR, HOUR // 2
 MAX_REFUSALS = 2
 COLUMNS = ["OBJECT_NAME", "OBJECT_ID", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
@@ -133,6 +136,28 @@ def write(path: Path, text: str) -> None:
 
 
 def fetch(url: str, agent: str = "satellite-stream/2.0") -> str:
+    try:
+        return python_fetch(url, agent)
+    except urllib.error.URLError as error:
+        # Python on Windows knows only the root certificates Windows has already saved. Windows' own curl
+        # makes the same checks, and has Windows collect a missing one.
+        if WINDOWS_CURL.exists() and isinstance(error.reason, ssl.SSLCertVerificationError):
+            return curl_fetch(url, agent)
+        raise
+
+
+def curl_fetch(url: str, agent: str) -> str:
+    done = subprocess.run([str(WINDOWS_CURL), "-q", "-sS", "--proto", "=https", "--max-time", "60", "-A", agent, "-w", "\n%{http_code}", url],
+                          capture_output=True, timeout=90)
+    if done.returncode:
+        raise OSError("curl: " + done.stderr.decode("utf-8", "replace").strip()[:200])
+    body, _, code = done.stdout.decode("utf-8").rpartition("\n")
+    if code != "200":
+        raise urllib.error.HTTPError(url, int(code), "unexpected answer", None, None)
+    return body
+
+
+def python_fetch(url: str, agent: str) -> str:
     request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip", "User-Agent": agent})
     with urllib.request.urlopen(request, timeout=30) as reply:
         if reply.status != 200:

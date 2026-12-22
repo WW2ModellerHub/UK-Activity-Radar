@@ -3,6 +3,8 @@ import email.message
 import email.utils
 import io
 import json
+import ssl
+import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -83,6 +85,32 @@ class Refresh(unittest.TestCase):
             self.assertEqual(json.loads((stream.CACHE / "lights.json").read_text())["kp"], want)
         with self.assertRaises(ValueError):
             stream.lights(lambda url: "[]")
+
+    def test_a_missing_windows_certificate_falls_back_to_curl(self):
+        missing = urllib.error.URLError(ssl.SSLCertVerificationError(1, "unable to get local issuer certificate"))
+        real = Path(__file__)
+        with mock.patch.object(stream, "python_fetch", side_effect=missing), mock.patch.object(stream, "WINDOWS_CURL", real):
+            for code, body in (("200", "{}\nend"), ("403", "")):
+                reply = subprocess.CompletedProcess([], 0, f"{body}\n{code}".encode(), b"")
+                with mock.patch.object(stream.subprocess, "run", return_value=reply) as run:
+                    if code == "200":
+                        self.assertEqual(stream.fetch("https://example.org/", "me"), body)
+                        self.assertNotIn("-k", run.call_args[0][0])
+                    else:
+                        with self.assertRaises(urllib.error.HTTPError):
+                            stream.fetch("https://example.org/", "me")
+        with mock.patch.object(stream, "python_fetch", side_effect=missing), mock.patch.object(stream, "WINDOWS_CURL", Path("not-here")):
+            with self.assertRaises(urllib.error.URLError):
+                stream.fetch("https://example.org/", "me")
+
+    def test_cloud_says_why_when_nothing_arrives(self):
+        asked = []
+        def get(url, agent):
+            asked.append(url)
+            raise OSError("no connection")
+        with self.assertRaises(OSError):
+            stream.cloud("me@example.org", get, lambda: 0, 0)
+        self.assertLessEqual(len(asked), 3)
 
     def test_cloud_stops_at_the_first_refusal(self):
         get = mock.Mock(side_effect=refuse)
