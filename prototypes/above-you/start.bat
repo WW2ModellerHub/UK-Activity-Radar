@@ -1,5 +1,5 @@
 @echo off
-title Above you stream
+title Who is watching Britain - stream
 cd /d "%~dp0"
 set PY=
 py -3 -c "import sys" >nul 2>nul && set PY=py -3

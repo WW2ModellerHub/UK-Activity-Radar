@@ -1,0 +1,202 @@
+[
+{
+"name": "London",
+"lat": 51.503,
+"lon": -0.09
+},
+{
+"name": "Edinburgh",
+"lat": 55.95,
+"lon": -3.19
+},
+{
+"name": "Cardiff",
+"lat": 51.475,
+"lon": -3.17
+},
+{
+"name": "Belfast",
+"lat": 54.605,
+"lon": -5.91
+},
+{
+"name": "Glasgow",
+"lat": 55.86,
+"lon": -4.27
+},
+{
+"name": "Birmingham",
+"lat": 52.48,
+"lon": -1.9
+},
+{
+"name": "Manchester",
+"lat": 53.48,
+"lon": -2.25
+},
+{
+"name": "Liverpool",
+"lat": 53.41,
+"lon": -2.99
+},
+{
+"name": "Leeds",
+"lat": 53.8,
+"lon": -1.55
+},
+{
+"name": "Newcastle upon Tyne",
+"lat": 54.975,
+"lon": -1.6
+},
+{
+"name": "Bristol",
+"lat": 51.455,
+"lon": -2.61
+},
+{
+"name": "Sheffield",
+"lat": 53.38,
+"lon": -1.47
+},
+{
+"name": "Hull",
+"lat": 53.745,
+"lon": -0.31
+},
+{
+"name": "Plymouth",
+"lat": 50.37,
+"lon": -4.14
+},
+{
+"name": "Portsmouth",
+"lat": 50.81,
+"lon": -1.09
+},
+{
+"name": "Brighton",
+"lat": 50.83,
+"lon": -0.14
+},
+{
+"name": "Aberdeen",
+"lat": 57.15,
+"lon": -2.09
+},
+{
+"name": "Inverness",
+"lat": 57.485,
+"lon": -4.23
+},
+{
+"name": "Dundee",
+"lat": 56.46,
+"lon": -2.96
+},
+{
+"name": "Swansea",
+"lat": 51.62,
+"lon": -3.93
+},
+{
+"name": "Norwich",
+"lat": 52.63,
+"lon": 1.3
+},
+{
+"name": "Dover",
+"lat": 51.125,
+"lon": 1.32
+},
+{
+"name": "Blackpool",
+"lat": 53.82,
+"lon": -3.03
+},
+{
+"name": "Bath",
+"lat": 51.38,
+"lon": -2.36
+},
+{
+"name": "York",
+"lat": 53.96,
+"lon": -1.08
+},
+{
+"name": "Oxford",
+"lat": 51.75,
+"lon": -1.25
+},
+{
+"name": "Cambridge",
+"lat": 52.205,
+"lon": 0.12
+},
+{
+"name": "Milton Keynes",
+"lat": 52.04,
+"lon": -0.75
+},
+{
+"name": "Southend-on-Sea",
+"lat": 51.53,
+"lon": 0.72
+},
+{
+"name": "Derry",
+"lat": 55.0,
+"lon": -7.32
+},
+{
+"name": "Penzance",
+"lat": 50.12,
+"lon": -5.54
+},
+{
+"name": "Aberystwyth",
+"lat": 52.42,
+"lon": -4.08
+},
+{
+"name": "Stornoway",
+"lat": 58.21,
+"lon": -6.39
+},
+{
+"name": "Lerwick",
+"lat": 60.15,
+"lon": -1.14
+},
+{
+"name": "Kirkwall",
+"lat": 58.98,
+"lon": -2.96
+},
+{
+"name": "Oban",
+"lat": 56.41,
+"lon": -5.47
+},
+{
+"name": "Carlisle",
+"lat": 54.89,
+"lon": -2.93
+},
+{
+"name": "Whitby",
+"lat": 54.49,
+"lon": -0.61
+},
+{
+"name": "Holyhead",
+"lat": 53.31,
+"lon": -4.63
+},
+{
+"name": "Skegness",
+"lat": 53.14,
+"lon": 0.34
+}
+]

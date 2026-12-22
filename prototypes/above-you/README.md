@@ -1,26 +1,48 @@
-# Above you: a live stream of the satellites over the UK
+# Who's watching Britain?
 
-No website needed. Your computer runs the page, OBS films it, YouTube shows it.
+A live map of the satellites that can photograph, scan or listen to Britain as they pass over, made to be streamed to YouTube from OBS. No website is needed.
 
-## Set up (once)
+On screen:
 
-1. Install [Python](https://www.python.org/downloads/) (on Windows, tick "Add to PATH") and [OBS](https://obsproject.com/).
-2. Start the page: double-click `start.bat`, or on a Mac run `python3 stream.py`. Leave the window open.
-3. In OBS, **Settings > Video**: set both resolutions to 1920x1080, 30 FPS.
-4. In OBS, **Sources > + > Browser**: URL `http://127.0.0.1:8765/#stream`, width 1920, height 1080.
-   Untick "Shutdown source when not visible".
-5. In YouTube Studio, **Create > Go live > Stream**. Copy the stream key.
-6. In OBS, **Settings > Stream**: choose YouTube, paste the key. **Settings > Output**: 6000 Kbps, keyframe interval 2 s.
-7. Press **Start Streaming**, then check the picture in YouTube Studio.
+- **The satellite overhead now**: whose it is, what it does, its height and speed, and how long until it leaves.
+- **Can it see the ground?** Worked out from the type of satellite, daylight, and the cloud forecast beneath it.
+- **Passes since midnight**, counted live, and whose they were.
+- **Arriving next**, with countdowns, and the next Space Station pass people can see.
+- **Real satellite photos.** Every few minutes, viewers guess a UK town from its photo (A, B or C). When a Sentinel-2 satellite crosses Britain, its fleet's last clear photo of the nearest town comes up. The date is always shown.
 
-Never share the stream key or put it in this repository.
+## Start the stream (Windows)
 
-## Good to know
+1. Install Python from python.org and tick **Add to PATH**.
+2. Make a file called `contact.txt` in this folder with your email or web address in it. This turns the cloud on: the Norwegian weather service asks every program to say how to reach its owner. It is sent to them and nowhere else.
+3. Double-click `start.bat` and leave the window open.
+4. In OBS, add a **Browser** source: URL `http://127.0.0.1:8765/#stream`, width `1920`, height `1080`.
+5. In OBS, use **Settings > Stream > YouTube**, then **Start streaming**.
 
-- Already running another stream? Create a second stream key in YouTube Studio and run a second copy of OBS with its own profile.
-- Turn off sleep and automatic restarts on the computer.
-- YouTube only keeps a replay of streams under 12 hours.
-- The satellite list refreshes every 8 hours. If CelesTrak refuses twice, updates stop and the window says why; fix it, then run `start.bat --retry`.
-- Check CelesTrak's position on commercial use before turning on ads.
+Refresh the browser source about once a week. Without `#stream`, the same address is an ordinary page with buttons.
 
-Orbits: CelesTrak. Map: Natural Earth via world-atlas.
+## Get newer photos (optional, about once a month)
+
+    pip install rasterio pillow mgrs
+    python photos.py
+
+It looks for each town's latest photo that is almost free of cloud and takes about a minute. A town keeps its old photo if there is no newer clear one. The stream picks up new photos within 15 minutes.
+
+## Where the data comes from
+
+| Data | Source | Terms |
+|---|---|---|
+| Orbits, owners, launch dates | CelesTrak | Free. Its usage policy does not mention commercial use either way: **ask them before turning on ads** |
+| Photos | Copernicus Sentinel-2, from Amazon's open data | Free, including commercial use. Credit is on screen |
+| Cloud | MET Norway | CC BY 4.0. Credit is on screen |
+| Map | Natural Earth | Public domain |
+
+`stream.py` follows CelesTrak's limits: orbits every 8 hours, owners weekly, and it stops after two refusals until started with `--retry`. Do not make it ask more often.
+
+## What it cannot know
+
+- A pass means the satellite was overhead, not that it took a picture. Cameras can also look sideways from outside the dotted line.
+- Many military satellites are missing from the public list, or listed without a job.
+- What each satellite does is matched from its name in `index.html` (`WHAT`). Anything unmatched says so.
+- Cloud is a forecast for the nearest of 40 places, not a measurement.
+
+Tests: `python -m unittest test_stream` (never goes online).

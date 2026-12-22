@@ -1,4 +1,4 @@
-"""Above you, as a stream: serves the page to OBS and keeps its satellites fresh.
+"""Who's watching Britain?, as a stream: serves the page to OBS and keeps its data fresh.
 
 Run it (or double-click start.bat) and add http://127.0.0.1:8765/#stream to OBS
 as a 1920 x 1080 browser source. Needs Python 3.9 or later, nothing else.
@@ -6,7 +6,12 @@ as a 1920 x 1080 browser source. Needs Python 3.9 or later, nothing else.
 CelesTrak's rules (celestrak.org/usage-policy.php): the list changes every two
 hours, download it once per change, and stop when refused. So this asks every
 8 hours, remembers across restarts when it may ask again, and after two
-refusals in a row stops until someone runs it with --retry.
+refusals in a row stops until someone runs it with --retry. The list of owners
+changes slowly, so that is asked for once a week, under the same rules.
+
+Cloud comes from MET Norway (api.met.no, CC BY 4.0), once an hour. Its rules ask
+every program to say how to reach its owner, so it stays off until contact.txt
+holds an email or web address.
 """
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -24,19 +30,22 @@ import urllib.request
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / "cache"
-LIVE, STATE = CACHE / "sats.csv", CACHE / "state.json"
 URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv"
+OWNERS_URL = "https://celestrak.org/satcat/records.php?GROUP=active&FORMAT=csv"
+CLOUD_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.2f}&lon={lon:.2f}"
 PORT = 8765
 HOUR = 3600
-REFRESH, REFUSED, OFFLINE = 8 * HOUR, 12 * HOUR, HOUR // 2
+REFRESH, REFUSED, OFFLINE, OWNERS_EVERY, CLOUD_EVERY = 8 * HOUR, 12 * HOUR, HOUR // 2, 7 * 24 * HOUR, HOUR
 MAX_REFUSALS = 2
 COLUMNS = ["OBJECT_NAME", "OBJECT_ID", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
            "ARG_OF_PERICENTER", "MEAN_ANOMALY", "NORAD_CAT_ID", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"]
-SERVED = {"/": "index.html", "/index.html": "index.html", "/uk.json": "uk.json",
-          "/lib/d3.min.js": "lib/d3.min.js", "/lib/satellite.min.js": "lib/satellite.min.js"}
+FILES = ["index.html", "uk.json", "photos.json", "lib/d3.min.js", "lib/satellite.min.js"]
+SERVED = {"/": "index.html", **{"/" + name: name for name in FILES}}
+KEPT_FRESH = {"/sats.csv", "/owners.csv", "/cloud.json"}      # the cache's copy if there is one, else the one supplied
 
 
 def trim(text: str) -> tuple[str, int]:
@@ -67,13 +76,43 @@ def trim(text: str) -> tuple[str, int]:
     return text_out.getvalue(), len(out)
 
 
+def owners(text: str) -> tuple[str, int]:
+    """Who each satellite belongs to and when it was launched."""
+    rows = csv.DictReader(io.StringIO(text))
+    if not {"NORAD_CAT_ID", "OWNER", "LAUNCH_DATE"} <= set(rows.fieldnames or []):
+        raise ValueError("not the list of owners: " + text[:200])
+    lines = [f"{row['NORAD_CAT_ID']},{row['OWNER']},{row['LAUNCH_DATE']}" for row in rows]
+    return "\n".join(["id,owner,launched", *lines]) + "\n", len(lines)
+
+
 def say(text: str) -> None:
     print(time.strftime("%d %b %H:%M  ") + text, flush=True)
 
 
-def load_state() -> dict:
+class Download(NamedTuple):
+    """One of CelesTrak's files: what to call it, where it goes, how often to ask."""
+    what: str
+    url: str
+    file: str
+    shape: Callable[[str], tuple[str, int]]
+    every: int
+
+    @property
+    def live(self) -> Path:
+        return CACHE / self.file
+
+    @property
+    def state(self) -> Path:
+        return CACHE / (self.file + ".state.json")
+
+
+SATS = Download("satellite list", URL, "sats.csv", trim, REFRESH)
+OWNERS = Download("list of owners", OWNERS_URL, "owners.csv", owners, OWNERS_EVERY)
+
+
+def load_state(job: Download = SATS) -> dict:
     try:
-        state = json.loads(STATE.read_text())
+        state = json.loads(job.state.read_text())
         return {"next": float(state["next"]), "refusals": int(state["refusals"])}
     except (OSError, ValueError, KeyError, TypeError):
         return {"next": 0.0, "refusals": 0}
@@ -87,32 +126,32 @@ def write(path: Path, text: str) -> None:
     os.replace(part, path)
 
 
-def fetch() -> str:
-    request = urllib.request.Request(URL, headers={"Accept-Encoding": "gzip", "User-Agent": "above-you-stream/1.0"})
+def fetch(url: str, agent: str = "satellite-stream/2.0") -> str:
+    request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip", "User-Agent": agent})
     with urllib.request.urlopen(request, timeout=60) as reply:
         if reply.status != 200:
-            raise urllib.error.HTTPError(URL, reply.status, "unexpected answer", reply.headers, None)
+            raise urllib.error.HTTPError(url, reply.status, "unexpected answer", reply.headers, None)
         body = reply.read()
         return (gzip.decompress(body) if reply.headers.get("Content-Encoding") == "gzip" else body).decode("utf-8")
 
 
-def refresh(state: dict, get=fetch, now=time.time) -> dict:
+def refresh(state: dict, get=fetch, now=time.time, job: Download = SATS) -> dict:
     """One download, if one is due. Returns the new state, already saved."""
     if state["refusals"] >= MAX_REFUSALS or now() < state["next"]:
         return state
     # Saved before asking: a crash or a restart must not ask again at once.
-    write(STATE, json.dumps({**state, "next": now() + 2 * HOUR}))
+    write(job.state, json.dumps({**state, "next": now() + 2 * HOUR}))
     try:
-        text, kept = trim(get())
+        text, kept = job.shape(get(job.url))
         if kept < 1000:
-            raise ValueError(f"only {kept} satellites in it")
-        write(LIVE, text)
-        state = {"next": now() + REFRESH, "refusals": 0}
-        say(f"Satellite list updated: {kept:,} can pass over the UK.")
+            raise ValueError(f"only {kept} lines in it")
+        write(job.live, text)
+        state = {"next": now() + job.every, "refusals": 0}
+        say(f"Updated the {job.what}: {kept:,} satellites.")
     except urllib.error.HTTPError as error:
         reason = " ".join((error.read(300) if error.fp else b"").decode("utf-8", "replace").split())
         state = {"next": now() + REFUSED, "refusals": state["refusals"] + 1}
-        say(f"CelesTrak refused the download ({error.code}): {reason}")
+        say(f"CelesTrak refused the {job.what} ({error.code}): {reason}")
         say("The stream carries on with the last list. " + (
             "Not asking again. Find out why, then start with --retry." if state["refusals"] >= MAX_REFUSALS else "One more try in 12 hours."))
     except ValueError as error:
@@ -121,28 +160,76 @@ def refresh(state: dict, get=fetch, now=time.time) -> dict:
     except OSError as error:            # no internet, or it timed out
         state = {**state, "next": now() + OFFLINE}
         say(f"Could not reach CelesTrak ({error}). Trying again in 30 minutes.")
-    write(STATE, json.dumps(state))
+    write(job.state, json.dumps(state))
     return state
 
 
-def keep_fresh() -> None:
-    state = load_state()
-    if state["refusals"] >= MAX_REFUSALS:
-        say("Satellite updates are off after two refusals. Start with --retry to turn them back on.")
+def contact() -> str:
+    try:
+        return " ".join((HERE / "contact.txt").read_text(encoding="utf-8-sig").split())
+    except OSError:
+        return ""
+
+
+def cloud(who: str, get=fetch, now=time.time, pause: float = 0.3) -> bool:
+    """The forecast cloud over each place now. False if refused: then stop asking."""
+    found = {}
+    for place in json.loads((HERE / "places.json").read_text(encoding="utf-8")):
+        try:
+            series = json.loads(get(CLOUD_URL.format(**place), "satellite-stream/2.0 " + who))["properties"]["timeseries"]
+            hour = time.strftime("%Y-%m-%dT%H:00:00Z", time.gmtime(now() + HOUR / 2))
+            step = next((s for s in series if s["time"] >= hour), None)
+            if step:
+                found[place["name"]] = step["data"]["instant"]["details"]["cloud_area_fraction"]
+        except urllib.error.HTTPError as error:
+            if error.code in (403, 429):
+                say(f"MET Norway refused the cloud forecast ({error.code}). Not asking again until this is restarted.")
+                return False
+        except (OSError, ValueError, KeyError):
+            pass                        # that place has no cloud this hour
+        time.sleep(pause)
+    if found:
+        write(CACHE / "cloud.json", json.dumps({"at": int(now() * 1000), "places": found}))
+    return True
+
+
+def keep_fresh(jobs=(SATS, OWNERS)) -> None:
+    states = {job: load_state(job) for job in jobs}
+    for job in jobs:
+        if states[job]["refusals"] >= MAX_REFUSALS:
+            say(f"Updates to the {job.what} are off after two refusals. Start with --retry to turn them back on.")
+    while True:
+        for job in jobs:
+            try:
+                states[job] = refresh(states[job], job=job)
+            except Exception as error:  # a full disk, say: the stream must not lose its updates for good
+                states[job] = {**states[job], "next": time.time() + HOUR}
+                say(f"Update failed ({error}). Trying again in an hour.")
+        time.sleep(60)
+
+
+def keep_cloud() -> None:
+    who = contact()
+    if not who:
+        say("Cloud is off. To turn it on, put your email or web address in contact.txt and start this again.")
+        return
     while True:
         try:
-            state = refresh(state)
-        except Exception as error:      # a full disk, say: the stream must not lose its updates for good
-            state = {**state, "next": time.time() + HOUR}
-            say(f"Update failed ({error}). Trying again in an hour.")
-        time.sleep(60)
+            if not cloud(who):
+                return
+        except Exception as error:
+            say(f"Cloud update failed ({error}). Trying again in an hour.")
+        time.sleep(CLOUD_EVERY)
 
 
 class Page(SimpleHTTPRequestHandler):
     def translate_path(self, path: str) -> str:
         path = path.split("?")[0].split("#")[0]
-        if path == "/sats.csv":
-            return str(LIVE if LIVE.exists() else HERE / "sats.csv")
+        if path in KEPT_FRESH:
+            fresh = CACHE / path[1:]
+            return str(fresh if fresh.exists() else HERE / path[1:])
+        if re.fullmatch(r"/photos/[a-z-]+\.jpg", path):
+            return str(HERE / path[1:])
         return str(HERE / SERVED.get(path, "not-here"))
 
     def end_headers(self) -> None:
@@ -161,13 +248,15 @@ class Server(ThreadingHTTPServer):
 
 def main() -> None:
     if "--retry" in sys.argv:
-        write(STATE, json.dumps({"next": load_state()["next"], "refusals": 0}))
+        for job in (SATS, OWNERS):
+            write(job.state, json.dumps({"next": load_state(job)["next"], "refusals": 0}))
     try:
         server = Server(("127.0.0.1", PORT), partial(Page, directory=str(HERE)))
     except OSError:
         sys.exit(f"Port {PORT} is in use: this is probably running already in another window.")
     threading.Thread(target=keep_fresh, daemon=True).start()
-    print(f"\n  Above you is running. In OBS, add a Browser source:\n\n    URL     http://127.0.0.1:{PORT}/#stream\n"
+    threading.Thread(target=keep_cloud, daemon=True).start()
+    print(f"\n  Who's watching Britain? is running. In OBS, add a Browser source:\n\n    URL     http://127.0.0.1:{PORT}/#stream\n"
           "    Width   1920\n    Height  1080\n\n  Leave this window open. Press Ctrl+C to stop.\n", flush=True)
     try:
         server.serve_forever()
