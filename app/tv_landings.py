@@ -64,14 +64,18 @@ def _bound_for(item, airport: dict) -> bool:
     return any(re.search(rf"\b{re.escape(name)}\b", text) for name in airport["names"])
 
 
-def arrivals(airport: dict, aircraft: list) -> list[tuple[float, object, float]]:
-    """(minutes to touchdown, aircraft, km out) for each aircraft on its way in, soonest first."""
-    from .tv import _km, _near
+def arrivals(airport: dict, aircraft: list, now: datetime | None = None) -> list[tuple[float, object, float]]:
+    """(minutes to touchdown, aircraft, km out) for each aircraft on its way in, soonest first.
+    With ``now``, one last read low and coming down that is on the ground by
+    now has landed: the feed loses them a mile out, a few hundred feet up."""
+    from .tv import _km, _near, landed_by
     found = []
     for a in _near(aircraft, airport["lat"], airport["lon"], WITHIN_KM):
         alt, speed, rate = a.altitude_ft, a.speed, a.vertical_rate_fpm
         if not alt or alt < 150 or alt > TOP_FT or not speed or speed < 100:
             continue                                   # on the ground, or not part of the approach
+        if now is not None and landed_by(a, now):
+            continue
         if isinstance(rate, (int, float)) and rate > 300:
             continue                                   # climbing away: a departure
         km = _km(a.lat, a.lon, airport["lat"], airport["lon"])
@@ -119,7 +123,7 @@ def landing_scene(airport: dict, aircraft: list, now: datetime, coming: list | N
     """``coming``: its arrivals, when already worked out (``landing_scenes``
     shares them out between airports close together)."""
     from .tv import _feet, _plane_name
-    coming = arrivals(airport, aircraft) if coming is None else coming
+    coming = arrivals(airport, aircraft, now) if coming is None else coming
     if len(coming) < LEAST:
         return None
     at = now.timestamp()
@@ -180,7 +184,7 @@ def landing_scenes(aircraft: list, now: datetime) -> list[dict]:
     """A landing sequence for each airport with one. Airports close together
     share their skies (Heathrow's arrivals cross London City's): each aircraft
     counts once, at the airport it suits best."""
-    coming = {a["place"]: arrivals(a, aircraft) for a in AIRPORTS}
+    coming = {a["place"]: arrivals(a, aircraft, now) for a in AIRPORTS}
     best: dict[int, tuple] = {}
     for airport in AIRPORTS:
         for _, a, km in coming[airport["place"]]:

@@ -167,14 +167,55 @@ def _label(name) -> str:
 # its track at its speed to where it is now, rather than dropped from the sky.
 PLANE_CARRY_SECONDS = 300
 
+# A plane coming down low is about to land, and the feed loses it on the
+# ground: it is carried on only until it would be down, its height coming down
+# with it, then it has landed. Carried on at its speed, a Ryanair last read
+# 400 ft up a mile out of Stansted flew on over the runway and out the far
+# side, and the approach drew it back out on its way in.
+LANDING_FT = 2000
+STEEPEST_FPM = 1000        # a steeper reading is a moment's dip: the time down is worked out at no more than this
+
+
+def _sink_fpm(item) -> float | None:
+    """How fast a plane low and coming down is sinking (ft a minute), or None."""
+    alt, rate = getattr(item, "altitude_ft", None), getattr(item, "vertical_rate_fpm", None)
+    if not isinstance(alt, (int, float)) or not isinstance(rate, (int, float)) or not 0 < alt <= LANDING_FT or rate > -300:
+        return None
+    return min(-rate, STEEPEST_FPM)
+
+
+def down_after(item) -> float | None:
+    """Seconds after its last report that a plane coming down low reaches the ground, or None."""
+    sink = _sink_fpm(item)
+    return item.altitude_ft / sink * 60 if sink else None
+
+
+def _age(item, now: datetime) -> float | None:
+    updated = getattr(item, "last_updated", None)
+    return None if updated is None else (now - updated).total_seconds()
+
+
+def landed_by(item, now: datetime) -> bool:
+    """Coming down low when last read, and down on the ground by now."""
+    age, down = _age(item, now), down_after(item)
+    return age is not None and down is not None and age > down
+
+
+def height_now(item, now: datetime):
+    """Its height now: one coming down low still coming down, others as last read."""
+    alt, age, sink = getattr(item, "altitude_ft", None), _age(item, now), _sink_fpm(item)
+    if sink is None or not age or age <= 0:
+        return alt
+    return max(0.0, alt - sink * age / 60)
+
 
 def plane_now(item, now: datetime) -> tuple[float, float] | None:
-    """Where a plane is now, from its last report; None when too old to show."""
-    updated = getattr(item, "last_updated", None)
-    if updated is None:
+    """Where a plane is now, from its last report; None when too old to show,
+    or when it came down to land and is on the ground by now."""
+    age = _age(item, now)
+    if age is None:
         return item.lat, item.lon
-    age = (now - updated).total_seconds()
-    if age > PLANE_CARRY_SECONDS:
+    if age > PLANE_CARRY_SECONDS or landed_by(item, now):
         return None
     speed = getattr(item, "speed", None)
     track = item.bearing if getattr(item, "bearing", None) is not None else getattr(item, "heading", None)
@@ -213,7 +254,7 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta",
             at = plane_now(item, now or datetime.now(timezone.utc))
             if at is None:
                 continue
-            alt = getattr(item, "altitude_ft", None)
+            alt = height_now(item, now or datetime.now(timezone.utc))
             speed, rate = getattr(item, "speed", None), getattr(item, "vertical_rate_fpm", None) or 0
             out.append(["a", round(at[0], 4), round(at[1], 4), round(item.heading or item.bearing or 0), _flag(item),
                         _label(item.name), round(alt) if alt else None,

@@ -8,7 +8,7 @@ than a wrong one.
 """
 from __future__ import annotations
 
-from .flight_routes import _km
+from .flight_routes import _km, backwards
 
 KM_PER_MILE = 1.609344
 
@@ -28,11 +28,13 @@ def _detour(a: dict, b: dict, lat: float, lon: float) -> float:
     return _km(a["lat"], a["lon"], lat, lon) + _km(lat, lon, b["lat"], b["lon"]) - _km(a["lat"], a["lon"], b["lat"], b["lon"])
 
 
-def journey(lat: float, lon: float, route: dict | None, callsign: str = "", heights: list | None = None) -> dict | None:
+def journey(lat: float, lon: float, route: dict | None, callsign: str = "", heights: list | None = None,
+            track=None, rate=None) -> dict | None:
     """The leg the plane is flying now, with the distances along it, or None.
 
     A route with a stop on the way is two legs: the one the plane is on is
-    the one it is closest to the line of.
+    the one it is closest to the line of. With the plane's ``track`` (and
+    climb ``rate``), a leg it is clearly flying the other way is turned round.
     """
     if not route or lat is None or lon is None:
         return None
@@ -41,6 +43,8 @@ def journey(lat: float, lon: float, route: dict | None, callsign: str = "", heig
         return None
     legs = list(zip(stops, stops[1:]))
     a, b = min(legs, key=lambda leg: _detour(*leg, lat, lon))
+    if track is not None and backwards(a, b, lat, lon, track, rate):
+        a, b = b, a
     direct = _km(a["lat"], a["lon"], b["lat"], b["lon"])
     flown, to_go = _km(a["lat"], a["lon"], lat, lon), _km(lat, lon, b["lat"], b["lon"])
     if direct < 20 or flown + to_go > direct * 1.3 + 100:
