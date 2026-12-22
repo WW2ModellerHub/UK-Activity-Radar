@@ -5824,7 +5824,7 @@ def _tv_build(quick: bool = False) -> dict:
     _tv_counters.observe(now, trains)
     took("operators")
     try:                                          # London's TfL cameras, for the traffic scenes
-        cameras = traffic_cameras.for_bounds(west=-0.55, south=51.28, east=0.3, north=51.7, limit=500).get("cameras") or []
+        cameras = traffic_cameras.every()
     except Exception:
         cameras = []
     took("cameras")

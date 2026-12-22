@@ -19,6 +19,8 @@ import io
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 import numpy as np
 import requests
@@ -81,9 +83,22 @@ def fault(data: bytes) -> str | None:
     return None
 
 
+OLD_SECONDS = 30 * 60     # a camera that has sent nothing for half an hour is not live
+
+
+def _too_old(last_modified: str | None, now: datetime | None = None) -> bool:
+    try:
+        sent = parsedate_to_datetime(last_modified or "")
+    except (TypeError, ValueError):
+        return False                       # it does not say: take it as it is
+    return ((now or datetime.now(timezone.utc)) - sent).total_seconds() > OLD_SECONDS
+
+
 def _fetch(url: str) -> bytes:
     response = requests.get(url, timeout=(4, 8))
     response.raise_for_status()
+    if _too_old(response.headers.get("Last-Modified")):
+        raise ValueError("an old picture")
     data = response.content
     if len(data) > MAX_BYTES:
         raise ValueError("picture too big")
