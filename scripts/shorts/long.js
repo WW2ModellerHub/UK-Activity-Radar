@@ -6,7 +6,7 @@
 //   node scripts/shorts/long.js --work <folder> --from 0 --to 1800    # frames, in as many runs side by side as you like
 //   node scripts/shorts/long.js --work <folder> --join                # the finished film
 //
-// The folder holds p1.wav to p8.wav (the recordings, never put in git), words.json (what was said, and when),
+// The folder holds p1.wav to p8.wav (the recordings, never put in git), cuts.json, words.json (what was said, and when),
 // day.json (from starlink-day.js, with the passes) and screens/*.jpg (pictures of the live map).
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { execFileSync } = require('node:child_process');
@@ -14,10 +14,9 @@ const ROOT = path.join(__dirname, '../..'), FPS = 30, TAIL = 8;
 const arg = (n, or) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : or; }, has = (n) => process.argv.includes(`--${n}`);
 const work = path.resolve(arg('work', 'shorts-output/long')), at = (f) => path.join(work, f), ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
 
-// Where each recording starts and stops, the breath left after it, and a pause added inside part 7
-// so "In one day." finishes the sentence before it.
-const CUTS = [[0.62, 28.85, 0.9], [0.72, 30.05, 0.8], [1.0, 24.4, 0.3], [1.12, 35.05, 0.9], [0.8, 28.1, 0.5], [0.5, 27.85, 1.0], [0.5, 24.5, 0.8], [0.72, 14.5, 0]];
-const PAUSE = { part: 7, at: 16.55, add: 0.8 };
+// Where each recording starts and stops, the breath left after it, and a pause to add inside one part if the
+// reading ran two sentences together: { cuts: [[from, to, gap], ...], pause: { part, at, add }, studio: true if it needs no clean-up }.
+const { cuts: CUTS, pause: PAUSE = {}, studio } = has('join') || !has('sound') ? { cuts: [] } : JSON.parse(fs.readFileSync(at('cuts.json')));
 
 function timeline() {
   const words = JSON.parse(fs.readFileSync(at('words.json'))), parts = []; let t = 0.15;
@@ -49,7 +48,7 @@ function sound() {
     const one = at(`v${i + 1}.wav`), cut = PAUSE.part === i + 1
       ? `[0:a]atrim=${a}:${PAUSE.at},asetpts=PTS-STARTPTS,afade=t=out:st=${PAUSE.at - a - 0.04}:d=0.04,apad=pad_dur=${PAUSE.add}[x];[0:a]atrim=${PAUSE.at}:${b},asetpts=PTS-STARTPTS,afade=t=in:d=0.02[y];[x][y]concat=n=2:v=0:a=1` : `[0:a]atrim=${a}:${b},asetpts=PTS-STARTPTS`;
     const len = film.parts[i][1] - film.parts[i][0];
-    ff('-i', at(`p${i + 1}.wav`), '-filter_complex', `${cut},afade=t=in:d=0.03,afade=t=out:st=${(len - 0.12).toFixed(2)}:d=0.12,highpass=f=80,equalizer=f=250:t=q:w=1:g=-2,equalizer=f=3500:t=q:w=1.2:g=2,deesser=i=0.25,acompressor=threshold=-24dB:ratio=3:attack=8:release=140:makeup=2[o]`, '-map', '[o]', '-ar', '48000', one);
+    ff('-i', at(`p${i + 1}.wav`), '-filter_complex', `${cut},afade=t=in:d=0.03,afade=t=out:st=${(len - 0.12).toFixed(2)}:d=0.12,${studio ? 'highpass=f=60' : 'highpass=f=80,equalizer=f=250:t=q:w=1:g=-2,equalizer=f=3500:t=q:w=1.2:g=2,deesser=i=0.25,acompressor=threshold=-24dB:ratio=3:attack=8:release=140:makeup=2'}[o]`, '-map', '[o]', '-ar', '48000', one);
     clean.push(normalise(one));
   });
   tune(at('tune.wav'), film.seconds);

@@ -79,9 +79,11 @@ function setup(){
   T(a+.6,W(1,'I',2)-.1,L+'top:300px','<h1>How many pass over us in<br><em>a single day?</em></h1>');
   T(W(1,'I',2),z-.1,L+'top:250px','<div class="k">24 HOURS. EVERY STARLINK.</div><div class="big" id="ros" style="font-size:230px"></div><p id="rop"></p>',t=>{const k=Math.floor(t*12),d=n=>(k*(7+n*4)+n*3+(k*k)%7)%10;$('ros').textContent=`${1+d(1)%9}${d(2)},${d(3)}${d(4)}${d(5)}`;$('ros').style.filter='blur(9px)';$('rop').textContent='trips over Britain'})}
  // 2. midnight
- const mid0=P[1][0]-.1,on=W(2,'On',2),half=W(2,'half')+.5,lon=W(2,'London'),mid1=P[2][0]-.15,simB=t=>t<on?(t-mid0)*9:(on-mid0)*9+(t-on)*18;
- {const from=simB(W(2,'over')-.4),want=[];let was=new Map();for(let s=from-6;s<from+14;s+=2)for(const n of nearAt(s,14,1)){if(n.in&&was.get(n.i)===false&&!want.some(w=>w.i===n.i)){let e=s;while(nearAtOne(n.i,e))e+=1;want.push({i:n.i,s,e})}was.set(n.i,n.in)}
-  const pick=want.sort((a,b)=>Math.abs(a.e-a.s-84)-Math.abs(b.e-b.s-84))[0];film.pick=pick;
+ const fast2=Math.max(18,110/(W(2,'London')-.7-W(2,'over')+.4)); // quick enough for one crossing to finish while it is talked about
+ const mid0=P[1][0]-.1,on=W(2,'On',2),half=W(2,'half')+.5,lon=W(2,'London'),mid1=P[2][0]-.15,simB=t=>late+(t<on?(t-mid0)*9:(on-mid0)*9+(t-on)*fast2);let late=0;
+ {const from=simB(W(2,'over')-.4),want=[];let was=new Map();for(let s=from-6;s<from+110;s+=2)for(const n of nearAt(s,14,1)){if(n.in&&was.get(n.i)===false&&!want.some(w=>w.i===n.i)){let e=s;while(nearAtOne(n.i,e))e+=1;want.push({i:n.i,s,e})}was.set(n.i,n.in)}
+  // A typical crossing (84 seconds is the average): the film starts a few seconds after midnight so that one begins on cue.
+  const pick=want.find(w=>w.s>=from&&w.e-w.s>=80&&w.e-w.s<=88);late=pick.s-from-2;film.late=late;film.pick=pick;
   const A=[51.507,-.128],B=[55.953,-3.189];let names=null;
   scene(mid0,mid1,t=>{MAP();space();globe(1);border(.35);const s0=simB(t),list=nearAt(s0,22,14),real=span(t,W(2,'real')-.2,W(2,'real')+.3)*(1-span(t,W(2,'Theyre')-.3,W(2,'Theyre')))
    ;for(const s of list){const hot=pick&&s.i===pick.i&&s0>=pick.s-3&&t<lon;dot(s,hot?'255,209,102':'120,200,255',s.in?1:.5,hot?1.8:s.in?1.1:.75)}
@@ -123,12 +125,12 @@ function setup(){
    for(let n=0;n<8;n++){const [x,y]=sky(n,t),on=n===pick(k);glow(x,y,on?80:44,on?'255,209,102':'120,200,255');g.fillStyle='#fff';g.fillRect(x-17,y-7,34,14);g.fillStyle=on?'#ffd166':'#7fd0ff';g.fillRect(x-12,y-38,24,28)}
    g.fillStyle='#04101c';g.fillRect(0,985,1920,95);g.fillStyle='#0b1f30';g.fillRect(620,850,680,150);g.beginPath();g.moveTo(580,858);g.lineTo(960,770);g.lineTo(1340,858);g.fill();g.fillStyle='#ffd98a';g.fillRect(700,895,120,80);g.fillRect(1100,895,120,80);g.fillStyle='#12324b';g.fillRect(920,890,80,110);
    g.strokeStyle='#dfe9f1';g.lineWidth=9;g.beginPath();g.moveTo(960,780);g.lineTo(960,752);g.stroke();g.fillStyle='#fff';g.save();g.translate(960,748);g.rotate(-.12);g.beginPath();g.roundRect(-52,-9,104,18,8);g.fill();g.restore()});
-  T(a+.2,W(4,'and')-.2,'left:90px;width:560px;top:560px','<h1 style="font-size:70px">The dish <em>stays still</em></h1><p>Its signal moves instead.</p>');
+  T(a+.2,W(4,'and')-.2,'left:90px;width:560px;top:560px','<h1 style="font-size:60px;white-space:nowrap">The dish <em>stays still</em></h1><p>Its signal moves instead.</p>');
   T(W(4,'and'),z-.05,'left:90px;width:560px;top:560px','<h1 style="font-size:70px">A new satellite as often as every <em>15 seconds</em></h1>');
   T(W(4,'Youd')-.2,z-.05,'left:1390px;width:470px;top:600px','<h1 style="font-size:60px;color:#4dffb0">Still connected</h1>');
   T(a+.3,z-.05,'left:1390px;top:1020px;width:470px;text-align:right;font-size:22px;font-weight:600;color:#a9bccb','Illustration, sped up')}
  // 5. the old way, to scale
- {const a=P[4][0]-.15,z=W(5,'The',2)-.1,E=[330,560],R=150,geo=R*22236/3959+R,star=W(5,'Starlink')-.2,far=W(5,'22000')-.3,vid=W(5,'video')-.2;
+ {const a=P[4][0]-.15,z=(W(5,'catch')-.25)-.1,E=[330,560],R=150,geo=R*22236/3959+R,star=W(5,'Starlink')-.2,far=W(5,'22000')-.3,vid=W(5,'video')-.2;
   scene(a,z,t=>{space();look(30,-3+(t-a)*1.2,R,...E);globe();const S=[E[0]+geo,E[1]],home=[E[0]+R*Math.cos(.35),E[1]-R*Math.sin(.35)];
    g.strokeStyle='#ff9db455';g.lineWidth=3;g.setLineDash([10,14]);g.beginPath();g.arc(...E,geo,-.62,.62);g.stroke();g.setLineDash([]);
    const beam=span(t,W(5,'beam')-.3,W(5,'beam')+.5)*(1-.7*span(t,star,star+.4));g.fillStyle=`rgba(255,157,180,${.16*beam})`;g.beginPath();g.moveTo(...S);g.lineTo(E[0]+R*.4,E[1]-R*.92);g.lineTo(E[0]+R*.4,E[1]+R*.92);g.fill();
@@ -142,7 +144,7 @@ function setup(){
   T(W(5,'70')-.2,z,'left:700px;width:1100px;top:150px','<h1 style="font-size:130px"><b class="b">70 times</b> closer</h1>');
   T(a+.4,z,'left:1290px;top:1020px;width:540px;text-align:right;font-size:22px;font-weight:600;color:#a9bccb','Distances and the Earth drawn to scale')}
  // the catch, and part 6: thousands of them, and they fall
- {const a=W(5,'The',2)-.1,z=P[6][0]-.15,few=W(5,'thousands')-.2,burn=W(6,'brought')-.3,fall=W(6,'atmosphere')+.7,eleven=W(6,'11000')-.2,two=W(6,'nearly')-.1;
+ {const a=(W(5,'catch')-.25)-.1,z=P[6][0]-.15,few=W(5,'thousands')-.2,burn=W(6,'brought')-.3,fall=W(6,'atmosphere')+.7,eleven=W(6,'11000')-.2,two=W(6,'nearly')-.1;
   scene(a,z,t=>{const k=ease(span(t,few,few+1.2));look(mix(30,36,span(t,a,z)),-10+(t-a)*1.7,mix(330,430,k),1370,540);space();globe();
    if(k<1){const s=3600+(t-a)*40;for(let i=0;i<6;i++){const w=i*1.047+(t-a)*.25;const x=1370+view.R*1.083*Math.cos(w),y=540+view.R*.5*Math.sin(w);glow(x,y,34,'120,200,255',1-k)}}
    if(k>0)all(3600+(t-a)*40,2.3,.85*k);
@@ -152,7 +154,7 @@ function setup(){
   T(burn,W(6,'one',2)-.35,L+'top:350px','<h1>Then it <em style="color:#ffaa50">burns up</em></h1><p>on the way back down</p>');
   T(W(6,'one',2)-.2,W(6,'So')-.1,L+'top:300px','<div class="k y">THIS YEAR</div><h1 style="font-size:150px"><em>1 or 2</em></h1><p>fall every single day</p>');
   T(W(6,'So'),eleven-.1,L+'top:350px','<h1>So they have to <b class="b">keep launching</b></h1>');
-  T(eleven,two-.05,L+'top:290px','<div class="k">STARLINKS WORKING NOW</div><div class="big" style="font-size:230px" id="el"></div>',t=>{$('el').textContent=num(11000*ease(span(t,eleven,eleven+.9)))+(t>eleven+.9?'+':'')});
+  T(eleven,two-.05,L+'top:290px','<div class="k">STARLINKS WORKING NOW</div><div class="big" style="font-size:195px" id="el"></div>',t=>{$('el').textContent=num(11000*ease(span(t,eleven,eleven+.9)))+(t>eleven+.9?'+':'')});
   const sat=(c)=>`<svg width="190" height="250" viewBox="0 0 190 250"><rect x="62" y="10" width="66" height="150" rx="8" fill="${c}"/><path d="M62 47h66M62 85h66M62 122h66M95 10v150" stroke="#04121d" stroke-width="4"/><rect x="35" y="176" width="120" height="44" rx="10" fill="#fff"/></svg>`;
   T(two,z-.05,L+'top:210px','<h1 style="font-size:70px">Nearly <b class="b">2 out of every 3</b> working satellites</h1><div id="tri" style="display:flex;gap:36px;margin-top:44px">'+sat('#7fd0ff')+sat('#7fd0ff')+sat('#54697a')+'</div>',t=>{[...$('tri').children].forEach((e,i)=>{e.style.opacity=ease(span(t,two+.3+i*.4,two+.7+i*.4))})});
   T(W(6,'And',3)-.1,z-.05,L+'top:720px','<p style="font-size:64px;color:#fff">One company: <b class="b">SpaceX</b></p>')}

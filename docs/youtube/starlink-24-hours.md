@@ -1,7 +1,7 @@
 # Long video: I Tracked Every Starlink Over Britain for 24 Hours
 
-Widescreen, 3 minutes 42 seconds, read in the owner's own voice. Made by `scripts/shorts/long.js`; the recordings
-stay out of git. A few words were changed in the reading, and the pictures and subtitles follow what was said.
+Widescreen, 3 minutes 23 seconds, read by the vidIQ voice "George" (the script below, starting part 3's last line with
+"So why didn't" and part 4 with "This is the clever bit"). Made by `scripts/shorts/long.js`; voice files stay out of git.
 Title score (vidIQ): 96.
 
 ## Script
@@ -43,13 +43,13 @@ Starlink is satellite internet from SpaceX, Elon Musk's company. This video uses
 🔴 Watch the live Starlink satellite map: https://www.youtube.com/watch?v=RkjXywMgpbk
 
 0:00 The kettle test
-0:29 Midnight over Britain
-0:59 The busiest moment of the day
-1:23 Why Starlink internet doesn't cut out
-1:57 The old satellite internet
-2:25 The catch with Starlink satellites
-2:54 How many Starlinks in one day?
-3:19 Watch it live
+0:24 Midnight over Britain
+0:48 The busiest moment of the day
+1:11 Why Starlink internet doesn't cut out
+1:43 The old satellite internet
+2:05 The catch with Starlink satellites
+2:37 How many Starlinks in one day?
+3:00 Watch it live
 
 How many Starlinks are over the UK when you check? Tell me in the comments.
 
