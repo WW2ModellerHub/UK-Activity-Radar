@@ -14,6 +14,8 @@ from it and changes one or two things, so the numbers show what helped.
 
 ## What every Short has
 
+This is the rule for every Short from 23 December 2026, search Shorts included.
+
 1. **One question about Britain** that anyone can guess at, on screen from the first frame to the last.
 2. **Movement from the first frame**: one thing to follow across a real map of the UK.
    The camera stays steady or drifts slowly; it never copies every turn. If it looks shaky, it is not finished.
@@ -41,7 +43,8 @@ Facts nobody was wondering about, stories about one plane or one train, and idea
 
 **Feed Shorts** (Santa, slow trains): a guessing question about Britain. Judge them after two days on stayed to watch.
 
-**Search Shorts**: the title is a question people already type, word for word, and the first seconds answer it. Judge them
+**Search Shorts**: the title is a question people already type, word for word. The film still follows the Santa formula: the
+question on screen, the answer held to the end. The description answers it in its first line. Judge them
 at 30, 60 and 90 days on views from YouTube search, not after two days. Only a few will ever do well, so make several.
 Choose one only if a moving map can answer it in under 30 seconds and Shorts already show up for it.
 

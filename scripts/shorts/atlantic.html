@@ -16,7 +16,7 @@ h1{position:absolute;left:64px;right:20px;top:126px;margin:0;font-size:104px;lin
 </style></head><body><canvas id="map" width="1080" height="1920"></canvas><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
 <div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
 <h1>Why do planes fly<br>across the Atlantic<br><em>at night?</em></h1>
-<div class="say" id="s0">So they land at <b>breakfast time!</b></div><div class="say" id="s1">What if you left at <b>lunchtime?</b></div><div class="say" id="s2">You’d land at <b>1 in the morning!</b></div><div class="say" id="s3">Leave after dinner instead…</div><div class="say" id="s4">…and the wind <b>pushes you along</b></div><div class="say" id="s5">Just in time for <b>breakfast!</b></div>
+<div class="say" id="s0">Can you <b>guess why?</b> 🤔</div><div class="say" id="s00">Watch what time they <b>land…</b></div><div class="say" id="s1">What if you left at <b>lunchtime?</b></div><div class="say" id="s2">You’d land at <b>1 in the morning!</b></div><div class="say" id="s3">Leave after dinner instead…</div><div class="say" id="s4">The wind helps, but that’s <b>not why</b></div><div class="say" id="s5">So they land at <b>breakfast time!</b></div>
 <div class="say" id="s6">Every morning, they fly <b>over us!</b></div><div id="board"><div class="row" id="r0"><span></span><b></b></div><div class="row" id="r1"><span></span><b></b></div></div>
 <div id="ask"><h2>Do they fly over<br>your house?</h2><p>Comment your town 👇</p></div><div id="src">An example of the nightly wave. Real sunlight for 30 December.<br>Heathrow limits flights from 11:30pm to 6am.</div>
 <script src="/prototypes/above-you/lib/d3.min.js"></script>
@@ -99,7 +99,7 @@ window.render=t=>{
  const label=(n,lat,lon,o,side,size=42)=>{const p=vec(lat,lon);if(!seen(p)||o<=0)return;const [x,y]=put(p);g.globalAlpha=o;g.fillStyle='#fff';g.strokeStyle='#020812';g.lineWidth=6;g.beginPath();g.arc(x,y,size/4+1,0,7);g.stroke();g.fill();g.font=`900 ${size}px Inter`;g.lineWidth=11;g.lineJoin='round';g.textAlign=side>0?'left':side<0?'right':'center';const X=x+side*20,Y=side?y+size*.35:y+size*1.35;g.strokeText(n,X,Y);g.fillText(n,X,Y)};
  const wide=ease(span(t,1.6,2.6))*(1-ease(span(t,CARD-1.1,CARD-.4)));label('New York',...NYC,wide,0);label('London',...LON,1-ease(span(t,CARD-1.1,CARD-.4)),0);CITY.forEach((c,i)=>label(c[0],c[1],c[2],ease(span(t,CARD+1.6+i*.15,CARD+2+i*.15)),c[3],36));g.globalAlpha=1;
  const say=(id,a,b)=>{const o=(a<0?1:ease(span(t,a,a+.22)))*(1-ease(span(t,b-.18,b)));$(id).style.opacity=o;$(id).style.visibility=o>.01?'visible':'hidden';$(id).style.transform=`scale(${.9+.1*o})`};
- say('s0',-1,6.2);say('s1',6.25,10.2);say('s2',10.25,11.75);say('s3',11.8,13.4);say('s4',13.45,16.1);say('s5',16.15,CARD+1.2);say('s6',CARD+1.25,END+1);
+ say('s0',-1,3);say('s00',3.05,6.2);say('s1',6.25,10.2);say('s2',10.25,11.75);say('s3',11.8,13.4);say('s4',13.45,16.1);say('s5',16.15,CARD+1.2);say('s6',CARD+1.25,END+1);
  const row=(id,a,b,bg,ink)=>{const e=$(id);e.firstChild.textContent=a;e.lastChild.textContent=b;e.style.background=bg||'transparent';e.style.color=bg?'#0c1a26':'#fff';e.lastChild.style.color=bg?'#0c1a26':ink};
  const lunch=t>BACK[1]&&t<HOLD,night=t>=HOLD,step=t<HOLD?10:5;
  if(t<=BACK[1]){row('r0','New York',time(h-5,10),'','#7fd0ff');row('r1','London',time(h,10),'','#ffd166')}
@@ -108,5 +108,5 @@ window.render=t=>{
 };
 window.ready=(async()=>{const get=u=>fetch(u).then(r=>r.json()),[m,world,uk]=await Promise.all([get('/scripts/shorts/night-map.json'),get('/prototypes/above-you/world.json'),get('/scripts/shorts/santa-route.json')]);
  globe([paint(m,8192,4096,[-180,180,-90,90],m.world,world,uk,3),paint(m,4096,3400,BOX,m.near,world,uk,4)]);
- await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('46px "Noto Color Emoji"','👇')]);render(0);return {planes:SWARM.length,over:SWARM.filter(f=>f.land>3&&f.land-f.h<3).length}})();
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('46px "Noto Color Emoji"','👇🤔')]);render(0);return {planes:SWARM.length,over:SWARM.filter(f=>f.land>3&&f.land-f.h<3).length}})();
 </script></body></html>
