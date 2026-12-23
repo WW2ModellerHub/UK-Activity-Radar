@@ -34,6 +34,7 @@ aside{background:var(--panel);padding:18px 20px;overflow-y:auto}
 #stage{position:relative;overflow:hidden;background:#0a1a27}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%}
 #load{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--muted)}
+#key{position:absolute;right:14px;top:14px;display:grid;gap:6px;font-size:14px;font-weight:600;padding:8px 12px;border-radius:10px;background:#071722cc}#key span{display:flex;align-items:center;gap:12px}#key i{width:8px;height:8px;border-radius:50%;margin-left:4px}
 #stamp{position:absolute;left:14px;bottom:10px;right:14px;font-size:12px;line-height:1.35;color:var(--muted);text-shadow:0 1px 3px #000}
 .big{font-size:64px;line-height:1;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 #n{color:#8fd0ff}.sub{margin:6px 0 0;color:var(--muted);font-size:15px}.sub b{display:block;color:var(--ink);font-size:20px;line-height:1.2}.num{font-size:44px;line-height:1.1;font-weight:750;letter-spacing:-.02em}
@@ -108,9 +109,10 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
 .stream #see{padding:12px 24px;height:210px}.stream #see h2{font-size:26px}.stream #ans{font-size:46px;white-space:nowrap}.stream #why{font-size:26px;line-height:1.22}
 .stream dl{gap:10px 20px;margin-top:12px}.stream dt{font-size:26px}.stream dd{font-size:37px;line-height:1.15;white-space:nowrap}.stream .extra{display:none}
 .stream #soon h2{margin-top:12px}.stream .row{display:none}
+.stream #key{right:20px;top:20px;font-size:26px;padding:12px 18px;gap:8px;border-radius:12px}.stream #key i{width:12px;height:12px}
 .stream #stamp{font-size:17px;left:20px;right:20px;bottom:12px}
-.stream #tonight{overflow:hidden}.stream #hero{padding:26px 34px 14px}.stream #hero h2{font-size:26px;margin:0}.stream #hero b{font-size:60px;margin:0 0 6px}.stream #hero p{font-size:26px;line-height:1.3}
-.stream #cards{padding:20px 34px 8px;gap:0 34px}.stream #cards h3{font-size:26px}.stream #cards b{font-size:31px;margin:0 0 12px}.stream #cards p{font-size:25px;line-height:1.27;margin-top:12px}.stream #stage #cards canvas,.stream .kp{height:140px}.stream #credit{font-size:17px;padding:4px 34px 14px}
+.stream #tonight{overflow:hidden}.stream #stage #sky{min-height:120px}.stream #hero{padding:26px 34px 14px}.stream #hero h2{font-size:26px;margin:0}.stream #hero b{font-size:60px;margin:0 0 6px}.stream #hero p{font-size:26px;line-height:1.3}
+.stream #cards{padding:20px 34px 8px;gap:0 34px}.stream #cards h3{font-size:26px}.stream #cards b{font-size:31px;margin:0 0 12px}.stream #cards p{font-size:24px;line-height:1.27;margin-top:12px}.stream #stage #cards canvas,.stream .kp{height:140px}.stream #credit{font-size:17px;padding:4px 34px 14px}
 .stream #cap{padding:24px 34px}.stream #ask{font-size:56px}.stream #opts{gap:14px;margin-top:16px}.stream #opts span{font-size:33px;padding:8px 18px}.stream #photo img{height:64%}.stream #won{font-size:29px;line-height:1.3;margin-top:16px}.stream #small{font-size:26px;margin-top:14px}
 </style>
 </head>
@@ -126,7 +128,7 @@ dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:18px;font-weight:650;
  <main id="stage">
   <canvas id="base"></canvas><canvas id="cv" role="img" aria-label="Map of Britain with satellites passing over it"></canvas>
   <div id="load">Loading satellites…</div>
-  <div id="stamp"></div>
+  <div id="stamp"></div><div id="key"></div>
   <div id="just"><span class="tag" id="jk"></span><span id="jt"></span></div>
   <div id="photo"><img id="img" alt=""><div id="cap"><div id="ask"></div><div id="opts"></div><p id="won"></p><p id="small"></p></div></div>
   <div id="tonight"><div id="hero"></div><canvas id="sky" role="img"></canvas><div id="cards"></div><p id="credit"></p></div>
@@ -307,11 +309,18 @@ function base(){
  if(!rings)return;const c=$('base').getContext('2d');c.clearRect(0,0,W,H);
  const draw=(set,fill,line)=>{c.beginPath();for(const r of set){r.forEach((p,i)=>{const [x,y]=proj(p);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}c.fillStyle=fill;c.fill('evenodd');if(line){c.strokeStyle=line;c.lineWidth=1;c.stroke()}};
  const night=dark();baseNight=night;draw(rings.far,'#17303f','#24465a');draw(rings.near,'#1b3848','#2c5268');draw(rings.uk,'#2d6078','#7fb4cf');
- if(night){c.globalCompositeOperation='lighter';for(const p of PLACES){const [x,y]=proj([p.lon,p.lat]),r=(BIG.includes(p.name)?26:13)*Z;c.drawImage(spot('255,190,90'),x-r,y-r,r*2,r*2)}c.globalCompositeOperation='source-over'}
+ if(night){c.globalCompositeOperation='lighter';for(const p of PLACES){const [x,y]=proj([p.lon,p.lat]),r=(BIG.includes(p.name)?19:10)*Z;c.globalAlpha=.7;c.drawImage(spot('255,190,90'),x-r,y-r,r*2,r*2)}c.globalAlpha=1;c.globalCompositeOperation='source-over'}
+ html('key',`<span><i style="background:#fff;box-shadow:0 0 8px 4px #78c8ff"></i>Starlink</span>${night?'<span><i style="background:#ffbe5a;box-shadow:0 0 8px 4px #ffbe5a66"></i>Town lights</span>':''}`);
  c.setLineDash([3*Z,6*Z]);draw([ZONE],'#6ee7be08','#6ee7be66');c.setLineDash([]);
- c.font=`600 ${16*Z}px system-ui,sans-serif`;c.fillStyle='#d5e6ef';
- for(const p of PLACES)if(['London','Cardiff','Belfast','Edinburgh','Manchester','Inverness','Plymouth','Newcastle upon Tyne'].includes(p.name)){const [x,y]=proj([p.lon,p.lat]);c.beginPath();c.arc(x,y,2*Z,0,7);c.fill();c.fillText(p.name.replace(' upon Tyne',''),x+6*Z,y+4*Z)}
 }
+const NAMED=PLACES.filter(p=>['London','Cardiff','Belfast','Edinburgh','Manchester','Inverness','Plymouth','Newcastle upon Tyne'].includes(p.name));
+function names(c){ // hidden while the label of the satellite we are following is over them
+ c.font=`700 ${17*Z}px system-ui,sans-serif`;c.lineJoin='round';c.lineWidth=5*Z;c.strokeStyle='#071722';
+ for(const p of NAMED){const [x,y]=proj([p.lon,p.lat]),t=brief(p.name),w=c.measureText(t).width,k=label;
+  if(k&&Date.now()-k.at<500&&x<k.x+k.w+4&&x+w+8*Z>k.x-4&&y-15*Z<k.y+k.h&&y+8*Z>k.y)continue;
+  c.fillStyle='#fff';c.beginPath();c.arc(x,y,2.5*Z,0,7);c.fill();c.strokeText(t,x+8*Z,y+5*Z);c.fillText(t,x+8*Z,y+5*Z)}
+}
+let label=null;
 function track(s){const t=Date.now(),out=[];for(let m=-300;m<=300;m+=15){const p=at(s,new Date(t+m*1000));if(p)out.push([p.lon,p.lat,m])}return out}
 function frame(){
  requestAnimationFrame(frame);
@@ -328,7 +337,7 @@ function frame(){
    const r=(on?17:9)*Z;c.drawImage(spot('120,200,255'),x-r,y-r,r*2,r*2);c.fillStyle='#fff';c.beginPath();c.arc(x,y,(on?4.2:2.4)*Z,0,7);c.fill();continue}
   c.globalAlpha=on?1:.5;c.fillStyle=KINDS[s.k][1];c.beginPath();c.arc(x,y,(w?5:3)*Z,0,7);c.fill();
  }
- c.globalAlpha=1;
+ c.globalAlpha=1;names(c);
  if(cur&&cur.a){
   const p=lerp(cur,f),[x,y]=proj([p.lon,p.lat]),col=KINDS[cur.k][1];cur.x=x;cur.y=y;
   for(const ahead of [false,true]){c.beginPath();let on=false;for(const q of cur.track||[]){if(ahead?q[2]<0:q[2]>0)continue;const [a,b]=proj(q);on?c.lineTo(a,b):c.moveTo(a,b);on=true}
@@ -337,7 +346,7 @@ function frame(){
   if(!reduce){const q=Date.now()%2400/2400;c.globalAlpha=(1-q)*.8;c.strokeStyle=col;c.lineWidth=2*Z;c.beginPath();c.arc(x,y,(12+q*46)*Z,0,7);c.stroke()}
   c.globalAlpha=1;c.fillStyle=col;c.beginPath();c.arc(x,y,7*Z,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2*Z;c.beginPath();c.arc(x,y,12*Z,0,7);c.stroke();
   if(x>0&&y>0&&x<W&&y<H){c.font=`650 ${19*Z}px system-ui,sans-serif`;const w=c.measureText(name(cur)).width+20*Z,lx=Math.max(8,Math.min(W-w-8,x-w/2)),ly=y>60*Z?y-50*Z:y+22*Z;
-   c.fillStyle='#eef7fb';c.beginPath();c.roundRect(lx,ly,w,32*Z,8*Z);c.fill();c.fillStyle='#071019';c.fillText(name(cur),lx+10*Z,ly+23*Z)}
+   label={x:lx,y:ly,w,h:32*Z,at:Date.now()};c.fillStyle='#eef7fb';c.beginPath();c.roundRect(lx,ly,w,32*Z,8*Z);c.fill();c.fillStyle='#071019';c.fillText(name(cur),lx+10*Z,ly+23*Z)}
  }
 }
 const num=n=>Math.round(n).toLocaleString('en-GB'),set=(i,v)=>{if($(i).textContent!==v)$(i).textContent=v},html=(i,v)=>{if($(i).innerHTML!==v)$(i).innerHTML=v};
