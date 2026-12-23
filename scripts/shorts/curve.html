@@ -16,7 +16,7 @@ h1{position:absolute;left:64px;right:20px;top:136px;margin:0;font-size:112px;lin
 </style></head><body><canvas id="sky" width="1080" height="1920"></canvas><canvas id="map" width="1080" height="1920"></canvas><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
 <div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
 <h1>Why do planes fly<br><em>curved routes?</em></h1>
-<div class="say" id="s0">Because the curve is <b>shorter!</b></div><div class="say" id="s1"></div><div class="say" id="s2">Flat maps <b>stretch</b> the Earth</div><div class="say" id="s3">On a round Earth, it’s <b>straight</b></div>
+<div class="say" id="s0">The curve is <b>604 miles shorter!</b></div><div class="say" id="s1"></div><div class="say" id="s2">Flat maps <b>stretch</b> the Earth</div><div class="say" id="s3">On a round Earth, it’s <b>straight</b></div>
 <div id="board"><div class="row" id="r0"><span><i style="background:#ffd166"></i>Curved route</span><b></b></div><div class="row" id="r1"><span><i style="background:#ff6b6b"></i>Straight line</span><b></b></div></div>
 <div id="ask"><h2>Where are you flying next?</h2><p>Comment your route 👇<br>I’ll tell you what you’ll fly over.</p></div><div id="src">Real flights also bend for wind, weather and closed airspace.</div>
 <script src="/prototypes/above-you/lib/d3.min.js"></script>
@@ -61,6 +61,8 @@ function route(f,part,c,fly,fade=1,plain){const n=120,pts=[];for(let i=0;i<=n;i+
 window.render=t=>{
  k=ease(span(t,...WRAP));const on=ease(span(t,WRAP[0],WRAP[1])),slow=ease(span(t,WRAP[1]-1,24));
  scale=mix(405+22*span(t,0,WRAP[0])**1.6,535,on)+45*slow;cx=mix(445,540,on);cy=mix(690,850,on);
+ // It opens close on the two planes leaving London, then the camera pulls back to the whole map.
+ const near=(1-ease(span(t,0,1.7)))**1.5,z=1+1.25*near;scale*=z;cx=850+(cx-850)*z-190*near;cy=760+(cy-760)*z+20*near;
  // For the question the globe turns to bring London to the middle, and flights leave it for everywhere.
  const turn=ease(span(t,CARD-.3,CARD+2.6)),drift=Math.max(0,t-CARD-2)*1.6;C={lat:mix(mid.lat,43,turn),lon:mix(mid.lon,-4,turn)+drift*turn};F0=C.lat*R;
  gl.uniform1f(U.f0,F0);gl.uniform1f(U.m0,merc(C.lat));gl.uniform1f(U.l0,C.lon*R);
@@ -71,10 +73,10 @@ window.render=t=>{
  const done=first?(t<LAND?(t+LEAD)*v:mix(CURVE,LINE,span(t,LAND+.15,LATE))):Math.max(0,(t-AGAIN[0]-.1)*v2),m0=Math.min(CURVE,done),m1=Math.min(LINE,done);
  const gone=t>WRAP[0]&&first?1-ease(span(t,WRAP[0],WRAP[0]+.4)):1,back=first?gone:1;
  const park=m=>1-ease(span(done,m+60,m+330)),over=1-ease(span(t,CARD-.3,CARD+.2));
- if(over>0){g.save();g.globalAlpha=over;route(line,m1/LINE,'#ff6b6b',back*.95*(first?1:park(LINE)),over);route(curve,m0/CURVE,'#ffd166',back*1.15*(first?1:park(CURVE)),over);g.restore()}
+ if(over>0){g.save();g.globalAlpha=over;route(line,m1/LINE,'#ff6b6b',(1+.6*near)*back*.95*(first?1:park(LINE)),over);route(curve,m0/CURVE,'#ffd166',(1+.6*near)*back*1.15*(first?1:park(CURVE)),over);g.restore()}
  if(turn>0)MORE.forEach((m,i)=>{const f=span(t,CARD+.15+i*.12,CARD+2.6+i*.12+m.d*1.6),e=put(m.to);if(f<=0)return;route(m.way,f,m.c,f<1?.8*Math.min(1,f*12):0,1,true);
   if(f>.97&&seen(m.to)){g.globalAlpha=ease((f-.97)/.03);g.fillStyle='#fff';g.beginPath();g.arc(...e,9,0,7);g.fill();g.font='900 34px Inter';g.textAlign='center';g.lineWidth=9;g.lineJoin='round';g.strokeStyle='#04101f';g.strokeText(m.n,e[0],e[1]+46);g.fillText(m.n,e[0],e[1]+46);g.globalAlpha=1}});
- for(const c of over>0?[A,B]:[A]){const [x,y]=put(c);g.fillStyle='#fff';g.strokeStyle='#04101f';g.lineWidth=6;g.beginPath();g.arc(x,y,13,0,7);g.stroke();g.fill();g.font='900 42px Inter';g.lineWidth=11;g.lineJoin='round';const right=c===A,X=right?Math.min(x+66,1050):Math.max(x-60,34);g.textAlign=right?'right':'left';g.save();g.translate(X,y+66);g.rotate(1e-4);g.strokeText(c.n,0,0);g.fillText(c.n,0,0);g.restore()}
+ for(const c of over>0?[A,B]:[A]){const [x,y]=put(c);g.globalAlpha=span(x,-40,40);g.fillStyle='#fff';g.strokeStyle='#04101f';g.lineWidth=6;g.beginPath();g.arc(x,y,13,0,7);g.stroke();g.fill();g.font='900 42px Inter';g.lineWidth=11;g.lineJoin='round';const right=c===A,X=right?Math.min(x+66,1050):Math.max(x-60,34);g.textAlign=right?'right':'left';g.save();g.translate(X,y+66);g.rotate(1e-4);g.strokeText(c.n,0,0);g.fillText(c.n,0,0);g.restore();g.globalAlpha=1}
  const say=(id,a,b)=>{const o=(a<0?1:ease(span(t,a,a+.25)))*(1-ease(span(t,b-.2,b)));$(id).style.opacity=o;$(id).style.visibility=o>.01?'visible':'hidden';$(id).style.transform=`scale(${.9+.1*o})`;$(id).style.transformOrigin='0 50%'};
  say('s0',-1,6.35);say('s1',6.4,8.3);say('s2',8.35,11.4);say('s3',11.45,CARD+.1);
  const num=(id,m,all,c)=>{const e=$(id),end=m>=all-.5;e.lastChild.textContent=Math.round(m).toLocaleString('en-GB')+' mi';e.style.background=end?c:'transparent';e.style.color=end?'#0c1a26':'#fff';e.lastChild.style.color=end?'#0c1a26':c};
@@ -85,5 +87,5 @@ window.ready=(async()=>{const world=await fetch('/prototypes/above-you/world.jso
  x.fillStyle='#0b2c49';x.fillRect(0,0,8192,4096);x.strokeStyle='#2d6089';x.lineWidth=4;x.beginPath();d(d3.geoGraticule().step([15,15]).extentMinor([[-180,-89.9],[180,89.9]])());x.stroke();
  x.beginPath();d(world);x.fillStyle='#2a8268';x.fill('evenodd');x.strokeStyle='#5fe0b4';x.lineWidth=5;x.stroke();sheet(c);
  const sky=$('sky').getContext('2d');let s=7;const n=()=>(s=s*16807%2147483647)/2147483647;sky.fillStyle='#04101f';sky.fillRect(0,0,1080,1920);for(let i=0;i<260;i++){sky.globalAlpha=.2+n()*.7;sky.fillStyle='#dff1ff';sky.beginPath();sky.arc(n()*1080,n()*1920,.8+n()*1.8,0,7);sky.fill()}
- const extra=Math.round(LINE-CURVE);$('s1').innerHTML=`The curve saves <b>${extra} miles</b>`;await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('44px "Noto Color Emoji"','👇')]);render(0);return {curve:CURVE,line:LINE,extra}})();
+ const extra=Math.round(LINE-CURVE);$('s1').innerHTML=`Straight line: <b>${extra} miles</b> to go`;$('s0').innerHTML=`The curve is <b>${extra} miles shorter!</b>`;await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('44px "Noto Color Emoji"','👇')]);render(0);return {curve:CURVE,line:LINE,extra}})();
 </script></body></html>

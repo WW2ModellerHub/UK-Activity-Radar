@@ -7,6 +7,8 @@
 // Needs ffmpeg and Playwright's Chromium. The picture is curve.html; the tune is made by tune.js.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { chromium } = require('playwright');
+const { execFileSync } = require('node:child_process');
+const { soundArgs } = require('./sound.js');
 const { music } = require('./tune.js');
 const { encode } = require('./encode.js');
 
@@ -38,7 +40,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
       }
     }));
     if (stills) return;
-    const sound = path.join(work, 'sound.wav'); music(sound, SECONDS, 18);
+    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, 18);
+    // Soft bells: the opening, the curve landing, the globe, the question.
+    const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
+    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: 1 }, ...[[0, 0.8], [6.4, 0.6], [11.3, 0.4], [17.9, 0.4]].map(([at, gain]) => ({ ...bell, at, gain }))], SECONDS, sound));
     console.log(encode({ frames: work, sound, out: path.join(out, 'curve.mp4'), fps: FPS, seconds: SECONDS }));
   } finally { await browser.close(); server.close(); fs.rmSync(work, { recursive: true, force: true }); }
 })().catch((error) => { console.error(error); process.exit(1); });
