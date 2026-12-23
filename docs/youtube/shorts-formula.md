@@ -30,3 +30,21 @@ maker or any other): they look fake, and the plain map has the best click rate o
 ## What to leave out
 
 Facts nobody was wondering about, stories about one plane or one train, and ideas that need explaining first.
+
+## Two buckets
+
+**Feed Shorts** (Santa, slow trains): a guessing question about Britain. Judge them after two days on stayed to watch.
+
+**Search Shorts**: the title is a question people already type, word for word, and the first seconds answer it. Judge them
+at 30, 60 and 90 days on views from YouTube search, not after two days. Only a few will ever do well, so make several.
+Choose one only if a moving map can answer it in under 30 seconds and Shorts already show up for it.
+
+Ideas checked on 23 December 2026 (vidIQ's estimated monthly searches, worldwide; competition out of 100, lower is easier):
+
+| Question | Searches | Competition | Notes |
+|---|---|---|---|
+| Why planes fly curved routes | 18,066 | 44 ("why planes fly curved": 16,809, 28) | Channels with under 25 subscribers have reached 2,740 to 15,261 views this month |
+| What if satellites stopped working | 20,254 | 29 | Same kind of Short is mostly small numbers so far |
+| Why do planes fly across the Atlantic at night | 15,936 | 26 | Nine small channels, most under 2,000 views |
+| Why trains can't stop quickly | 10,251 | 37 | 1,000 to 40,000 views; all about American freight, no British one seen |
+| Why don't dead satellites fall on our heads | 4,656 | 24 | Not checked for Shorts yet |
