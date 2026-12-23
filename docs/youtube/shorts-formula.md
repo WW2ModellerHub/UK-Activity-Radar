@@ -16,6 +16,7 @@ from it and changes one or two things, so the numbers show what helped.
 
 1. **One question about Britain** that anyone can guess at, on screen from the first frame to the last.
 2. **Movement from the first frame**: one thing to follow across a real map of the UK.
+   The camera stays steady or drifts slowly; it never copies every turn. If it looks shaky, it is not finished.
 3. **The answer held back to the end**, with wrong answers ruled out on the way ("Not London: 1:14am").
 4. **A number that keeps changing** (clock, count, miles).
 5. **Their town**: the end asks for it in the comments, and we can really answer.
