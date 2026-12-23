@@ -30,16 +30,36 @@ So, how many crossed Britain in one day? Six thousand, seven hundred different s
 **8. The ending**
 You can watch this happening right now. Our map is live, day and night, and it shows every Starlink over Britain this second. It's on the screen now. Have a look, and tell me in the comments: how many are over us when you check?
 
-## Chapters
+## Title
+
+I Tracked Every Starlink Satellite Over Britain for 24 Hours (vidIQ: 96)
+
+## Description, with chapters
+
+I tracked every Starlink satellite over Britain for 24 hours. How many pass over us in a single day? The answer was a lot bigger than I expected.
+
+Starlink is satellite internet from SpaceX, Elon Musk's company. This video uses the real orbits of more than 11,000 Starlink satellites to show how Starlink internet works, why it doesn't cut out when a satellite flies away, and what a Starlink dish in a UK garden can really use.
+
+🔴 Watch the live Starlink satellite map: https://www.youtube.com/watch?v=RkjXywMgpbk
 
 0:00 The kettle test
 0:29 Midnight over Britain
 0:59 The busiest moment of the day
-1:23 Why your internet doesn't cut out
-1:57 The old way
-2:25 The catch
-2:54 How many in one day?
+1:23 Why Starlink internet doesn't cut out
+1:57 The old satellite internet
+2:25 The catch with Starlink satellites
+2:54 How many Starlinks in one day?
 3:19 Watch it live
+
+How many Starlinks are over the UK when you check? Tell me in the comments.
+
+Satellite orbits: CelesTrak, 22 December 2026. "Over Britain" means the UK and the seas right around it. UK homes on Starlink: Ofcom, Connected Nations 2026. Working satellites: Jonathan McDowell. Not connected with Starlink or SpaceX.
+
+#Starlink #SpaceX #Satellites
+
+## Tags
+
+starlink, starlink satellite, starlink satellites, starlink internet, satellite internet, spacex, starlink dish, how starlink works, how does starlink work, how starlink internet works, starlink uk, starlink satellites uk, starlink explained, starlink tracker, starlink live map, spacex starlink, elon musk starlink, starlink broadband uk, how many starlink satellites, satellites over uk, satellite tracker, activity radar uk
 
 ## Where the numbers come from
 
