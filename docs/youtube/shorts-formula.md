@@ -27,6 +27,12 @@ from it and changes one or two things, so the numbers show what helped.
 Use a real frame from the film: the map, the question, the thing that moves. No AI-made pictures (vidIQ's thumbnail
 maker or any other): they look fake, and the plain map has the best click rate on the channel.
 
+## Titles
+
+Always a question. Thumbnail clicks, 25 November to 23 December 2026: five question titles 6.3% of 4,681 (2.8% without
+the Santa Short), five statement titles 1.2% of 3,003. Questions that touch the viewer (their town, their train) did best.
+Clicks only count where a cover is shown; in the Shorts feed, stayed to watch matters more. No more than one Short a day.
+
 ## What to leave out
 
 Facts nobody was wondering about, stories about one plane or one train, and ideas that need explaining first.
