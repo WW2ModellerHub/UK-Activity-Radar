@@ -24,7 +24,7 @@ h1{position:absolute;left:64px;right:20px;top:136px;margin:0;font-size:112px;lin
 const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180,EARTH=3958.76;
 const A={n:'London',lat:51.47,lon:-.4543},B={n:'Los Angeles',lat:33.9425,lon:-118.408};
 // The film: the race on the flat map, the wrap, the same race on the globe, the question.
-const LEAD=1.7,LAND=6.4,LATE=8.4,WRAP=[9,12.4],AGAIN=[12.3,18.4],CARD=18.3;
+const LEAD=1.7,LAND=6.4,LATE=7.6,WRAP=[7.5,11.2],AGAIN=[11.2,17.9],CARD=17.8;
 const merc=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),unmerc=y=>(2*Math.atan(Math.exp(y))-Math.PI/2)/R;
 const way=d3.geoInterpolate([A.lon,A.lat],[B.lon,B.lat]),CURVE=d3.geoDistance([A.lon,A.lat],[B.lon,B.lat])*EARTH;
 // One compass heading: straight on this map, so its length is the change of latitude over the cosine of the heading.
@@ -60,7 +60,7 @@ function route(f,part,c,fly,fade=1,plain){const n=120,pts=[];for(let i=0;i<=n;i+
  if(fly){const [x0,y0]=put(f(clamp(part-.01))),[x1,y1]=put(f(clamp(part+.01)));plane(...end,Math.atan2(y1-y0,x1-x0),fly,c)}}
 window.render=t=>{
  k=ease(span(t,...WRAP));const on=ease(span(t,WRAP[0],WRAP[1])),slow=ease(span(t,WRAP[1]-1,24));
- scale=mix(410,535,on)+45*slow;cx=mix(445,540,on);cy=mix(690,850,on);
+ scale=mix(405+22*span(t,0,WRAP[0])**1.6,535,on)+45*slow;cx=mix(445,540,on);cy=mix(690,850,on);
  // For the question the globe turns to bring London to the middle, and flights leave it for everywhere.
  const turn=ease(span(t,CARD-.3,CARD+2.6)),drift=Math.max(0,t-CARD-2)*1.6;C={lat:mix(mid.lat,43,turn),lon:mix(mid.lon,-4,turn)+drift*turn};F0=C.lat*R;
  gl.uniform1f(U.f0,F0);gl.uniform1f(U.m0,merc(C.lat));gl.uniform1f(U.l0,C.lon*R);
@@ -76,7 +76,7 @@ window.render=t=>{
   if(f>.97&&seen(m.to)){g.globalAlpha=ease((f-.97)/.03);g.fillStyle='#fff';g.beginPath();g.arc(...e,9,0,7);g.fill();g.font='900 34px Inter';g.textAlign='center';g.lineWidth=9;g.lineJoin='round';g.strokeStyle='#04101f';g.strokeText(m.n,e[0],e[1]+46);g.fillText(m.n,e[0],e[1]+46);g.globalAlpha=1}});
  for(const c of over>0?[A,B]:[A]){const [x,y]=put(c);g.fillStyle='#fff';g.strokeStyle='#04101f';g.lineWidth=6;g.beginPath();g.arc(x,y,13,0,7);g.stroke();g.fill();g.font='900 42px Inter';g.lineWidth=11;g.lineJoin='round';const right=c===A,X=right?Math.min(x+66,1050):Math.max(x-60,34);g.textAlign=right?'right':'left';g.save();g.translate(X,y+66);g.rotate(1e-4);g.strokeText(c.n,0,0);g.fillText(c.n,0,0);g.restore()}
  const say=(id,a,b)=>{const o=(a<0?1:ease(span(t,a,a+.25)))*(1-ease(span(t,b-.2,b)));$(id).style.opacity=o;$(id).style.visibility=o>.01?'visible':'hidden';$(id).style.transform=`scale(${.9+.1*o})`;$(id).style.transformOrigin='0 50%'};
- say('s0',-1,6.35);say('s1',6.4,9.1);say('s2',9.2,12.5);say('s3',12.6,CARD+.1);
+ say('s0',-1,6.35);say('s1',6.4,8.3);say('s2',8.35,11.4);say('s3',11.45,CARD+.1);
  const num=(id,m,all,c)=>{const e=$(id),end=m>=all-.5;e.lastChild.textContent=Math.round(m).toLocaleString('en-GB')+' mi';e.style.background=end?c:'transparent';e.style.color=end?'#0c1a26':'#fff';e.lastChild.style.color=end?'#0c1a26':c};
  num('r0',first?m0:CURVE,CURVE,'#ffd166');num('r1',first?m1:LINE,LINE,'#ff6b6b');
  const o=ease(span(t,CARD,CARD+.45));$('board').style.opacity=1-ease(span(t,CARD-.1,CARD+.25));$('ask').style.opacity=o;$('ask').style.transform=`translateY(${(1-o)*90}px) scale(${1+.01*Math.sin(t*5)*o})`;
