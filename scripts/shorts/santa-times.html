@@ -26,7 +26,7 @@ h1{position:absolute;left:64px;right:30px;top:268px;margin:0;font-size:94px;line
 const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
 const NAMES={Inverness:0,Aberdeen:0,Glasgow:0,Edinburgh:0,Belfast:0,'Newcastle upon Tyne':'Newcastle','Kingston upon Hull':'Hull',Sheffield:0,Nottingham:0,Leicester:0,Norwich:0,London:0,Birmingham:0,Manchester:0,Leeds:0,Liverpool:0,Swansea:0,Cardiff:0,Bristol:0,Southampton:0,Brighton:0,Plymouth:0};
 const FIRST=.95,STEP=.8,LIST=18.5,ZOOM=5600,CX=-3.1*Math.PI/180,MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2));
-let route,cum,total,uk,near,big,rows=[],cells=[],flakes=[],cam=[0,0,1];
+let route,cum,total,uk,near,big,rows=[],asks=[],cells=[],flakes=[],cam=[0,0,1];
 const S=(x,y)=>[540+(x-cam[0])*cam[2],815-(y-cam[1])*cam[2]];
 const miles=(a,b)=>{const s=Math.sin((b[2]-a[2])*R/2)**2+Math.cos(a[2]*R)*Math.cos(b[2]*R)*Math.sin((b[1]-a[1])*R/2)**2;return 7917.6*Math.asin(Math.sqrt(s))};
 const clockAt=m=>{const v=20*60+Math.floor(m/total*600+1e-6),h=Math.floor(v/60)%24;return `${h%12||12}:${String(v%60).padStart(2,'0')}${h>=12?'pm':'am'}`};
@@ -59,17 +59,22 @@ window.render=t=>{
  rows.forEach((r,i)=>{const d=q-i,el=r.el;if((i&&d<-.72)||d>5.3){el.style.display='none';return}el.style.display='flex';
   const e=Math.max(0,d-.28),slot=d<0?(i?-(1-ease(span(d,-.7,-.42))):0):Math.floor(e)+ease((e%1)/.3);
   el.style.transform=`translateY(${slot<1?slot*106:106+(slot-1)*92}px)`;el.className='row'+(d<0?' next':slot<.5?' lock':'');
-  const z=Math.floor(t*15)+i*7;el.lastChild.textContent=d<0?`${1+z*5%12}:${String(z*37%60).padStart(2,'0')}${z%2?'am':'pm'}`:r.c});
+  const z=Math.floor(t*15)+i*7;el.lastChild.textContent=t<.35?'?:??':d<0?`${1+z*5%12}:${String(z*37%60).padStart(2,'0')}${z%2?'am':'pm'}`:r.c});
+ // Under the first town wait four more with no time yet: the real ones push them down and out.
+ asks.forEach((el,j)=>{const e=Math.max(q,0)+j+.72,slot=Math.floor(e)+ease((e%1)/.3);el.style.display=slot<5.2?'flex':'none';el.style.transform=`translateY(${106+(slot-1)*92}px)`});
  $('board').style.opacity=1-done;$('board').style.visibility=done<1?'visible':'hidden';
  const o=ease(span(t,LIST-.1,LIST+.3)),w=ease(span(t,LIST+.7,LIST+1.1));$('all').style.opacity=o;$('all').style.transform=`translateY(${(1-o)*60}px)`;$('ask').style.opacity=w;$('ask').style.transform=`translateY(${(1-w)*60}px) scale(${1+.012*Math.sin(t*5)*w})`;
  // At the end the list lights up in the order he flies it, while the sleigh goes by underneath.
  cells.forEach((el,i)=>{const on=clamp(1-Math.abs((t-LIST-.5)/.23-i)/1.3);el.style.background=`rgba(228,0,47,${on})`});
  if(t>LIST-.3)sleigh(mix(-420,1500,(t-LIST+.3)/(24-LIST+.3)),1745+Math.sin(t*4.3)*12,1.25,-.05+Math.sin(t*3.1)*.04,t,false);
 };
+// The cover: the first frame, with London on top and a bigger board.
+window.cover=()=>{render(0);rows[0].el.firstChild.textContent='London';$('board').style.transformOrigin='0 0';$('board').style.transform='scale(1.14)';$('src').style.display='none'};
 window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];
  route=(await J('/scripts/shorts/santa-route.json')).map(r=>Object.assign(r,{x:MX(r[1]),y:MY(r[2])}));cum=[0];for(let i=1;i<route.length;i++)cum.push(cum[i-1]+miles(route[i-1],route[i]));total=cum.at(-1);
  big=route.map((r,i)=>({n:NAMES[r[0]]||r[0],on:r[0] in NAMES&&r[3]>40000,x:r.x,y:r.y,m:cum[i]})).filter(b=>b.on);
  plan();rows=big.map(b=>{const el=document.createElement('div');el.innerHTML='<span></span><b></b>';el.firstChild.textContent=b.n;$('board').append(el);return {el,c:clockAt(b.m)}});
+ asks=['Manchester','Birmingham','Cardiff','Leeds'].map(n=>{const el=document.createElement('div');el.className='row';el.innerHTML=`<span>${n}</span><b>?:??</b>`;$('board').append(el);return el});
  // Alphabetical, so a town is quick to find
  $('all').innerHTML=big.map((b,i)=>[b.n,rows[i].c,i]).sort((a,b)=>a[0]<b[0]?-1:1).map(([n,c,i])=>`<div data-i="${i}"><span>${n}</span><b>${c}</b></div>`).join('');cells=[...$('all').children].sort((a,b)=>a.dataset.i-b.dataset.i);
  let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;flakes=Array.from({length:90},()=>[rnd()*1080,rnd()*1920,1.5+rnd()*3.5,.3+rnd()*.7,1+Math.floor(rnd()*3),1+Math.floor(rnd()*4)]);

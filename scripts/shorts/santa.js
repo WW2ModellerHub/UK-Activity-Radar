@@ -3,6 +3,7 @@
 //
 //   node scripts/shorts/santa.js            # shorts-output/santa.mp4
 //   node scripts/shorts/santa.js --times    # "REVEALED: what time Santa reaches your town", santa-times.html, 24 seconds
+//   node scripts/shorts/santa.js --cover    # its cover
 //
 // Needs ffmpeg and Playwright's Chromium. The picture is santa.html. The music is Jingle Bells
 // (1857, out of copyright), played here on a made-up music box: 16 bars, so it loops with the film.
@@ -24,6 +25,13 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'santa-')), browser = await chromium.launch();
+  if (process.argv.includes('--cover')) { // santa-times only: the picture for the Short's cover
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+    await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/santa-times.html`);
+    await page.evaluate(() => window.ready); await page.evaluate(() => window.cover());
+    fs.mkdirSync(out, { recursive: true }); await page.screenshot({ path: path.join(out, 'santa-times-cover.jpg'), type: 'jpeg', quality: 95 });
+    await browser.close(); server.close(); return;
+  }
   const stills = process.argv.indexOf('--stills');
   const times = stills > 0 ? process.argv[stills + 1].split(',').map(Number) : Array.from({ length: FPS * SECONDS }, (_, i) => i / FPS);
   try {
