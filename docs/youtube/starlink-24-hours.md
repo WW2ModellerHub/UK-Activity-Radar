@@ -1,6 +1,7 @@
 # Long video: I Tracked Every Starlink Over Britain for 24 Hours
 
-Widescreen, about four and a half minutes, read in the owner's own voice.
+Widescreen, 3 minutes 42 seconds, read in the owner's own voice. Made by `scripts/shorts/long.js`; the recordings
+stay out of git. A few words were changed in the reading, and the pictures and subtitles follow what was said.
 Title score (vidIQ): 96.
 
 ## Script
@@ -28,6 +29,17 @@ So, how many crossed Britain in one day? Six thousand, seven hundred different s
 
 **8. The ending**
 You can watch this happening right now. Our map is live, day and night, and it shows every Starlink over Britain this second. It's on the screen now. Have a look, and tell me in the comments: how many are over us when you check?
+
+## Chapters
+
+0:00 The kettle test
+0:29 Midnight over Britain
+0:59 The busiest moment of the day
+1:23 Why your internet doesn't cut out
+1:57 The old way
+2:25 The catch
+2:54 How many in one day?
+3:19 Watch it live
 
 ## Where the numbers come from
 
