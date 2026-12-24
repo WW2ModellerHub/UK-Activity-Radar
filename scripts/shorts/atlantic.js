@@ -40,10 +40,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
       }
     }));
     if (stills) return;
-    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, 18);
+    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, 19);
     // Soft bells: the opening, the lunchtime plane landing, the night one landing, the question.
     const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
-    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: 1 }, ...[[0, 0.8], [10.4, 0.5], [16.6, 0.6], [17.9, 0.4]].map(([at, gain]) => ({ ...bell, at, gain }))], SECONDS, sound));
+    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: 1 }, ...[[0, 0.8], [10.4, 0.5], [16.2, 0.7], [19.2, 0.4]].map(([at, gain]) => ({ ...bell, at, gain }))], SECONDS, sound));
     console.log(encode({ frames: work, sound, out: path.join(out, 'atlantic.mp4'), fps: FPS, seconds: SECONDS }));
   } finally { await browser.close(); server.close(); fs.rmSync(work, { recursive: true, force: true }); }
 })().catch((error) => { console.error(error); process.exit(1); });

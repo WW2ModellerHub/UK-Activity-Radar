@@ -20,6 +20,9 @@ This is the rule for every Short from 23 December 2026, search Shorts included.
 2. **Movement from the first frame**: one thing to follow across a real map of the UK.
    The camera stays steady or drifts slowly; it never copies every turn. If it looks shaky, it is not finished.
 3. **The answer held back to the end**, with wrong answers ruled out on the way ("Not London: 1:14am").
+   **A clear payoff for staying.** The opening says what is coming ("watch what time they land"), and the end pays it in full:
+   the answer plus the final numbers, big, held for at least 2 seconds before the question. Santa gave three at once: his last
+   town, his finish time and his total miles. If you can't say in one line what the viewer gets for staying, don't make it.
 4. **A number that keeps changing** (clock, count, miles).
 5. **Their town**: the end asks for it in the comments, and we can really answer.
 6. Real data only, with the source in small print. Soft music, no sharp sounds.
