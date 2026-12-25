@@ -26,6 +26,7 @@ This is the rule for every Short from 23 December 2026, search Shorts included.
 4. **A number that keeps changing** (clock, count, miles).
 5. **Their town**: the end asks for it in the comments, and we can really answer.
 6. Real data only, with the source in small print. Soft music, no sharp sounds.
+7. **Check the last frame for accidental shapes.** The train race ended with its five circles in a rude one, and viewers noticed.
 
 ## Covers
 
