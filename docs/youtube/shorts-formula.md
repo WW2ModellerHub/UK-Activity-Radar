@@ -74,6 +74,16 @@ From vidIQ's review of the million satellites Short, where the year, the stars a
 - Before the question card, calm the picture behind it: dim it and stop the busy movement. The card is a solid, contrasting colour and the only bright thing on screen.
 - Leave a short beat between the answer and the question.
 
+## Two gates before scoring
+
+On 26 December 2026 two Shorts both scored 84 here. After 2 to 3 hours the furthest station had 474 views and the million
+satellites 53. The station one was still only mid-table for its age (past Shorts: 296 to 891 at 2 hours), with no comments.
+Two videos is a small sample, so keep checking these:
+
+1. **Is it about UK places people know?** If not, cap the score at 60, however big the story is.
+2. **Does the end offer something they can't work out themselves?** "What time does Santa reach your town?" drew 97 comments.
+   "How far are you from a station?" drew none in 2 hours: people already know. If they know the answer, find another question.
+
 ## Score the idea before building it
 
 The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
