@@ -7,6 +7,7 @@
 //   node scripts/shorts/space.js --story drive     # driving straight up at 70 mph, past every satellite at its real height
 //   node scripts/shorts/space.js --story dish      # how Starlink internet works: the dish changing satellite, and why low is quick
 //   node scripts/shorts/space.js --story signal    # what if Santa loses his internet? The North Pole to London, for Christmas Eve
+//   node scripts/shorts/space.js --story worth     # is Starlink worth the money? A year of bills on a 3D globe
 //
 // Needs ffmpeg and Playwright's Chromium. The orbits are prototypes/above-you/sats.csv: for the Space
 // Station use a list no more than a day or two old (the stream keeps one in prototypes/above-you/cache).
@@ -22,8 +23,8 @@ const { encode } = require('./encode.js');
 const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4;
 const arg = (name, or) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : or; };
 const story = arg('story', 'iss'), at = arg('at', new Date().toISOString()), out = path.resolve(arg('out', 'shorts-output'));
-const SECONDS = { iss: 13, starlink: 13, umbrella: 16, drive: 20, dish: 18, signal: 18 }[story];
-if (!SECONDS) throw new Error('--story is iss, starlink, umbrella, drive, dish or signal');
+const SECONDS = { iss: 13, starlink: 13, umbrella: 16, drive: 20, dish: 18, signal: 18, worth: 23 }[story];
+if (!SECONDS) throw new Error('--story is iss, starlink, umbrella, drive, dish, signal or worth');
 const stills = arg('stills', '').split(',').filter(Boolean).map(Number); // seconds: check frames, no video
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const own = (name) => path.join(__dirname, 'sounds', `${name}.opus`);
@@ -39,9 +40,10 @@ const SOUNDS = {
   umbrella: [{ ...bell, at: 0 }, ...[7.3, 8.6, 9.9].map((t) => ({ ...bell, at: t }))],
   drive: [0, 3.6, 7.2, 13, 15.6].map((t) => ({ ...bell, at: t })),
   dish: [0, 1.5, 3, 4.5, 6, 7.5].map((t, i) => ({ ...bell, at: t, gain: i ? 0.25 : 0.4 })),
+  worth: [[0, 0.6], [3, 0.25], [5.9, 0.25], [8.9, 0.25], [13, 0.5], [15, 0.8], [18.9, 0.4]].map(([t, gain]) => ({ ...bell, at: t, gain })),
   signal: [0, 6.6, 14.6].map((t) => ({ ...bell, at: t, gain: 0.5 })),
 };
-const TUNES = { umbrella: 11, drive: 16, dish: 14 }; // with the tune, and when its end card comes in
+const TUNES = { umbrella: 11, drive: 16, dish: 14, worth: 18.8 }; // with the tune, and when its end card comes in
 
 (async () => {
   const server = http.createServer((q, a) => {

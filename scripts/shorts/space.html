@@ -307,8 +307,39 @@ const signal={
   $('src').textContent=`Real Starlink positions worked out for ${new Date(T0).toLocaleDateString('en-GB',{day:'numeric',month:'long'})}. Orbits: CelesTrak. Santa’s route is a guess.`;$('src').style.top='1690px';show('src',ease(span(t,6.8,7.2))*(1-ease(span(t,14.6,14.8))),0);
   show('card',ease(span(t,15,15.45)),160);lines(t,15);$('bar').style.opacity=0}
 };
+// ---- Is Starlink worth the money? A year of bills beside full fibre, on a 3D globe of every Starlink; who it is for is held to the end
+// Prices and coverage, December 2026: Starlink Residential 100 Mbps £40 a month; 150 Mbps full fibre £22 to £26 (£24 here);
+// Ofcom Connected Nations 2026: 90% of homes can get gigabit broadband (94% in towns and cities), about 3 million cannot.
+const worth={ANS:13,ASK:18.8,END:23,
+ setup(){document.body.style.setProperty('--hot','#ffd166');T0=Date.parse(info.at);this.recs=rows.filter(r=>r.OBJECT_NAME.startsWith('STARLINK')).map(r=>satellite.json2satrec(r)).filter(r=>!r.error);info.total=this.recs.length;
+  const css=document.createElement('style');css.textContent=`#q{position:absolute;left:64px;top:140px;margin:0;font-size:112px;line-height:.98;font-weight:900;letter-spacing:-.045em}#q em{font-style:normal;color:#ffd166}
+  #bills{position:absolute;left:64px;top:392px;display:flex;gap:56px}#bills b{display:block;font-size:92px;line-height:1;font-weight:900;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#bills div:nth-child(1) b{color:#ff7a6b}#bills div:nth-child(2) b{color:#4dffb0}#bills span{font-size:32px;font-weight:800;color:#d5e3ee}
+  .tip{position:absolute;left:64px;top:556px;background:#fff;color:#0c1a26;font-size:46px;font-weight:850;letter-spacing:-.02em;padding:14px 24px 16px;border-radius:16px}.tip.no{background:#d0021b;color:#fff}
+  #verdict{top:960px;right:130px}#verdict h2{font-size:78px}#verdict .h{display:flex;gap:9px;margin:20px 0 22px}#verdict svg{width:70px;height:70px}#verdict i{font-style:normal;color:#d0021b}#verdict u{text-decoration:none;color:#0a8f5b}
+  #ask2{top:1010px;right:150px}#ask2 h2{font-size:96px}`;document.head.append(css);
+  const add=(tag,id,html,cls='')=>{const e=document.createElement(tag);e.id=id;e.className=cls;e.innerHTML=html;$('says').append(e);return e};
+  add('h1','q','Is Starlink worth<br>the <em>MONEY?</em>');add('div','bills','<div><b id="b1"></b><span>Starlink, 100 Mbps</span></div><div><b id="b2"></b><span>Full fibre, 150 Mbps</span></div><div><b id="b3"></b><span>months</span></div>');
+  this.tips=[[0,2.9,'3D globe: every dot is a real Starlink'],[3,5.8,'✕ Not for speed: 100 v 150 Mbps',1],[5.9,8.8,'✕ Not in towns: 94% can get gigabit',1],[8.9,11.6,'✕ Not for price: £192 more a year',1],[11.7,this.ANS,'So who <em>is</em> it worth it for?']].map(([a,b,h,no],i)=>{add('div','tip'+i,h,no?'tip no':'tip');return [a,b,'tip'+i]});
+  const house='<svg viewBox="0 0 24 24"><path d="M12 2 1 11.5h3V22h6v-6.5h4V22h6V11.5h3z"/></svg>';
+  add('div','verdict',`<h2>9 in 10 homes: <i>No</i></h2><div class="h">${house.repeat(10)}</div><h2 id="yes">1 in 10: <u>could be yes</u></h2><p id="why">About <b>3 million UK homes</b> still can’t get gigabit broadband.</p>`,'card');
+  add('div','ask2','<h2>What’s your town?</h2><p>Comment it 👇 I’ll count the<br>Starlinks above you.</p>','card');
+  $('src').innerHTML='Real orbits: CelesTrak, 21 December 2026, sped up. Prices: typical UK deals, December 2026; they vary by address. Coverage: Ofcom, December 2026. Not linked to Starlink.';$('src').style.cssText+='top:1560px;left:50px;right:180px;font-size:25px;background:#020812cc;border-radius:14px;padding:10px 14px';$('bar').style.opacity=0;$('card').style.visibility='hidden'},
+ render(t){const {ANS,ASK,END}=this,back=ease(span(t,END-2,END-.1)),z=ease(span(t,2.6,11))*(1-back),R=Math.exp(mix(Math.log(470),Math.log(1500),z));
+  // Turning from the first frame; the globe ends where it began, so the film loops.
+  look(mix(28,51,z),mix(-3-62*(1-span(t,0,11)),-65,back),R,mix(mix(1130,1240,z),900,ease(span(t,ANS-.5,ANS+.9))*z));space();globe();
+  // Light from the upper left, dark at the far edge: a ball, not a disc.
+  const y=view.y,q=g.createRadialGradient(540-R*.45,y-R*.5,R*.1,540,y,R*1.02);q.addColorStop(0,'#9fe0ff38');q.addColorStop(.45,'#00000000');q.addColorStop(1,'#000814d8');g.fillStyle=q;g.beginPath();g.arc(540,y,R,0,7);g.fill();
+  const now=T0+t*40e3,s=mix(3,7.5,z);let n=0;
+  for(const pass of [0,1]){g.fillStyle=pass?'#dff4ff':'#59bdf5';g.globalAlpha=pass?.95:.5;g.beginPath();for(const r of this.recs){let p=r.at===t?r.pos:null;if(!p){p=at(r,now);r.at=t;r.pos=p||{h:-1}}if(!p||p.h<0)continue;const [x,yy,ok,depth]=put(p.lat,p.lon,p.h);if(!ok||x<-20||x>1100||yy<-20||yy>1940)continue;const w=s*(pass?.45:1.25)*mix(.7,1.1,clamp(depth));g.moveTo(x+w,yy);g.arc(x,yy,w,0,7);n+=pass}g.fill()}g.globalAlpha=1;
+  const m=mix(1,12,span(t,.2,11.2)*(1-back)),money=v=>'£'+Math.round(v).toLocaleString('en-GB');$('b1').textContent=money(40*m);$('b2').textContent=money(24*m);$('b3').textContent=Math.floor(m+1e-6);
+  $('bills').style.opacity=1;for(const [a,b,id] of this.tips){const v=(a?ease(span(t,a,a+.25)):1)*(1-ease(span(t,b-.2,b)));show(id,Math.max(v,a?0:ease(span(t,END-.4,END-.05))),0)}
+  const v=ease(span(t,ANS,ANS+.4))*(1-ease(span(t,ASK-.35,ASK)));show('verdict',v,90);
+  [...$('verdict').querySelectorAll('svg')].forEach((e,i)=>{const on=span(t,ANS+.3+i*.12,ANS+.5+i*.12),yes=i===9;e.style.fill=yes?(t>ANS+2?'#10b975':'#c9d4dc'):on>.5?'#d0021b':'#c9d4dc';e.style.transform=yes?`scale(${1+.35*Math.sin(Math.PI*span(t,ANS+2,ANS+2.6))+.12*span(t,ANS+2,ANS+2.6)})`:''});
+  const y1=ease(span(t,ANS+2,ANS+2.35)),y2=ease(span(t,ANS+2.8,ANS+3.15));$('yes').style.opacity=y1;$('why').style.opacity=y2;
+  show('ask2',ease(span(t,ASK,ASK+.4))*(1-ease(span(t,END-.4,END-.03))),90);show('src',1,0);info.seen=n}
+};
 window.ready=(async()=>{
  const J=f=>fetch('/prototypes/above-you/'+f).then(r=>r.text());const page=await J('index.html');zone=JSON.parse(page.match(/ZONE=(\[\[.*?\]\])/)[1]);
  uk=JSON.parse(await J('uk.json')).uk;world=JSON.parse(await J('world.json'));rows=d3.csvParse(await J('sats.csv')).map(o=>{const q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;return q});
- info={at:new URLSearchParams(location.search).get('at')};await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('72px "Noto Color Emoji"','🎅✈️🐻‍❄️')]);if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella,drive,dish,signal}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
+ info={at:new URLSearchParams(location.search).get('at')};await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('72px "Noto Color Emoji"','🎅✈️🐻‍❄️')]);if(STORY==='umbrella')umbrella.orbit=await fetch('/scripts/shorts/taijing.json').then(r=>r.json());const s={starlink:link,iss,umbrella,drive,dish,signal,worth}[STORY];s.setup();window.render=t=>s.render(t);render(0);return info})();
 </script></body></html>
