@@ -66,6 +66,29 @@ function film() {
       await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/ghost.html`);
       const info = await page.evaluate(() => window.ready);
       if (!n) console.log(JSON.stringify(info));
+      if (arg('cover')) {                                       // the thumbnail: node ghost.js --cover OUT.jpg --stills 0
+        await page.evaluate(() => {
+          // The real map behind, and a drawn ghost of a train coming out of it, headlights on.
+          window.cover = true; window.render(11.9); g.globalAlpha = .55; g.fillStyle = '#030a14'; g.fillRect(0, 0, 1080, 1920); g.globalAlpha = 1;
+          document.querySelectorAll('.shade,h1,#says,#board,.card,#src').forEach((e) => e.remove());
+          document.body.insertAdjacentHTML('beforeend', `<style>.k{position:absolute;left:56px;font-weight:900;letter-spacing:-.05em;line-height:1;text-shadow:0 0 30px #030a14,0 0 30px #030a14}.r{position:absolute;left:56px;right:56px;display:flex;justify-content:space-between;align-items:center;font-weight:900;letter-spacing:-.045em;padding:0 40px;box-sizing:border-box}</style>
+            <svg style="position:absolute;left:0;top:0" width="1080" height="1920" viewBox="0 0 1080 1920"><defs>
+              <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4fffb"/><stop offset=".6" stop-color="#a9f5da"/><stop offset="1" stop-color="#4dffb0" stop-opacity=".25"/></linearGradient>
+              <radialGradient id="l"><stop offset="0" stop-color="#fff"/><stop offset=".25" stop-color="#ffe9a8"/><stop offset="1" stop-color="#ffd16600"/></radialGradient>
+              <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="42"/></filter></defs>
+              <path id="t" d="M300 1190V760Q300 590 420 575H660Q780 590 780 760V1190Q740 1235 700 1190T620 1190T540 1190T460 1190T380 1190T300 1190Z" fill="#4dffb0" opacity=".75" filter="url(#glow)"/>
+              <path d="M300 1190V760Q300 590 420 575H660Q780 590 780 760V1190Q740 1235 700 1190T620 1190T540 1190T460 1190T380 1190T300 1190Z" fill="url(#b)"/>
+              <rect x="430" y="612" width="220" height="50" rx="12" fill="#0b2230"/><text x="540" y="650" text-anchor="middle" font-family="Inter" font-weight="900" font-size="38" fill="#ffb22e" letter-spacing="4">???</text>
+              <path d="M345 700Q350 690 365 690H500V870H345Z M580 690H715Q730 690 735 700V870H580Z" fill="#0b2230"/><path d="M518 690H562V1120H518Z" fill="#0b2230" opacity=".18"/>
+              <path d="M365 850L440 700H475L400 850Z M600 850L675 700H700L625 850Z" fill="#fff" opacity=".12"/>
+              <circle cx="400" cy="990" r="120" fill="url(#l)"/><circle cx="680" cy="990" r="120" fill="url(#l)"/><circle cx="400" cy="990" r="32" fill="#fff"/><circle cx="680" cy="990" r="32" fill="#fff"/></svg>
+            <div class="k" style="top:128px;font-size:104px">Almost</div><div class="k" style="top:214px;font-size:226px;color:#ffd166">NOBODY</div><div class="k" style="top:428px;font-size:104px">gets on. Why stop?</div>
+            <div class="r" style="top:1265px;height:200px;background:#ffd166;color:#0c1a26;border-radius:30px 30px 0 0"><span style="font-size:130px">???</span><span style="font-size:118px">94 people</span></div>
+            <div class="r" style="top:1465px;height:130px;background:#06101ff2;border-radius:0 0 30px 30px;border:3px solid #2f6a94;border-top:0;font-size:66px"><span>Stockport</span><span style="color:#ffd166">4.2 million</span></div>
+            <div class="k" style="top:1618px;left:0;right:0;text-align:center;font-size:44px;letter-spacing:-.02em;color:#a9c4d8;font-weight:800">Passengers in a year</div>`);
+        });
+        await page.screenshot({ path: path.resolve(arg('cover')), type: 'jpeg', quality: 94 }); return;
+      }
       for (let i = n; i < times.length; i += PAGES) {
         await page.evaluate((t) => window.render(t), times[i]);
         await page.screenshot({ path: stills ? path.join(out, `still-${times[i]}.jpg`) : path.join(work, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 93 });

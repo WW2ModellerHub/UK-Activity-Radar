@@ -53,7 +53,7 @@ window.render=t=>{
  for(const [n,la,lo,al,dx,dy,from] of [['Manchester',53.4749,-2.2222,'center',0,-34,0],['Stockport',53.4055,-2.163,'left',28,16,0]]){const [x,y]=S(la,lo);if(y<620)continue;g.globalAlpha=.95*ease(span(t,2.7,3.2))*(1-ease(span(t,END-1,END-.6)));text(n,x+dx,y+dy,'800 42px Inter','#d5e6f2',12,al)}
  g.globalAlpha=1;const off=ease(span(t,ASK-.2,ASK+.2))*(1-ease(span(t,END-.6,END-.2)));g.globalAlpha=1-off;text(named?'Reddish South':'???',hx+44,hy+18,'900 60px Inter','#ffd166',16,'left');
  const k=t<STOP?mix(.35,2,ease(span(t,0,STOP)*.5+.0)*2):t<LEAVE?2:mix(2,4.6,ease(span(t,LEAVE,END-1.2))),fade=(1-ease(span(t,END-1.1,END-.7)))+ease(span(t,END-.5,END-.05)),[gx,gy]=S(...along(t>END-.6?.35:k));
- g.globalAlpha=clamp(fade);g.font=`${92}px "Noto Color Emoji"`;g.textAlign='center';g.fillText('👻',gx,gy+22+8*Math.sin(t*4)-46);
+ g.globalAlpha=clamp(fade);g.font=`${92}px "Noto Color Emoji"`;g.textAlign='center';if(!window.cover)g.fillText('👻',gx,gy+22+8*Math.sin(t*4)-46);
  const dim=.6*ease(span(t,ASK-.1,ASK+.6))*(1-ease(span(t,END-.5,END-.05)));if(dim>0){g.globalAlpha=dim;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920)}g.globalAlpha=1;
  for(const s of SAY){const v=(s[0]?ease(span(t,s[0],s[0]+.18)):1)*(1-ease(span(t,s[1]-.16,s[1])));show(s.el,Math.max(v,s[0]?0:ease(span(t,END-.35,END-.04))))}
  const b=Math.max(1-ease(span(t,2.7,3)),ease(span(t,END-.35,END-.04)));show($('board'),b,(1-b)*60);
