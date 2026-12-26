@@ -43,8 +43,8 @@ function ground(t,up){
  const o=ease(span(t,TONIGHT+.5,TONIGHT+1))*(1-ease(span(t,GLOBE-.5,GLOBE-.1)))+ease(span(t,YOU+.1,YOU+.5))*(1-ease(span(t,16,17)));
  if(o>0){g.globalAlpha=o*.75;g.strokeStyle='#9fd4ff';g.lineWidth=3;g.beginPath();for(const L of lines){let on=false;for(const q of L){const p=at(...q);if(!p){on=false;continue}on?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);on=true}}g.stroke();g.globalAlpha=o;g.fillStyle='#cfe8ff';g.font='800 36px Inter';g.textAlign='left';for(const [name,ra,de,dx,dy] of [['Seven Sisters',56.87,24.11,26,-18],['Taurus',68.98,16.51,34,16]]){const p=at(ra,de);if(p)g.fillText(name,p[0]+dx,p[1]+dy)}}
  g.globalAlpha=1;g.drawImage(town,0,0)}
-function globe(t){
- const k=ease(span(t,MILLION,MILLION+2.6)),D=mix(430,400,ease(span(t,GLOBE,YOU))),cy=1130,lo=-28+(t-GLOBE)*7,la=32;g.fillStyle='#020610';g.fillRect(0,0,1080,1920);S.slice(0,500).forEach(([a,b],i)=>{g.globalAlpha=.25+.4*(i%5)/5;g.fillStyle='#fff';g.fillRect(a*3,(b+40)*14.7,2,2)});g.globalAlpha=1;
+function globe(t,size){
+ const k=ease(span(t,MILLION,MILLION+2.6)),D=size||mix(430,400,ease(span(t,GLOBE,YOU))),cy=size?1060:1130,lo=-28+(t-GLOBE)*7,la=32;g.fillStyle='#020610';g.fillRect(0,0,1080,1920);S.filter((_,i)=>i%8===0).forEach(([a,b],i)=>{g.globalAlpha=.25+.4*(i%5)/5;g.fillStyle='#fff';g.fillRect(a*3,(b+40)*14.7,2,2)});g.globalAlpha=1;
  let q=g.createRadialGradient(540,cy,D*.97,540,cy,D*1.12);q.addColorStop(0,'#3aa9ff70');q.addColorStop(1,'#3aa9ff00');g.fillStyle=q;g.fillRect(0,0,1080,1920);g.beginPath();g.arc(540,cy,D,0,7);g.fillStyle='#07203a';g.fill();
  const p=d3.geoOrthographic().rotate([-lo,-la]).scale(D).translate([540,cy]).clipAngle(90).precision(.5),path=d3.geoPath(p,g);g.beginPath();path(world);g.fillStyle='#22536b';g.fill();
  g.beginPath();for(const ring of uk){ring.forEach(([a,b],i)=>{const c=p([a,b]);i?g.lineTo(...c):g.moveTo(...c)});g.closePath()}g.fillStyle='#4dffb0';g.fill('evenodd');
