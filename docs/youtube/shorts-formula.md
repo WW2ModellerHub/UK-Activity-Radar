@@ -30,7 +30,10 @@ This is the rule for every Short from 23 December 2026, search Shorts included.
 
 ## Covers
 
-Use a real frame from the film: the map, the question, the thing that moves. No AI-made pictures (vidIQ's thumbnail
+Use a real frame from the film: the map, the question, the thing that moves. Make it the opening frame too, so it can be picked on
+YouTube. The winners share a look: the map, the question, and real place names with numbers beside them, the winner
+hidden as "???". Two were turned down for the station Short: a ring marked "???" with no names ("Doesn't make me want to
+click") and a cartoon road sign ("That's just bizarre"). No AI-made pictures (vidIQ's thumbnail
 maker or any other): they look fake, and the plain map has the best click rate on the channel.
 
 ## Titles
@@ -61,12 +64,6 @@ Ideas checked on 23 December 2026 (vidIQ's estimated monthly searches, worldwide
 | Why do planes fly across the Atlantic at night | 15,936 | 26 | Nine small channels, most under 2,000 views |
 | Why trains can't stop quickly | 10,251 | 37 | 1,000 to 40,000 views; all about American freight, no British one seen |
 | Why don't dead satellites fall on our heads | 4,656 | 24 | Not checked for Shorts yet |
-
-## Thumbnails
-
-- Lead with the one fact people won't believe, as big as it will go, and keep the answer secret: "Nearest train 137 miles. Which UK town?"
-- One bright object that reads in half a second. A dark map with a ring and "???" was turned down: "Doesn't make me want to click".
-- Drawn pictures are fine (`far-cover.html`). No AI pictures.
 
 ## Give people time to take it in
 
