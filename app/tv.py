@@ -14,6 +14,7 @@ minute (cached in main.py).
 """
 from __future__ import annotations
 
+import copy
 import math
 import re
 from collections import Counter
@@ -148,10 +149,34 @@ def _feet(item) -> str:
 
 # --- positions ------------------------------------------------------------
 
+# What the feed's reader calls an aircraft with no callsign and no registration.
+_NO_NAME = re.compile(r"^(?:special aircraft|aircraft) ~?[0-9a-f]{6}$", re.I)
+
+
+def unidentified(item) -> bool:
+    """A blip that says it is military and nothing else: no callsign,
+    registration, type, height or speed.
+
+    Its place is a guess. When a plane does not share its position, the feed
+    can put it at the rough middle of what the ground receiver that heard it
+    covers (readsb's "mode_s" type, "no position transmitted"), so it stands
+    still, then turns up somewhere else: 31 places in 110 minutes on 16
+    December. Drawn as a plane it said something untrue; the TV shows a "?"."""
+    if not _NO_NAME.match(str(item.name or "")) or item.aircraft_model or item.aircraft_type_code:
+        return False
+    if getattr(item, "position_source", None) == "Mode S":
+        return True
+    return (str(item.name).lower().startswith("special") and getattr(item, "altitude_ft", None) is None
+            and getattr(item, "speed", None) is None and getattr(item, "status", None) != "On ground")
+
+
 def _label(name) -> str:
     """A plane's map label, whole words only: 'HM Coastguard G-MCGY' is
-    'Coastguard', never 'HM Coastgu'."""
+    'Coastguard', never 'HM Coastgu'. One with no name has no label: 'Aircraft
+    4259D2' tells nobody anything."""
     text = re.sub(r"^HM\s+", "", str(name or "").strip())
+    if _NO_NAME.match(text):
+        return ""
     if len(text) <= 16:
         return text
     words, out = text.split(), ""
@@ -167,14 +192,73 @@ def _label(name) -> str:
 # its track at its speed to where it is now, rather than dropped from the sky.
 PLANE_CARRY_SECONDS = 300
 
+# A plane coming down low is about to land, and the feed loses it on the
+# ground: it is carried on only until it would be down, its height coming down
+# with it, then it has landed. Carried on at its speed, a Ryanair last read
+# 400 ft up a mile out of Stansted flew on over the runway and out the far
+# side, and the approach drew it back out on its way in.
+# From 4,000 ft: with readings minutes old, one last read at 2,100 ft was flown
+# on past Heathrow to Windsor, still at 2,100 ft and "next to land".
+LANDING_FT = 4000
+STEEPEST_FPM = 1000        # a steeper reading is a moment's dip: the time down is worked out at no more than this
+
+
+def _sink_fpm(item) -> float | None:
+    """How fast a plane low and coming down is sinking (ft a minute), or None."""
+    alt, rate = getattr(item, "altitude_ft", None), getattr(item, "vertical_rate_fpm", None)
+    if not isinstance(alt, (int, float)) or not isinstance(rate, (int, float)) or not 0 < alt <= LANDING_FT or rate > -300:
+        return None
+    return min(-rate, STEEPEST_FPM)
+
+
+def down_after(item) -> float | None:
+    """Seconds after its last report that a plane coming down low reaches the ground, or None."""
+    sink = _sink_fpm(item)
+    return item.altitude_ft / sink * 60 if sink else None
+
+
+def _age(item, now: datetime) -> float | None:
+    updated = getattr(item, "last_updated", None)
+    return None if updated is None else (now - updated).total_seconds()
+
+
+def landed_by(item, now: datetime) -> bool:
+    """Coming down low when last read, and down on the ground by now."""
+    age, down = _age(item, now), down_after(item)
+    return age is not None and down is not None and age > down
+
+
+def height_now(item, now: datetime):
+    """Its height now: one coming down low still coming down, others as last read."""
+    alt, age, sink = getattr(item, "altitude_ft", None), _age(item, now), _sink_fpm(item)
+    if sink is None or not age or age <= 0:
+        return alt
+    return max(0.0, alt - sink * age / 60)
+
+
+def as_now(item, now: datetime):
+    """The plane moved on to where it is now, or None when it is down or too long
+    unheard of. One read just now is returned as it is."""
+    age = _age(item, now)
+    if age is None or age <= 0:
+        return item
+    at = plane_now(item, now)
+    if at is None:
+        return None
+    moved = copy.copy(item)
+    moved.altitude_ft = height_now(item, now)
+    moved.lat, moved.lon = at
+    moved.last_updated = now
+    return moved
+
 
 def plane_now(item, now: datetime) -> tuple[float, float] | None:
-    """Where a plane is now, from its last report; None when too old to show."""
-    updated = getattr(item, "last_updated", None)
-    if updated is None:
+    """Where a plane is now, from its last report; None when too old to show,
+    or when it came down to land and is on the ground by now."""
+    age = _age(item, now)
+    if age is None:
         return item.lat, item.lon
-    age = (now - updated).total_seconds()
-    if age > PLANE_CARRY_SECONDS:
+    if age > PLANE_CARRY_SECONDS or landed_by(item, now):
         return None
     speed = getattr(item, "speed", None)
     track = item.bearing if getattr(item, "bearing", None) is not None else getattr(item, "heading", None)
@@ -192,7 +276,8 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta",
 
     * train ``["t", lat, lon, delay or None, headcode]``
     * aircraft ``["a", lat, lon, heading, flag, callsign, altitude ft or None,
-      ground speed kt or None, 1 climbing / -1 descending / 0 level]``
+      ground speed kt or None, 1 climbing / -1 descending / 0 level]``; the flag is
+      ``_flag``'s, or "u" for an ``unidentified`` one, whose place is a guess
     * bus ``["b", lat, lon, delay or None, route]``
 
     With ``trails`` (a tv_trails.TrailBook), each train and aircraft row ends
@@ -213,9 +298,10 @@ def positions(items, bbox: tuple[float, float, float, float], kinds: str = "ta",
             at = plane_now(item, now or datetime.now(timezone.utc))
             if at is None:
                 continue
-            alt = getattr(item, "altitude_ft", None)
+            alt = height_now(item, now or datetime.now(timezone.utc))
             speed, rate = getattr(item, "speed", None), getattr(item, "vertical_rate_fpm", None) or 0
-            out.append(["a", round(at[0], 4), round(at[1], 4), round(item.heading or item.bearing or 0), _flag(item),
+            out.append(["a", round(at[0], 4), round(at[1], 4), round(item.heading or item.bearing or 0),
+                        "u" if unidentified(item) and _flag(item) != "e" else _flag(item),
                         _label(item.name), round(alt) if alt else None,
                         round(speed) if speed is not None and getattr(item, "speed_unit", "kt") in (None, "kt") else None,
                         1 if rate >= 400 else -1 if rate <= -400 else 0])
@@ -306,6 +392,21 @@ def _train_scene(place: dict, trains: list) -> dict:
     }
 
 
+# The bus feed (the Bus Open Data Service) is England's: Scotland's and
+# Wales's city buses are not in it. "5 buses on the road in Edinburgh" was a
+# few from England that had crossed the border. A city's bus story needs its
+# buses in the feed, and enough of them to be a picture of the city.
+NO_BUS_FEED = {"Glasgow", "Edinburgh", "Cardiff", "Aberdeen"}
+CITY_BUSES = 20
+
+
+def _worth_showing(scene: dict) -> bool:
+    """A city's buses or an airport with too little in view is an empty map."""
+    if scene["kind"] == "buses" and scene["key"] != "national:buses":
+        return scene["place"] not in NO_BUS_FEED and scene.get("count", 0) >= CITY_BUSES
+    return scene["kind"] != "airport" or scene.get("count", 1) >= 5
+
+
 def _bus_scene(place: dict, buses: list) -> dict:
     near = _near(buses, place["lat"], place["lon"], place["km"])
     operators = Counter(b.operator for b in near if b.operator and b.operator.lower() not in {"other", "unknown"}).most_common(4)
@@ -330,13 +431,14 @@ def _bus_scene(place: dict, buses: list) -> dict:
 
 
 def bus_national_scene(buses: list) -> dict | None:
-    """Every bus on the road across Britain, and the cities with the most."""
+    """Every bus on the road in England (the feed's country), and the cities with the most."""
     if len(buses) < 200:
         return None
-    cities = sorted(((len(_near(buses, p["lat"], p["lon"], p["km"])), p["place"]) for p in PLACES), reverse=True)
+    cities = sorted(((len(_near(buses, p["lat"], p["lon"], p["km"])), p["place"]) for p in PLACES
+                     if p["place"] not in NO_BUS_FEED), reverse=True)
     routes = len({(b.operator, b.route) for b in buses if b.route})
-    return {**GB, "key": "national:buses", "kind": "buses", "zoom": 6.0, "layers": "b", "kicker": "Buses across Britain",
-            "why": f"{_n(len(buses))} buses on the road across Britain right now",
+    return {**GB, "key": "national:buses", "kind": "buses", "zoom": 6.0, "layers": "b", "kicker": "Buses across England",
+            "why": f"{_n(len(buses))} buses on the road across England right now",
             "stats": [{"value": _n(len(buses)), "label": "buses tracked"}, {"value": _n(routes), "label": "routes running"}],
             "list_title": "Most buses on the road", "list": [{"main": place, "sub": "", "value": _plural(n, "bus"), "tone": ""}
                                                             for n, place in cities[:5] if n],
@@ -350,6 +452,14 @@ def _operator(name) -> str:
     """Who runs it, or "" when the feed only has a stand-in ("Rail operator")."""
     name = str(name or "").strip()
     return "" if not name or _NOT_AN_OPERATOR.search(name) else name
+
+
+def _same_subject(a: str, b: str) -> bool:
+    """Two lines about the same thing: they share two of their names and
+    numbers ("Boeing", "747")."""
+    def names(text: str) -> set:
+        return {w.lower() for w in re.findall(r"\b(?:[A-Za-z]*\d+[A-Za-z]*|[A-Z][a-z]{3,})\b", text or "")}
+    return len(names(a) & names(b)) >= 2
 
 
 def _plane_scene(item) -> dict:
@@ -368,6 +478,7 @@ def _plane_scene(item) -> dict:
     else:
         why = f"Look up: {name} {where}"
     explanation = (getattr(item, "cool_explanation", None) or "").strip()
+    fact = TYPE_FACTS.get(str(item.aircraft_type_code or "").upper(), "")
     return {
         "key": f"plane:{item.id}", "kind": "planes", "place": where.removeprefix("over "), "lat": item.lat, "lon": item.lon, "zoom": 9.4,
         "anchor": _anchor(item.lat, item.lon), "photo": item.id,
@@ -375,12 +486,17 @@ def _plane_scene(item) -> dict:
         "stats": [{"value": _feet(item) or "–", "label": "altitude"},
                   {"value": f"{round(item.speed)} kt" if getattr(item, "speed", None) else "–", "label": "speed"},
                   {"value": item.name or "–", "label": "callsign"}],
+        # Each line says something new: the title already names the type, so
+        # the list starts with who flies it; and a description of the type
+        # under a "Did you know?" about it ("Boeing 747 jumbo jet, now rare"
+        # over "The Boeing 747 first flew in 1969 ... the Jumbo Jet") is left out.
         "list_title": "About this aircraft",
-        "list": [r for r in ({"main": name[:1].upper() + name[1:], "sub": who, "value": "", "tone": ""},
-                             {"main": explanation[:110], "sub": "", "value": "", "tone": ""} if explanation else None,
+        "list": [r for r in ({"main": who, "sub": "", "value": "", "tone": ""} if who else None,
+                             {"main": explanation[:110], "sub": "", "value": "", "tone": ""}
+                             if explanation and not _same_subject(explanation, fact) else None,
                              {"main": f"From {item.origin}" if item.origin else "", "sub": f"To {item.destination}" if item.destination else "",
                               "value": "", "tone": ""} if item.origin or item.destination else None) if r],
-        "fact": TYPE_FACTS.get(str(item.aircraft_type_code or "").upper(), ""),
+        "fact": fact,
         "score": {"e": 90, "m": 60, "s": 45}.get(flag, 30) + min(20, (item.cool_score or 0) // 5),
         # Military aircraft are up most evenings: in the tour, not breaking news.
         **({"breaking": "Emergency squawk", "urgent": True} if flag == "e" else {}),
@@ -626,7 +742,7 @@ def _overview(rail: dict, sky: dict) -> dict:
 def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dict, sky: dict,
            rain_near=None, board=None, now: datetime, specials: list = (), facts: list = (),
            operators: list = (), airports: dict | None = None, cameras: list = (), races: list = (),
-           boards: list = ()) -> list[dict]:
+           boards: list = (), camera_look=None) -> list[dict]:
     """Every scene worth showing, news first. ``board(crs)`` gives a station's
     departures for the quiet train scenes; it is called at most four times."""
     found = [_overview(rail, sky)]
@@ -645,7 +761,9 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
     found += rare_scenes(trains)
     found += fact_scenes(facts, now)
     from .tv_traffic import traffic_scenes
-    found += traffic_scenes(events, list(cameras), now)
+    found += traffic_scenes(events, list(cameras), now, camera_look)
+    from .tv_london import london_scene
+    found += [s for s in (london_scene(list(cameras), now, camera_look),) if s]
     from .tv_landings import landing_scenes
     found += landing_scenes(aircraft, now)
     found += [s for s in (_flood_scene([e for e in events if e.type == "flood"], trains),
@@ -660,7 +778,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
         scene["news"] = scene["score"] >= NEWS
         if not scene["news"]:                              # a fair shuffle, the same for every viewer
             scene["score"] = min(NEWS - 1, scene["score"] + (n * 13 + turn * 17) % 37)
-    found = [s for s in found if s["kind"] not in {"buses", "airport"} or s.get("count", 1) >= 5]
+    found = [s for s in found if _worth_showing(s)]
     for scene in found:
         scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
     found.sort(key=lambda s: -s["score"])
@@ -695,7 +813,7 @@ def scenes(*, trains: list, aircraft: list, buses: list, events: list, rail: dic
 # Which map layer the site opens with, for the link a scene's QR code gives.
 _LINK_LAYERS = {"trains": "train", "late": "train", "special": "train", "rain": "weather", "weather": "weather",
                 "floods": "flood", "planes": "aircraft", "sky": "aircraft", "airport": "aircraft", "landings": "aircraft", "board": "train", "buses": "bus",
-                "roads": "road", "jams": "road", "camera": "road"}
+                "roads": "road", "jams": "road", "camera": "road", "london": "road"}
 
 
 def scene_link(scene: dict) -> str:
@@ -1191,7 +1309,10 @@ def sky_widget(sky: dict, national: dict | None = None) -> dict:
             "rows": rows[:5]}          # the screen keeps as many as its panel has room for
 
 
-def weather_widget(events: list, rain_near=None) -> dict:
+def weather_widget(events: list, rain_near=None, temperature=None) -> dict:
+    """Floods, warnings and rain for the panel, with where it is raining
+    hardest (``wet``, up to six cities) and the warmest and coldest of the big
+    cities (``temperature(place)`` gives {"temp_c"}, or None)."""
     from .uk_now import _COLOURS
     floods = Counter(str(e.severity) for e in events if e.type == "flood")
     colours = Counter(str(e.severity).title() for e in events if e.type == "weather" and str(e.severity).title() in _COLOURS)
@@ -1202,11 +1323,24 @@ def weather_widget(events: list, rain_near=None) -> dict:
             if rain and rain["max_mm_h"] >= 0.5:
                 wet.append((rain["max_mm_h"], place["place"]))
     wet.sort(reverse=True)
+    temps = []
+    if temperature is not None:
+        for place in PLACES:
+            try:
+                found = temperature(place["place"])
+            except Exception:                    # one city's lookup failing leaves the rest
+                found = None
+            if found and isinstance(found.get("temp_c"), (int, float)):
+                temps.append((found["temp_c"], place["place"]))
+    temps.sort()
     return {
         "flood_warnings": floods["1"] + floods["2"], "flood_alerts": floods["3"],
         "weather_warnings": sum(colours.values()),
         "worst_colour": next((c for c in _COLOURS if colours[c]), None),
         "raining": len(wet), "cities": len(PLACES), "wettest": {"place": wet[0][1], "mm_h": wet[0][0]} if wet else None,
+        "wet": [{"place": place, "mm_h": mm} for mm, place in wet[:6]],
+        **({"coldest": {"place": temps[0][1], "temp_c": round(temps[0][0])},
+            "warmest": {"place": temps[-1][1], "temp_c": round(temps[-1][0])}} if len(temps) >= 2 else {}),
     }
 
 
@@ -1324,6 +1458,6 @@ class AirportTraffic:
         counts = {p["place"]: {"airport": p["place"].removesuffix(" Airport"), "arr": 0, "dep": 0} for p in AIRPORTS}
         for _, airport, way in self.seen.values():
             counts[airport][way] += 1
-        rows = sorted(counts.values(), key=lambda r: -(r["arr"] + r["dep"]))[:4]
+        rows = sorted(counts.values(), key=lambda r: -(r["arr"] + r["dep"]))      # the screen shows as many as fit
         full = self.started is not None and (now - self.started).total_seconds() >= self.WINDOW
         return {"rows": rows, "since": "" if full or self.started is None else self.started.strftime("%H:%M")}

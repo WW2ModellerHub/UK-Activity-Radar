@@ -63,6 +63,7 @@ from .error_safety import public_error, same_origin_websocket
 from .network_environment import blocked_proxy_variables
 from .models import SourceStatus
 from .engagement import build_today_payload, safe_share_payload
+from .chat_announce import Announcer, ChatPoster
 from .youtube_live import YouTubeLive
 from .commute_alerts import (
     MAX_PLACE_ROAD_ALERTS_PER_DAY, CommuteAlertStore, alert_for_activity, journey_alerts, road_key_prefix, journey_due, leave_alert,
@@ -88,7 +89,8 @@ from .schedule_store import ScheduleStore, sync_schedule_data
 from .request_budget import FixedWindowBudget
 from .rail_snapshot import RailPositionSnapshot
 from .rail_lines import RailLineLayer
-from .flight_routes import FlightRouteLookup
+from .camera_check import CameraLooks
+from .flight_routes import FlightRouteLookup, facing, track_of
 from .rail_sections import delay_hotspots, line_at
 from .rdm import RailDataMarketplace
 from .billing import (
@@ -220,6 +222,9 @@ activity_search = ActivitySearch(state, settings.nominatim_url, enabled=settings
                                  places=lambda: road_journey_planner.places)
 product_analytics = ProductAnalytics(PRODUCT_DB, enabled=settings.product_analytics_enabled)
 traffic_cameras = TrafficCameraService(settings.tfl_api_base, settings.tfl_app_key)
+# Each camera the TV is about to show has its picture looked at first: TfL's
+# are often smeared, a grey "in use" card, or a lens covered in raindrops.
+tv_camera_looks = CameraLooks()
 viewer_counts: dict[str, int] = {}
 viewer_lock = asyncio.Lock()
 tile_request_budget = FixedWindowBudget(
@@ -3118,7 +3123,8 @@ def _share_payload_for(item) -> dict:
     codes = all(re.fullmatch(r"[A-Z]{3,4}", str(payload.get(end) or "")) for end in ("origin", "destination"))
     if item.type == "aircraft" and not payload.get("sensitive") and (codes or not (payload.get("origin") and payload.get("destination"))):
         try:     # the airports, from the route lookup the aircraft panel has normally just made (cached)
-            route = flight_route_lookup.lookup(item.name, item.lat, item.lon) or {}
+            route = facing(flight_route_lookup.lookup(item.name, item.lat, item.lon), item.lat, item.lon,
+                           track_of(item), getattr(item, "vertical_rate_fpm", None)) or {}
             names = [(route.get(end) or {}).get("name") for end in ("origin", "destination")]
             if all(names):
                 payload["origin"], payload["destination"] = names
@@ -4864,6 +4870,8 @@ def activity_flight_route(request: Request, activity_id: str, callsign: str | No
     elif not (callsign and lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180):
         raise HTTPException(status_code=404, detail="Aircraft activity not found")
     route = flight_route_lookup.lookup(callsign, lat, lon)
+    if item is not None and item.type in {"sar", "aircraft"}:
+        route = facing(route, lat, lon, track_of(item), getattr(item, "vertical_rate_fpm", None))
     payload = {"found": route is not None, "route": route}
     if route is None:
         # Why there is no route: no published route for this callsign, or the
@@ -5350,11 +5358,33 @@ def widgets_page(request: Request):
     return _cached_page("widgets", 3600, build)
 
 
+TV_PAGE_FILES = ("tv.html", "tv.js", "tv.css")
+
+
+def _tv_page_build() -> str:
+    """Which version of the screen this server has: a short hash of its page,
+    script and style, worked out again only when one of them changes. A
+    screen that was loaded with another one reloads itself (tv.js)."""
+    stamp = tuple((name, (path := STATIC_DIR / name).stat().st_mtime_ns, path.stat().st_size) for name in TV_PAGE_FILES)
+    return _tv_page_hash(stamp)
+
+
+@functools.lru_cache(maxsize=4)
+def _tv_page_hash(stamp: tuple) -> str:
+    digest = hashlib.sha1()
+    for name, *_ in stamp:
+        digest.update((STATIC_DIR / name).read_bytes())
+    return digest.hexdigest()[:12]
+
+
 @app.get("/tv", include_in_schema=False)
 def tv_page():
-    """A 1920x1080 screen made to be streamed live (see app/tv.py)."""
-    return FileResponse(STATIC_DIR / "tv.html", media_type="text/html",
-                        headers={"Cache-Control": "public, max-age=300", "X-Robots-Tag": "noindex"})
+    """A 1920x1080 screen made to be streamed live (see app/tv.py), stamped
+    with its version. Never kept by a cache without asking again: a screen
+    reloading itself after a deploy must get the new page, not the old one."""
+    html = (STATIC_DIR / "tv.html").read_text(encoding="utf-8")
+    html = html.replace('<meta name="tv-build" content="">', f'<meta name="tv-build" content="{_tv_page_build()}">', 1)
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"})
 
 
 _tv_cache: tuple[float, dict] = (-1e9, {})
@@ -5366,6 +5396,16 @@ TV_FRESH_SECONDS = 25
 TV_STALE_SECONDS = 240
 TV_KEEP_WARM_SECONDS = 180       # with no screen open, one build this often keeps the day's graphs whole
 TV_HISTORY_AFTER_SECONDS = 300   # after a restart the live feeds take minutes to fill: no samples until then
+# ... and sometimes longer: 22 trains at 100% on time at 06:45, after five
+# minutes, stretched the day's graph across five empty hours. A sample waits
+# for the trains feed to fill, or for half an hour (a quiet night).
+TV_HISTORY_MIN_TRAINS = 200
+TV_HISTORY_COLD_SECONDS = 1800
+
+
+def _tv_history_ready(trains: int, up_for: float) -> bool:
+    """Is the live feed warm enough for a sample of the day's graph?"""
+    return up_for > TV_HISTORY_AFTER_SECONDS and (trains >= TV_HISTORY_MIN_TRAINS or up_for > TV_HISTORY_COLD_SECONDS)
 _tv_started = time.monotonic()
 TV_WARM_VEHICLES = 300       # the start-up build waits for this many trains, planes and buses (or two minutes)
 
@@ -5409,10 +5449,11 @@ def tv_snapshot(request: Request):
             _tv_refresh(quick=True)
             first = _tv_cache[1]
             threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
-            return first
+            return {**first, "build": _tv_page_build()}
     elif time.monotonic() - _tv_cache[0] > TV_FRESH_SECONDS and not _tv_building.locked():
         threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
-    return _tv_cache[1]
+    # The screen's version on this server: a screen loaded with another reloads itself.
+    return {**_tv_cache[1], "build": _tv_page_build()}
 
 
 def _with_stations(facts: list[dict]) -> list[dict]:
@@ -5514,8 +5555,11 @@ def _tv_race_loop() -> None:
             _planner_build_slots.release()
 
 
+tv_chat_poster = ChatPoster(settings.youtube_client_id, settings.youtube_client_secret, settings.youtube_refresh_token)
+tv_announcer = Announcer(DATA_DIR / "youtube-posts.json", per_day=settings.youtube_chat_posts_per_day) if tv_chat_poster.configured else None
 tv_youtube = YouTubeLive(settings.youtube_api_key, settings.youtube_video_id, settings.youtube_channel_id,
-                         settings.youtube_chat_on_screen)
+                         settings.youtube_chat_on_screen, poster=tv_chat_poster if tv_announcer else None, announcer=tv_announcer,
+                         skip_titles=settings.youtube_skip_titles.split(","))
 
 
 @app.get("/live", include_in_schema=False)
@@ -5781,7 +5825,7 @@ def _tv_build(quick: bool = False) -> dict:
     _tv_counters.observe(now, trains)
     took("operators")
     try:                                          # London's TfL cameras, for the traffic scenes
-        cameras = traffic_cameras.for_bounds(west=-0.55, south=51.28, east=0.3, north=51.7, limit=500).get("cameras") or []
+        cameras = traffic_cameras.every()
     except Exception:
         cameras = []
     took("cameras")
@@ -5790,7 +5834,7 @@ def _tv_build(quick: bool = False) -> dict:
     found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
                    events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=None if quick else board, now=now,
                    specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
-                   airports=_tv_airports.widget(now), cameras=cameras,
+                   airports=_tv_airports.widget(now), cameras=cameras, camera_look=tv_camera_looks,
                    races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [], boards=boards)
     took("scenes")
     found += _tv_chat_scenes(trains, aircraft, board, now, specials=specials, events=events,
@@ -5801,7 +5845,7 @@ def _tv_build(quick: bool = False) -> dict:
     if not quick:
         _tv_journeys(found, aircraft)
     took("journeys")
-    if not quick and time.monotonic() - _tv_started > TV_HISTORY_AFTER_SECONDS:
+    if not quick and _tv_history_ready(rail.get("running") or 0, time.monotonic() - _tv_started):
         # Not a start-up build: 22 trains at 100% on time, before the feeds filled, sat in the day's graph.
         _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0, landed=_tv_airports.landed)
     if len(_tv_history.today(now)) < 6:                     # a graph needs half an hour of the day first
@@ -5812,10 +5856,13 @@ def _tv_build(quick: bool = False) -> dict:
     if _tv_watch is None:
         _tv_watch = BreakingWatch()
     found = _tv_watch.scenes(found, clock)                  # nothing breaking goes out until seen twice
+    if tv_announcer is not None and not quick:              # what's worth a line in the live chat
+        tv_announcer.offer(found)
     widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now),
                                "today": _tv_history.today(now)},
                "operators": operators, "sky": sky_widget(sky, _tv_national(aircraft, now)),
-               "weather": weather_widget(events, rain_radar.rain_near),
+               "weather": weather_widget(events, rain_radar.rain_near,
+                                         _tv_weather.get if _tv_weather is not None else None),
                "delays": delays_widget(trains, limit=5), "stations": stations_widget(trains, limit=8),
                "airports": _tv_airports.widget(now), "share": operator_share(status_rows),
                "freight": freight_widget(trains, _tv_freight_path([TV_FREIGHT_LOOKUPS])),
@@ -5876,7 +5923,8 @@ def _tv_journeys(found: list, aircraft: list) -> None:
         if item is None or not item.name or scene.get("chart"):
             continue
         try:
-            found_journey = journey(item.lat, item.lon, _tv_route(item), item.name, trails.heights(item.id))
+            found_journey = journey(item.lat, item.lon, _tv_route(item), item.name, trails.heights(item.id),
+                                    track=track_of(item), rate=getattr(item, "vertical_rate_fpm", None))
         except Exception:
             found_journey = None
         if found_journey:
@@ -5914,7 +5962,7 @@ def _tv_longest(aircraft: list) -> dict | None:
         best = None
         for a in airliners:
             known, route = flight_route_lookup.peek(a.name)
-            found = journey(a.lat, a.lon, route, a.name) if known and route else None
+            found = journey(a.lat, a.lon, route, a.name, track=track_of(a), rate=a.vertical_rate_fpm) if known and route else None
             if found and found["flown_mi"] + found["to_go_mi"] >= LONG_HAUL_MILES and (
                     best is None or found["flown_mi"] + found["to_go_mi"] > best["flown_mi"] + best["to_go_mi"]):
                 best = found
@@ -5995,7 +6043,8 @@ def tv_place_photo(request: Request, key: str):
 
 
 @app.get("/api/tv/positions")
-def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta", trails: int = 0):
+def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta", trails: int = 0,
+                 landing: str = ""):
     """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy.
 
     ``trails=1`` adds where each train and plane has been in the last few
@@ -6027,7 +6076,32 @@ def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds
             hit = (time.monotonic(), positions(items, box, kinds))
         _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
         _tv_positions[key] = hit
-    return {"box": box, "rows": hit[1]}
+    return {"box": box, "rows": hit[1], **({"story": _tv_landing_now(landing)} if landing else {})}
+
+
+_tv_landings_now: dict[str, tuple[float, dict | None]] = {}
+
+
+def _tv_landing_now(place: str) -> dict | None:
+    """The landing queue at one airport as it is now, for the screen showing it.
+
+    The story comes with the last build of the TV's tour, up to two minutes
+    old: Heathrow's queue has moved on by then, and a plane that joined it
+    since was on the map but not in the list or the side view."""
+    from .tv_landings import AIRPORTS, WITHIN_KM, landing_scenes
+    airport = next((a for a in AIRPORTS if a["place"] == place), None)
+    if airport is None:
+        return None
+    hit = _tv_landings_now.get(place)
+    if hit is None or time.monotonic() - hit[0] > 5:
+        north = WITHIN_KM / 111 + 0.05
+        east = north / math.cos(math.radians(airport["lat"]))
+        near = state.all(max_age_minutes=3, include_trains=False, include_buses=False, include_vessels=False,
+                         bbox=(airport["lon"] - east, airport["lat"] - north, airport["lon"] + east, airport["lat"] + north))
+        planes = [v for v in near if v.type in {"aircraft", "sar"}]
+        story = next((s for s in landing_scenes(planes, datetime.now(timezone.utc), least=1) if s["place"] == place), None)
+        hit = _tv_landings_now[place] = (time.monotonic(), story)
+    return hit[1]
 
 
 @app.get("/rail-now", include_in_schema=False)

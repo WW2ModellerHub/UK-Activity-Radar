@@ -56,7 +56,7 @@ def next_touchdown(aircraft: list, now: datetime) -> dict | None:
     names = {a["place"]: a["names"] for a in NAMED}
     best = None
     for airport in AIRPORTS:
-        found = arrivals({**airport, "names": names.get(airport["place"], ())}, aircraft)
+        found = arrivals({**airport, "names": names.get(airport["place"], ())}, aircraft, now)
         found = [f for f in found if str(getattr(f[1], "name", "") or "").strip()]
         if found and (best is None or found[0][0] < best[0]):
             best = (found[0][0], found[0][1], airport["place"].removesuffix(" Airport"))

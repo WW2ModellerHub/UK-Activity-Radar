@@ -26,7 +26,7 @@ function scenes() {
   add(6, 'planes', () => ({ news: true, score: 80 }));          // a busy sky: six "news" planes
   add(3, 'trains', (i) => ({ news: i === 0, score: 60 - i * 10 }));
   add(10, 'data', (i) => ({ card: true, score: 49 - i }));
-  add(5, 'fact', (i) => ({ card: true, score: 40 - i }));
+  add(2, 'fact', (i) => ({ card: true, score: 40 - i }));        // "Did you know?": one every ten minutes at most
   add(4, 'roads', (i) => ({ road: true, score: 45 - i }));
   add(2, 'buses', () => ({ score: 20 }));
   return out;
@@ -62,7 +62,7 @@ test('the TV shows every scene in turn, not the same best few on a loop', async 
     return keys;
   }, scenes());
   const first40 = new Set(picked.slice(0, 40));
-  expect(first40.size).toBe(30);                                    // all thirty within the first forty turns
+  expect(first40.size).toBe(27);                                    // all of them within the first forty turns
   const kinds = picked.map((k) => k.split(':')[0]);
   expect(kinds.filter((k) => k === 'planes').length).toBeLessThanOrEqual(14);   // six news planes do not take over
   for (let i = 1; i < kinds.length; i += 1) expect(kinds[i]).not.toBe(kinds[i - 1]);   // never the same kind twice running
@@ -215,6 +215,31 @@ test('zoomed in, planes are drawn radar style: data block on a leader line, bloc
   expect(country).toBe(0);
 });
 
+test('an unidentified aircraft is a red "?" that says what it is, never a plane', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const rows = [['a', 51.47, -0.62, 0, 'u', '', null, null, 0], ['a', 51.35, -0.15, 200, 'm', 'RRR4521', 24000, 380, -1], ['a', 51.62, -0.3, 0, '', '', null, null, 0]];
+  const look = (r, lat, lon, z) => page.evaluate(([rs, a, b, c]) => {
+    window.tvTest.view(a, b, c); window.tvTest.planes(rs);
+    const key = document.querySelector('#legend .unknown-key'), mark = document.querySelector('.unknown');
+    return { marks: document.querySelectorAll('.unknown').length, planes: document.querySelectorAll('.plane').length, tag: [...document.querySelectorAll('.unknown-tag')].map((e) => e.innerText.replace(/\s+/g, ' ')),
+      key: Boolean(key), size: mark && mark.getBoundingClientRect().width, colour: mark && getComputedStyle(mark).backgroundColor };
+  }, [r, lat, lon, z]);
+  await page.evaluate(() => window.tvTest.legend('ta'));
+  const near = await look(rows, 51.45, -0.4, 9.8);
+  expect(near).toMatchObject({ marks: 1, planes: 2, key: true, colour: 'rgb(215, 55, 47)' });
+  expect(near.tag).toEqual(['Unidentified Military. Place is a guess']);
+  // It turns up somewhere else: gone from here, not flown across the country.
+  const moved = await look([['a', 51.3, -0.9, 0, 'u', '', null, null, 0]], 51.45, -0.4, 9.8);
+  expect(moved.marks).toBe(1);
+  // The whole country: smaller, no words beside it, but the key says what it is.
+  const country = await look(rows, 54.3, -2.6, 6);
+  expect(country).toMatchObject({ marks: 1, tag: [], key: true });
+  expect(country.size).toBeLessThan(near.size);
+  // None about: nothing in the key.
+  expect(await look(rows.slice(1), 54.3, -2.6, 6)).toMatchObject({ marks: 0, key: false });
+});
+
 test('data blocks stay on the screen and keep clear of each other, even crowded at the edge', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);
@@ -301,6 +326,133 @@ test('arrivals from the side: each plane on the glide path at its height, glidin
   // A scene with no one in the last few miles draws no side view.
   const plain = await page.evaluate((s) => { window.tvTest.fill({ ...s, chart: undefined, profile: undefined }); return document.getElementById('card-chart').classList.contains('profile'); }, landing);
   expect(plain).toBe(false);
+});
+
+test('arrivals from the side: a plane carried on past the runway is not drawn back out on the approach', async ({ page }) => {
+  // As seen at Stansted: landing on 22 (in from the north-east), RYR9EX last
+  // read low a mile out, then reported 5.6 km out the far side, still 443 ft up.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const landing = { key: 'landings:Stansted', kind: 'landings', card: true, place: 'Stansted', lat: 51.885, lon: 0.235, zoom: 10.6,
+    kicker: 'Landing at Stansted', why: '3 aircraft lining up to land at Stansted', chart: 'approach', stats: [], list: [],
+    marks: ['RYR9EX · 1 min', 'RYR16EW · 2 min'].map((label) => ({ lat: 51.9, lon: 0.26, label, tone: 'air' })),
+    lines: [{ tone: 'air', label: 'Landing on runway 22', points: [[51.885, 0.235], [52.0319, 0.4492]] }],
+    profile: { runway: '22', planes: [{ name: 'RYR9EX', km: 1.95, ft: 446, at: now + 30 }, { name: 'RYR16EW', km: 7.04, ft: 1346, at: now + 90 }] } };
+  const first = await page.evaluate((s) => { window.tvTest.scene(s); window.tvTest.fill(s); return window.tvTest.profile(); }, landing);
+  const second = await page.evaluate(() => window.tvTest.profile([
+    ['a', 51.8476, 0.1805, 231, '', 'RYR9EX', 443, 149, -1],     // past the runway, out the far side
+    ['a', 51.9184, 0.2837, 222, '', 'RYR16EW', 1100, 147, -1]])); // 5 km out on the way in
+  const where = (list, name) => list.find((p) => p.name === name);
+  expect(where(second, 'RYR9EX').x).toBeLessThanOrEqual(where(first, 'RYR9EX').x);
+  expect(where(second, 'RYR16EW').x).toBeLessThan(where(first, 'RYR16EW').x);
+  expect(where(second, 'RYR9EX').x).toBeLessThan(where(second, 'RYR16EW').x);
+});
+
+// As seen at Heathrow: the story is a minute and a half old when it comes on. DAL1 was 8.5 km out in it and
+// has landed since; AFR38SJ was behind it and is now next.
+const heathrowQueue = (now) => ({ key: 'landings:Heathrow', kind: 'landings', place: 'Heathrow', lat: 51.47, lon: -0.4543, zoom: 10.6, layers: 'a', score: 50,
+  kicker: 'Landing at Heathrow', why: '9 aircraft lining up to land at Heathrow', chart: 'approach', list_title: 'Next to land',
+  stats: [{ value: '1 min', label: 'next touchdown', at: now + 5 }, { value: '9', label: 'on the way in' }, { value: '27L and 27R', label: 'runway in use' }],
+  list: [['DAL1', 5], ['AFR38SJ', 12], ['DLH7LM', 100]].map(([n, t]) => ({ main: `${n}  Airbus A320`, sub: 'From JFK', value: '1 min', at: now + t })),
+  marks: ['DAL1 · 1 min', 'AFR38SJ · 1 min', 'DLH7LM · 2 min'].map((label) => ({ lat: 51.47, lon: -0.33, label, tone: 'air' })),
+  lines: [{ tone: 'air', label: 'Landing on runway 27L and 27R', points: [[51.47, -0.4543], [51.47, -0.13704]] }],
+  profile: { runway: '27L and 27R', planes: [{ name: 'DAL1', km: 8.5, ft: 1400, at: now + 5 }, { name: 'AFR38SJ', km: 13, ft: 2200, at: now + 12 }, { name: 'DLH7LM', km: 22, ft: 3500, at: now + 100 }] } });
+const HEATHROW_NOW = [['a', 51.465, -0.3753, 270, '', 'AFR38SJ', 900, 140, -1], ['a', 51.465, -0.2263, 270, '', 'DLH7LM', 2700, 160, -1]];   // 5.5 km and 15.8 km out
+
+test('arrivals from the side: a plane that landed before the story came on is not left miles out, marked "Landing"', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await page.route('**/api/tv/positions**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ rows: HEATHROW_NOW }) }));
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const story = heathrowQueue(now);
+  story.list[1].sub = '13 km out';
+  await page.evaluate((s) => { window.tvTest.use([s]); window.tvTest.next(); }, story);
+  await expect(page.locator('#why')).toHaveText('8 aircraft lining up to land at Heathrow', { timeout: 15000 });
+  await expect(page.locator('#stats .stat').nth(1).locator('b')).toHaveText('8');
+  const planes = await page.evaluate(() => window.tvTest.profile());
+  expect(planes.map((p) => p.name)).toEqual(['AFR38SJ', 'DLH7LM']);
+  expect(planes.filter((p) => p.next).map((p) => p.name)).toEqual(['AFR38SJ']);
+  // Its story time is up, but it is still three miles out: its countdown runs from where it is.
+  expect(planes[0].when).toBe('0:55');
+  await expect(page.locator('#list .row').first()).toContainText('AFR38SJ');
+  await expect(page.locator('#list .row').first().locator('small')).toHaveText('5 km out');
+  await expect(page.locator('#list .row').first().locator('b')).toHaveText('0:55');
+  await expect(page.locator('#stats .stat').first().locator('b')).toHaveText('0:55');
+  await expect(page.locator('#scene')).not.toContainText('DAL1');
+  await expect(page.locator('#touchdown')).toBeHidden();                     // it was not watched landing: no banner
+});
+
+test('arrivals from the side: one flown on past the airport from an old reading has landed, and one at 9,000 ft is not "Landing"', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const story = heathrowQueue(now);
+  story.list.unshift({ main: 'ACA860  Boeing 777-300ER', sub: 'From YVR', value: '1 min', at: now + 10 });
+  const past = ['a', 51.465, -0.53, 270, '', 'DAL1', 2100, 153, -1], stack = ['a', 51.33, -0.27, 330, '', 'ACA860', 9000, 270, 0];
+  const after = await page.evaluate(([s, rows]) => { window.tvTest.scene(s); const queue = window.tvTest.queue(rows, s); window.tvTest.fill(s); return { queue, side: window.tvTest.profile(), stack: s.list.find((row) => row.main.startsWith('ACA860')).at - Date.now() / 1000 }; },
+    [story, [past, stack, ...HEATHROW_NOW]]);
+  expect(after.queue).toEqual(['AFR38SJ', 'DLH7LM', 'ACA860']);
+  expect(after.side.map((p) => [p.name, p.next])).toEqual([['AFR38SJ', true], ['DLH7LM', false]]);
+  expect(Math.round(after.stack / 60)).toBe(8);            // 9,000 ft to lose at 1,200 ft a minute (its row may not fit the card)
+  // Going round is not landing: past the airport and climbing, it stays in the queue.
+  const again = await page.evaluate(([s, rows]) => { window.tvTest.scene(s); return window.tvTest.queue(rows, s); },
+    [heathrowQueue(now), [[...past.slice(0, 8), 1], ...HEATHROW_NOW]]);
+  expect(again).toContain('DAL1');
+});
+
+test('arrivals from the side: planes that join the queue while the story is on come in, and the side view is never left empty', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000), asked = [];
+  // The story was made with none of these on final; now BAW2X is, then it is down and nobody else is.
+  const fresh = (names, final) => { const q = heathrowQueue(now);
+    q.list = names.map(([n, t]) => ({ main: `${n}  Airbus A380`, sub: 'From SFO', value: '1 min', at: now + t }));
+    q.marks = names.map(([n]) => ({ lat: 51.47, lon: -0.33, label: `${n} · 1 min`, tone: 'air' }));
+    q.stats[1].value = String(names.length); q.why = `${names.length} aircraft lining up to land at Heathrow`;
+    if (final.length) q.profile.planes = final.map(([n, km, ft, t]) => ({ name: n, km, ft, at: now + t })); else { delete q.profile; delete q.chart; }
+    return q; };
+  const baw = ['a', 51.465, -0.3, 270, '', 'BAW2X', 1900, 150, -1], ewg = ['a', 51.6, 0.0, 180, '', 'EWG6K', 3900, 200, -1], dal = ['a', 51.4, 0.1, 270, '', 'DAL36', 3800, 200, -1];
+  let answer = { rows: [baw, ewg, dal], story: fresh([['BAW2X', 120], ['EWG6K', 300], ['DAL36', 400]], [['BAW2X', 10.7, 1900, 120]]) };
+  await page.route('**/api/tv/positions**', (r) => { asked.push(new URL(r.request().url()).searchParams.get('landing')); return r.fulfill({ contentType: 'application/json', body: JSON.stringify(answer) }); });
+  const story = fresh([['EWG6K', 300], ['DAL36', 400]], []);
+  await page.evaluate((s) => { window.tvTest.use([s]); window.tvTest.next(); }, story);
+  await expect(page.locator('#why')).toHaveText('3 aircraft lining up to land at Heathrow', { timeout: 15000 });
+  await expect(page.locator('#list .row').first()).toContainText('BAW2X');
+  await expect.poll(() => page.evaluate(() => window.tvTest.profile().map((p) => p.name))).toEqual(['BAW2X']);
+  expect(asked).toContain('Heathrow');
+  await expect(page.locator('#card-chart')).toBeVisible();
+  // One more joins on final: it comes in beside BAW2X, whose drawing is the same one, moved on.
+  await page.evaluate(() => { document.querySelector('.profile-planes g').dataset.kept = 'yes'; });
+  const dalFinal = ['a', 51.465, -0.1, 270, '', 'DAL36', 3600, 170, -1];
+  answer = { rows: [baw, dalFinal, ewg], story: fresh([['BAW2X', 110], ['DAL36', 290], ['EWG6K', 300], ['AFR1', 500]], [['BAW2X', 10.7, 1900, 110], ['DAL36', 24.6, 3600, 290]]) };
+  await expect(page.locator('#why')).toHaveText('4 aircraft lining up to land at Heathrow', { timeout: 15000 });
+  await expect(page.locator('#stats .stat').nth(1).locator('b')).toHaveText('4');
+  await expect.poll(() => page.evaluate(() => window.tvTest.profile().map((p) => p.name).sort())).toEqual(['BAW2X', 'DAL36']);
+  expect(await page.evaluate(() => document.querySelector('.profile-planes g').dataset.kept)).toBe('yes');
+  // Nobody on final: no empty side view, the list has its room.
+  answer = { rows: [ewg], story: fresh([['EWG6K', 200], ['AFR1', 400]], []) };
+  await expect(page.locator('#card-chart')).toBeHidden({ timeout: 15000 });
+  await expect(page.locator('#list .row')).toHaveCount(2);
+});
+
+test('arrivals from the side: a plane whose last reading on the runway has no height has landed', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  const now = await page.evaluate(() => Date.now() / 1000);
+  const run = (rows) => page.evaluate(([r, s]) => window.tvTest.touchdowns(r, s), [rows, scene]);
+  const scene = heathrowQueue(now), dal = (lon, ft) => [['a', 51.465, lon, 270, '', 'DAL1', ft, 125, -1], ...HEATHROW_NOW];
+  await page.evaluate((s) => window.tvTest.scene(s), scene);
+  expect(await run(dal(-0.39, 700))).toEqual([]);
+  expect(await run(dal(-0.439, null))).toEqual(['DAL1']);                    // 1.1 km from the middle of the airport: on the runway
+  // Further out, no height is a gap in its readings; gone after that, it was last known low.
+  await page.evaluate((s) => window.tvTest.scene(s), scene);
+  expect(await run(dal(-0.39, 700))).toEqual([]);
+  expect(await run(dal(-0.40, null))).toEqual([]);
+  expect(await run(HEATHROW_NOW)).toEqual(['DAL1']);
+  // No planes at all is a gap in the feed: the queue stays.
+  expect(await page.evaluate((s) => { window.tvTest.scene(s); return window.tvTest.queue([], s); }, scene)).toEqual(['DAL1', 'AFR38SJ', 'DLH7LM']);
+  expect(await page.evaluate(([r, s]) => window.tvTest.queue(r, s), [HEATHROW_NOW, scene])).toEqual(['AFR38SJ', 'DLH7LM']);
 });
 
 test('arrivals from the side, crowded: no name over the title, another name or a plane; a landing moves the card on to the next plane', async ({ page }) => {
@@ -925,10 +1077,10 @@ test('a gap in the samples is a gap in the line, not a straight line across the 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page);
   const t = (iso, onTime) => ({ t: iso, on_time: onTime, trains: 1200, aircraft: 400 });
-  const history = [t('2026-12-20T13:20+00:00', 87), t('2026-12-20T13:25+00:00', 88), t('2026-12-20T17:45+00:00', 90),
+  const history = [t('2026-12-20T13:20+00:00', 87), t('2026-12-20T13:25+00:00', 88), t('2026-12-20T13:30+00:00', 88), t('2026-12-20T17:45+00:00', 90),
     t('2026-12-21T06:45+00:00', 84), t('2026-12-21T06:50+00:00', 85), t('2026-12-21T06:55+00:00', 83),
     t('2026-12-21T12:06+00:00', 80), t('2026-12-21T12:11+00:00', 82), t('2026-12-21T12:16+00:00', 81)];
-  await page.evaluate((h) => window.tvTest.widgets({ punctuality: { now: 81, history: h, today: h.slice(3) } }), history);
+  await page.evaluate((h) => window.tvTest.widgets({ punctuality: { now: 81, history: h, today: h.slice(4) } }), history);
   // Three runs of samples and one on its own: three lines and a dot, no line over the night.
   await expect(page.locator('#w-chart polyline')).toHaveCount(3);
   await expect(page.locator('#w-chart circle')).toHaveCount(1);
@@ -1102,4 +1254,259 @@ test('the sun\'s tag never runs on under the scene card: it goes to the other si
   expect(shown.length).toBeGreaterThan(3);
   expect(shown.filter((s) => s.under)).toEqual([]);
   expect(shown.some((s) => s.west)).toBe(true);                       // near the card it went to the other side
+});
+
+// --- the screen's empty space, filled
+
+const sample = (iso, onTime, trains = 1500, aircraft = 400) => ({ t: iso, on_time: onTime, trains, aircraft });
+const DAY = ['12:06', '12:31', '13:01', '14:01', '15:01', '16:01', '17:01', '18:01', '19:01'].map((h, i) => sample(`2026-12-14T${h}+00:00`, 80 + (i % 4), 1500, 400 - i * 10));
+const WIDGETS = {
+  punctuality: { now: 83, history: DAY, today: DAY },
+  delays: [1, 2, 3, 4, 5].map((i) => ({ train: `1A0${i} to York`, operator: 'LNER', minutes: 120 - i * 10 })),
+  sky: { up: 255, military: 2, rows: [{ label: 'Next touchdown', value: '1 min', detail: 'BAW347N at Heathrow' },
+    { label: 'Landed today', value: '699', detail: 'at six big airports, since midnight' }, { label: 'People on board', value: 'about 33,000', detail: 'estimated' },
+    { label: 'Highest', value: '42,100 ft', detail: 'GLF4' }, { label: 'Fastest', value: '566 kt', detail: 'Boeing 737-800' }] },
+  weather: { flood_warnings: 0, flood_alerts: 24, weather_warnings: 0, raining: 3, cities: 20, wettest: { place: 'Aberdeen', mm_h: 3.5 },
+    wet: [{ place: 'Aberdeen', mm_h: 3.5 }, { place: 'Glasgow', mm_h: 1.2 }, { place: 'Leeds', mm_h: 0.6 }],
+    warmest: { place: 'Exeter', temp_c: 9 }, coldest: { place: 'Aberdeen', temp_c: 2 } },
+  airports: { rows: ['Heathrow', 'Gatwick', 'Manchester', 'Stansted', 'Edinburgh', 'Birmingham'].map((airport, i) => ({ airport, arr: 40 - i * 6, dep: 38 - i * 6 })) },
+};
+
+test('a short card fills its column with live numbers that suit its story; a full one is left as it is', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await page.evaluate((w) => window.tvTest.widgets(w), WIDGETS);
+  const card = async (scene) => page.evaluate((s) => {
+    window.tvTest.fill(s);
+    const el = document.getElementById('scene');
+    return { extras: window.tvTest.extras(), height: el.scrollHeight, rows: el.querySelectorAll('#list .row').length };
+  }, scene);
+  // "Every train running across Great Britain": three numbers, then two thirds of an empty column.
+  const overview = await card({ key: 'overview', kind: 'overview', kicker: 'Right now', why: 'Every train running across Great Britain',
+    stats: [{ value: '1,728', label: 'trains running' }, { value: '82%', label: 'on time' }, { value: '252', label: 'aircraft up' }], list: [] });
+  expect(overview.extras).toEqual(['GB trains on time today', 'Running latest now']);
+  expect(overview.height).toBeLessThanOrEqual(848);
+  expect(overview.height).toBeGreaterThan(640);                       // the column used, not a third of it
+  // A plane's story: the skies, not the railway.
+  const plane = await card({ key: 'plane:1', kind: 'planes', kicker: 'In the sky', why: 'Look up: Airbus A380 over London',
+    stats: [{ value: '36,000 ft', label: 'altitude' }, { value: '480 kt', label: 'speed' }, { value: 'UAE4CK', label: 'callsign' }],
+    list_title: 'About this aircraft', list: [{ main: 'Airbus A380', sub: 'Emirates', value: '' }] });
+  expect(plane.extras[0]).toBe('In the sky now');
+  expect(plane.height).toBeLessThanOrEqual(848);
+  // A board of departures that fills the card: nothing added, and none of its trains dropped for extras.
+  const rows = Array.from({ length: 12 }, (_, i) => ({ main: `19:${10 + i} Leeds`, sub: 'Northern', value: 'On time' }));
+  const full = await card({ key: 'board:LDS', kind: 'board', kicker: 'Departures', why: 'Next trains from Leeds', stats: [], list_title: 'Departures', list: rows });
+  expect(full.extras).toEqual([]);
+  expect(full.rows).toBeGreaterThanOrEqual(8);                       // as many as fit with nothing added
+  expect(full.height).toBeGreaterThan(780);
+  // The next story starts clean: no extras left over from the last.
+  const after = await card({ key: 'overview', kind: 'overview', kicker: 'Right now', why: 'Every train running across Great Britain', stats: [], list: [] });
+  expect(after.extras).toEqual(['GB trains on time today', 'Running latest now']);
+  expect(await page.locator('#extra .extra-part').count()).toBe(2);
+});
+
+test('a start-up reading before hours of nothing is left out of the day\'s graph', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  // 22 trains "100% on time" at 06:45, just after a restart; then nothing till noon.
+  const history = [sample('2026-12-14T06:45+00:00', 100, 22), ...DAY];
+  await page.evaluate((h) => window.tvTest.widgets({ punctuality: { now: 83, history: h, today: h } }), history);
+  await expect(page.locator('#w-chart polyline')).toHaveCount(1);
+  await expect(page.locator('#w-chart circle')).toHaveCount(0);
+  const chart = await page.evaluate(() => window.tvTest.chart());
+  expect(chart.from).toBe('12:06');
+  const xs = await page.evaluate(() => document.querySelector('#w-chart polyline').getAttribute('points').split(' ').map((p) => Number(p.split(',')[0])));
+  expect(xs[0]).toBeLessThan(5);                                     // the line starts at the left, not 40% across
+});
+
+test('the weather and airports pages fill the panel: rain by city, the warmest and coldest, a bar for each airport', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await page.evaluate((w) => window.tvTest.widgets(w), WIDGETS);
+  const filled = () => page.evaluate(() => {
+    const card = document.getElementById('w-rotor'), page = card.querySelector('.rpage.on');
+    return { over: card.scrollHeight - card.clientHeight, gap: card.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom };
+  });
+  expect(await page.evaluate(() => window.tvTest.rotor('weather'))).toBe('weather');
+  await expect(page.locator('#w-weather .r')).toHaveCount(5);
+  await expect(page.locator('#w-weather')).toContainText('Warmest city');
+  await expect(page.locator('#w-weather')).toContainText('Exeter');
+  await expect(page.locator('#w-wet .bar')).toHaveCount(3);
+  await expect(page.locator('#w-wet .bar').first()).toContainText('Aberdeen');
+  let fit = await filled();
+  expect(fit.over).toBeLessThanOrEqual(1);
+  expect(fit.gap).toBeLessThan(90);                                  // not two thirds of the panel empty
+  expect(await page.evaluate(() => window.tvTest.rotor('airports'))).toBe('airports');
+  await expect(page.locator('#w-airports .ap')).toHaveCount(6);
+  await expect(page.locator('#w-airports .ap').first()).toContainText('40 in · 38 out');
+  const widths = await page.evaluate(() => [...document.querySelectorAll('#w-airports .ap-track i')].slice(0, 2).map((i) => parseFloat(i.style.width)));
+  expect(widths[0]).toBeCloseTo(100 * 40 / 78, 0);                   // the busiest airport's bar fills the track
+  fit = await filled();
+  expect(fit.over).toBeLessThanOrEqual(1);
+  expect(fit.gap).toBeLessThan(90);
+});
+
+test('"Did you know?" comes up once every ten minutes at most, not every other card', async ({ page }) => {
+  await open(page);
+  const list = [];
+  for (let i = 0; i < 6; i += 1) list.push({ key: `fact:${i}`, kind: 'fact', card: true, lat: 52, lon: -1, zoom: 8, score: 40 });
+  for (let i = 0; i < 4; i += 1) list.push({ key: `data:${i}`, kind: 'data', card: true, lat: 52, lon: -1, zoom: 6, score: 30 });
+  for (let i = 0; i < 10; i += 1) list.push({ key: `trains:${i}`, kind: i % 2 ? 'trains' : 'planes', lat: 52, lon: -1, zoom: 9, score: 30 });
+  const at = await page.evaluate((l) => {
+    window.tvTest.use(l);
+    const facts = [];
+    for (let i = 0; i < 45; i += 1) { window.__now += 40000; if (window.tvTest.pick().kind === 'fact') facts.push(window.__now); }
+    return facts;
+  }, list);
+  // Thirty minutes of stories: three facts at most, ten minutes apart.
+  expect(at.length).toBeGreaterThanOrEqual(2);
+  expect(at.length).toBeLessThanOrEqual(3);
+  for (let i = 1; i < at.length; i += 1) expect(at[i] - at[i - 1]).toBeGreaterThanOrEqual(10 * 60 * 1000);
+});
+
+test('a journey\'s two airports share their line: a long name gets the room a short one leaves, never cut mid-word', async ({ page }) => {
+  await open(page);
+  const names = await page.evaluate(() => [
+    window.tvTest.endNames('Cincinnati Northern Kentucky International Airport', 'Brussels Airport'),
+    window.tvTest.endNames('Cincinnati Northern Kentucky International Airport', 'Sheremetyevo Alexander S. Pushkin International Airport'),
+    window.tvTest.endNames('London Heathrow', 'Singapore Changi')]);
+  expect(names[0]).toEqual(['Cincinnati Northern Kentucky', 'Brussels']);
+  // Both long: each half the line, cut at a word.
+  expect(names[1]).toEqual(['Cincinnati Northern…', 'Sheremetyevo Alexander…']);
+  expect(names[2]).toEqual(['London Heathrow', 'Singapore Changi']);
+  // On the card, the long name fits beside the short one: the two never meet.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.evaluate(() => window.tvTest.fill({ key: 'plane:tay', kind: 'planes', kicker: 'In the sky', why: 'Look up: Boeing 747-400 55 km south-west of Glasgow',
+    stats: [], list: [], chart: 'journey', journey: { from: { code: 'CVG', name: 'Cincinnati Northern Kentucky International Airport' },
+      to: { code: 'BRU', name: 'Brussels Airport' }, flown_mi: 3710, to_go_mi: 475, along: 0.89 } }));
+  const box = await page.evaluate(() => [...document.querySelectorAll('#card-chart .j-name')].map((t) => { const r = t.getBoundingClientRect(); return [r.left, r.right, t.textContent]; }));
+  expect(box[0][2]).toBe('Cincinnati Northern Kentucky');
+  expect(box[0][1]).toBeLessThan(box[1][0] - 20);
+});
+
+test('the channel\'s own pick from its chat line says it was spotted, not asked for', async ({ page }) => {
+  await open(page);
+  const got = await page.evaluate(() => {
+    window.tvTest.fill({ key: 'request:own-own1', kind: 'planes', request: true, spotted: true, asked_by: 'UK Activity Radar', news: true,
+      score: 99, lat: 53.8, lon: -1.55, zoom: 9, kicker: 'Spotted · UAE18', why: 'Look up: Airbus A380 over Leeds', stats: [], list: [] });
+    const strip = document.getElementById('breaking');
+    return { hidden: strip.hidden, text: strip.textContent.trim() };
+  });
+  expect(got).toEqual({ hidden: false, text: 'Spotted live · posted in the chat' });
+});
+
+// --- Self-care: a new version or a stall, and the screen reloads itself.
+async function openStamped(page, { query = 'test=1&refresh=on', build = 'aaaaaaaaaaaa', feed = () => ({ scenes: scenes(), build: 'aaaaaaaaaaaa' }), probe = () => 200 } = {}) {
+  const html = () => String(read('tv.html')).replace('<meta name="tv-build" content="">', `<meta name="tv-build" content="${build}">`);
+  await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
+  await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: read('tv.js') }));
+  await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: read('tv.css') }));
+  await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: read('vendor/leaflet/leaflet.js') }));
+  await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: read('vendor/leaflet/leaflet.css') }));
+  await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));
+  await page.route('**/api/tv', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(feed()) }));
+  await page.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.route(/\/tv\?/, (r) => {
+    const url = new URL(r.request().url());
+    if (url.searchParams.has('probe')) return r.fulfill({ status: probe(), contentType: 'text/html', body: probe() === 200 ? html() : 'Bad gateway' });
+    if (url.searchParams.has('why')) return r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>reloaded</title><p id="reloaded">reloaded</p>' });
+    return r.fulfill({ contentType: 'text/html', body: html() });
+  });
+  await page.goto(`/tv?${query}`);
+  await page.waitForFunction(() => window.tvTest);
+}
+
+test('self-care is on for the live screens and never while filming or testing', async ({ page }) => {
+  await open(page);
+  const on = await page.evaluate(() => [window.tvTest.selfCare.on, ...['', 'shorts=1&live=1', 'chat=off&sound=on', 'shorts=1', 'kinds=landings',
+    'test=1', 'refresh=off', 'shorts=1&refresh=on'].map((q) => window.tvTest.selfCare.modes(q))]);
+  expect(on).toEqual([false, true, true, true, false, false, false, false, true]);
+});
+
+test('after a deploy the screen reloads itself between two stories, behind its curtain, once the server answers', async ({ page }) => {
+  let build = 'aaaaaaaaaaaa';
+  await openStamped(page, { feed: () => ({ scenes: scenes(), build }) });
+  expect(await page.evaluate(() => [window.tvTest.selfCare.on, window.tvTest.selfCare.build, window.tvTest.selfCare.reason()]))
+    .toEqual([true, 'aaaaaaaaaaaa', '']);
+  build = 'bbbbbbbbbbbb';
+  await page.evaluate(() => window.tvTest.selfCare.feed());
+  expect(await page.evaluate(() => window.tvTest.selfCare.reason())).toBe('');          // once could be a server mid-deploy
+  await page.evaluate(() => window.tvTest.selfCare.feed());
+  expect(await page.evaluate(() => window.tvTest.selfCare.reason())).toBe('update');
+  await page.evaluate(() => window.tvTest.next());                                      // the next story is where it goes
+  await page.waitForFunction(() => !document.getElementById('curtain').hidden);
+  await page.waitForURL(/fresh=\d+&why=update/);
+  await expect(page.locator('#reloaded')).toBeVisible();
+});
+
+test('with the server not answering, the screen keeps its picture and its stories instead of reloading to an error', async ({ page }) => {
+  let build = 'aaaaaaaaaaaa';
+  await openStamped(page, { feed: () => ({ scenes: scenes(), build }), probe: () => 502 });
+  build = 'bbbbbbbbbbbb';
+  await page.evaluate(async () => { await window.tvTest.selfCare.feed(); await window.tvTest.selfCare.feed(); });
+  await page.evaluate(() => window.tvTest.next());
+  await page.waitForTimeout(1500);
+  expect(page.url()).toBe('http://radar.test/tv?test=1&refresh=on');
+  expect(await page.evaluate(() => [document.getElementById('curtain').hidden, window.tvTest.selfCare.reason()])).toEqual([true, 'update']);
+  // The story went on as usual: the card is filled, not left waiting on the reload.
+  await page.waitForFunction(() => !document.getElementById('scene').classList.contains('out'), null, { timeout: 10000 });
+});
+
+test('a screen whose data or stories have stopped reloads itself', async ({ page }) => {
+  await openStamped(page);
+  expect(await page.evaluate(() => window.tvTest.selfCare.watchdog())).toBe('');
+  expect(await page.evaluate(() => { window.tvTest.selfCare.stall(4.5 * 60 * 1000); return window.tvTest.selfCare.watchdog(); })).toBe('no-data');
+  await page.waitForURL(/fresh=\d+&why=no-data/);
+});
+
+test('back from a self-reload, the curtain lifts as the first story arrives', async ({ page }) => {
+  await openStamped(page, { query: 'test=1&fresh=1' });
+  expect(await page.evaluate(() => [window.tvTest.selfCare.on, document.getElementById('curtain').hidden])).toEqual([false, false]);
+  await page.waitForFunction(() => document.getElementById('curtain').hidden, null, { timeout: 15000 });
+});
+
+test('London live: six cameras on the card, each numbered as its pin on the map, and let go when the story ends', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.route('https://cams.test/**', (r) => (/\.jpg/.test(r.request().url())
+    ? r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="352" height="288"><rect width="352" height="288" fill="#567"/></svg>' })
+    : r.fulfill({ status: 404, body: '' })));                       // no clips: the stills stay
+  await open(page);
+  const places = [['Piccadilly Circus', 51.51, -0.1347], ['Hyde Park Corner', 51.5027, -0.1527], ['Near Tower Bridge', 51.503, -0.079],
+    ["King's Cross", 51.5308, -0.123], ['Elephant & Castle', 51.4946, -0.1005], ['Marble Arch', 51.5131, -0.1589]];
+  const london = { key: 'london:1', kind: 'london', place: 'Central London', lat: 51.509, lon: -0.125, zoom: 14, layers: 't', seconds: 50, score: 40,
+    kicker: 'London live', why: 'Live cameras around central London', stats: [], list: [], list_title: '', source: 'TfL traffic cameras. Powered by TfL Open Data',
+    cameras: places.map(([name, lat, lon], i) => ({ name, lat, lon, url: `https://cams.test/${i}.jpg`, video: `https://cams.test/${i}.mp4` })),
+    marks: places.map(([, lat, lon], i) => ({ lat, lon, pin: i + 1 })) };
+  await page.evaluate((s) => { window.tvTest.use([s]); window.tvTest.next(); }, london);
+  await expect(page.locator('.cam-pin')).toHaveText(['1', '2', '3', '4', '5', '6'], { timeout: 15000 });
+  await expect(page.locator('#cams figcaption')).toHaveText(places.map(([name], i) => `${i + 1}${name}`));
+  await expect(page.locator('#cams img').first()).toBeVisible();
+  await expect(page.locator('#cams video.on')).toHaveCount(0);       // a clip that will not play never covers its still
+  expect(await page.evaluate(() => [...document.querySelectorAll('#cams img')].every((i) => i.naturalWidth > 0))).toBe(true);
+  // The whole wall and TfL's credit are on the card, uncut, and every pin is in the clear part of the map.
+  const fit = await page.evaluate(() => {
+    const card = document.getElementById('scene'), left = card.getBoundingClientRect().left;
+    const side = document.querySelector('.widget').getBoundingClientRect().right;
+    const pins = [...document.querySelectorAll('.cam-pin')].map((e) => e.getBoundingClientRect());
+    return { cut: card.scrollHeight - card.clientHeight, inside: pins.every((r) => r.left > side && r.right < left && r.top > 100 && r.bottom < 970) };
+  });
+  expect(fit).toEqual({ cut: 0, inside: true });
+  await expect(page.locator('#source')).toContainText('Powered by TfL Open Data');
+  // A screen without the Inter font has taller, wider letters: still uncut.
+  const other = await page.evaluate((s) => {
+    const css = document.createElement('style');
+    css.textContent = '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; }';
+    document.head.append(css);
+    window.tvTest.fill(s);
+    const card = document.getElementById('scene'), cut = card.scrollHeight - card.clientHeight;
+    css.remove();
+    return { cut, wall: document.querySelectorAll('#cams figure').length };
+  }, london);
+  expect(other).toEqual({ cut: 0, wall: 6 });
+  // No train codes among the pins.
+  expect(await page.evaluate(() => window.tvTest.headcodes([['t', 51.51, -0.12, 0, '1A23']]))).toEqual([]);
+  // The next story takes the wall down, clips and all.
+  await page.evaluate(() => window.tvTest.fill({ key: 'x', kind: 'data', kicker: 'Next', why: 'Another story', stats: [], list: [] }));
+  await expect(page.locator('#cams')).toBeHidden();
+  await expect(page.locator('#cams video')).toHaveCount(0);
 });

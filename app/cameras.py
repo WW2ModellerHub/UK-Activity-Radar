@@ -138,6 +138,10 @@ class TrafficCameraService:
         a = math.sin(dlat / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlon / 2) ** 2
         return radius_km * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
+    def every(self) -> list[dict[str, Any]]:
+        """Every camera (about 880), for the TV. ``for_bounds`` stops at 500."""
+        return self._fetch()[0]
+
     def for_bounds(
         self,
         *,

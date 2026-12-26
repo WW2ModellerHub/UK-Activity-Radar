@@ -643,7 +643,7 @@ async function film(page, story, OUT, LAPSE, stills) {
       '-map', '[out]', '-c:a', 'pcm_s16le', sound]);
     encode({ frames, sound, out: name, fps: FPS, seconds: SECONDS });
     // For the weekly score sheet: what was made, to match with YouTube's figures.
-    series.record(OUT, name, story, { kind: 'lapse', hook: 'tell', sidecar: false });
+    series.record(OUT, name, story, { kind: 'lapse', hook: 'tell' });
   }
   fs.rmSync(frames, { recursive: true, force: true });
   return name;

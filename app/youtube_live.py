@@ -13,9 +13,11 @@ YouTube; errors keep the status code, never the address (which holds the key).
 
 A dual-format broadcast (the landscape stream and a vertical one for the Shorts
 feed, at once) can be two live videos on the channel. Both are found (the
-uploads checked every 5 minutes, 2 units), their viewers added up, and if they
+uploads checked every 5 minutes, 2 units; up to 6 with none on), their viewers added up, and if they
 have a chat each, both chats read, taking turns: each is read half as often, so
-the day's quota stays the same.
+the day's quota stays the same. A different programme live on the same channel
+(the satellite map) is not the other half of this one: a stream with one of
+``skip_titles`` in its title is left alone, its chat and viewers with it.
 
 Viewers steer the screen from the chat: ``!show Leeds``, ``!train 1Q15``,
 ``!board York``, ``!plane BAW117``, and with nothing more to type ``!steam``,
@@ -27,6 +29,13 @@ says so, so the viewer is never left wondering.
 
 Kind words about the stream ("love this", "brilliant") get a thank-you on
 screen by name (``thanks()``), at most one a viewer every two hours.
+
+With a ``poster`` (the channel's OAuth sign-in) and an ``announcer``, the
+channel also says in its own chat what the screen has found worth a look, with
+the command that follows it, and, when no viewer's request is waiting, puts
+that command on screen as its own request: the screen follows it next, and
+viewers see how a command works. Only while live with someone watching; a
+refusal (403: chat closed, sign-in withdrawn) pauses it for an hour.
 """
 from __future__ import annotations
 
@@ -43,6 +52,7 @@ SEARCH_EVERY = 300        # no stream on: look for one this often (2 quota units
 # reconnected as a new video): look every two minutes for a while.
 RESTART_SEARCH_EVERY = 120
 RESTART_WINDOW = 1800
+UPLOAD_PAGES = 3          # how far back to look for a live stream: 50 uploads a page
 KEEP = 8                  # chat messages held for the screen
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\S+\.(com|co\.uk|net|org|io|ly|gg|tv)\S*)", re.I)
 # A short list of words never shown on the stream. YouTube's own filters (hold
@@ -73,6 +83,9 @@ MISSED_SHOWN = 90         # how long the screen says a request found nothing
 # enough for all of them to be shown, behind the requests before it.
 TOURS = {"london"}
 TOUR_SHOWN = 600
+POST_EVERY = 60           # how often a line is looked for (the announcer paces the lines themselves)
+POST_REFUSED = 3600       # a 403 (chat closed, sign-in withdrawn, too many): wait this long
+POST_FAILED = 600         # any other failure
 
 # Kind words in the chat ("love this!", "brilliant stream") get a thank-you on
 # screen, by name: once per viewer every two hours, one at a time. Anything
@@ -116,8 +129,9 @@ def clean(text: str, limit: int = 140) -> str | None:
 
 class YouTubeLive:
     def __init__(self, api_key: str, video_id: str = "", channel_id: str = "", chat_on_screen: bool = True,
-                 fetch=None, clock=time.monotonic) -> None:
+                 fetch=None, clock=time.monotonic, poster=None, announcer=None, skip_titles=()) -> None:
         self.api_key, self.channel_id, self.chat_on_screen = api_key, channel_id, chat_on_screen
+        self.skip_titles = tuple(t.strip().lower() for t in skip_titles if t.strip())
         self.fixed_video = video_id
         self.video_id = video_id or None
         # A second live video at the same time: the vertical half of a dual-format broadcast.
@@ -133,7 +147,7 @@ class YouTubeLive:
         self.error: str | None = None
         self._fetch = fetch or self._get
         self._clock = clock
-        self._next = {"video": 0.0, "chat": 0.0, "search": 0.0, "partner": 0.0}
+        self._next = {"video": 0.0, "chat": 0.0, "search": 0.0, "partner": 0.0, "post": 0.0}
         self._ended_at: float | None = None
         self._lock = threading.Lock()
         self._requests: deque[dict] = deque()
@@ -141,10 +155,17 @@ class YouTubeLive:
         self._missed: deque[dict] = deque()
         self._thanks: deque[dict] = deque()
         self._thanked_at: dict[str, float] = {}
+        self.poster, self.announcer = poster, announcer
+        self._own: deque[str] = deque(maxlen=50)     # our own lines' ids: never read back as a viewer's
+        self.post_error: str | None = None
 
     @property
     def configured(self) -> bool:
         return bool(self.api_key and (self.fixed_video or self.channel_id))
+
+    @property
+    def posting(self) -> bool:
+        return bool(self.poster is not None and self.announcer is not None and getattr(self.poster, "configured", True))
 
     def _get(self, path: str, params: dict) -> dict:
         import requests
@@ -174,22 +195,61 @@ class YouTubeLive:
             self.error = None
         except Exception as exc:                      # the class name and status only: the URL holds the key
             self.error = str(exc)[:120] if isinstance(exc, RuntimeError) else type(exc).__name__
+        if self.posting and self.live and self.chat_id and self.viewers != 0 and now >= self._next["post"]:
+            self._next["post"] = now + POST_EVERY
+            self._announce(now)
+
+    def _announce(self, now: float) -> None:
+        """The announcer's next line, if one is due, said in the main chat; and
+        its command put on screen when no viewer is waiting."""
+        try:
+            line = self.announcer.due()
+            if not line:
+                return
+            message_id = self.poster.post(self.chat_id, line["text"])
+            self.announcer.posted(line)
+            self.post_error = None
+        except Exception as exc:                      # the status only: never a token
+            status = getattr(exc, "status", None)
+            self._next["post"] = now + (POST_REFUSED if status == 403 else POST_FAILED)
+            self.post_error = str(exc)[:120] if isinstance(exc, RuntimeError) else type(exc).__name__
+            return
+        with self._lock:
+            if message_id:
+                self._own.append(message_id)
+            self._expire(now)
+            if line.get("what") and not self._requests:
+                from .chat_announce import OWN_NAME
+                self._requests.append({"id": f"own-{message_id or int(now)}", "name": OWN_NAME, "what": line["what"],
+                                       "value": line.get("value") or "", "at": now, "served": None, "keep": SHOWN, "own": True})
 
     def _live_uploads(self) -> list[str]:
-        """The channel's newest uploads that are live now (2 quota units)."""
-        uploads = "UU" + self.channel_id[2:]
-        listed = self._fetch("playlistItems", {"part": "contentDetails", "playlistId": uploads, "maxResults": 5})
-        ids = [((i.get("contentDetails") or {}).get("videoId")) for i in listed.get("items") or []]
-        ids = [i for i in ids if i]
-        if not ids:
-            return []
-        found = self._fetch("videos", {"part": "liveStreamingDetails", "id": ",".join(ids)})
-        live = []
-        for item in found.get("items") or []:
-            details = item.get("liveStreamingDetails") or {}
-            if details.get("actualStartTime") and not details.get("actualEndTime") and item.get("id"):
-                live.append(item["id"])
-        return live
+        """The channel's uploads that are live now, newest first, other
+        programmes left out (2 quota units a page of 50).
+
+        A stream is listed by the day it started, so every Short posted since
+        is ahead of it. With only the newest 5 looked at, a day of seven
+        Shorts hid a running stream from a server that had just restarted: no
+        chat commands and no viewers on screen."""
+        uploads, token = "UU" + self.channel_id[2:], None
+        for _ in range(UPLOAD_PAGES):
+            listed = self._fetch("playlistItems", {"part": "contentDetails", "playlistId": uploads, "maxResults": 50,
+                                                   **({"pageToken": token} if token else {})})
+            ids = [((i.get("contentDetails") or {}).get("videoId")) for i in listed.get("items") or []]
+            ids = [i for i in ids if i]
+            if not ids:
+                return []
+            found = self._fetch("videos", {"part": "liveStreamingDetails,snippet", "id": ",".join(ids)})
+            live = []
+            for item in found.get("items") or []:
+                details, title = item.get("liveStreamingDetails") or {}, str((item.get("snippet") or {}).get("title") or "").lower()
+                if (details.get("actualStartTime") and not details.get("actualEndTime") and item.get("id")
+                        and not any(word in title for word in self.skip_titles)):
+                    live.append(item["id"])
+            token = listed.get("nextPageToken")
+            if live or not token:
+                return live
+        return []
 
     def _find_live_video(self) -> None:
         """The channel's live video: its newest uploads, checked for one that is
@@ -280,7 +340,7 @@ class YouTubeLive:
                     self.chat.clear()
                     self.chat.extend(kept)
                     continue
-                if kind not in {"textMessageEvent", "superChatEvent"}:
+                if kind not in {"textMessageEvent", "superChatEvent"} or item.get("id") in self._own:
                     continue
                 text = clean(snippet.get("displayMessage"))
                 name = clean(author.get("displayName"), 40)
@@ -372,7 +432,8 @@ class YouTubeLive:
         """Viewers' requests from the chat, oldest first, while the stream is live."""
         with self._lock:
             self._expire(self._clock())
-            return [{k: r[k] for k in ("id", "name", "what", "value")} for r in self._requests] if self.live else []
+            return [{**{k: r[k] for k in ("id", "name", "what", "value")}, **({"own": True} if r.get("own") else {})}
+                    for r in self._requests] if self.live else []
 
     def snapshot(self) -> dict:
         thanks = self.thanks()
@@ -380,7 +441,9 @@ class YouTubeLive:
             return {"configured": self.configured, "live": self.live, "viewers": self.viewers,
                     "chat": [{"id": m["id"], "name": m["name"], "text": m["text"], "super": m["super"]}
                              for m in self.chat if not m.get("first")] if self.chat_on_screen else [],
-                    "thanks": thanks, "error": self.error}
+                    "thanks": thanks, "error": self.error, "posting": self.posting,
+                    "posted_today": self.announcer.today() if self.announcer is not None else 0,
+                    "post_error": self.post_error}
 
     def run_forever(self, every: float = 5.0) -> None:
         while True:

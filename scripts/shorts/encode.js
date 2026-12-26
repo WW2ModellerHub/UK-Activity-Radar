@@ -50,7 +50,14 @@ function normalise(sound) {
 
 // The ffmpeg arguments: the frames (00000.jpg, 00001.jpg, ...) at `fps`, the
 // first frame held for the fade, the sound, `seconds` long in all.
-function encodeArgs({ frames, sound, out, fps, seconds }) {
+function encodeArgs({ frames, sound, out, fps, seconds, fade = true }) {
+  const film = ['-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-t', String(seconds), '-movflags', '+faststart', out];
+  // A film whose last frame already runs into its first needs no fade: over a
+  // moving picture it would show as a double image.
+  if (!fade) {
+    return ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', path.join(frames, '%05d.jpg'), '-i', sound,
+      '-vf', 'format=yuv420p', '-map', '0:v', '-map', '1:a', ...film];
+  }
   const offset = Math.max(0, seconds - LOOP_SECONDS).toFixed(3);
   const graph = [
     `[0:v]settb=AVTB,fps=${fps},format=yuv420p[film]`,
@@ -62,8 +69,7 @@ function encodeArgs({ frames, sound, out, fps, seconds }) {
     '-loop', '1', '-framerate', String(fps), '-t', String(LOOP_SECONDS), '-i', path.join(frames, '00000.jpg'),
     '-i', sound,
     '-filter_complex', graph, '-map', '[v]', '-map', '2:a',
-    '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-c:a', 'aac', '-b:a', '192k',
-    '-t', String(seconds), '-movflags', '+faststart', out];
+    ...film];
 }
 
 function encode(options) {

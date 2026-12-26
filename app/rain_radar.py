@@ -109,13 +109,39 @@ def colour(rate: np.ndarray) -> np.ndarray:
     return out
 
 
-POOL = 3   # output pixels per pooled cell: about 5 km
+POOL = 3   # output pixels per pooled cell: about 3 km over Britain
+
+# A heavy reading counts only where the ground around it agrees. An output
+# pixel is about 1 km over Britain and the composite's 2 km cell covers two
+# or three of them each way, so one bad radar cell is a block of up to 3x3:
+# in a 5x5 window (about 5 km) it is never the median. "81.6 mm/h" near
+# Aberdeen was one cell out to sea (a ship, a turbine, sea clutter) with
+# drizzle all round; real heavy rain covers more than one cell and keeps
+# its value.
+SPECKLE_MM_H = 4.0
+SPECKLE_REACH = 2
+
+
+def despeckle(grid: np.ndarray, threshold: float = SPECKLE_MM_H, reach: int = SPECKLE_REACH) -> np.ndarray:
+    """A rain-rate grid (no data as no rain, float32) with each heavy reading
+    cut down to its neighbourhood's median. Only the heavy pixels are worked
+    on (a few thousand at most), so a stormy frame costs no more memory."""
+    clean = np.nan_to_num(grid, nan=0.0).astype(np.float32)
+    height, width = clean.shape
+    rows, cols = np.nonzero(clean >= threshold)
+    if not rows.size:
+        return clean
+    padded = np.pad(clean, reach)
+    span = range(-reach, reach + 1)
+    around = np.stack([padded[rows + reach + dr, cols + reach + dc] for dr in span for dc in span], axis=1)
+    clean[rows, cols] = np.minimum(clean[rows, cols], np.median(around, axis=1))
+    return clean
 
 
 def pool(grid: np.ndarray, size: int = POOL) -> np.ndarray:
-    """Max-pool a rain-rate grid (no data counts as no rain), as float32."""
+    """Max-pool a rain-rate grid, lone heavy readings left out, as float32."""
     rows, cols = grid.shape[0] // size * size, grid.shape[1] // size * size
-    clean = np.nan_to_num(grid[:rows, :cols], nan=0.0).astype(np.float32)
+    clean = despeckle(grid)[:rows, :cols]
     return clean.reshape(rows // size, size, cols // size, size).max(axis=(1, 3))
 
 

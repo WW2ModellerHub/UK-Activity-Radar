@@ -20,7 +20,7 @@
     airport: { colour: '#1a56db' }, floods: { colour: '#d7372f' }, weather: { colour: '#d98a00' },
     rain: { colour: '#0e7490' }, overview: { colour: '#0f1a2a' }, special: { colour: '#b45309' }, fact: { colour: '#0f766e' },
     late: { colour: '#d7372f' }, sky: { colour: '#c026d3' }, data: { colour: '#1a56db' },
-    roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' },
+    roads: { colour: '#e0301e' }, jams: { colour: '#f59e0b' }, camera: { colour: '#0f1a2a' }, london: { colour: '#e11d48' },
     race: { colour: '#9333ea' }, landings: { colour: '#1a56db' }, board: { colour: '#129b55' }, rare: { colour: '#a16207' }, chat: { colour: '#be123c' },
   };
   const params = new URLSearchParams(location.search);
@@ -322,7 +322,7 @@
   function drawHeadcodes(rows) {
     headcodeLayer.clearLayers();
     const z = map.getZoom();
-    if (z < HEADCODE_ZOOM || !layers.includes('t')) return;
+    if (z < HEADCODE_ZOOM || !layers.includes('t') || (scene && scene.cameras)) return;   // (the cameras' map: their pins, not codes)
     const tagged = new Set(((scene && scene.marks) || []).map((m) => String(m.label || '').split(' ')[0]));
     // A station board's own trains come first and wear the board's colour,
     // so a row on the card can be found moving on the map.
@@ -482,6 +482,29 @@
   const grounded = (alt, speed) => (typeof speed === 'number' && speed < 50)
     || (alt === 0 && (typeof speed !== 'number' || speed < 100));
   let lastPlanes = null;
+  // An unidentified aircraft (flag "u"): the feed knows only that it is
+  // military. Its place is a guess, so it is a "?", never a plane, and the
+  // key says so while one is on the map.
+  function unknownKey() {
+    const on = keyed.includes('a') && (lastPlanes || []).some((r) => r[0] === 'a' && r[4] === 'u' && map.getBounds().contains([r[1], r[2]]));
+    const shown = document.querySelector('#legend .unknown-key');
+    if (on && !shown) $('legend').insertAdjacentHTML('beforeend', '<span class="unknown-key"><i>?</i>Unidentified</span>');
+    else if (!on && shown) shown.remove();
+  }
+  function drawUnknown(row, small, taken, seen) {
+    const [, lat, lon] = row, key = `?${lat.toFixed(2)},${lon.toFixed(2)}`, size = small ? 26 : 36;
+    seen.add(key);
+    // What it is, beside it, where there is room: the other side of it, or nothing.
+    let tag = '';
+    if (!small) {
+      const p = map.latLngToContainerPoint([lat, lon]), w = 178, h = 42, gap = size / 2 + 8;
+      const side = [1, -1].find((s) => { const x = s > 0 ? p.x + gap : p.x - gap - w, box = [x, p.y - h / 2, x + w, p.y + h / 2]; return !taken.some((t) => overlaps(box, t)) && taken.push(box); });
+      if (side) tag = `<span class="unknown-tag${side < 0 ? ' left' : ''}"><b>Unidentified</b><small>Military. Place is a guess</small></span>`;
+      taken.push([p.x - size / 2, p.y - size / 2, p.x + size / 2, p.y + size / 2]);
+    }
+    const html = `<div class="unknown" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.68)}px">?</div>${tag}`;
+    place(key, lat, lon, L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), html);
+  }
   function drawPlanes(rows) {
     lastPlanes = rows;
     const seen = new Set();
@@ -497,8 +520,10 @@
       .map((m) => { const [who, ...rest] = m.label.split(' · '); return [who, rest.join(' · ')]; }));
     // A scene about one plane: that one stands out, the rest stay back (smaller, fainter, untagged).
     const focus = followed(scene);
+    for (const row of rows) if (row[0] === 'a' && row[4] === 'u') drawUnknown(row, small, taken, seen);
+    unknownKey();
     for (const row of rows) {
-      if (row[0] !== 'a') continue;
+      if (row[0] !== 'a' || row[4] === 'u') continue;
       const [, lat, lon, heading, flag, callsign, alt, speed, trend] = row;
       const key = callsign || `${lat.toFixed(2)},${lon.toFixed(2)}`;
       seen.add(key);
@@ -534,7 +559,7 @@
           map.panTo(map.unproject(map.project([me[1], me[2]], z).add(CLEAR_SHIFT), z), { duration: 2 });
         }
       } else {
-        const near = rows.filter((r) => r[0] === 'a' && r[4]).sort((a, b) => dist(a, ring.getLatLng()) - dist(b, ring.getLatLng()))[0];
+        const near = rows.filter((r) => r[0] === 'a' && r[4] && r[4] !== 'u').sort((a, b) => dist(a, ring.getLatLng()) - dist(b, ring.getLatLng()))[0];
         if (near && dist(near, ring.getLatLng()) < 0.6) ring.setLatLng([near[1], near[2]]);
       }
     }
@@ -620,17 +645,22 @@
   new MutationObserver(fitStats).observe($('stats'), { childList: true });
 
   let retry = null;
-  async function fetchRows(b, kinds) {
+  async function fetchRows(b, kinds, landing = '') {
     const q = new URLSearchParams({
       w: Math.max(-11.9, b.getWest()).toFixed(2), s: Math.max(48.1, b.getSouth()).toFixed(2),
       e: Math.min(5.9, b.getEast()).toFixed(2), n: Math.min(61.9, b.getNorth()).toFixed(2), kinds,
     });
     if (kinds.includes('t') || kinds.includes('a')) q.set('trails', '1');     // the server leaves them out of a wide view
+    if (landing) q.set('landing', landing);                                    // with that airport's queue as it is now
     const r = await fetch(`/api/tv/positions?${q}`, { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
-    return (await r.json()).rows || [];
+    const got = await r.json(), rows = got.rows || [];
+    if (got.story) rows.story = got.story;
+    return rows;
   }
+  const landingAt = (s) => (s && s.kind === 'landings' ? s.place || '' : '');
   function applyRows(rows) {
+    if (!switching && queueNow(scene, rows)) fillCard(scene);   // (a reading sent mid-flight is of the last story's map)
     drawDots(rows);
     drawHeadcodes(rows);
     // A landing queue moves on every reading: the planes come in and touch
@@ -659,7 +689,7 @@
     const seq = ++posSeq;
     try {
       const asked = map.getBounds().pad(0.1);
-      const rows = await fetchRows(asked, layers);
+      const rows = await fetchRows(asked, layers, landingAt(scene));
       keep(rows, asked, layers);
       offline(false);
       if (seq === posSeq) applyRows(rows);
@@ -778,7 +808,7 @@
   // data (on the ground, or gone from the feed just short of the runway),
   // never from the countdown's guess.
   let approaching = new Map(), landed = new Set();
-  const TOUCHDOWN_KM = 6;
+  const TOUCHDOWN_KM = 6, ON_RUNWAY_KM = 2;
   const kmTo = (lat, lon, s) => Math.hypot(lat - s.lat, (lon - s.lon) * Math.cos((s.lat * Math.PI) / 180)) * 111.2;
   function runwayOf(s) {
     const line = (s.lines || []).find((l) => l.tone === 'air' && (l.points || []).length);
@@ -791,14 +821,135 @@
     const seen = new Map(rows.filter((r) => r[0] === 'a' && queued.has(String(r[5] || '').trim())).map((r) => [String(r[5]).trim(), r]));
     for (const callsign of queued) {
       if (landed.has(callsign)) continue;
-      const r = seen.get(callsign), was = approaching.get(callsign);
-      const down = r && kmTo(r[1], r[2], runway) <= TOUCHDOWN_KM && ((r[6] !== null && r[6] !== undefined && r[6] <= 200) || (r[7] && r[7] < 90));
+      const was = approaching.get(callsign);
+      let r = seen.get(callsign);
+      // A plane on the runway often reports no height at all. One without a
+      // height further out keeps its last: gone next time, it still counts as low.
+      const noHeight = r && (r[6] === null || r[6] === undefined);
+      const down = r && ((kmTo(r[1], r[2], runway) <= TOUCHDOWN_KM && ((!noHeight && r[6] <= 200) || (r[7] && r[7] < 90)))
+        || (noHeight && kmTo(r[1], r[2], runway) <= ON_RUNWAY_KM));
+      if (noHeight && was) { r = [...r]; r[6] = was[6]; }
       // Planes on the ground drop out of the feed: one last seen low and close, now gone, has landed.
       const gone = !r && was && was[6] !== null && was[6] <= 1500 && kmTo(was[1], was[2], runway) <= 12;
       if (down || gone) { landed.add(callsign); now.push(callsign); }
       if (r) approaching.set(callsign, r);
     }
     return now;
+  }
+  // A story is up to two minutes old when it comes on, and planes move on: one
+  // may have landed meanwhile. It is in no reading, so it was drawn where the
+  // story had it, miles out, and marked "Landing" ahead of the planes really
+  // next (Heathrow: DAL1 "landing" five miles out behind AFR38SJ, still in the
+  // air). So each reading brings the story itself up to date: due by now and
+  // in no reading, it is down, and leaves the slope, the list and the count;
+  // the others' times come from where they are. True when the card must be redrawn.
+  const DUE_SECONDS = 90, FINAL_KT = 145, THRESHOLD_KM = 1.5, HIGH_FT = 4000, DESCENT_FPM = 1200;
+  const whoIs = (r) => String(r.main || '').trim().split(/\s+/)[0];
+  function landsAt(km, kt) {               // the last ten kilometres are flown at landing speed
+    const left = Math.max(0, km - THRESHOLD_KM), last = Math.min(left, 10);
+    return Math.round(Date.now() / 1000 + ((last / Math.min(kt, FINAL_KT) + (left - last) / kt) / 1.852) * 3600);
+  }
+  // The queue as the server has it now, sent with each reading: planes that
+  // joined since the story was made come in, and the side view has those now
+  // on final. (Its chart was empty once those it came with were down, with a
+  // plane five miles out on the map.) One seen to land here stays off.
+  const queueOf = (s) => [(s.list || []).map(whoIs).sort(), ((s.profile && s.profile.planes) || []).map((p) => p.name).sort(),
+    ((s.stats || []).find((st) => st.label === 'on the way in') || {}).value].join('|');
+  function joinQueue(s, story) {
+    if (!story || story.key !== s.key) return false;
+    const was = queueOf(s), up = (name) => !landed.has(name), all = story.list || [];
+    const fresh = JSON.parse(JSON.stringify(story));                       // two readings may share a copy
+    // A countdown under way runs on: moved only when it is well out, as below.
+    const before = new Map((s.list || []).map((row) => [whoIs(row), row.at])), final = new Map(((s.profile && s.profile.planes) || []).map((p) => [p.name, p.at]));
+    for (const p of (fresh.profile && fresh.profile.planes) || []) if (final.has(p.name)) p.at = final.get(p.name);
+    for (const row of fresh.list) {
+      const at = final.has(whoIs(row)) ? final.get(whoIs(row)) : before.get(whoIs(row));
+      if (typeof at === 'number' && (final.has(whoIs(row)) || Math.abs(at - row.at) <= 20)) row.at = at;
+    }
+    s.list = fresh.list.filter((row) => up(whoIs(row)));
+    s.marks = fresh.marks.filter((m) => up(marked(m)));
+    const off = all.length - s.list.length, less = (n) => String(Math.max(0, n - off));
+    s.stats = fresh.stats.map((st) => (st.label === 'on the way in' && /^\d+$/.test(st.value) ? { ...st, value: less(st.value) } : st));
+    s.why = fresh.why.replace(/^\d+(?= aircraft)/, less);
+    const planes = ((fresh.profile && fresh.profile.planes) || []).filter((p) => up(p.name));
+    s.profile = planes.length ? { ...fresh.profile, planes } : undefined;
+    s.chart = planes.length ? 'approach' : undefined;
+    if (!(s.lines || []).length) s.lines = fresh.lines;
+    return queueOf(s) !== was;
+  }
+  // Planes joined or left while the card is up: its words and rows change in
+  // place, and the side view is left alone, so the planes on it glide on.
+  function moveUp(s) {
+    $('why').textContent = s.why;
+    for (const el of $('stats').querySelectorAll('.stat')) {
+      const st = (s.stats || []).find((x) => x.label === el.querySelector('span').textContent), b = el.querySelector('b');
+      if (st && typeof st.at === 'number') b.dataset.at = st.at;
+      else if (st) b.textContent = st.value;
+    }
+    $('list').innerHTML = listRows(s.list);
+    $('list-title').textContent = s.list.length ? s.list_title || '' : '';
+    countdowns(Date.now() / 1000);
+    fitCard();
+  }
+  const marked = (m) => (m.tone === 'air' ? String(m.label || '').split(' · ')[0].trim() : '');
+  function queueNow(s, rows) {
+    if (!s || s.kind !== 'landings' || !s.marks) return false;
+    const chart = s.chart, joined = joinQueue(s, rows && rows.story);
+    const live = new Map((rows || []).filter((r) => r[0] === 'a').map((r) => [String(r[5] || '').trim(), r]));
+    if (!live.size) return false;                            // no planes at all: a gap in the feed, not a landing
+    const flying = (s.profile && s.profile.planes) || [], list = s.list || [], due = new Map(), past = new Set();
+    for (const p of flying) {
+      const r = live.get(p.name), km = r && alongKm(r[1], r[2], s);
+      for (const row of r ? list : []) {
+        if (whoIs(row) === p.name && /^\d+ km out$/.test(row.sub || '')) row.sub = `${Math.max(1, Math.round(km))} km out`;
+      }
+      if (r && r[7] >= 90 && km > 0) {
+        const at = landsAt(km, r[7]);
+        if (Math.abs(at - p.at) > 20) {                      // less than that is only the speed's wobble
+          p.at = at;
+          for (const row of list) if (whoIs(row) === p.name) row.at = at;
+        }
+      }
+      // Lined up to land, and now out the far side without climbing: carried on
+      // from an old reading, it has landed.
+      if (r && km < -1 && !(r[8] > 0)) past.add(p.name);
+      due.set(p.name, p.at);
+    }
+    // One still high must come down first: at 9,000 ft it is not "Landing".
+    for (const row of list) {
+      const r = live.get(whoIs(row));
+      if (typeof row.at !== 'number') continue;
+      if (r && r[6] > HIGH_FT) row.at = Math.max(row.at, Math.round(Date.now() / 1000 + (r[6] / DESCENT_FPM) * 60));
+      due.set(whoIs(row), row.at);
+    }
+    for (const p of flying) p.at = due.get(p.name);
+    const now = Date.now() / 1000;
+    const down = new Set([...due].filter(([name, at]) => !landed.has(name) && (past.has(name) || (!live.has(name) && !approaching.has(name) && at - now <= DUE_SECONDS))).map(([name]) => name));
+    if (down.size) {                                         // with those that landed while the story was on: the card is drawn afresh
+      const off = (name) => down.has(name) || landed.has(name);
+      s.list = list.filter((row) => !off(whoIs(row)));
+      const fewer = Math.max(down.size, list.length - s.list.length);
+      s.marks = s.marks.filter((m) => !off(marked(m)));
+      if (s.profile) s.profile.planes = flying.filter((p) => !off(p.name));
+      for (const st of s.stats || []) if (st.label === 'on the way in' && /^\d+$/.test(st.value)) st.value = String(Math.max(0, st.value - fewer));
+      s.why = String(s.why || '').replace(/^\d+(?= aircraft)/, (n) => String(Math.max(0, n - fewer)));
+    }
+    for (const m of s.marks) if (due.has(marked(m))) m.label = `${marked(m)} · ${Math.max(1, Math.round((due.get(marked(m)) - now) / 60))} min`;   // "Lands in" on the map
+    if (s.list && (joined || cardScene !== s)) s.list.sort((a, b) => (a.at || 0) - (b.at || 0));
+    const next = (s.list || []).filter((row) => typeof row.at === 'number' && !landed.has(whoIs(row))).reduce((a, row) => Math.min(a, row.at), Infinity);
+    for (const st of s.stats || []) if (st.label === 'next touchdown' && next < Infinity) st.at = next;
+    if (cardScene === s && !down.size && !joined) {          // the same planes: only their times on the card change
+      for (const el of $('list').querySelectorAll('.row')) {
+        const row = s.list.find((r) => whoIs(r) === whoIs({ main: el.querySelector('.main').textContent })), b = el.querySelector('b[data-at]');
+        if (row && b) b.dataset.at = row.at;
+        if (row && / km out$/.test(row.sub || '')) el.querySelector('small').textContent = row.sub;
+      }
+      for (const st of $('stats').querySelectorAll('.stat')) if (st.querySelector('span').textContent === 'next touchdown' && next < Infinity) st.querySelector('b').dataset.at = next;
+    }
+    if (cardScene !== s) return false;
+    if (down.size || s.chart !== chart) return true;         // the side view comes, goes or is drawn afresh
+    if (joined) moveUp(s);
+    return false;
   }
   // A plane that is down leaves "Next to land" and the queue moves up: the
   // next one's row comes in, and the next touchdown counts down to it. (With
@@ -1013,6 +1164,7 @@
     } catch (_) { /* no rain picture this time */ }
   }
 
+  let keyed = '';      // what the key is showing now: trains, buses, aircraft
   function legend(kinds) {
     const items = [];
     if (kinds === 'race') { items.push(['#129b55', 'Train route'], ['#e0301e', 'Car route']); kinds = ''; }
@@ -1026,10 +1178,29 @@
     if (kinds.includes('b')) items.push([busColour(), 'Bus'], ['#d98a00', 'Bus running late']);
     if (kinds.includes('a')) items.push(['#1a56db', 'Aircraft'], ['#c026d3', 'Military'], ['#d98a00', 'Rare or special'], ['#d7372f', 'Emergency']);
     $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
+    keyed = kinds;
+    unknownKey();
   }
 
   // --- scenes
   let feed = null, recent = [], sceneTimer = null, sceneStart = 0, sceneLength = 1;
+  // Self-care (see selfCareOn): the version this page was served as, and when
+  // the data and the stories last moved.
+  const SELF_CARE = selfCareOn(params);
+  const MY_BUILD = ((document.querySelector('meta[name="tv-build"]') || {}).content || '').trim();
+  const FEED_STALL_MS = 4 * 60 * 1000;       // no live data for this long (it comes every 30 seconds)
+  const SCENE_STALL_MS = 5 * 60 * 1000;      // one story on screen this long (each is 34-44 seconds)
+  const FRESH_GAP_MS = 10 * 60 * 1000;       // never two self-reloads closer than this
+  const FRESH_RETRY_MS = 60 * 1000;          // the server didn't answer: ask again after this
+  const DAILY_MS = 20 * 3600 * 1000;         // up this long: a fresh start at the next small hours
+  const CURTAIN_MS = 700;
+  const lastFresh = Number(params.get('fresh')) || 0;
+  let feedOkAt = performance.now(), sceneAt = performance.now(), newBuild = 0, freshening = false, freshTryAt = 0;
+  if (params.has('fresh')) {                 // back from a self-reload: the curtain lifts with the first story
+    $('curtain').hidden = false;
+    $('curtain').classList.add('on');
+    setTimeout(() => curtain(false), 20000);
+  }
 
   // The screen takes turns: a place zoomed in, then a card (a graph, the
   // numbers, a "did you know"), then another place. Never the same kind twice
@@ -1048,6 +1219,8 @@
     && (s.urgent || Date.now() - lastBreaking() >= BREAKING_GAP));
   // A viewer's request from the chat goes on next, once: they are watching for it.
   const unseenRequest = () => !KINDS.size && ((feed && feed.scenes) || []).find((s) => s.request && !shownAt.has(s.key));   // not in a ?kinds= recording
+  const FACT_GAP_MS = 10 * 60 * 1000;
+  let factAt = -Infinity;
   function pick() {
     // Something booked to end ("until 21:24") is not shown after it has, even
     // when the server could not send a fresh list (a restart).
@@ -1081,8 +1254,12 @@
     // Roads earn their turns like everything else (the server only sends
     // real trouble), but never two road scenes within four turns.
     const roadOk = (s) => !s.road || sinceRoad >= 3;
-    const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind && roadOk(s));
-    const other = list.filter((s) => s.kind !== lastKind && roadOk(s));
+    // "Did you know?" is a treat, not every other card: with the cards taking
+    // turns with the map, and facts one of the two kinds of card, one came up
+    // every fourth story. Now one every ten minutes at most.
+    const factOk = (s) => s.kind !== 'fact' || now - factAt >= FACT_GAP_MS;
+    const fresh = list.filter((s) => !recent.includes(s.key) && s.kind !== lastKind && roadOk(s) && factOk(s));
+    const other = list.filter((s) => s.kind !== lastKind && roadOk(s) && factOk(s));
     const pool = fresh.length ? fresh : other.length ? other : list;
     // Cards and map scenes take turns.
     const turn = pool.filter((s) => Boolean(s.card) !== lastCard);
@@ -1090,6 +1267,7 @@
     shownAt.set(chosen.key, now);
     kinds = [...kinds, chosen.kind].slice(-10);
     sinceRoad = chosen.road ? 0 : sinceRoad + 1;
+    if (chosen.kind === 'fact') factAt = now;
     lastCard = Boolean(chosen.card);
     lastKind = chosen.kind;
     return chosen;
@@ -1126,7 +1304,7 @@
   function fillCard(s) {
     $('scene').style.setProperty('--kind', (KIND[s.kind] || KIND.overview).colour);
     // The red strip for breaking news; a viewer's request says who asked.
-    const strip = s.breaking ? `Happening now · ${s.breaking}` : s.request ? `Asked for in the chat by ${s.asked_by || 'a viewer'}` : '';
+    const strip = s.breaking ? `Happening now · ${s.breaking}` : s.spotted ? 'Spotted live · posted in the chat' : s.request ? `Asked for in the chat by ${s.asked_by || 'a viewer'}` : '';
     $('breaking').hidden = !strip;
     $('breaking').classList.toggle('asked', Boolean(s.request && !s.breaking));
     $('breaking-text').textContent = strip;
@@ -1150,6 +1328,7 @@
     $('list').innerHTML = listRows(list);
     countdowns(Date.now() / 1000);
     $('scene').classList.toggle('is-fact', s.kind === 'fact');
+    cameraWall(s);
     cardChart(s);
     // Measure the card as it will look: this scene's fact and source, and no
     // photo until this scene's own arrives. The last scene's photo still
@@ -1158,6 +1337,7 @@
     $('fact').hidden = !s.fact;
     $('fact-text').textContent = s.fact || '';
     $('source').textContent = s.source ? `Source: ${s.source}` : '';
+    cardScene = s;
     fitCard();
     headerWeather(s);
     tempCredit = Boolean(s.temp);
@@ -1190,6 +1370,8 @@
   const CARD_MAX = VLIVE ? 560 : SHORTS ? 720 : 1080 - 116 - 116;
   function fitCard() {
     const card = $('scene');
+    $('extra').hidden = true;                  // measured without: the story first, the extras in what is left
+    $('extra').innerHTML = '';
     card.classList.remove('tight');
     const rows = () => $('list').querySelectorAll('.row');
     // A small photo before fewer rows: the list is what the card is for.
@@ -1201,6 +1383,67 @@
     if (card.scrollHeight > CARD_MAX) card.classList.add('tight');
     if (card.scrollHeight > CARD_MAX && rows().length) rows()[0].remove();
     if (card.scrollHeight > CARD_MAX) $('fact').hidden = true;
+    fillSpace();
+  }
+
+  // --- a short card fills its column. Under the story go live numbers that
+  // suit it, as many as fit: the skies for a plane story, the weather for a
+  // weather story, and for the rest how the trains have run today and the
+  // trains running latest. "Every train running across Great Britain" was
+  // three numbers over two thirds of an empty column.
+  const AIR_KINDS = new Set(['planes', 'airport', 'landings', 'sky']);
+  const WET_KINDS = new Set(['rain', 'floods', 'weather']);
+  let cardScene = null;
+  function extraRows(title, rows) {
+    return rows.length >= 2 ? { least: 130, html: `<h3>${esc(title)}</h3><div class="list">${listRows(rows)}</div>` } : null;
+  }
+  function extraChart(field) {
+    const line = LINES[field];
+    const hist = steady(field === 'punctuality' && todays().length >= 2 ? todays() : history());
+    if (hist.length < 6) return null;
+    const title = field === 'punctuality' ? 'GB trains on time today' : 'Aircraft over the UK today';
+    return { least: 170, chart: (tall) => `<h3>${title}</h3>${lineSvg(hist, line, tall)}` };
+  }
+  function lineSvg(hist, line, tall) {
+    const values = hist.map((h) => h[line.field] || 0);
+    const lo = line.unit === '%' ? Math.max(0, Math.floor((Math.min(...values) - 5) / 5) * 5) : 0;
+    const hi = line.unit === '%' ? 100 : Math.ceil(Math.max(...values) * 1.1 / 50) * 50 || 1;
+    const base = tall - 26, x = xByTime(hist, 48, 482), y = (v) => base - (v - lo) / (hi - lo) * (base - 12);
+    const pts = hist.map((h, i) => [x(h), y(values[i])]);
+    const grid = [lo, hi].map((v) => `<line x1="48" x2="530" y1="${y(v)}" y2="${y(v)}" stroke="#e3e8ef"/><text x="0" y="${y(v) + 5}" font-size="15" fill="#5d6b80">${fmt(v, line.unit)}</text>`).join('');
+    return `<svg class="extra-chart" viewBox="0 0 540 ${tall}" style="height:${tall}px">${grid}${chartLine(hist, pts, base, line, 3)}`
+      + `<text x="48" y="${tall - 4}" font-size="15" fill="#5d6b80">${when(hist[0].t)}</text><text x="530" y="${tall - 4}" font-size="15" fill="#5d6b80" text-anchor="end">now</text></svg>`;
+  }
+  function fillSpace() {
+    const box = $('extra'), card = $('scene'), s = cardScene;
+    box.hidden = true;
+    box.innerHTML = '';
+    if (!s || SHORTS || VLIVE) return;
+    const w = (feed && feed.widgets) || {};
+    const wx = w.weather || {};
+    const ownChart = !$('card-chart').hasAttribute('hidden');
+    const chart = (field) => () => (ownChart ? null : extraChart(field));
+    const sky = () => extraRows('In the sky now', ((w.sky || {}).rows || []).map((r) => ({ main: r.label, sub: r.detail, value: r.value, at: r.at, tone: '' })));
+    const late = () => extraRows('Running latest now', (w.delays || []).map((d) => ({ main: d.train, sub: d.operator, value: `+${d.minutes} min`, tone: 'bad' })));
+    const rain = () => extraRows('Raining hardest now', (wx.wet || []).map((x) => ({ main: x.place, sub: '', value: `${x.mm_h} mm/h`, tone: '' })));
+    const order = AIR_KINDS.has(s.kind) ? [sky, chart('aircraft')]
+      : WET_KINDS.has(s.kind) ? [rain, chart('punctuality'), late]
+        : [chart('punctuality'), late];
+    for (const make of order) {
+      const part = make();
+      const free = CARD_MAX - card.scrollHeight - (box.hidden ? 36 : 0);   // the first brings the line above it
+      if (!part || free < part.least) continue;
+      box.hidden = false;
+      const el = document.createElement('div');
+      el.className = 'extra-part';
+      el.innerHTML = part.chart ? part.chart(Math.min(230, free - 44)) : part.html;
+      box.appendChild(el);
+      const rows = () => el.querySelectorAll('.row');
+      while (card.scrollHeight > CARD_MAX && rows().length > 2) rows()[rows().length - 1].remove();
+      if (card.scrollHeight > CARD_MAX) el.remove();
+      box.hidden = !box.children.length;
+    }
+    countdowns(Date.now() / 1000);
   }
 
   // A data card's graph: GB trains on time through the day, drawn big.
@@ -1218,6 +1461,17 @@
   // straight line drawn across hours nobody measured: a gap is more than
   // half an hour, and more than three times the usual spacing.
   const CHART_GAP_MS = 30 * 60 * 1000;
+  // A reading or two, then hours of nothing (a restart before the feeds had
+  // filled: 22 trains at 100% at 06:45, then nothing till noon), is left out:
+  // the day's line sat squashed on the right with a lone dot far out left.
+  function steady(hist) {
+    let from = 0;
+    for (let i = 1; i < hist.length; i += 1) {
+      if (timeOf(hist[i]) - timeOf(hist[i - 1]) <= CHART_GAP_MS) continue;
+      if (i - from < 3) from = i; else break;
+    }
+    return hist.length - from >= 2 ? hist.slice(from) : hist;
+  }
   function chartLine(hist, pts, base, line, width) {
     const steps = hist.slice(1).map((h, i) => timeOf(h) - timeOf(hist[i])).sort((a, b) => a - b);
     const gap = Math.max(CHART_GAP_MS, 3 * (steps[Math.floor(steps.length / 2)] || 0));
@@ -1321,6 +1575,7 @@
       g.classList.toggle('next', p === next);
       g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       g.querySelector('.drop').setAttribute('y2', String(Math.max(6, 192 - y)));
+      g.querySelector('.when').dataset.at = p.at;
       spots.push({ g, p, x, y });
     }
     for (const g of [...layer.children]) if (!keep.has(g.dataset.name)) g.remove();
@@ -1364,13 +1619,26 @@
       if (shown) words.push(s.r);
     }
   }
-  // Each reading moves the planes along: distance to the airport and height, live.
+  // How far out along the approach: from the airport out the way they come
+  // in, below 0 once past it. (Distance alone counted a plane that had flown
+  // on over the runway as back out on its way in.)
+  function alongKm(lat, lon, s) {
+    const line = (s.lines || []).find((l) => l.tone === 'air' && (l.points || []).length > 1);
+    if (!line) return kmTo(lat, lon, s);
+    const [[lat0, lon0], [lat1, lon1]] = line.points, cos = Math.cos((lat0 * Math.PI) / 180);
+    const ux = (lon1 - lon0) * cos, uy = lat1 - lat0, len = Math.hypot(ux, uy) || 1;
+    return (((lon - lon0) * cos * ux + (lat - lat0) * uy) / len) * 111.2;
+  }
+  // Each reading moves the planes along: distance out and height, live. One
+  // past the airport has come down (or gone round): it is not moved back out.
   function profileRows(rows) {
     if (!scene || scene.chart !== 'approach' || !scene.profile) return;
     const names = new Set(scene.profile.planes.map((p) => p.name));
     for (const r of rows) {
       const name = r[0] === 'a' && String(r[5] || '').trim();
-      if (name && names.has(name) && typeof r[6] === 'number') profileLive.set(name, [kmTo(r[1], r[2], scene), r[6]]);
+      if (!name || !names.has(name) || typeof r[6] !== 'number') continue;
+      const out = alongKm(r[1], r[2], scene);
+      if (out >= -0.5) profileLive.set(name, [Math.max(0, out), r[6]]);
     }
     updateProfile(scene);
   }
@@ -1396,9 +1664,23 @@
     }
     return { flown, toGo, share, lands };
   }
-  const short = (text, n) => (text.length > n ? `${text.slice(0, n - 1).trim()}…` : text);
+  // The two airports' names share one line: a short one leaves the other the
+  // room it needs ("Cincinnati Northern Kentucky" opposite "Brussels" was cut
+  // to "Cincinnati Northern Kentu…"), "Airport" is left off, and a name still
+  // too long is cut at a word.
+  function endNames(a, b, room = 52) {
+    const tidy = (t) => String(t || '').replace(/\s+(International\s+)?Airport$/i, '').trim();
+    const fit = (t, n) => {
+      if (t.length <= n) return t;
+      const cut = t.slice(0, n - 1), at = cut.lastIndexOf(' ');
+      return `${(at > n / 2 ? cut.slice(0, at) : cut).replace(/[\s,/-]+$/, '')}…`;
+    };
+    const [x, y] = [tidy(a), tidy(b)], half = Math.floor(room / 2);
+    return [fit(x, Math.max(half, room - Math.min(y.length, half))), fit(y, Math.max(half, room - Math.min(x.length, half)))];
+  }
   function drawJourney(s) {
     const box = $('card-chart'), j = s.journey;
+    const ends = endNames(j.from.name, j.to.name);
     const heights = j.heights || [];
     const tall = heights.length >= 3 ? 262 : 192;
     box.setAttribute('viewBox', `0 0 540 ${tall}`);
@@ -1414,7 +1696,7 @@
     }
     box.innerHTML = `<text x="0" y="20" font-size="16" fill="#5d6b80" font-weight="800" letter-spacing="1">THE JOURNEY · LIVE</text>
       <text class="j-code" x="0" y="70">${esc(j.from.code || '')}</text><text class="j-code" x="540" y="70" text-anchor="end">${esc(j.to.code || '')}</text>
-      <text class="j-name" x="0" y="94">${esc(short(j.from.name, 26))}</text><text class="j-name" x="540" y="94" text-anchor="end">${esc(short(j.to.name, 26))}</text>
+      <text class="j-name" x="0" y="94">${esc(ends[0])}</text><text class="j-name" x="540" y="94" text-anchor="end">${esc(ends[1])}</text>
       <line x1="6" x2="534" y1="126" y2="126" stroke="#e3e8ef" stroke-width="10" stroke-linecap="round"/>
       <rect class="j-flown" x="1" y="121" height="10" rx="5" width="10" fill="#1a56db"/>
       <g class="j-plane"><circle r="19" fill="#fff" stroke="#1a56db" stroke-width="3"/><g transform="rotate(90) translate(-12 -12)"><path fill="#1a56db" d="M12 1.5c.9 0 1.5 1 1.5 2.3V9l8 4.6v2.1l-8-2.4v5.2l2.6 2v1.7L12 21l-4.1 1.2v-1.7l2.6-2v-5.2l-8 2.4v-2.1l8-4.6V3.8c0-1.3.6-2.3 1.5-2.3z"/></g></g>
@@ -1449,7 +1731,7 @@
 
   function cardChart(s) {
     const box = $('card-chart');
-    const hist = s.chart === 'punctuality' && todays().length >= 2 ? todays() : history();
+    const hist = steady(s.chart === 'punctuality' && todays().length >= 2 ? todays() : history());
     cardBars(s);
     box.setAttribute('viewBox', '0 0 540 240');
     box.classList.remove('journey', 'has-heights');
@@ -1516,6 +1798,13 @@
     };
     let turn = 0;
     for (const m of s.marks || []) {
+      if (m.pin) {                    // a camera: its number, the one on its clip in the card
+        const at = map.latLngToContainerPoint([m.lat, m.lon]);
+        L.marker([m.lat, m.lon], { interactive: false, keyboard: false, zIndexOffset: 600,
+          icon: L.divIcon({ className: '', html: `<div class="cam-pin">${esc(m.pin)}</div>`, iconSize: [44, 44], iconAnchor: [22, 22] }) }).addTo(markLayer);
+        tagRects.push([at.x - 24, at.y - 24, at.x + 24, at.y + 24]);
+        continue;
+      }
       // An arriving plane is labelled by its own data block, which moves with
       // it: a ring left where it was would sit over the planes behind it.
       if (m.tone === 'air' && ATC_ZOOM <= (s.zoom || 0)) continue;
@@ -1571,7 +1860,11 @@
     // A road closure with its stretch drawn: frame the whole stretch (its
     // own, not the trouble nearby, which may be off to one side).
     const stretch = (s.lines || []).filter((l) => l.own).flatMap((l) => l.points || []);
-    if (s.road && stretch.length > 1) {
+    if ((s.cameras || []).length > 1) {      // every camera's pin in the clear part of the map
+      const bounds = L.latLngBounds(s.cameras.map((c) => [c.lat, c.lon]));
+      zoom = Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR) - 0.2);
+      target = bounds.getCenter();
+    } else if (s.road && stretch.length > 1) {
       const bounds = L.latLngBounds([target, ...stretch]);
       zoom = Math.max(8, Math.min(s.zoom, map.getBoundsZoom(bounds, false, CLEAR) - 0.3));
       target = bounds.getCenter();
@@ -1582,6 +1875,23 @@
     }
     const shifted = map.unproject(map.project(target, zoom).add(CLEAR_SHIFT), zoom);
     return [shifted, zoom];
+  }
+
+  // London live: six traffic cameras at once, each numbered as its pin on the
+  // map. The still is there first; TfL's clip (ten seconds of the same view)
+  // takes over once it is playing, and where it cannot, the still stays. The
+  // last wall's clips are let go: a screen left on for days must not keep them.
+  function cameraWall(s) {
+    const box = $('cams'), cams = s.cameras || [];
+    box.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });
+    box.hidden = !cams.length;
+    const t = Math.floor(Date.now() / 120000);
+    box.innerHTML = cams.map((c, i) => `<figure><img src="${esc(c.url)}?t=${t}" alt="">${c.video ? `<video src="${esc(c.video)}?t=${t}" muted loop playsinline preload="auto"></video>` : ''}<figcaption><b>${i + 1}</b>${esc(c.name)}</figcaption></figure>`).join('');
+    box.querySelectorAll('video').forEach((v) => {
+      v.muted = true;
+      v.addEventListener('playing', () => v.classList.add('on'), { once: true });
+      Promise.resolve(v.play()).catch(() => {});
+    });
   }
 
   function photo(s) {
@@ -1654,6 +1964,10 @@
   let switching = false, ahead = null;
   function nextScene() {
     switching = true;
+    if (SELF_CARE && canFreshen() && freshReason()) {   // a new version, or the daily fresh start: between two stories
+      freshen(freshReason()).then((went) => { if (!went) nextScene(); });
+      return;
+    }
     const s = pick();
     if (!s) { switching = false; sceneTimer = setTimeout(nextScene, 3000); return; }
     recent = [...recent, s.key].slice(-8);
@@ -1675,8 +1989,9 @@
         fillCard(s);
         photo(s);
         $('scene').classList.remove('out');
-        sceneStart = performance.now();
-        sceneLength = (s.news ? NEWS_SECONDS : SCENE_SECONDS) * 1000;
+        sceneStart = sceneAt = performance.now();
+        curtain(false);
+        sceneLength = (s.seconds || (s.news ? NEWS_SECONDS : SCENE_SECONDS)) * 1000;
         sceneTimer = setTimeout(nextScene, sceneLength);
       };
       let shown = false;
@@ -1716,7 +2031,12 @@
         const half = map.getSize().divideBy(2), c = map.project(centre, zoom);
         const target = L.latLngBounds(map.unproject(c.subtract(half), zoom), map.unproject(c.add(half), zoom));
         railDetailFor(target, zoom);
-        if (layers !== 'x') ahead = { key: s.key, rows: fetchRows(target.pad(0.1), layers).catch(() => null) };
+        if (layers !== 'x') {
+          ahead = { key: s.key, rows: fetchRows(target.pad(0.1), layers, landingAt(s)).catch(() => null) };
+          // The queue as it is now, before the card comes on (or on the card, if it was first).
+          approaching = new Map(); landed = new Set();
+          ahead.rows.then((rows) => { if (rows && scene === s && queueNow(s, rows)) fillCard(s); });
+        }
       } catch (_) { /* fetched on landing instead */ }
       // A short hop is quick, across the country takes longer: never a long
       // slow drift to somewhere next door.
@@ -1874,9 +2194,15 @@
     const rows = [
       ['Flood warnings', wx.flood_warnings ? `${wx.flood_warnings} in force` : 'None', wx.flood_alerts ? `${wx.flood_alerts} flood alerts too` : ''],
       ['Met Office warnings', wx.weather_warnings ? `${wx.weather_warnings} ${String(wx.worst_colour || '').toLowerCase()}`.trim() : 'None', ''],
-      ['Raining now', `${wx.raining || 0} of ${wx.cities || 20} cities`, wx.wettest ? `Wettest: ${wx.wettest.place}, ${wx.wettest.mm_h} mm/h` : ''],
+      ['Raining now', `${wx.raining || 0} of ${wx.cities || 20} cities`, (wx.wet || []).length ? '' : wx.wettest ? `Wettest: ${wx.wettest.place}, ${wx.wettest.mm_h} mm/h` : ''],
+      ...(wx.warmest && wx.coldest ? [['Warmest city', `${wx.warmest.temp_c}°C`, wx.warmest.place], ['Coldest city', `${wx.coldest.temp_c}°C`, wx.coldest.place]] : []),
     ];
     $('w-weather').innerHTML = rows.map(([k, v, d]) => `<div class="r"><span>${esc(k)}${d ? `<small>${esc(d)}</small>` : ''}</span><b>${esc(v)}</b></div>`).join('');
+    // Where it is raining hardest: a bar each, in mm an hour.
+    const wet = wx.wet || [];
+    const hardest = Math.max(1, ...wet.map((x) => x.mm_h));
+    $('w-wet-title').hidden = !wet.length;
+    $('w-wet').innerHTML = wet.map((x) => `<div class="bar"><span>${esc(x.place)}</span><div class="track"><div class="fill" style="width:${Math.max(4, 100 * x.mm_h / hardest)}%;background:#0e7490"></div></div><b>${x.mm_h}</b></div>`).join('');
 
     const delays = w.delays || [];
     $('w-delays').innerHTML = delays.length
@@ -1887,7 +2213,10 @@
     $('w-stations').innerHTML = st.map((x) => `<div class="bar"><span>${esc(x.station)}</span><div class="track"><div class="fill" style="width:${100 * x.trains / most}%;background:#1a56db"></div></div><b>${x.trains}</b></div>`).join('');
     const ap = w.airports || {};
     document.querySelector('.rpage[data-page="airports"]').dataset.title = `Airports · ${ap.since ? `since ${ap.since}` : 'last hour'}`;
-    $('w-airports').innerHTML = (ap.rows || []).map((a) => `<div class="r"><span>${esc(a.airport)}</span><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
+    // Each airport's hour as a bar: landings, then take-offs, against the busiest.
+    const aps = ap.rows || [];
+    const busiest = Math.max(1, ...aps.map((a) => a.arr + a.dep));
+    $('w-airports').innerHTML = aps.map((a) => `<div class="ap"><span>${esc(a.airport)}</span><div class="ap-track"><i class="arr" style="width:${100 * a.arr / busiest}%"></i><i class="dep" style="width:${100 * a.dep / busiest}%"></i></div><b>${a.arr} in · ${a.dep} out</b></div>`).join('');
     counters(w.counters);
     rotor(false);
   }
@@ -1921,10 +2250,18 @@
     $('w-rotor-title').textContent = page.dataset.title;
     $('w-pages').innerHTML = pages.map((el) => `<i${el === page ? ' class="on"' : ''}></i>`).join('');
     // A list only as long as its box: never a row cut in half at the bottom.
+    // With two lists (the weather's rows, then its rain bars) the last gives way first.
     const card = $('w-rotor');
-    for (const list of page.querySelectorAll('.bars, .mini, .share-list, .freight')) {
+    page.style.setProperty('--spread', '0px');
+    const lists = [...page.querySelectorAll('.bars, .mini, .share-list, .freight')].reverse();
+    for (const list of lists) {
       while (list.children.length > 1 && card.scrollHeight > card.clientHeight + 1) list.lastElementChild.remove();
     }
+    // Room left under a short list goes between its rows (a little each),
+    // not left as an empty block at the bottom of the panel.
+    const rows = lists.reduce((n, list) => n + list.children.length, 0);
+    const spare = card.offsetTop + card.offsetHeight - 14 - (page.offsetTop + page.offsetHeight);
+    if (rows && spare > 0) page.style.setProperty('--spread', `${Math.min(12, Math.floor(spare / rows / 2))}px`);
   }
   setInterval(() => { if (performance.now() - rotorAt > (ROTOR_SECONDS - 1) * 1000) rotor(true); }, 1000);
 
@@ -2003,7 +2340,7 @@
     const w = feed && feed.widgets;
     if (!w) return;
     const p = w.punctuality || {};
-    const hist = p.history || [];
+    const hist = steady(p.history || []);
     const line = LINES[topMode];
     const sky = topMode === 'aircraft';
     $('w-top-title').textContent = sky ? 'Aircraft over the UK' : 'GB trains on time';
@@ -2040,6 +2377,8 @@
       if (!r.ok) return;
       const first = !feed;
       feed = await r.json();
+      feedOkAt = performance.now();
+      newBuild = MY_BUILD && feed.build && feed.build !== MY_BUILD ? newBuild + 1 : 0;
       if (dayUrl) setNight(Boolean(feed.night));
       national();
       widgets();
@@ -2059,6 +2398,68 @@
   }
   loadFeed();
   setInterval(loadFeed, FEED_SECONDS * 1000);
+
+  // --- Looking after itself: a 24/7 stream with nobody at the keyboard.
+  // After a deploy the server has a new version of this screen (its build, in
+  // /api/tv, against the one stamped in this page): the screen reloads itself
+  // between two stories, behind a curtain, instead of waiting for someone to
+  // press F5. If the stories stop changing or the live data stops coming, it
+  // reloads itself too, once the server answers with a page again; until then
+  // it keeps the last picture. And it starts fresh once a day in the small
+  // hours (a browser left open for days grows slow). Never while filming
+  // (?shorts=1 without live=1, ?kinds=) or testing; ?refresh=off turns it off.
+  function selfCareOn(p) {
+    const say = (p.get('refresh') || 'auto').toLowerCase();
+    const tall = /^(1|on|yes)$/i.test(p.get('shorts') || ''), live = /^(1|on|yes)$/i.test(p.get('live') || '');
+    return say === 'on' || (!/^(0|off|no)$/.test(say) && !p.has('test') && (!tall || live) && !(p.get('kinds') || '').trim());
+  }
+  function freshReason() {
+    if (newBuild >= 2) return 'update';                       // seen twice: not a server mid-deploy
+    if (performance.now() > DAILY_MS && [3, 4].includes(new Date().getHours())) return 'daily';
+    return '';
+  }
+  function canFreshen() {
+    return !freshening && Date.now() - lastFresh >= FRESH_GAP_MS && performance.now() >= freshTryAt;
+  }
+  async function freshen(reason) {
+    if (!canFreshen()) return false;
+    freshening = true;
+    try {
+      const r = await fetch(`/tv?probe=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok || !(await r.text()).includes('id="stage"')) throw new Error(`answered ${r.status}`);
+    } catch (_) {                                              // the server is not there yet: keep the picture, try again later
+      freshening = false;
+      freshTryAt = performance.now() + FRESH_RETRY_MS;
+      return false;
+    }
+    const q = new URLSearchParams(location.search);
+    q.set('fresh', String(Date.now()));
+    q.set('why', reason);
+    curtain(true);
+    setTimeout(() => location.replace(`${location.pathname}?${q}`), CURTAIN_MS);
+    return true;
+  }
+  function watchdog() {
+    if (!SELF_CARE || freshening || document.hidden) return '';
+    const now = performance.now();
+    const why = now - feedOkAt > FEED_STALL_MS ? 'no-data' : feed && now - sceneAt > SCENE_STALL_MS ? 'stuck' : '';
+    if (why) freshen(why);
+    return why;
+  }
+  function curtain(on) {
+    const el = $('curtain');
+    if (on) {
+      el.hidden = false;
+      requestAnimationFrame(() => el.classList.add('on'));
+    } else if (!el.hidden) {
+      el.classList.remove('on');
+      setTimeout(() => { if (!el.classList.contains('on')) el.hidden = true; }, CURTAIN_MS);
+    }
+  }
+  document.addEventListener('visibilitychange', () => {        // a tab put away and back: its timers were held, not stuck
+    if (!document.hidden) feedOkAt = sceneAt = performance.now();
+  });
+  setInterval(watchdog, 30000);
 
   // --- YouTube Live: how many are watching, and the chat popping up over the
   // map, one message at a time. Nothing shows until the stream is live.
@@ -2131,12 +2532,13 @@
   }
   if (VLIVE) setInterval(nextInvite, 12000);
   // For the browser tests (?test): choose scenes from a given list.
-  if (params.has('test')) window.tvTest = { pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS,
+  if (params.has('test')) window.tvTest = { selfCare: { on: SELF_CARE, build: MY_BUILD, reason: freshReason, watchdog, modes: (q) => selfCareOn(new URLSearchParams(q)), stall: (ms) => { feedOkAt -= ms; sceneAt -= ms; }, feed: loadFeed }, pick, next: () => { clearTimeout(sceneTimer); nextScene(); }, frame: (s) => framing(s)[1], view: (lat, lon, z) => map.setView([lat, lon], z, { animate: false }), planes: drawPlanes, legend, use: (scenes, asks) => { feed = { ...(feed || {}), scenes, ...(asks ? { asks } : {}) }; }, positions: loadPositions, dots: () => dotLayer.getLayers().length, headcodes: (rows) => { if (rows) drawHeadcodes(rows); return [...document.querySelectorAll('.headcode')].map((e) => e.textContent); }, bare: () => dotLayer.clearLayers(), fill: fillCard, alertSeconds: () => ALERT_SECONDS, endNames, extras: () => [...document.querySelectorAll('#extra .extra-part h3')].map((h) => h.textContent), steady: (hist) => steady(hist),
     trails: (rows) => { trailTrains = rows.filter((r) => r[0] === 't'); trailPlanes = rows.filter((r) => r[0] === 'a'); return drawTrails(); },
     trailLength: (row) => { const pts = trailPoints(row, row[0] === 't' ? TRAIL_PX.train : TRAIL_PX.plane); let n = 0; for (let i = 1; i < pts.length; i += 1) n += pts[i].distanceTo(pts[i - 1]); return n; },
     touchdowns: (rows, s) => touchdowns(rows, s), landed: () => [...landed], scene: (s) => { scene = s; approaching = new Map(); landed = new Set(); },
     sunLine, sunJustAt: (iso, which) => sunJustAt(new Date(iso), which), sun: (iso) => drawSun(new Date(iso)), sunPicture: () => sunCanvas.toDataURL(),
     sunNow: () => drawSun(sunDate, false), moving: (lat, lon, z) => map._move(L.latLng(lat, lon), z), moved: () => map.fire('moveend'),
+    queue: (rows, s) => { queueNow(s, rows); return s.list.map(whoIs); },
     touchdown: (callsign, s) => showTouchdown(callsign, s), asks: () => drawAsks(), takeover: (s) => takeover(s), nextInvite, airline,
     marks: (s) => { marks(s); return [...document.querySelectorAll('.road-tag')].map((e) => { const b = rectOf(e); return { text: e.textContent, box: b }; }); },
     ring: () => ring && { lat: ring.getLatLng().lat, lon: ring.getLatLng().lng, on: ring.getElement().style.opacity !== '0' },

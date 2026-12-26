@@ -80,6 +80,58 @@ def _km(a_lat, a_lon, b_lat, b_lon) -> float:
     return 2 * 6371 * math.asin(math.sqrt(h))
 
 
+def _bearing(a_lat, a_lon, b_lat, b_lon) -> float:
+    import math
+    p1, p2, dl = math.radians(a_lat), math.radians(b_lat), math.radians(b_lon - a_lon)
+    y = math.sin(dl) * math.cos(p2)
+    x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    return math.degrees(math.atan2(y, x)) % 360
+
+
+def _turn(a: float, b: float) -> float:
+    return abs((a - b + 180) % 360 - 180)
+
+
+NEAR_KM = 40       # by an airport a plane can point any way while it turns
+
+
+def backwards(a: dict, b: dict, lat: float, lon: float, track, rate=None) -> bool:
+    """A plane flying from a to b is pointing at a, away from b: the route
+    services hold some legs the wrong way round (Stansted to Luxembourg for a
+    plane coming back from Luxembourg), and where the plane is fits both ways.
+    Near a only one coming down to land there counts, and near b only one
+    climbing away: one turning onto its way or circling to land points
+    anywhere."""
+    try:
+        track = float(track)
+        a_lat, a_lon, b_lat, b_lon = float(a["lat"]), float(a["lon"]), float(b["lat"]), float(b["lon"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (_turn(track, _bearing(lat, lon, a_lat, a_lon)) <= 60 and _turn(track, _bearing(lat, lon, b_lat, b_lon)) >= 120):
+        return False
+    rate = rate if isinstance(rate, (int, float)) else 0
+    if _km(lat, lon, a_lat, a_lon) < NEAR_KM and rate > -300:
+        return False
+    if _km(lat, lon, b_lat, b_lon) < NEAR_KM and rate < 300:
+        return False
+    return True
+
+
+def facing(route: dict | None, lat: float, lon: float, track, rate=None) -> dict | None:
+    """The route the way the plane is flying it: turned round when it is
+    clearly flying it backwards."""
+    if not route or lat is None or lon is None or not backwards(route.get("origin") or {}, route.get("destination") or {}, lat, lon, track, rate):
+        return route
+    return {**route, "origin": route.get("destination"), "destination": route.get("origin"),
+            "via": list(reversed(route.get("via") or []))}
+
+
+def track_of(item):
+    """The way a plane is going: its track over the ground, else its heading."""
+    track = getattr(item, "bearing", None)
+    return track if track is not None else getattr(item, "heading", None)
+
+
 def parse_adsbdb(payload, lat: float, lon: float) -> dict | None:
     """adsbdb.com ``/v0/callsign/{cs}`` -> route, if it fits the aircraft.
 

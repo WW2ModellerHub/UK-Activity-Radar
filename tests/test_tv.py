@@ -57,7 +57,8 @@ def test_a_military_jet_and_an_emergency_get_their_own_scene():
     assert [s["key"] for s in found[:2]] == ["plane:sq", "plane:jet"]
     assert found[0]["why"] == "Emergency squawk 7700: Boeing 737 over London"
     assert found[1]["why"] == "Military: Airbus Voyager 45 km east of Nottingham"
-    assert found[1]["list"][0] == {"main": "Airbus Voyager", "sub": "Royal Air Force", "value": "", "tone": ""}
+    # The type is already in the title, so the first row is who flies it.
+    assert found[1]["list"][0] == {"main": "Royal Air Force", "sub": "", "value": "", "tone": ""}
     assert found[1]["stats"][0]["value"] == "24,000 ft" and found[1]["layers"] == "a"
 
 
@@ -102,7 +103,7 @@ def test_heavy_rain_from_the_radar_is_a_reason_to_go():
 
 
 def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
-    buses = [_vehicle(id=f"b{i}", type="bus", lat=53.48, lon=-2.24, operator="Stagecoach", route="86") for i in range(12)]
+    buses = [_vehicle(id=f"b{i}", type="bus", lat=53.48, lon=-2.24, operator="Stagecoach", route="86") for i in range(24)]
     planes = [_vehicle(id=f"p{i}", type="aircraft", lat=51.47, lon=-0.45, altitude_ft=2000 + i * 500, name=f"BAW{i}",
                        aircraft_model="Airbus A320") for i in range(6)]
     boards = []
@@ -115,7 +116,7 @@ def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
     kinds = {s["kind"] for s in found}
     assert {"trains", "buses", "airport", "overview"} <= kinds and not any(s["news"] for s in found)
     bus = next(s for s in found if s["kind"] == "buses")
-    assert bus["why"] == "12 buses on the road in Manchester right now" and bus["stats"][2]["value"] == "Route 86"
+    assert bus["why"] == "24 buses on the road in Manchester right now" and bus["stats"][2]["value"] == "Route 86"
     airport = next(s for s in found if s["kind"] == "airport")
     assert airport["place"] == "Heathrow" and airport["list"][0]["value"] == "1,900 ft up"          # 2,000 ft above the sea, Heathrow is 83 ft up
     # At most four boards are asked for, and a quiet train scene shows its next departures.
@@ -129,7 +130,7 @@ def test_quiet_days_tour_the_cities_with_buses_airports_and_departures():
 
 def test_a_busy_day_still_shows_every_kind_and_names_not_codes():
     trains = [t for place in PLACES for t in _late_trains_at(place, 4)]
-    buses = [_vehicle(id=f"b{i}", type="bus", lat=53.48, lon=-2.24, operator="Stagecoach", route="86") for i in range(12)]
+    buses = [_vehicle(id=f"b{i}", type="bus", lat=53.48, lon=-2.24, operator="Stagecoach", route="86") for i in range(24)]
     jet = _vehicle(id="jet", type="aircraft", lat=50.3, lon=-3.5, cool_subtype="military-transport", aircraft_model="Airbus A400M",
                    altitude_ft=20000, speed=300)
     at_sea = _vehicle(id="sea", type="aircraft", lat=48.9, lon=-6.5, cool_subtype="military-transport", aircraft_model="C-17",
@@ -169,6 +170,33 @@ def test_positions_are_compact_and_stay_in_the_box():
     assert positions(items, box) == [["t", 52.5, -1.5, 7, "1A23"], ["a", 52.5, -1.5, 272, "m", "TARTN51", 24012, 413, -1],
                                      ["a", 52.5, -1.5, 10, "e", "", None, None, 0]]
     assert positions(items, box, "b") == [["b", 52.5, -1.5, 3, "86"]]
+
+
+def test_a_blip_with_no_name_height_or_speed_is_unidentified_not_a_plane():
+    box = (-2.0, 52.0, -1.0, 53.0)
+    def flag(**kw):
+        row = positions([_vehicle(type="aircraft", cool_subtype="military-unresolved", **kw)], box)[0]
+        return row[4], row[5]
+    assert flag(name="Special aircraft 43C1A2") == ("u", "")
+    # Its place is the receiver's that heard it, whatever else it says.
+    assert flag(name="Aircraft 43C1A2", position_source="Mode S", altitude_ft=24000) == ("u", "")
+    # A name, a type, a height and speed of its own, on the ground, or an emergency: as before.
+    assert flag(name="ASCOT12") == ("m", "ASCOT12")
+    assert flag(name="Special aircraft 43C1A2", aircraft_type_code="A400") == ("m", "")
+    assert flag(name="Special aircraft 43C1A2", altitude_ft=9000, speed=300, speed_unit="kt") == ("m", "")
+    assert flag(name="Special aircraft 43C1A2", status="On ground") == ("m", "")
+    assert flag(name="Special aircraft 43C1A2", emergency="7700") == ("e", "")
+    # A parked one with a bare code is no mystery, and its code is no label.
+    assert positions([_vehicle(type="aircraft", name="Aircraft 4259D2")], box)[0][4:6] == ["", ""]
+
+
+def test_a_blank_callsign_is_no_callsign():
+    from app.collectors.adsb_lol import parse_interesting_aircraft_response, parse_nearby_aircraft_response
+    row = {"hex": "43c1a2", "flight": "@@@@@@@@", "lat": 52.5, "lon": -1.5, "dbFlags": 1, "type": "mode_s", "seen_pos": 1}
+    for parse in (parse_interesting_aircraft_response, parse_nearby_aircraft_response):
+        found = parse({"ac": [row, {**row, "hex": "43c1a3", "r": "ZM400"}, {**row, "hex": "43c1a4", "flight": "RRR12  "}]})[0]
+        assert [v.name.split()[-1] for v in found] == ["43C1A2", "ZM400", "RRR12"]
+        assert found[0].position_source == "Mode S" and positions(found[:1], (-2.0, 52.0, -1.0, 53.0))[0][4:6] == ["u", ""]
 
 
 def test_the_radar_answers_is_it_raining_here():
@@ -897,8 +925,9 @@ def test_an_airliner_with_no_operator_is_not_labelled_military():
     raf = _vehicle(id="aircraft:43c39d", type="aircraft", name="RRR7299", lat=53.2, lon=-0.5, aircraft_model="RC-135",
                    operator="Royal Air Force", cool_subtype="intelligence-aircraft", altitude_ft=2800, speed=240)
     found = {s["key"]: s for s in _build(aircraft=[a380, raf])}
-    assert found["plane:aircraft:896477"]["list"][0]["sub"] == ""
-    assert found["plane:aircraft:43c39d"]["list"][0]["sub"] == "Royal Air Force"
+    rows = lambda key: [part for r in found[key]["list"] for part in (r["main"], r["sub"])]
+    assert not any("Military" in part for part in rows("plane:aircraft:896477"))
+    assert "Royal Air Force" in rows("plane:aircraft:43c39d")
 
 
 def test_an_airport_card_gives_heights_above_the_airport_and_says_when_a_plane_is_on_the_runway():

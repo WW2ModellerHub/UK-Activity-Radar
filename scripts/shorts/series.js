@@ -7,6 +7,7 @@
 // series in Studio as well: the numbers carry on as they are.
 const fs = require('node:fs');
 const path = require('node:path');
+const { post, asText, AIRCRAFT } = require('./post.js');
 
 const SERIES = 'Britain right now';
 const SITE = 'activityradar.uk';
@@ -24,46 +25,70 @@ function nextEpisode(out, name = 'right-now') {
 
 const plain = (text) => String(text || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
 
-const TAGS = {
-  t: ['trains', 'uk trains', 'british railways', 'train delays', 'live train map', 'network rail', 'national rail'],
-  a: ['aviation', 'planes', 'plane spotting', 'flight tracker', 'live flight map', 'uk airspace'],
-  b: ['buses', 'uk buses', 'live bus map', 'public transport'],
-};
-const HASHTAGS = { t: ['#trains', '#railway'], a: ['#aviation', '#planespotting'], b: ['#buses', '#publictransport'] };
+// What a film is about, for its tags: from the kinds it shows, or else (the
+// time-lapses) from its own words.
+const KINDS = { t: 'trains', a: 'planes', b: 'buses' };
+function subjectsOf(story) {
+  const out = [...new Set(String(story.kinds || ''))].map((k) => KINDS[k]).filter(Boolean);
+  if (!out.length) {
+    const words = plain([story.name, story.hook && story.hook.title, story.hud && story.hud.kicker, story.hud && story.hud.title, story.end && story.end.title].join(' '));
+    for (const [word, subject] of [[/\bplanes?\b|\bflights?\b|approach-|landings/i, 'planes'], [/\btrains?\b|journey-|timetable-/i, 'trains'], [/\bbus(es)?\b/i, 'buses']]) if (word.test(words)) out.push(subject);
+  }
+  if (!out.length) out.push('trains');
+  return story.rain || /^rain-/.test(story.name || '') ? [...out, 'weather'] : out;
+}
 
-// The words to post a Short with: { title, description, tags }.
+// Whose data and map it is. An airport hour built from its real routes shows no live planes.
+const DATA = { planes: `Aircraft: ${AIRCRAFT}`, trains: 'Trains: Network Rail', buses: 'Buses: Bus Open Data Service', weather: 'Rain: EUMETNET (CC BY 4.0)' };
+const built = (story) => /^built from/i.test(plain(story.hud && story.hud.kicker));
+function credits(story, subjects) {
+  const said = (story.cards || []).map((c) => plain(c && c.source).replace(/^Source: /, '')).filter(Boolean).slice(-1);
+  return [...said.map((x) => `Source: ${x}`), ...(built(story) ? [] : subjects.map((s) => DATA[s])), 'Map: © Mapbox © OpenStreetMap'].join('. ');
+}
+
+// What they will learn: the cards of a story, or the closing figures of a time-lapse.
+function lessons(story) {
+  const stop = (x) => (/[.!?:]$/.test(x) ? x : `${x}.`);
+  const card = (c) => {
+    const rows = (c.list || []).map((r) => plain(r.main || r.title)).filter(Boolean).slice(0, 3);
+    if (rows.length) return `${plain(c.kicker) || 'Right now'}: ${rows.join(', ')}`;
+    return [c.title, c.body].map(plain).filter(Boolean).map(stop).join(' ');
+  };
+  if ((story.cards || []).length) return story.cards.filter(Boolean).map(card).filter(Boolean);
+  if (!story.end) return [];
+  const all = `${plain(story.end.title)} ${plain(story.end.sub)}`.trim(), tag = plain(story.hook && story.hook.tag).split(' · ').pop().toLowerCase();
+  const said = all.split(/\.\s+|;\s+/).map((x) => x.replace(/\.$/, '')).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).filter(Boolean).slice(0, 2);
+  return said.length < 2 && / in \d+ seconds$/.test(tag) ? [...said, `${tag.charAt(0).toUpperCase()}${tag.slice(1)}`] : said;
+}
+
+function seeing(story, subjects) {
+  const hud = story.hud && { title: plain(story.hud.title).replace(' · ', ', '), kicker: plain(story.hud.kicker) };
+  if (hud && hud.title) return `You're watching ${hud.title}, sped up${hud.kicker ? ` (${hud.kicker.charAt(0).toLowerCase()}${hud.kicker.slice(1)})` : ''}`;
+  return `You're watching live ${subjects.filter((s) => s !== 'weather').join(' and ')} on our map of Britain${subjects.includes('weather') ? ', with the rain' : ''}`;
+}
+
+// The words to post a Short with, in the layout every video uses (post.js):
+// { title, description, tags }.
 //   story:   a story from stories.js, as filmed (its hook may be a question)
 //   episode: its number in the series, or null
 function metadata(story, episode = null) {
-  const kinds = [...new Set(String(story.kinds || 't').split(''))].filter((k) => TAGS[k]);
   const suffix = episode ? ` | ${SERIES}, part ${episode}` : '';
   let head = plain(story.hook && story.hook.title);
   if (head.length + suffix.length > 100) head = `${head.slice(0, 100 - suffix.length - 1).replace(/\s+\S*$/, '')}…`;
-  const card = (c) => (c ? [c.title, c.body].map(plain).filter(Boolean).map((x) => (/[.!?:]$/.test(x) ? x : `${x}.`)).join(' ') : '');
-  const lines = [
-    plain(story.hook && story.hook.title),
-    ...(story.cards || []).map(card).filter(Boolean),
-    '',
-    `Every train, plane and bus in Britain, live 24/7: ${SITE}`,
-    ...((story.cards || []).map((c) => c && c.source).filter(Boolean).slice(-1)),
-    '',
-    [...kinds.flatMap((k) => HASHTAGS[k]), '#uk', '#shorts'].join(' '),
-  ];
-  return {
-    title: `${head}${suffix}`,
-    description: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
-    tags: [...new Set([...kinds.flatMap((k) => TAGS[k]), 'uk', 'britain', 'live map', SERIES.toLowerCase(), 'shorts'])],
-  };
+  const subjects = subjectsOf(story), at = String(story.name || '').match(/^(?:approach|landings|buses|rain)-([a-z]+)/);
+  const place = at && at[1] !== 'britain' ? at[1] : '';
+  const kind = subjects.includes('planes') ? 'airport' : subjects.includes('buses') ? 'buses' : 'trains';
+  return post({
+    title: `${head}${suffix}`, hook: story.hook && story.hook.title, seeing: seeing(story, subjects), learn: lessons(story), subjects,
+    topics: place ? [`#${place.charAt(0).toUpperCase()}${place.slice(1)}`] : [],
+    tags: [...(place ? [place, `${place} ${kind}`] : subjects.includes('buses') ? ['london buses'] : []), ...(episode ? [SERIES] : [])], data: credits(story, subjects),
+  });
 }
 
 // The .txt beside a video, and a line in made.ndjson.
-//   sidecar: false for films that come with their own words (the time-lapses)
-function record(out, file, story, { episode = null, hook = 'tell', kind = null, sidecar = true } = {}) {
+function record(out, file, story, { episode = null, hook = 'tell', kind = null } = {}) {
   const meta = metadata(story, episode);
-  if (sidecar) {
-    fs.writeFileSync(file.replace(/\.mp4$/, '.txt'),
-      `TITLE\n${meta.title}\n\nDESCRIPTION\n${meta.description}\n\nTAGS\n${meta.tags.join(', ')}\n`);
-  }
+  fs.writeFileSync(file.replace(/\.mp4$/, '.txt'), asText(meta));
   const line = {
     file: path.basename(file), name: story.name || null, made_at: new Date().toISOString(), series: episode ? SERIES : null, episode,
     kind: kind || String(story.name || '').replace(/-.*$/, '') || null, cut: story.cut || null, hook, title: meta.title,
