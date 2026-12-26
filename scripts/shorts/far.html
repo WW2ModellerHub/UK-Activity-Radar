@@ -38,9 +38,10 @@ const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'
 const text=(s,x,y,font,fill,w=12,al='center')=>{g.font=font;g.textAlign=al;g.lineJoin='round';g.strokeStyle='#030a14';g.lineWidth=w;g.strokeText(s,x,y);g.fillStyle=fill;g.fillText(s,x,y)};
 const miles=(c,t)=>c.d*(c.last?span(t,c.t[1],c.t[2])**1.25:ease(span(t,c.t[1],c.t[2])));
 function view(t){
- for(let i=0;i<TOWNS.length;i++){const c=TOWNS[i];if(t<c.t[0])return i?V[i-1]:wide(t);if(t<c.t[0]+1.15)return fly[i](ease(span(t,c.t[0],c.t[0]+1.15)))}
+ for(let i=0;i<TOWNS.length;i++){const c=TOWNS[i];if(t<c.t[0]+1.15)return t<c.t[0]?wide(t):fly[i](ease(span(t,c.t[0],c.t[0]+1.15)));if(!c.last&&t<c.t[3])return near1(V[i],span(t,c.t[0]+1.15,c.t[3]))}
  const L=TOWNS.at(-1),k=ease(span(t,L.t[1]+.5,L.t[2]+.2));if(t<27.6)return [mix(V.at(-1)[0],L.far[0],k),mix(V.at(-1)[1],L.far[1],k),mix(V.at(-1)[2],L.far[2],k)*(1-.03*span(t,23.3,27.6))];
  return back(ease(span(t,27.6,29.4)),t)}
+const near1=(v,k)=>[v[0],v[1],v[2]*(1-.07*k)]; // a slow push in at each stop
 const wide=t=>[WIDE[0],WIDE[1],WIDE[2]*(1.035-.035*span(t,0,2.6))];let home;
 const back=(k,t)=>{const w=home(k);return [w[0],w[1],w[2]*(1+.035*ease(span(t,29.4,END)))]};
 window.render=t=>{
@@ -68,7 +69,7 @@ window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/protot
   // The town and its station both in view, midway down the free part of the screen.
   const x=(MX(c.at[1])+MX(c.st[2]))/2,y=(MY(c.at[0])+MY(c.st[1]))/2,one=c.d/ER/Math.cos(c.at[0]*R);
   if(c.last){V.push([MX(c.at[1]),MY(c.at[0])+one*.12,one*1.0]);c.far=[x,MY(c.at[0])-one*.72,one*2.5]}else V.push([mix(MX(c.at[1]),x,.8),mix(MY(c.at[0]),y,.8),one*2.55])}
- const L=TOWNS.at(-1);TOWNS.forEach((c,i)=>{fly.push(d3.interpolateZoom(i?V[i-1]:WIDE,V[i]))});home=d3.interpolateZoom([L.far[0],L.far[1],L.far[2]*.97],WIDE);
+ const L=TOWNS.at(-1);TOWNS.forEach((c,i)=>{fly.push(d3.interpolateZoom(i?near1(V[i-1],1):WIDE,V[i]))});home=d3.interpolateZoom([L.far[0],L.far[1],L.far[2]*.97],WIDE);
  for(const c of TOWNS){SAY.push([c.t[0]+.15,c.last?c.t[2]:c.t[2]+.1,c.q]);if(c.no)SAY.push([c.t[2]+.1,c.t[3],c.no(Math.round(c.d)),1])}
  for(const s of SAY){s.el=document.createElement('div');s.el.className='say '+(s[3]?'no':'');s.el.innerHTML=s[2];$('says').append(s.el)}
  await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('850 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇')]);render(0);return {stations:P.length,towns:TOWNS.map(c=>`${c.n} ${c.d.toFixed(1)} ${c.st[0]}`)}})();
