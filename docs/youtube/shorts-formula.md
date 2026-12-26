@@ -61,3 +61,38 @@ Ideas checked on 23 December 2026 (vidIQ's estimated monthly searches, worldwide
 | Why do planes fly across the Atlantic at night | 15,936 | 26 | Nine small channels, most under 2,000 views |
 | Why trains can't stop quickly | 10,251 | 37 | 1,000 to 40,000 views; all about American freight, no British one seen |
 | Why don't dead satellites fall on our heads | 4,656 | 24 | Not checked for Shorts yet |
+
+## Score the idea before building it
+
+The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
+
+Viral potential = mass appeal × scroll-stopping power × unresolved curiosity × satisfying payoff × rewatchability.
+It multiplies, so one weak part sinks the rest.
+
+| Question | Points |
+|---|---|
+| Would a stranger stop scrolling immediately? | 20 |
+| Is there a compelling reason to watch until the end? | 20 |
+| Would someone outside the niche care? | 15 |
+| Is there a genuinely satisfying payoff? | 15 |
+| Would someone watch it twice? | 10 |
+| Would someone send it to a mate? | 10 |
+| Does it provoke a natural comment? | 5 |
+| Does it work without sound? | 5 |
+
+Below 50: rethink the concept. Our own bar: 75 to build it.
+
+Every Short aims at one of these feelings, ideally two: disbelief (how is that possible?), fear (that's terrifying),
+curiosity (why does that happen?), nostalgia (I remember those!), satisfaction (that was beautiful),
+controversy (surely that shouldn't be allowed?), awe (look at the size of that!).
+
+Our scores are a judgement, not a forecast. Write the real views beside them, and see whether the scores hold up:
+
+| Short | Score | Views |
+|---|---|---|
+| Santa, what time does he visit | 86 | 12,175 by 26 December |
+| Who gets New Year first (idea) | 79 | |
+| A plane overhead every … seconds | 67 | |
+| Is Starlink worth the money, version 3 | 65 | |
+| Last train on Christmas Eve | 65 | |
+| Why no trains at Paddington (idea) | 55 | |
