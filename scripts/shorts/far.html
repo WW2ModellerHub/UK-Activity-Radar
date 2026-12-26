@@ -17,7 +17,7 @@ h1{position:absolute;left:64px;right:20px;top:128px;margin:0;font-size:96px;line
 <div id="board"><small>Miles to the nearest station 🚆</small><div class="top"><span>???</span><b>137 miles</b></div></div>
 <div class="card" id="end"><small>FURTHEST FROM A TRAIN</small><h2>Lerwick</h2><p><b>137 miles</b> to the nearest station.<br>Further than <b>London to Cardiff.</b><br>Step one: a <b>12-hour ferry.</b></p></div>
 <div class="card" id="ask"><small>LERWICK: 137 MILES</small><h2>How far are<br>you?</h2><p>Comment your town 👇<br>I’ll measure it.</p></div>
-<div id="src">Straight-line miles, towns of 1,000 people or more. Heritage railways not counted. Stations: NaPTAN (OGL v3.0).</div>
+<div id="src">Each light is a station. Straight-line miles, towns of 1,000 people or more. Heritage railways not counted. Stations: NaPTAN (OGL v3.0).</div>
 <script src="/prototypes/above-you/lib/d3.min.js"></script>
 <script>
 // Towns for the opening board: none of them is in the film, and the winner stays hidden.
@@ -67,7 +67,7 @@ window.render=t=>{
  g.globalAlpha=1;
  for(const s of SAY){const v=(s[0]?ease(span(t,s[0],s[0]+.2)):1)*(1-ease(span(t,s[1]-.18,s[1])));show(s.el,Math.max(v,s[0]?0:ease(span(t,END-.35,END-.04))))}
  const b=Math.max(1-ease(span(t,2.3,2.6)),ease(span(t,END-.35,END-.04)));show($('board'),b,(1-b)*60);const e=ease(span(t,23.7,24.15))*(1-ease(span(t,27.45,27.8)));show($('end'),e,(1-e)*70);show($('src'),1-e);const a=ease(span(t,ASK,ASK+.4))*(1-ease(span(t,END-.35,END-.04)));show($('ask'),a,(1-a)*70)};
-const SAY=[[0,2.5,'Every light is a <b>station</b>']];
+const SAY=[[0,2.5,'Can you guess it?']];
 window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];P=(await J('stations.json')).stations.map((p,i)=>[...p,mi([51.5,-.12],[p[1],p[2]]),i*2.4]);
  dot=sprite('#ffe9a8','#ffb22e44');hot=sprite('#4dffb0','#4dffb066');
  for(const c of TOWNS){const all=c.n==='Enniskillen'?[...P,...IRISH]:P;c.st=all.map(p=>[...p.slice(0,3),mi(c.at,[p[1],p[2]])]).sort((a,b)=>a[3]-b[3])[0];c.d=c.st[3];
