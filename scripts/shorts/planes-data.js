@@ -23,6 +23,9 @@ function planes(name, live) {
 function over(list, lat, lon, miles = OVER) {
   const hits = [];
   for (const x of list) {
+    // Quick check first: a plane whose whole path stayed far away can't have come over.
+    const bx = x.box ??= [0, 1].map((j) => x.p.reduce(([l, h], p) => [Math.min(l, p[j + 1]), Math.max(h, p[j + 1])], [99, -99]));
+    if (lat < bx[0][0] - 0.1 || lat > bx[0][1] + 0.1 || lon < bx[1][0] - 0.2 || lon > bx[1][1] + 0.2) continue;
     let best = null, first = null;
     for (let i = 0; i < x.p.length; i += 1) {
       const a = x.p[i], b = x.p[i + 1] || a, n = Math.max(1, Math.ceil(mi(a.slice(1), b.slice(1)) / 0.5));
@@ -36,12 +39,13 @@ function over(list, lat, lon, miles = OVER) {
   return hits;
 }
 // Everything the film needs. The towns ruled out are the ones people guess; each count is real.
-const GUESSES = ['Crawley', 'Luton', 'Manchester', 'Slough', 'Windsor'], MIN_POP = 10000;
+const BOARD = ['Slough', 'Birmingham', 'Leeds', 'Glasgow'];   // the opening list; none of them is ruled out later
+const GUESSES = ['Manchester', 'Crawley', 'Windsor'], MIN_POP = 1000;
 function ranked(list) {
   return require('./santa-route.json').filter((x) => x[3] >= MIN_POP).map((x) => ({ name: x[0], pop: x[3], lat: x[2], lon: x[1], hits: over(list, x[2], x[1]) })).sort((a, b) => b.hits.length - a.hits.length);
 }
 function film(live) {
-  const d = planes('boxing-day-planes', live), r = ranked(d.list), w = r[0], out = r.find((x) => mi([x.lat, x.lon], [51.507, -0.128]) > 18);
+  const d = planes('boxing-day-planes', live), r = ranked(d.list), w = r[0];
   const smooth = d.list.map((x) => {
     const a = x.p[0][0], b = x.p.at(-1)[0], p = []; let i = 0;
     for (let s = a; s <= b + 5; s += 10) {
@@ -55,10 +59,11 @@ function film(live) {
   const start = new Date(d.from), n = w.hits.length, gap = Math.round(d.seconds / n), low = Math.min(...w.hits.map((q) => q.ft));
   return {
     gap, seconds: d.seconds, start: start.getUTCHours() * 60 + start.getUTCMinutes(), miles: OVER, planes: smooth, zoom: 15, shift: [-0.02, -0.06],
-    win: { name: w.name, title: w.name, lat: w.lat, lon: w.lon, at: w.hits.map((q) => q.at).sort((a, b) => a - b) },
+    win: { name: w.name, title: w.name === 'Richmond' ? 'Richmond, London' : w.name, lat: w.lat, lon: w.lon, at: w.hits.map((q) => q.at).sort((a, b) => a - b) },
     marks: [['Heathrow', -0.4543, 51.47], ['Central London', -0.1276, 51.5072]],
     not: GUESSES.map((g) => r.find((x) => x.name === g)).map((x) => [x.name, x.hits.length < 2 ? `only ${x.hits.length || 'none'} all hour` : d.seconds / x.hits.length < 100 ? `every ${Math.round(d.seconds / x.hits.length)} seconds` : `every ${Math.round(d.seconds / 60 / x.hits.length)} minutes`]).slice(0, 3),
-    sum: `<b>${n} planes</b> in an hour: one every <b>${gap} seconds</b>, as low as ${(Math.floor(low / 100) * 100).toLocaleString('en-GB')} ft. Outside London: <b>${out.name}</b>, ${out.hits.length}.`,
+    board: BOARD.map((g) => r.find((x) => x.name === g)).map((x) => [x.name, `${Math.round(d.seconds / 60 / x.hits.length)} mins`]),
+    sum: `<b>${n} planes</b> in one hour.<br>The lowest: about ${(Math.floor(low / 100) * 100).toLocaleString('en-GB')} ft.<br><b>Would you live there?</b>`,
   };
 }
 module.exports = { planes, over, ranked, film, mi };

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// "Which UK town has the most planes overhead?": a 27-second Short from one recorded hour of real flights.
+// "Which UK town has the most planes overhead?": a 22-second Short from one recorded hour of real flights.
 //
 //   node scripts/shorts/planes.js                 # shorts-output/planes.mp4
 //   node scripts/shorts/planes.js --stills 0,5,14 # check frames, no video
@@ -13,7 +13,7 @@ const { music } = require('./tune.js');
 const { encode } = require('./encode.js');
 const { film } = require('./planes-data.js');
 
-const ROOT = path.join(__dirname, '../..'), FPS = 30, SECONDS = 27, PAGES = 4;
+const ROOT = path.join(__dirname, '../..'), FPS = 30, SECONDS = 22, PAGES = 4;
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const out = path.resolve(arg('out') || 'shorts-output'), stills = arg('stills');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
@@ -43,10 +43,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
       }
     }));
     if (stills) return;
-    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, 23);
+    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, 18);
     // Soft bells: the opening, each town ruled out, the answer, the question.
     const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
-    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: 1 }, ...[[0, 0.7], [3, 0.25], [5.45, 0.25], [7.9, 0.25], [18.4, 0.8], [23.3, 0.4]].map(([at, gain]) => ({ ...bell, at, gain }))], SECONDS, sound));
+    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: 1 }, ...[[0, 0.7], [2.6, 0.25], [4.25, 0.25], [5.9, 0.25], [14.2, 0.8], [18.1, 0.4]].map(([at, gain]) => ({ ...bell, at, gain }))], SECONDS, sound));
     console.log(encode({ frames: work, sound, out: path.join(out, 'planes.mp4'), fps: FPS, seconds: SECONDS }));
   } finally { await browser.close(); server.close(); fs.rmSync(work, { recursive: true, force: true }); }
 })().catch((error) => { console.error(error); process.exit(1); });

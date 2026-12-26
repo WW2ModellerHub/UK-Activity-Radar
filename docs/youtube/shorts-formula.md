@@ -84,6 +84,14 @@ Two videos is a small sample, so keep checking these:
 2. **Does the end offer something they can't work out themselves?** "What time does Santa reach your town?" drew 97 comments.
    "How far are you from a station?" drew none in 2 hours: people already know. If they know the answer, find another question.
 
+## Length and reactions (YouTube figures, 10 to 26 December 2026)
+
+- Short films aren't the answer by themselves. Average share watched: 8-second films 138% (they loop), 25 to 31-second ones that ask a
+  UK question 75 to 83%, 25 to 35-second plain statistics 35 to 58%. The 31-second Santa film was watched for 24 seconds on average.
+- Aim for 20 to 25 seconds, and cut anything that isn't the question, a near miss, the answer or the ask.
+- Put an opinion on the answer ("Would you live there?") and the town question at the end.
+- Never put the answer in the title. The shocking number may show if the name stays hidden.
+
 ## Score the idea before building it
 
 The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
@@ -116,7 +124,7 @@ Our scores are a judgement, not a forecast. Write the real views beside them, an
 | What will 1 million satellites do to your night sky? (`sky.js`) | 84 | |
 | Which UK town is furthest from a train station? (`far.js`) | 84 | |
 | Who gets New Year first (idea) | 79 | |
-| A plane overhead every … seconds | 67 | |
+| Most planes overhead (rebuilt: hidden winner board, 22 seconds, "How many fly over you?") | 80 | |
 | Is Starlink worth the money, version 3 | 65 | |
 | Last train on Christmas Eve | 65 | |
 | Why no trains at Paddington (idea) | 55 | |
