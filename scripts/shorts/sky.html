@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "What will 1 MILLION satellites do to your sky?", 1080 x 1920, drawn a frame at a time by sky.js: render(t).
+     Real stars over Birmingham, looking north on the evening of 26 December, and SpaceX's approved satellites (starmind.js) crossing it. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#020610;font-family:Inter,system-ui,sans-serif;color:#fff}canvas{position:absolute;inset:0}
+.shade{position:absolute;left:0;right:0;top:0;height:760px;background:linear-gradient(#020610f2,#020610d9 62%,#02061000)}
+.brand{position:absolute;left:64px;top:70px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;top:140px;margin:0;font-size:92px;line-height:1;font-weight:900;letter-spacing:-.045em}h1 em{font-style:normal;color:#ffd166}
+.cap{position:absolute;left:64px;right:90px;top:452px;font-size:72px;line-height:1.06;font-weight:850;letter-spacing:-.03em;text-shadow:0 2px 20px #020610,0 0 10px #020610}.cap em{font-style:normal;color:#ff8a5c}.cap.calm em{color:#9fd4ff}
+#hud{position:absolute;left:50px;top:1190px;display:flex;gap:44px;background:#020610d9;border-radius:26px;padding:24px 36px 26px}#hud b{display:block;font-size:92px;line-height:1;font-weight:900;letter-spacing:-.05em;font-variant-numeric:tabular-nums}#hud span{font-size:34px;font-weight:800;color:#d5e3ee}#stars b{color:#9fd4ff}#sats b{color:#ff8a5c}#year b{color:#fff}
+.card{position:absolute;left:56px;right:140px;background:#fff;color:#0c1a26;border-radius:30px;padding:36px 42px 40px;box-shadow:0 30px 90px #000c}.card h2{margin:0;font-size:90px;line-height:1;font-weight:900;letter-spacing:-.04em}.card p{margin:16px 0 0;font-size:43px;line-height:1.24;font-weight:650;color:#33475a}.card b{color:#0c1a26}
+#big{top:900px}#big h2{font-size:150px;color:#d0021b;letter-spacing:-.05em}#ask{top:960px}
+#src{position:absolute;left:50px;right:170px;top:1560px;font-size:24px;line-height:1.22;font-weight:600;color:#a9bccb;background:#020610d9;border-radius:14px;padding:10px 14px}
+</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>What will <em>1 MILLION</em><br>satellites do to<br>your night sky?</h1><div id="says"></div>
+<div id="hud"><div id="year"><b></b><span>year</span></div><div id="stars"><b>~1,000</b><span>stars</span></div><div id="sats"><b></b><span>satellites you’d see</span></div></div>
+<div class="card" id="big"><h2>20,000+</h2><p style="margin:0;font-size:56px;font-weight:850;color:#0c1a26">satellites</p><p>in view <b>at once</b>, just after dark.<br>About <b>20 for every star</b>.</p></div>
+<div class="card" id="ask"><h2>Should this<br>be allowed?</h2><p><b>YES</b> or <b>NO</b>, and your town? 👇<br>I’ll tell you how many you’d see.</p></div>
+<div id="src">Simulated: a clear winter evening away from street lights, if all 1 million fly and none are dimmed. Estimates vary widely. Up to 1 million approved, with conditions, by the US regulator (FCC), 25 November 2026. Based on Pallotta 2026, arXiv:2612.18584, early research. Orbits: CelesTrak.</div>
+<script src="/prototypes/above-you/lib/d3.min.js"></script><script src="/prototypes/above-you/lib/satellite.min.js"></script><script src="starmind.js"></script>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d',{willReadFrequently:true}),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180,N=n=>n.toLocaleString('en-GB'),M=Starmind;
+const TONIGHT=2.7,GLOBE=5.6,MILLION=8,YOU=11.7,YEARS=13.4,BIG=20.8,AI=25,ASK=27.6,END=32,LAT=52.48,LON=-1.9,RATE=11;
+const CAPS=[[0,TONIGHT-.1,'Most of these<br><em>aren’t stars.</em>'],[TONIGHT,GLOBE-.1,'This is your sky <em>tonight.</em><br>Those are stars.','calm'],[GLOBE,MILLION-.1,'Starlink today: about<br><em>11,000 satellites</em>','calm'],[MILLION,YOU-.1,'SpaceX just got approval<br>for up to <em id="n">1,000,000</em>'],[YOU,YEARS-.1,'So what will <em>you</em> see?'],[YEARS,15.8,'By 2035: <em>100,000</em> up there'],[15.9,18.2,'By 2038: <em>500,000</em>'],[18.3,BIG-.1,'By 2040: <em>1,000,000</em>'],[BIG,AI-.1,'More satellites<br>than <em>stars</em>'],[AI,ASK-.1,'And they’re not for wifi.<br>They’re <em>for AI.</em>']];
+const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'hidden';el.style.transform=`translateY(${y}px)`};
+// Looking a little east of north, over the rooftops: stereographic, as an all-sky camera sees.
+const AZ=8*R,EL=33*R,FL=760,CY=1060;
+function put(e,n,u){const f=n*Math.cos(AZ)+e*Math.sin(AZ),x=e*Math.cos(AZ)-n*Math.sin(AZ),z=f*Math.cos(EL)+u*Math.sin(EL),y=u*Math.cos(EL)-f*Math.sin(EL);return z<-.4?null:[540+2*FL*x/(1+z),CY-2*FL*y/(1+z)]}
+let T0,sky,pick=[],S,lines,counts,uk,world,recs,town;const blob=(c)=>{const e=document.createElement('canvas');e.width=e.height=48;const q=e.getContext('2d'),r=q.createRadialGradient(24,24,0,24,24,24);r.addColorStop(0,'#fff');r.addColorStop(.18,c);r.addColorStop(.4,c+'55');r.addColorStop(1,c+'00');q.fillStyle=r;q.fillRect(0,0,48,48);return e};
+// How many are up there in a year: the approval's own deadlines, then how many of those you would see.
+const YEAR=[[2027,0],[2035,1e5],[2038,5e5],[2040,1e6]],SEEN=[[0,0],[1e5,0],[5e5,0],[1e6,0]],line=(L,x)=>{for(let i=1;i<L.length;i++)if(x<=L[i][0]||i===L.length-1){const [a,b]=L[i-1],[c,d]=L[i];return mix(b,d,clamp((x-a)/(c-a)))}};
+const year=t=>t<15?mix(2027,2035,ease(span(t,YEARS,15))):t<17.3?mix(2035,2038,ease(span(t,15.9,17.3))):mix(2038,2040,ease(span(t,18.3,19.9)));
+function ground(t,up){
+ const now=T0+(t-16)*RATE*1000,F=M.frame(now,LAT,LON),q=g.createLinearGradient(0,300,0,1500);q.addColorStop(0,'#030817');q.addColorStop(.6,'#0a1a38');q.addColorStop(.9,'#1b3457');q.addColorStop(1,'#35506e');g.fillStyle=q;g.fillRect(0,0,1080,1920);
+ const dot3=(v,a)=>v[0]*a[0]+v[1]*a[1]+v[2]*a[2],at=(ra,de)=>{const c=Math.cos(de*R),v=[c*Math.cos(ra*R),c*Math.sin(ra*R),Math.sin(de*R)],u=dot3(v,F.up);return u<0?null:[...(put(dot3(v,F.east),dot3(v,F.north),u)||[-99,-99]),u]};
+ g.globalCompositeOperation='lighter';S.forEach(([ra,de,m],i)=>{const p=at(ra,de);if(!p||p[0]<-20||p[0]>1100)return;const dim=m+.3/(p[2]+.03),b=clamp((5.9-dim)/4.2);if(b<=0)return;const w=mix(8,34,b**1.3);g.globalAlpha=clamp(.35+b)*(.86+.14*Math.sin(t*5+i*1.7));g.drawImage(star,p[0]-w/2,p[1]-w/2,w,w)});
+ if(up>0){for(const [i,rank] of pick){if(i>=up)continue;const p=M.look(sky,i,now,F);if(!p||p.mag>M.LIMIT)continue;const a=put(p.e/p.d,p.n/p.d,p.sin);if(!a||a[0]<-30||a[0]>1110||a[1]>1560)continue;const o=M.look(sky,i,now-2600,F);const b=clamp((M.LIMIT+.4-p.mag)/4.5),w=mix(6,19,b),k=clamp(.3+b*.8);
+   if(o){const c=put(o.e/o.d,o.n/o.d,o.sin);if(c){g.globalAlpha=k*.22;g.strokeStyle='#ff9a66';g.lineWidth=mix(1,2,b);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(mix(a[0],c[0],1.1),mix(a[1],c[1],1.1));g.stroke()}}g.globalAlpha=k;g.drawImage(sat,a[0]-w/2,a[1]-w/2,w,w)}}
+ g.globalCompositeOperation='source-over';g.globalAlpha=1;
+ const o=ease(span(t,TONIGHT+.5,TONIGHT+1))*(1-ease(span(t,GLOBE-.5,GLOBE-.1)))+ease(span(t,YOU+.1,YOU+.5))*(1-ease(span(t,16,17)));
+ if(o>0){g.globalAlpha=o*.75;g.strokeStyle='#9fd4ff';g.lineWidth=3;g.beginPath();const P=[[206.89,49.31],[200.98,54.93],[193.51,55.96],[183.86,57.03],[165.93,61.75],[165.46,56.38],[178.46,53.69],[183.86,57.03]].map(p=>at(...p));P.forEach((p,i)=>p&&(i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])));g.stroke();g.globalAlpha=o;g.fillStyle='#cfe8ff';g.font='800 36px Inter';g.textAlign='center';const pl=P[4]||P[3];if(pl)g.fillText('The Plough',pl[0]+30,pl[1]-46);const ps=at(37.95,89.26);g.textAlign='left';g.fillText('Pole Star',ps[0]+26,ps[1]+12)}
+ g.globalAlpha=1;g.drawImage(town,0,0)}
+function globe(t){
+ const k=ease(span(t,MILLION,MILLION+2.6)),D=mix(430,400,ease(span(t,GLOBE,YOU))),cy=1130,lo=-28+(t-GLOBE)*7,la=32;g.fillStyle='#020610';g.fillRect(0,0,1080,1920);S.slice(0,500).forEach(([a,b],i)=>{g.globalAlpha=.25+.4*(i%5)/5;g.fillStyle='#fff';g.fillRect(a*3,(b+40)*14.7,2,2)});g.globalAlpha=1;
+ let q=g.createRadialGradient(540,cy,D*.97,540,cy,D*1.12);q.addColorStop(0,'#3aa9ff70');q.addColorStop(1,'#3aa9ff00');g.fillStyle=q;g.fillRect(0,0,1080,1920);g.beginPath();g.arc(540,cy,D,0,7);g.fillStyle='#07203a';g.fill();
+ const p=d3.geoOrthographic().rotate([-lo,-la]).scale(D).translate([540,cy]).clipAngle(90).precision(.5),path=d3.geoPath(p,g);g.beginPath();path(world);g.fillStyle='#22536b';g.fill();
+ g.beginPath();for(const ring of uk){ring.forEach(([a,b],i)=>{const c=p([a,b]);i?g.lineTo(...c):g.moveTo(...c)});g.closePath()}g.fillStyle='#4dffb0';g.fill('evenodd');
+ q=g.createRadialGradient(540-D*.45,cy-D*.5,D*.1,540,cy,D*1.02);q.addColorStop(0,'#9fe0ff30');q.addColorStop(.45,'#00000000');q.addColorStop(1,'#000814d0');g.fillStyle=q;g.beginPath();g.arc(540,cy,D,0,7);g.fill();
+ const now=T0+(t-GLOBE)*30e3,im=g.getImageData(0,0,1080,1920),B=im.data,gm=M.sidereal(now,0),sa=Math.sin(la*R),ca=Math.cos(la*R);
+ const spot=(x,y,z,r,gg,b,a,w)=>{const c=Math.cos(gm+lo*R),s=Math.sin(gm+lo*R),X=-x*s+y*c,f=x*c+y*s,Y=ca*z-sa*f,Z=sa*z+ca*f,H=Math.hypot(X,Y);if(Z<0&&H<6371)return;const px=Math.round(540+X*D/6371),py=Math.round(cy-Y*D/6371);for(let i=0;i<w;i++)for(let j=0;j<w;j++){if(px+i<0||px+i>1079||py+j<0||py+j>1919)continue;const o=((py+j)*1080+px+i)*4;B[o]=Math.min(255,B[o]+r*a);B[o+1]=Math.min(255,B[o+1]+gg*a);B[o+2]=Math.min(255,B[o+2]+b*a)}};
+ for(const r of recs){const e=satellite.propagate(r,new Date(now-6*864e5));if(e&&e.position)spot(e.position.x,e.position.y,e.position.z,150,215,255,.85,3)}
+ const up=Math.floor(sky.n*k);for(let i=0;i<up;i++){const j=(i*7919)%sky.n,a=sky.a[j],w=sky.u[j]+Math.sqrt(398600.4/(a*a*a))*(now-sky.ms)/1000,cu=Math.cos(w),su=Math.sin(w),cn=Math.cos(sky.node[j]),sn=Math.sin(sky.node[j]),ci=Math.cos(sky.inc[j]);spot(a*(cn*cu-sn*su*ci),a*(sn*cu+cn*su*ci),a*su*Math.sin(sky.inc[j]),255,140,90,.5,1)}
+ g.putImageData(im,0,0)}
+window.render=t=>{
+ const y=year(t),flying=t<TONIGHT?1e6*(1-ease(span(t,TONIGHT-.5,TONIGHT+.2))):t<YEARS?0:line(YEAR,y),globeOn=ease(span(t,GLOBE-.15,GLOBE+.25))*(1-ease(span(t,YOU-.25,YOU+.15)));
+ if(globeOn>=1)globe(t);else{ground(t,flying);if(globeOn>0){const e=document.createElement('canvas');e.width=1080;e.height=1920;e.getContext('2d').drawImage($('c'),0,0);globe(clamp(t,GLOBE,YOU));g.globalAlpha=1-globeOn;g.drawImage(e,0,0);g.globalAlpha=1}}
+ CAPS.forEach(c=>{const [a,b]=c,v=(a?ease(span(t,a,a+.2)):1)*(1-ease(span(t,b-.15,b)));show(c.el,Math.max(v,a?0:ease(span(t,END-.35,END-.04))))});
+ $('n').textContent=N(Math.round(mix(11000,1e6,ease(span(t,MILLION,MILLION+2.6)))/1000)*1000);
+ const h=ease(span(t,YEARS,YEARS+.3))*(1-ease(span(t,BIG-.3,BIG)));show($('hud'),h);$('year').firstChild.textContent=Math.floor(y+1e-6);const s=line(counts,flying);$('sats').firstChild.textContent=N(s>=20000?20000:s>999?Math.round(s/100)*100:Math.round(s/10)*10)+(s>=20000?'+':'');
+ const v=ease(span(t,BIG+.05,BIG+.45))*(1-ease(span(t,AI-.35,AI)));show($('big'),v,(1-v)*80);const a=ease(span(t,ASK,ASK+.4))*(1-ease(span(t,END-.4,END-.05)));show($('ask'),a,(1-a)*80);show($('src'),1)};
+// Rooftops, a church and a few lit windows.
+function roofs(){const e=document.createElement('canvas');e.width=1080;e.height=1920;const c=e.getContext('2d');let s=11;const r=()=>(s=s*16807%2147483647)/2147483647;const glow=c.createLinearGradient(0,1380,0,1560);glow.addColorStop(0,'#ffb45a00');glow.addColorStop(1,'#ffb45a30');c.fillStyle=glow;c.fillRect(0,1380,1080,200);
+ c.fillStyle='#050b14';let x=-30;while(x<1100){const w=118+r()*46,h=1492-r()*34,p=h-52-r()*18;c.beginPath();c.moveTo(x,1920);c.lineTo(x,h);c.lineTo(x+w*.5,p);c.lineTo(x+w,h);c.lineTo(x+w,1920);c.fill();c.fillRect(x+w*.7,p+4,20,46);for(let i=0;i<2;i++)if(r()>.35){c.fillStyle=r()>.3?'#ffcf7a':'#ffb14d';const wx=x+w*(.2+.42*i);c.fillRect(wx,h+16,22,26);c.fillStyle='#050b14';c.fillRect(wx+10,h+16,2,26)}x+=w-1}
+ c.beginPath();c.moveTo(842,1500);c.lineTo(842,1392);c.lineTo(868,1300);c.lineTo(894,1392);c.lineTo(894,1500);c.fill();for(const [tx,ty,z] of [[60,1440,46],[110,1456,34],[985,1446,42]]){c.beginPath();for(let i=0;i<9;i++){c.moveTo(tx,ty);c.arc(tx+(r()-.5)*z*1.6,ty+(r()-.3)*z,z*.6,0,7)}c.fill();c.fillRect(tx-5,ty,10,100)}return e}
+let star,sat;
+window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('stars.json'),A='/prototypes/above-you/';S=d.stars;uk=(await J(A+'uk.json')).uk;world=await J(A+'world.json');recs=d3.csvParse(await fetch(A+'sats.csv').then(r=>r.text())).filter(o=>o.OBJECT_NAME.startsWith('STARLINK')).map(o=>{const q={};for(const [k,v] of Object.entries(o))q[k]=/^(OBJECT_|EPOCH)/.test(k)?v:+v;return satellite.json2satrec(q)}).filter(r=>!r.error);
+ star=blob('#bfdcff');sat=blob('#ffb488');town=roofs();T0=M.dusk('2026-12-26',LAT,LON);sky=M.build(T0);counts=[[0,0],...[1e5,3e5,5e5,7.5e5,1e6].map(n=>[n,M.count(sky,T0,LAT,LON,n)])];
+ const seen=new Uint8Array(sky.n);for(let m=-190;m<=190;m+=19){const ms=T0+m*1000,F=M.frame(ms,LAT,LON);for(let i=0;i<sky.n;i++)if(!seen[i]){const p=M.look(sky,i,ms,F);if(p&&p.mag<M.LIMIT){const a=put(p.e/p.d,p.n/p.d,p.sin);if(a&&a[0]>-60&&a[0]<1140&&a[1]>-60&&a[1]<1600)seen[i]=1}}}seen.forEach((v,i)=>v&&pick.push([i]));
+ for(const c of CAPS){c.el=document.createElement('div');c.el.className='cap '+(c[3]||'');c.el.innerHTML=c[2];$('says').append(c.el)}
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇')]);render(0);return {starlinks:recs.length,inView:pick.length,counts,at:new Date(T0).toISOString()}})();
+</script></body></html>
