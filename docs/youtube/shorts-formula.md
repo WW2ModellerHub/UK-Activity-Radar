@@ -36,6 +36,9 @@ hidden as "???". Two were turned down for the station Short: a ring marked "???"
 click") and a cartoon road sign ("That's just bizarre"). No AI-made pictures (vidIQ's thumbnail
 maker or any other): they look fake, and the plain map has the best click rate on the channel.
 
+A thumbnail must make sense to someone who hasn't read the title: one plain sentence, one question, one picture. "Almost NOBODY
+gets on. Why stop?" over a table with "???" was turned down: "Thumbnail doesn't make sense".
+
 ## Titles
 
 Always a question. Thumbnail clicks, 25 November to 23 December 2026: five question titles 6.3% of 4,681 (2.8% without

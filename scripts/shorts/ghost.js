@@ -78,14 +78,12 @@ function film() {
               <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="42"/></filter></defs>
               <path id="t" d="M300 1190V760Q300 590 420 575H660Q780 590 780 760V1190Q740 1235 700 1190T620 1190T540 1190T460 1190T380 1190T300 1190Z" fill="#4dffb0" opacity=".75" filter="url(#glow)"/>
               <path d="M300 1190V760Q300 590 420 575H660Q780 590 780 760V1190Q740 1235 700 1190T620 1190T540 1190T460 1190T380 1190T300 1190Z" fill="url(#b)"/>
-              <rect x="430" y="612" width="220" height="50" rx="12" fill="#0b2230"/><text x="540" y="650" text-anchor="middle" font-family="Inter" font-weight="900" font-size="38" fill="#ffb22e" letter-spacing="4">???</text>
+              
               <path d="M345 700Q350 690 365 690H500V870H345Z M580 690H715Q730 690 735 700V870H580Z" fill="#0b2230"/><path d="M518 690H562V1120H518Z" fill="#0b2230" opacity=".18"/>
               <path d="M365 850L440 700H475L400 850Z M600 850L675 700H700L625 850Z" fill="#fff" opacity=".12"/>
               <circle cx="400" cy="990" r="120" fill="url(#l)"/><circle cx="680" cy="990" r="120" fill="url(#l)"/><circle cx="400" cy="990" r="32" fill="#fff"/><circle cx="680" cy="990" r="32" fill="#fff"/></svg>
-            <div class="k" style="top:128px;font-size:104px">Almost</div><div class="k" style="top:214px;font-size:226px;color:#ffd166">NOBODY</div><div class="k" style="top:428px;font-size:104px">gets on. Why stop?</div>
-            <div class="r" style="top:1265px;height:200px;background:#ffd166;color:#0c1a26;border-radius:30px 30px 0 0"><span style="font-size:130px">???</span><span style="font-size:118px">94 people</span></div>
-            <div class="r" style="top:1465px;height:130px;background:#06101ff2;border-radius:0 0 30px 30px;border:3px solid #2f6a94;border-top:0;font-size:66px"><span>Stockport</span><span style="color:#ffd166">4.2 million</span></div>
-            <div class="k" style="top:1618px;left:0;right:0;text-align:center;font-size:44px;letter-spacing:-.02em;color:#a9c4d8;font-weight:800">Passengers in a year</div>`);
+            <div class="k" style="top:128px;font-size:100px">This station had</div><div class="k" style="top:222px;font-size:182px;color:#ffd166;letter-spacing:-.06em">94 PEOPLE</div><div class="k" style="top:402px;font-size:118px">all year.</div>
+            <div class="r" style="top:1290px;height:290px;background:#ffd166;color:#0c1a26;border-radius:34px;font-size:122px;line-height:.98;justify-content:center;text-align:center">So why does a<br>train still stop?</div>`);
         });
         await page.screenshot({ path: path.resolve(arg('cover')), type: 'jpeg', quality: 94 }); return;
       }
