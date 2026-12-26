@@ -62,6 +62,12 @@ Ideas checked on 23 December 2026 (vidIQ's estimated monthly searches, worldwide
 | Why trains can't stop quickly | 10,251 | 37 | 1,000 to 40,000 views; all about American freight, no British one seen |
 | Why don't dead satellites fall on our heads | 4,656 | 24 | Not checked for Shorts yet |
 
+## Thumbnails
+
+- Lead with the one fact people won't believe, as big as it will go, and keep the answer secret: "Nearest train 137 miles. Which UK town?"
+- One bright object that reads in half a second. A dark map with a ring and "???" was turned down: "Doesn't make me want to click".
+- Drawn pictures are fine (`far-cover.html`). No AI pictures.
+
 ## Give people time to take it in
 
 From vidIQ's review of the million satellites Short, where the year, the stars and the satellites all counted up at once:
