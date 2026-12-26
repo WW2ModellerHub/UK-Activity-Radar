@@ -92,6 +92,7 @@ Our scores are a judgement, not a forecast. Write the real views beside them, an
 |---|---|---|
 | Santa, what time does he visit | 86 | 12,175 by 26 December |
 | What will 1 million satellites do to your night sky? (`sky.js`) | 84 | |
+| Which UK town is furthest from a train station? (`far.js`) | 84 | |
 | Who gets New Year first (idea) | 79 | |
 | A plane overhead every … seconds | 67 | |
 | Is Starlink worth the money, version 3 | 65 | |
