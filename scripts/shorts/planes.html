@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "Which UK town has the most planes overhead?", 1080 x 1920, drawn a frame at a time by planes.js: render(t).
+     One real hour over Britain, recorded from the live map by planes-log.js. Every line is where a plane went. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#030a14;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}.shade{position:absolute;left:0;right:0;top:0;height:640px;background:linear-gradient(#030a14 78%,#030a1400)}
+.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:20px;top:124px;margin:0;font-size:92px;line-height:.96;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
+#hud{position:absolute;left:64px;top:412px;display:flex}#hud div{width:390px}#hud b{display:block;font-size:78px;line-height:1;font-weight:900;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#hud small{font-size:30px;font-weight:750;color:#a9c4d8}#clock{color:#7fd0ff}#count{color:#ffd166}
+.say{position:absolute;left:64px;top:560px;font-size:50px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:11px 24px 15px;white-space:nowrap}.say b{color:#c8102e;font-weight:900}.say.no{background:#c8102e;color:#fff}
+.card{position:absolute;left:56px;right:150px;top:1150px;background:#fff;color:#0c1a26;border-radius:30px;padding:32px 40px 38px;box-shadow:0 24px 80px #000b}.card small{font-size:36px;font-weight:900;color:#c8102e;letter-spacing:.02em}.card h2{margin:4px 0 0;font-size:88px;line-height:1;font-weight:900;letter-spacing:-.045em}.card p{margin:14px 0 0;font-size:42px;line-height:1.22;font-weight:700;color:#33475a}.card p b{color:#0c1a26}#ask p{color:#c8102e;font-weight:850;font-size:46px}
+.unused{position:absolute;left:0;top:0}.msg small{display:block;font-size:27px;font-weight:800;color:#a9c4d8;margin:0 0 6px;text-shadow:0 0 8px #030a14,0 0 8px #030a14;white-space:nowrap}.msg span{display:inline-block;background:#000;border:3px solid #4dffb0;color:#4dffb0;font:800 47px/1 "DejaVu Sans Mono",monospace;padding:9px 9px 10px;margin-right:7px;border-radius:6px}
+#src{position:absolute;left:64px;width:290px;top:1330px;font-size:24px;line-height:1.3;font-weight:600;color:#a4bacb;text-shadow:0 0 8px #030a14,0 0 8px #030a14}
+#src{background:#030a14cc;border-radius:14px;padding:10px 14px;left:50px}</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>Which UK town has<br>the <em>most planes</em><br>overhead?</h1>
+<div id="hud"><div><b id="clock"></b><small>Boxing Day</small></div><div><b id="count"></b><small>planes so far</small></div></div>
+<div id="says"></div>
+<div class="card" id="end"><small id="k"></small><h2 id="who"></h2><p id="sum"></p></div>
+<div class="card" id="ask"><small id="k2"></small><h2>What’s your<br>town?</h2><p>Comment it 👇 I’ll count the<br>planes over you.</p></div>
+<div id="src">Real flights on our live map, 26 December 2026. Overhead = within 3 miles. Data: ADSB.lol (ODbL).</div>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),N=n=>n.toLocaleString('en-GB');
+// Film: the hour runs to STOP, the answer, the question; then it runs backwards, so the film loops.
+const ZOOM=10.6,STOP=18.2,ASK=23.2,BACK=23.4,END=27;
+const WIDE=[MX(-3.0),MY(54.55),1130/(MY(58.7)-MY(49.9))];let cam=WIDE,NEAR,D,P=[],uk,near,dot;
+const sec=t=>t<=STOP?D.seconds*(t/STOP):t<BACK?D.seconds:D.seconds*(1-ease(span(t,BACK,END-.15)));
+const S=(x,y)=>[540+(x-cam[0])*cam[2],1165-(y-cam[1])*cam[2]];
+const SAY=[[0,2.9,'Watch one hour of <b>real flights</b>'],[12.6,STOP-.1,'Planes over <b>one town</b>…']];
+function rings(list){g.beginPath();for(const r of list){r.forEach(([lo,la],i)=>{const [x,y]=S(MX(lo),MY(la));i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath()}}
+const sprite=(a,b)=>{const c=document.createElement('canvas');c.width=c.height=64;const q=c.getContext('2d'),r=q.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.16,a);r.addColorStop(.4,b);r.addColorStop(1,'#0000');q.fillStyle=r;q.fillRect(0,0,64,64);return c};
+
+const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'hidden';el.style.transform=`translateY(${y}px)`};
+window.render=t=>{
+ const m=sec(t),z=ease(span(t,ZOOM,ZOOM+2.6))*(1-ease(span(t,BACK-.4,BACK+1.5))),drift=1+.03*span(t,0,11)-.03*span(t,23,END);
+ const k=Math.exp(mix(Math.log(WIDE[2]*drift),Math.log(NEAR[2]*(1+.05*span(t,13,23))),z)),u=z?(1/WIDE[2]-1/k)/(1/WIDE[2]-1/NEAR[2]):0;cam=[mix(WIDE[0],NEAR[0],clamp(u)),mix(WIDE[1],NEAR[1],clamp(u)),k];
+ g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920);g.fillStyle='#081526';rings(near);g.fill();g.shadowColor='#5aa6d8';g.shadowBlur=22;g.fillStyle='#0c2339';rings(uk);g.fill('evenodd');g.shadowBlur=0;g.strokeStyle='#3d7ea6';g.lineWidth=1.6;g.stroke();
+ g.globalCompositeOperation='lighter';g.lineJoin='round';let n=0;const big=mix(1,1.7,z);
+ for(const q of P){if(q.a>m)continue;n++;const f=Math.min((m-q.a)/10,q.x.length-1),i=Math.floor(f),at=[mix(q.x[i],q.x[Math.min(i+1,q.x.length-1)],f-i),mix(q.y[i],q.y[Math.min(i+1,q.x.length-1)],f-i)];
+  g.strokeStyle='#4aa8e8';g.globalAlpha=mix(.26,.3,z);g.lineWidth=1.5*big;g.beginPath();for(let j=0;j<=i;j++){const [x,y]=S(q.x[j],q.y[j]);j?g.lineTo(x,y):g.moveTo(x,y)}const [x,y]=S(...at);g.lineTo(x,y);g.stroke();
+  const alive=m<=q.b+1;if(alive){g.strokeStyle='#ffd166';g.globalAlpha=.8;g.lineWidth=2.4*big;g.beginPath();for(let j=0;j<=6;j++){const h=clamp(f-j*mix(3,1.4,z),0,q.x.length-1),l=Math.floor(h),r=Math.min(l+1,q.x.length-1),[px,py]=S(mix(q.x[l],q.x[r],h-l),mix(q.y[l],q.y[r],h-l));j?g.lineTo(px,py):g.moveTo(px,py)}g.stroke();g.globalAlpha=1;const w=24*big;g.drawImage(dot,x-w/2,y-w/2,w,w)}}
+ g.globalCompositeOperation='source-over';
+ // The town: a ring three miles round it, and how many have been over so far. Its name waits for the answer.
+ const [tx,ty]=S(MX(D.win.lon),MY(D.win.lat)),o=ease(span(t,ZOOM+1.6,ZOOM+2.4))*(1-ease(span(t,BACK-.4,BACK)));
+ if(o>0){const c=D.win.at.filter(a=>a<=m).length,last=D.win.at.filter(a=>a<=m).at(-1)??-999,hit=1-clamp((m-last)/45),rad=D.miles/69*R/Math.cos(D.win.lat*R)*cam[2];window.town=c;
+  g.globalAlpha=o;g.fillStyle=`rgba(255,209,102,${.1+.16*hit})`;g.strokeStyle='#ffd166';g.lineWidth=5+5*hit;g.beginPath();g.arc(tx,ty,rad,0,7);g.fill();g.stroke();
+  const named=ease(span(t,STOP+.2,STOP+.6));g.textAlign='center';g.lineJoin='round';g.strokeStyle='#030a14';g.fillStyle='#fff';g.lineWidth=16;g.font='900 118px Inter';g.strokeText(c,tx,ty+42);g.fillText(c,tx,ty+42);g.font='850 46px Inter';g.lineWidth=12;const name=named>.5?D.win.name:'???';g.strokeText(name,tx,ty-rad-26);g.fillText(name,tx,ty-rad-26);
+  for(const [name,lo,la] of D.marks){const [x,y]=S(MX(lo),MY(la));g.globalAlpha=o*.95;g.fillStyle='#a9c4d8';g.font='750 34px Inter';g.lineWidth=9;g.beginPath();g.arc(x,y,7,0,7);g.fill();const dy=name==='Heathrow'?48:-24;g.strokeText(name,x,y+dy);g.fillText(name,x,y+dy)}}
+ g.globalAlpha=1;const M=D.start+m/60,T=Math.floor(M+1e-6),h=Math.floor(T/60);$('clock').textContent=`${h%12||12}:${String(T%60).padStart(2,'0')}${h>=12?'pm':'am'}`;$('count').textContent=N(n);window.n=n;
+ SAY.forEach(s=>{const v=(s[0]?ease(span(t,s[0],s[0]+.25)):1)*(1-ease(span(t,s[1]-.25,s[1])));show(s.el,Math.max(v,s[0]?0:ease(span(t,END-.4,END-.05))))});
+ const c1=ease(span(t,STOP+.5,STOP+.95))*(1-ease(span(t,ASK-.4,ASK)));show($('end'),c1,(1-c1)*70);
+ show($('src'),1-ease(span(t,ZOOM-.2,ZOOM+.4))+ease(span(t,END-.4,END-.05)));
+ const a=ease(span(t,ASK+.1,ASK+.55))*(1-ease(span(t,END-.35,END-.02)));show($('ask'),a,(1-a)*70);
+};
+window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];D=await J('/planes.json');
+ P=D.planes.map(([a,p])=>{const x=[],y=[];for(let i=0;i<p.length;i+=2){y.push(MY(p[i]/1e4));x.push(MX(p[i+1]/1e4))}return {a,b:a+(x.length-1)*10,x,y}});
+ NEAR=[MX(D.win.lon+D.shift[0]),MY(D.win.lat+D.shift[1]),WIDE[2]*D.zoom];dot=sprite('#fff3cf','#ffb22e55');
+ D.not.forEach(([name,c],i)=>{const a=3+i*2.45;SAY.push([a,a+2.4,`✕ Not ${name}: ${c}`,1])});
+ for(const s of SAY){s.el=document.createElement('div');s.el.className=s[3]?'say no':'say';s.el.innerHTML=s[2];$('says').append(s.el)}
+ $('k').textContent='MOST PLANES OVERHEAD';$('who').innerHTML=D.win.title;$('sum').innerHTML=D.sum;$('k2').textContent=`${D.win.name.toUpperCase()}: ${D.win.at.length} PLANES IN AN HOUR`;
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇')]);render(0);return {planes:P.length,win:D.win.name,n:D.win.at.length,not:D.not}})();
+</script></body></html>
