@@ -62,6 +62,15 @@ Ideas checked on 23 December 2026 (vidIQ's estimated monthly searches, worldwide
 | Why trains can't stop quickly | 10,251 | 37 | 1,000 to 40,000 views; all about American freight, no British one seen |
 | Why don't dead satellites fall on our heads | 4,656 | 24 | Not checked for Shorts yet |
 
+## Give people time to take it in
+
+From vidIQ's review of the million satellites Short, where the year, the stars and the satellites all counted up at once:
+
+- One changing number at a time. If there must be a second, it stays still.
+- When a number reaches a milestone, stop it there for about a second, with a soft bell. No whooshes or chops.
+- Before the question card, calm the picture behind it: dim it and stop the busy movement. The card is a solid, contrasting colour and the only bright thing on screen.
+- Leave a short beat between the answer and the question.
+
 ## Score the idea before building it
 
 The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
