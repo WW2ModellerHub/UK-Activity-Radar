@@ -3212,7 +3212,7 @@
     const shape=aircraftMapShape(a).kind;
     const helicopter=['helicopter','chinook','apache'].includes(shape);
     if(aircraftLandingView==='helicopters')return helicopter;
-    if(aircraftLandingView==='police-helicopters')return helicopter&&/(?:\bNPAS\b|POLICE|POLICE AIR|UKP\d|G-POL)/.test(text);
+    if(aircraftLandingView==='police-helicopters')return helicopter&&/(?:\bNPAS|POLICE|UKP\d|G-POL)/.test(text);
     if(aircraftLandingView==='air-ambulances')return helicopter&&/(?:HELIMED|AIR ?AMB|AMBULANCE|\bHEMS\b|MEDIC)/.test(text);
     if(aircraftLandingView==='military-aircraft')return aircraftIsMilitary(a);
     return true;

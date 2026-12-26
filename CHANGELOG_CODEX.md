@@ -2529,3 +2529,11 @@ See `AUDIT_REPORT.md` for the prioritized remaining risks. The highest prioritie
   Apache and conventional-helicopter silhouettes.
 - Kept the four workspace destinations visible in the collapsed phone bar so
   location actions reveal the map without making My Radar unreachable.
+
+## Search visibility (26 December 2026)
+
+- Journey pages are kept on disk for up to two weeks (`app/kept_pages.py`). The live server sat above the memory level at which it plans journeys, so every journey page tried answered 503. The sitemap lists only journeys that have a kept page.
+- Aircraft tracker pages open with live numbers. Police and medical flights are counted, never listed.
+- Station, bus route, aircraft and train delay titles start with the words people search for.
+- `/live-trains/birmingham-new-street` and `/uk-train-cancellations` redirect to the live pages that answer the same question.
+- The police helicopter view recognises callsigns such as NPAS21.

@@ -9,7 +9,7 @@ from __future__ import annotations
 from html import escape
 from math import cos, radians
 
-from .seo_pages import _breadcrumbs, _now_clock, _shell, slug
+from .seo_pages import TITLE_ROOM, _breadcrumbs, _now_clock, _shell, slug
 
 
 def tidy_name(value) -> str:
@@ -96,6 +96,15 @@ def _related_routes_html(operator: str, related) -> str:
     return f'<h2>More {escape(operator)} routes</h2><ul class="links">{"".join(items)}</ul>'
 
 
+def bus_title(route: str, between: str, operator: str) -> str:
+    """The route and what the page gives first: long stop names used to push "timetable" out of sight."""
+    title = f"{route} bus times, timetable and live map"
+    for more in (f": {between}" if between else "", f" | {operator}"):
+        if len(title + more) <= TITLE_ROOM:
+            title += more
+    return title
+
+
 def route_page(origin: str, profile: dict, live: list[dict], fleets=(), related=()) -> str:
     operator, route = profile["operator"], profile["route"]
     ends = [tidy_name(d["towards"]) for d in profile["directions"]]
@@ -135,7 +144,7 @@ def route_page(origin: str, profile: dict, live: list[dict], fleets=(), related=
 <p class="source">Timetable from the Department for Transport's Bus Open Data Service (BODS); live positions from BODS vehicle locations. Times can change: check with {escape(operator)} before travelling. See <a href="{escape(operator_path(operator))}">all {escape(operator)} routes</a>.</p>"""
     canonical = origin + route_path(operator, route)
     return _shell(
-        title=f"Bus {route} {title_route} timetable and live buses | {operator} | UK Activity Radar",
+        title=bus_title(route, title_route, operator),
         description=f"Bus {route} ({operator}){f' between {title_route}' if title_route else ''}: stops in order, first and last buses today, how often it runs and where the buses are now.",
         canonical=canonical, body=body,
         json_ld={"@context": "https://schema.org", "@graph": [

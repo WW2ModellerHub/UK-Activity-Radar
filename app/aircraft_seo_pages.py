@@ -13,10 +13,11 @@ contract with the live-map client.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from html import escape
 from types import MappingProxyType
 
-from .seo_pages import _breadcrumbs, _shell
+from .seo_pages import _breadcrumbs, _now_clock, _shell
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,7 @@ _PAGES = MappingProxyType({
     "/military-aircraft-tracker": AircraftLandingPage(
         path="/military-aircraft-tracker",
         view="military-aircraft",
-        title="UK Military Aircraft Tracker | Live Map",
+        title="Military Aircraft Over the UK Right Now | Live Map",
         description=(
             "Track publicly visible military aircraft over the UK on a live map. "
             "Check type, callsign, altitude and report age with clear ADS-B limits."
@@ -97,7 +98,7 @@ _PAGES = MappingProxyType({
     "/helicopter-tracker": AircraftLandingPage(
         path="/helicopter-tracker",
         view="helicopters",
-        title="UK Helicopter Tracker | Live Aircraft Map",
+        title="Helicopters Flying Near Me Right Now | UK Live Map",
         description=(
             "Find publicly visible helicopters flying over the UK. View type, altitude, "
             "direction and report age, and understand gaps in low-level ADS-B coverage."
@@ -156,16 +157,16 @@ _PAGES = MappingProxyType({
     "/police-helicopter-tracker": AircraftLandingPage(
         path="/police-helicopter-tracker",
         view="police-helicopters",
-        title="Police Helicopter Tracker UK | Live Map",
+        title="Police Helicopter Near Me? UK Tracker and Live Map",
         description=(
-            "Check publicly visible UK police-helicopter flights on a live aircraft map. "
-            "See identity evidence and report age without guessing an operation or incident."
+            "Heard a helicopter circling? See whether it is a police helicopter on a free live "
+            "UK map, with how many are up now, and why some never show."
         ),
         eyebrow="Public aircraft data",
         heading="Police helicopter tracker for the UK",
         lede=(
-            "Check whether a publicly trackable helicopter near you can be identified as "
-            "police-operated, while keeping coverage gaps and uncertainty in view."
+            "Heard a helicopter circling? Open the live map to see whether it is a police "
+            "helicopter. Some fly too low, or without a public position, to show."
         ),
         map_label="Open the police helicopter map",
         coverage=(
@@ -217,7 +218,7 @@ _PAGES = MappingProxyType({
     "/air-ambulance-tracker": AircraftLandingPage(
         path="/air-ambulance-tracker",
         view="air-ambulances",
-        title="UK Air Ambulance Tracker | Live HEMS Map",
+        title="Air Ambulance Tracker UK | Live Helicopter Map",
         description=(
             "View publicly visible UK air-ambulance and HEMS helicopters on a live map. "
             "Check type, altitude and report age with clear coverage and safety guidance."
@@ -274,7 +275,7 @@ _PAGES = MappingProxyType({
     "/what-plane-is-above-me": AircraftLandingPage(
         path="/what-plane-is-above-me",
         view="aircraft-near-me",
-        title="What Plane Is Above Me? | Live UK Aircraft Map",
+        title="What Plane Is Above Me Right Now? | Free UK Live Map",
         description=(
             "Find the plane or helicopter above you with a live UK aircraft map. Compare "
             "type, altitude, direction and report age, and understand possible coverage gaps."
@@ -352,7 +353,73 @@ def aircraft_landing_views() -> dict[str, str]:
     return {path: page.view for path, page in _PAGES.items()}
 
 
-def aircraft_landing_page(origin: str, path: str) -> str:
+# The live map's own tests for these views (matchesAircraftLandingView in app.js).
+_POLICE = re.compile(r"\bNPAS|POLICE|\bUKP\d|\bG-POL", re.I)
+_AMBULANCE = re.compile(r"HELIMED|AIR ?AMB|AMBULANCE|\bHEMS\b|MEDIC", re.I)
+LISTED = 15
+
+
+def _identity(item) -> str:
+    fields = ("name", "operator", "registration", "callsign", "aircraft_model", "cool_badge", "cool_explanation")
+    return " ".join(str(getattr(item, field, None) or "") for field in fields)
+
+
+def live_aircraft(items) -> dict:
+    """What is up now, for these pages.
+
+    Aircraft are named with a broad area only, and police and medical flights
+    are counted, never listed: the rule every shared page follows.
+    """
+    from .sky_league import MILITARY_SUBTYPES, _airborne, _plane, describe
+    up = [i for i in items if i.type in {"aircraft", "sar"} and _airborne(i)]
+    helicopters = [i for i in up if getattr(i, "aircraft_category", None) == "Helicopter / rotorcraft"
+                   or str(getattr(i, "cool_subtype", None) or "") == "military-helicopter"]
+    police = [i for i in helicopters if _POLICE.search(_identity(i))]
+    ambulances = [i for i in helicopters if _AMBULANCE.search(_identity(i))]
+    military = sorted((i for i in up if i.type == "aircraft" and str(i.cool_subtype or "") in MILITARY_SUBTYPES),
+                      key=lambda i: -(i.cool_score or 0))
+    areas: dict[str, int] = {}
+    for item in up:
+        region = _plane(item)["region"]
+        areas[region] = areas.get(region, 0) + 1
+    return {
+        "clock": _now_clock(), "up": len(up), "helicopters": len(helicopters), "police": len(police),
+        "ambulances": len(ambulances), "military": len(military),
+        "military_list": [(describe(_plane(i)), _plane(i)["region"]) for i in military[:LISTED]],
+        "areas": sorted(areas.items(), key=lambda row: -row[1]),
+    }
+
+
+def _count(number: int, one: str, many: str) -> str:
+    return f"{number:,} {one if number == 1 else many}"
+
+
+def _live_answer(path: str, live: dict | None) -> str:
+    """The answer for this moment, before any explaining. Nothing without a working feed."""
+    if not live or not live["up"]:
+        return ""
+    at, table = f"At {live['clock']}, ", ""
+    if path == "/military-aircraft-tracker":
+        words = (at + _count(live["military"], "military aircraft is", "military aircraft are") + " showing over the UK and nearby."
+                 if live["military"] else at + "no military aircraft are showing over the UK.")
+        if live["military_list"]:
+            table = '<table class="board"><thead><tr><th>Aircraft</th><th>Over</th></tr></thead><tbody>' + "".join(
+                f"<tr><td><strong>{escape(what)}</strong></td><td>{escape(where)}</td></tr>" for what, where in live["military_list"]) + "</tbody></table>"
+    elif path == "/what-plane-is-above-me":
+        words = at + f"{live['up']:,} aircraft are flying over the UK and nearby."
+        table = '<table class="board"><thead><tr><th>Area</th><th>Aircraft up now</th></tr></thead><tbody>' + "".join(
+            f"<tr><td>{escape(area)}</td><td>{number:,}</td></tr>" for area, number in live["areas"]) + "</tbody></table>"
+    else:
+        number, one, many = {
+            "/helicopter-tracker": (live["helicopters"], "helicopter is", "helicopters are"),
+            "/police-helicopter-tracker": (live["police"], "police helicopter is", "police helicopters are"),
+            "/air-ambulance-tracker": (live["ambulances"], "air ambulance is", "air ambulances are"),
+        }[path]
+        words = at + (_count(number, one, many) if number else f"no {many}") + " showing over the UK."
+    return f'<section aria-labelledby="now"><h2 id="now">Right now</h2><p class="lede">{escape(words)}</p>{table}</section>'
+
+
+def aircraft_landing_page(origin: str, path: str, live: dict | None = None) -> str:
     """Render one aircraft landing page, raising ``KeyError`` for unknown paths."""
     canonical_path = "/" + str(path or "").strip("/")
     page = _PAGES[canonical_path]
@@ -378,8 +445,9 @@ def aircraft_landing_page(origin: str, path: str) -> str:
 <p class="eyebrow">{escape(page.eyebrow)}</p>
 <h1>{escape(page.heading)}</h1><p class="lede">{escape(page.lede)}</p>
 <p><a class="button" href="{map_href}">{escape(page.map_label)}</a></p>
-<section aria-labelledby="live-data-limits"><h2 id="live-data-limits">Live-data limits</h2>{coverage}</section>
+{_live_answer(page.path, live)}
 {sections}
+<section aria-labelledby="live-data-limits"><h2 id="live-data-limits">Live-data limits</h2>{coverage}</section>
 <section aria-labelledby="related-trackers"><h2 id="related-trackers">Related trackers and guides</h2>
 <ul class="guide-list">{related}</ul></section>
 <p class="guide-cta"><a class="button" href="{map_href}">{escape(page.map_label)}</a></p>
