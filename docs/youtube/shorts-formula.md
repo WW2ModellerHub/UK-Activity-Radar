@@ -92,6 +92,12 @@ Two videos is a small sample, so keep checking these:
 - Put an opinion on the answer ("Would you live there?") and the town question at the end.
 - Never put the answer in the title. The shocking number may show if the name stays hidden.
 
+## Story first, number second
+
+A count by itself ("most planes overhead") was turned down: "That's not going to bang". Start from a mystery about Britain that has
+a reason behind it, rule out the obvious reasons, give the real one, then let people argue ("Keep it or close it?"). The number
+is the shock in the opening, not the story. The ghost train to Reddish South (`ghost.js`) is the pattern.
+
 ## Score the idea before building it
 
 The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
