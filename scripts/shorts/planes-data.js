@@ -54,10 +54,10 @@ function film(live) {
   });
   const start = new Date(d.from), n = w.hits.length, gap = Math.round(d.seconds / n), low = Math.min(...w.hits.map((q) => q.ft));
   return {
-    seconds: d.seconds, start: start.getUTCHours() * 60 + start.getUTCMinutes(), miles: OVER, planes: smooth, zoom: 15, shift: [-0.02, -0.06],
+    gap, seconds: d.seconds, start: start.getUTCHours() * 60 + start.getUTCMinutes(), miles: OVER, planes: smooth, zoom: 15, shift: [-0.02, -0.06],
     win: { name: w.name, title: w.name, lat: w.lat, lon: w.lon, at: w.hits.map((q) => q.at).sort((a, b) => a - b) },
     marks: [['Heathrow', -0.4543, 51.47], ['Central London', -0.1276, 51.5072]],
-    not: GUESSES.map((g) => r.find((x) => x.name === g)).map((x) => [x.name, x.hits.length]).slice(0, 3),
+    not: GUESSES.map((g) => r.find((x) => x.name === g)).map((x) => [x.name, x.hits.length < 2 ? `only ${x.hits.length || 'none'} all hour` : d.seconds / x.hits.length < 100 ? `every ${Math.round(d.seconds / x.hits.length)} seconds` : `every ${Math.round(d.seconds / 60 / x.hits.length)} minutes`]).slice(0, 3),
     sum: `<b>${n} planes</b> in an hour: one every <b>${gap} seconds</b>, as low as ${(Math.floor(low / 100) * 100).toLocaleString('en-GB')} ft. Outside London: <b>${out.name}</b>, ${out.hits.length}.`,
   };
 }
