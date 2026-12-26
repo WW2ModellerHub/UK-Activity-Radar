@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "Why do planes fly across the Atlantic at night?", 1080 x 1920, drawn a frame at a time by atlantic.js: render(t).
+     A round Earth with the real sunlight for 30 December and the lights of real towns. The planes are an example of the
+     nightly wave, on the shortest routes between real airports. The hero flight leaves New York at 1pm, then at 8pm. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#020812;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}.shade{position:absolute;left:0;right:0;top:0;height:640px;background:linear-gradient(#020812 70%,#02081200)}
+.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:20px;top:126px;margin:0;font-size:104px;line-height:.95;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
+.say{position:absolute;left:64px;top:446px;font-size:54px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:12px 26px 16px;white-space:nowrap;transform-origin:0 50%}.say b{color:#c8102e;font-weight:900}
+#board{position:absolute;left:56px;width:850px;top:1196px;background:#071a2bf2;border:3px solid #2b5f80;border-radius:28px;box-shadow:0 24px 80px #000b;overflow:hidden}
+.row{display:flex;align-items:center;justify-content:space-between;padding:0 34px;height:116px;font-size:54px;font-weight:850;letter-spacing:-.035em}.row b{font-size:68px;font-weight:900;font-variant-numeric:tabular-nums}
+#ask{position:absolute;left:56px;right:150px;top:1196px;background:#fff;color:#0c1a26;border-radius:30px;padding:30px 38px 34px;box-shadow:0 24px 80px #000b}#ask h2{margin:0;font-size:82px;line-height:.98;font-weight:900;letter-spacing:-.045em}#ask p{margin:16px 0 0;font-size:46px;line-height:1.16;font-weight:800;letter-spacing:-.02em;color:#c8102e}
+#src{position:absolute;left:64px;right:170px;top:1600px;font-size:24px;line-height:1.3;font-weight:600;color:#b4c9d9;text-shadow:0 0 8px #020812,0 0 8px #020812}
+</style></head><body><canvas id="map" width="1080" height="1920"></canvas><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>Why do planes fly<br>across the Atlantic<br><em>at night?</em></h1>
+<div class="say" id="s0">Can you <b>guess why?</b> 🤔</div><div class="say" id="s00">Watch what time they <b>land…</b></div><div class="say" id="s1">What if you left at <b>lunchtime?</b></div><div class="say" id="s2">You’d land at <b>1 in the morning!</b></div><div class="say" id="s3">Leave after dinner instead…</div><div class="say" id="s4">The wind helps, but that’s <b>not why</b></div><div class="say" id="s5">So they land at <b>breakfast time!</b></div>
+<div class="say" id="s6">Every morning, they fly <b>over us!</b></div><div id="board"><div class="row" id="r0"><span></span><b></b></div><div class="row" id="r1"><span></span><b></b></div><div class="row" id="r2"><span></span><b></b></div></div>
+<div id="ask"><h2>Do they fly over<br>your house?</h2><p>Comment your town 👇</p></div><div id="src">An example of the nightly wave. Real sunlight for 30 December.<br>Heathrow limits flights from 11:30pm to 6am.</div>
+<script src="/prototypes/above-you/lib/d3.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,bell=()=>(rnd()+rnd()+rnd()+rnd()-2)*1.7;
+const vec=(lat,lon)=>[Math.cos(lat*R)*Math.cos(lon*R),Math.cos(lat*R)*Math.sin(lon*R),Math.sin(lat*R)],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],add=(a,b,k=1)=>a.map((v,i)=>v+b[i]*k),unit=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+// The film, and the time in London at each moment (hours; below 0 is the evening before).
+const BACK=[6.1,7],LUNCH=[7,10.4],HOLD=11.7,NIGHT=[11.7,16.2],CARD=19,END=24;
+const CLOCK=[[0,3],[6.1,8.45],[7,-6.08],[10.4,1],[11.7,1.25],[16.2,8],[19,8.4],[24,9.75]];
+const hour=t=>{for(let i=1;i<CLOCK.length;i++)if(t<=CLOCK[i][0]){const [a,x]=CLOCK[i-1],[b,y]=CLOCK[i];return mix(x,y,i===2?ease(span(t,a,b)):span(t,a,b))}return CLOCK.at(-1)[1]};
+const AIR={JFK:[40.64,-73.78,30],EWR:[40.69,-74.17,14],BOS:[42.36,-71.01,14],IAD:[38.95,-77.46,12],PHL:[39.87,-75.24,8],ATL:[33.64,-84.43,11],CLT:[35.21,-80.94,7],MIA:[25.79,-80.29,8],MCO:[28.43,-81.31,7],ORD:[41.98,-87.9,14],DTW:[42.21,-83.35,6],MSP:[44.88,-93.22,4],YYZ:[43.68,-79.63,13],YUL:[45.47,-73.74,9],DFW:[32.9,-97.04,8],IAH:[29.98,-95.34,7],DEN:[39.86,-104.67,3],LAX:[33.94,-118.41,7],SFO:[37.62,-122.38,6],SEA:[47.45,-122.31,4]};
+const TO={LHR:[51.47,-.45,46],LGW:[51.15,-.19,10],MAN:[53.35,-2.27,9],EDI:[55.95,-3.37,6],GLA:[55.87,-4.43,3],DUB:[53.42,-6.27,16],SNN:[52.7,-8.92,3],CDG:[49.01,2.55,22],AMS:[52.31,4.76,17],FRA:[50.03,8.57,18],MUC:[48.35,11.79,8],ZRH:[47.46,8.55,7],BRU:[50.9,4.48,5],CPH:[55.62,12.66,4],MAD:[40.47,-3.56,9],BCN:[41.3,2.08,7],LIS:[38.77,-9.13,7],FCO:[41.8,12.25,9]};
+const pick=o=>{const k=Object.keys(o),all=k.reduce((s,i)=>s+o[i][2],0);let x=rnd()*all;for(const i of k){x-=o[i][2];if(x<=0)return o[i]}return o[k[0]]};
+function flight(a,b,land,off=0){const u=vec(a[0],a[1]),v=vec(b[0],b[1]),w=Math.acos(dot(u,v)),n=unit(cross(u,v)),h=w*3958.8/545+.5;
+ return {land,h,at:f=>{const s=add(u.map(x=>x*Math.sin((1-f)*w)/Math.sin(w)),v,Math.sin(f*w)/Math.sin(w)),k=Math.sin(Math.PI*f);return unit(add(s,n,off*k)).map(x=>x*(1+.012*Math.min(1,k*3)))}}}
+const SWARM=Array.from({length:260},(_,i)=>{const f=flight(pick(AIR),pick(TO),7.9+bell()*1.55,bell()*.035);f.c=['#ffd166','#ffe3a0','#ffc14d','#fff1cc'][i%4];return f});
+const NYC=[40.64,-73.78],LON=[51.47,-.45],MILES=Math.acos(dot(vec(...NYC),vec(...LON)))*3958.8,HERO=[1,8].map(land=>({...flight(NYC,LON,land,-.015),h:7}));
+// The camera looks at a place from `far` Earth radii away, leaning back by `lean` so the horizon can show.
+let cam,right,up,fwd,cx=540,cy=840;const F=1900;
+function look(lat,lon,far,lean){const n=vec(lat,lon),north=unit(add([0,0,1],n,-n[2]));cam=add(add(n,n,far*Math.cos(lean)),north,-far*Math.sin(lean));fwd=unit(add(n,cam,-1));right=unit(cross(fwd,north));up=cross(right,fwd)}
+const put=p=>{const v=add(p,cam,-1),z=dot(v,fwd);return [cx+F*dot(v,right)/z,cy-F*dot(v,up)/z,z]},seen=p=>dot(p,cam)>1.0;
+let gl,U;
+function globe(texs){gl=$('map').getContext('webgl2',{preserveDrawingBuffer:true});const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},P=gl.createProgram();
+ gl.attachShader(P,sh(gl.VERTEX_SHADER,`#version 300 es
+ in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`));
+ // The picture's red is land (soft at the coast), green is town lights, blue is coast and borders.
+ gl.attachShader(P,sh(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;uniform sampler2D w,e;uniform vec3 cam,r,u,f,sun;uniform vec2 c;uniform float F,B[4];out vec4 o;
+ float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+ void main(){vec2 p=vec2(gl_FragCoord.x,1920.-gl_FragCoord.y);vec3 d=normalize(f*F+r*(p.x-c.x)-u*(p.y-c.y));
+ float b=dot(cam,d),near=dot(cam,cam)-b*b,h=1.-near;vec3 q=cam-d*b;float gap=sqrt(near)-1.;vec3 lit=normalize(q);float s0=dot(lit,sun);
+ vec3 air=mix(vec3(.10,.28,.62),vec3(.42,.72,1.),smoothstep(-.1,.25,s0))+vec3(1.,.42,.12)*exp(-pow((s0-.02)/.11,2.))*.9;
+ if(h<0.){vec2 g=floor(p/3.);float st=step(.9972,hash(g))*hash(g+7.);o=vec4(vec3(.008,.03,.07)+air*(.85*exp(-gap*38.)+.25*exp(-gap*9.))*smoothstep(-.35,.15,s0+.22)+st*.8*smoothstep(.01,.06,gap),1.);return;}
+ vec3 n=cam+d*(-b-sqrt(h));float lat=asin(clamp(n.z,-1.,1.)),lon=atan(n.y,n.x);vec2 k=vec2(lon/6.2831853+.5,.5-lat/3.14159265);
+ vec3 t=texture(w,k).rgb;float L=lon*57.29578,A=lat*57.29578;vec2 v=vec2((L-B[0])/(B[1]-B[0]),(B[3]-A)/(B[3]-B[2]));vec2 m=min(v,1.-v);float z=smoothstep(0.,.05,min(m.x,m.y));if(z>0.)t=mix(t,textureLod(e,v,textureQueryLodFix).rgb,z);
+ float s=dot(n,sun),day=smoothstep(-.10,.16,s),view=max(dot(n,-d),0.);
+ vec3 sea=mix(vec3(.016,.065,.15),vec3(.05,.23,.42),day),land=mix(vec3(.045,.15,.18),vec3(.17,.50,.36),day);
+ vec3 x=mix(sea,land,t.r)+t.b*mix(vec3(.10,.32,.40),vec3(.30,.62,.50),day)*.75;
+ x+=vec3(1.,.42,.10)*exp(-pow((s-.015)/.07,2.))*.42;
+ float g=t.g;x+=(vec3(1.,.66,.26)*g*2.1+vec3(1.,.93,.75)*pow(g,2.)*1.5)*(1.-.93*day);
+ x=mix(x,air,pow(1.-view,3.)*.75*smoothstep(-.35,.15,s+.2));o=vec4(x,1.);}`.replace('textureLod(e,v,textureQueryLodFix)','textureGrad(e,v,dFdx(v),dFdy(v))')));
+ gl.linkProgram(P);if(!gl.getProgramParameter(P,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(P));gl.useProgram(P);
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);const a=gl.getAttribLocation(P,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+ texs.forEach((x,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,x);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,i?gl.CLAMP_TO_EDGE:gl.REPEAT)});
+ U=n=>gl.getUniformLocation(P,n);gl.uniform1i(U('w'),0);gl.uniform1i(U('e'),1);gl.uniform1f(U('F'),F);gl.uniform1fv(U('B'),BOX);gl.viewport(0,0,1080,1920)}
+const BOX=[-14,20,35,62];
+// One map picture covering box degrees: land, lights and lines are drawn apart and packed into red, green and blue.
+function paint(m,W,H,[l,r,b,t],land,world,uk,px){const sx=W/(r-l),sy=H/(t-b),X=x=>(x-l)*sx,Y=y=>(t-y)*sy;
+ const layer=draw=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#000';x.fillRect(0,0,W,H);draw(x);return x.getImageData(0,0,W,H).data};
+ const trace=(x,rings)=>{x.beginPath();for(const q of rings){for(let i=0;i<q.length;i+=2)i?x.lineTo(X(q[i]),Y(q[i+1])):x.moveTo(X(q[i]),Y(q[i+1]));x.closePath()}};
+ const A=layer(x=>{trace(x,land);x.fillStyle='#fff';x.fill('evenodd')});
+ const C=layer(x=>{x.strokeStyle='#fff';x.lineJoin='round';x.lineWidth=px*1.1;trace(x,land);x.stroke();x.globalAlpha=.32;x.lineWidth=px*.8;x.beginPath();d3.geoPath(d3.geoTransform({point(a,b){this.stream.point(X(a),Y(b))}}),x)(world);x.stroke()});
+ const G=layer(x=>{x.globalCompositeOperation='lighter';x.fillStyle='#fff';x.globalAlpha=.30;x.filter=`blur(${px*1.4}px)`;trace(x,m.urban);x.fill('evenodd');x.filter='none';
+  const dot=(lon,lat,k,a)=>{const u=X(lon),v=Y(lat),q=k*sy,st=1/Math.cos(lat*R)*sx/sy;if(u<-99||v<-99||u>W+99||v>H+99)return;x.save();x.translate(u,v);x.scale(st,1);const h=x.createRadialGradient(0,0,0,0,0,q);h.addColorStop(0,'#fff');h.addColorStop(.25,'#ffffff80');h.addColorStop(1,'#fff0');x.globalAlpha=a;x.fillStyle=h;x.fillRect(-q,-q,q*2,q*2);x.restore()};
+  for(const [lon,lat,k] of m.towns)dot(lon,lat,.10+.055*Math.pow(k,.26),clamp(.22+.10*Math.log10(k),.2,.75));for(const [,lon,lat,k] of uk)dot(lon,lat,.022+.0042*Math.pow(k,.24),clamp(.15+.13*Math.log10(k),.3,.8)*(px>3?.6:.8))});
+ const out=new ImageData(W,H),o=out.data;for(let i=0;i<o.length;i+=4){o[i]=A[i];o[i+1]=G[i];o[i+2]=C[i];o[i+3]=255}return out}
+function plane(x,y,a,z,c,o=1){g.save();g.globalAlpha=o;g.translate(x,y);g.rotate(a);g.scale(z,z);g.shadowColor='#000c';g.shadowBlur=14;g.fillStyle='#fff';g.strokeStyle=c;g.lineWidth=5;g.lineJoin='round';g.beginPath();
+ for(const s of [1,-1]){const pts=[[48,0],[40,6.5],[14,7],[-12,44],[-21,44],[-8,7],[-32,6],[-42,18],[-48,18],[-43,0]];(s<0?pts.reverse():pts).forEach(([u,v],i)=>s>0&&!i?g.moveTo(u,v):g.lineTo(u,v*s))}g.closePath();g.stroke();g.fill();g.restore()}
+// A plane and the glow behind it, `tail` of its route long.
+function fly(f,part,tail,size,c,o,wide=1){if(part<=0||o<=0)return;const n=wide>1?60:12,a=Math.max(0,part-tail),pts=[];for(let i=n;i>=0;i--){const p=f.at(mix(a,part,i/n));if(!seen(p))break;pts.push(put(p))}if(pts.length<2)return;
+ const e=pts[0],q=pts.at(-1);g.lineCap=wide>1?'round':'butt';g.lineJoin='round';if(wide>1)g.strokeStyle=c;else{const l=g.createLinearGradient(...e.slice(0,2),...q.slice(0,2));l.addColorStop(0,c);l.addColorStop(.35,c+'99');l.addColorStop(1,c+'00');g.strokeStyle=l}
+ for(const [w,k] of [[wide>1?30:20,.28],[wide>1?10:8,1]]){g.globalAlpha=o*k;g.lineWidth=Math.max(1.5,size/e[2]*w);g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke()}
+ if(part>=1)return;const [x0,y0]=put(f.at(part-.004)),[x1,y1]=put(f.at(Math.min(1,part+.004)));plane(e[0],e[1],Math.atan2(y1-y0,x1-x0),size/e[2],c,o)}
+const WIND=Array.from({length:150},()=>({o:rnd(),v:.7+rnd()*.6,s:bell()*.8}));
+const time=(h,step=5)=>{const m=((Math.round(h*60/step)*step)%1440+1440)%1440,H=Math.floor(m/60);return `${H%12||12}:${String(m%60).padStart(2,'0')}${H<12?'am':'pm'}`};
+const CITY=[['London',51.51,-.13,1],['Manchester',53.48,-2.24,1],['Edinburgh',55.95,-3.19,1],['Belfast',54.6,-5.93,-1],['Cardiff',51.48,-3.18,-1]];
+window.render=t=>{
+ // Close behind the wave, back to see the ocean, then down to Britain as the sun comes up.
+ const out=ease(span(t,-.8,3.4)),home=ease(span(t,CARD-1.1,CARD+2.6)),slow=span(t,3.4,CARD-1);
+ look(mix(mix(50.5,47,out),53.9,home),mix(mix(-17,-37,out),-4.2,home)+slow*1.5*(1-home),Math.exp(mix(mix(Math.log(.95),Math.log(2.1),out),Math.log(.60),home))*(1-.035*span(t,CARD+2,END)),mix(mix(.62,.40,out),.30,home));cy=mix(860,850,home);
+ const h=hour(t),sl=(-15*(h-12)+.6)*R,sd=-23.2*R,sun=[Math.cos(sd)*Math.cos(sl),Math.cos(sd)*Math.sin(sl),Math.sin(sd)];
+ gl.uniform3fv(U('cam'),cam);gl.uniform3fv(U('r'),right);gl.uniform3fv(U('u'),up);gl.uniform3fv(U('f'),fwd);gl.uniform3fv(U('sun'),sun);gl.uniform2f(U('c'),cx,cy);gl.drawArrays(gl.TRIANGLES,0,3);
+ g.globalAlpha=1;g.clearRect(0,0,1080,1920);
+ // The wind, blowing the way they are going
+ const wind=ease(span(t,13.1,13.8))*(1-ease(span(t,15.9,16.5)));if(wind>0){g.lineCap='butt';g.strokeStyle='#8fe3ff';const path=f=>[44+9.5*Math.sin(f*2.4-.35)+2.2*Math.sin(f*9),-80+f*84];for(const w of WIND){const f=(w.o+t*.2*w.v)%1;let last;for(let i=0;i<=8;i++){const [la,lo]=path(f+i*.008),p=vec(la+w.s*4,lo),s=seen(p)?put(p):null;if(s&&last){g.globalAlpha=wind*.75*(i/8)*Math.min(1,f*8,(1-f)*8);g.lineWidth=5;g.beginPath();g.moveTo(last[0],last[1]);g.lineTo(s[0],s[1]);g.stroke()}last=s}}}
+ const solo=ease(span(t,BACK[0],BACK[1]))*(1-home),dim=mix(1,.26,solo);
+ for(const f of SWARM){const p=(h-f.land+f.h)/f.h;if(p>0&&p<1)fly(f,p,.11,mix(mix(.62,.80,out),.30,home),f.c,dim*Math.min(1,p*14,(1-p)*18))}
+ HERO.forEach((f,i)=>{const p=(h-f.land+f.h)/f.h,o=(i?ease(span(t,HOLD,HOLD+.3))*(1-home):ease(span(t,BACK[1]-.2,BACK[1]+.1))*(1-ease(span(t,HOLD-.2,HOLD+.25))));if(o>0)fly(f,clamp(p,0,1),1,2.2,i?'#ffd166':'#ff6b6b',o,2)});
+ const label=(n,lat,lon,o,side,size=42)=>{const p=vec(lat,lon);if(!seen(p)||o<=0)return;const [x,y]=put(p);g.globalAlpha=o;g.fillStyle='#fff';g.strokeStyle='#020812';g.lineWidth=6;g.beginPath();g.arc(x,y,size/4+1,0,7);g.stroke();g.fill();g.font=`900 ${size}px Inter`;g.lineWidth=11;g.lineJoin='round';g.textAlign=side>0?'left':side<0?'right':'center';const X=x+side*20,Y=side?y+size*.35:y+size*1.35;g.strokeText(n,X,Y);g.fillText(n,X,Y)};
+ const wide=ease(span(t,1.6,2.6))*(1-ease(span(t,CARD-1.1,CARD-.4)));label('New York',...NYC,wide,0);label('London',...LON,1-ease(span(t,CARD-1.1,CARD-.4)),0);CITY.forEach((c,i)=>label(c[0],c[1],c[2],ease(span(t,CARD+1.6+i*.15,CARD+2+i*.15)),c[3],36));g.globalAlpha=1;
+ const say=(id,a,b)=>{const o=(a<0?1:ease(span(t,a,a+.22)))*(1-ease(span(t,b-.18,b)));$(id).style.opacity=o;$(id).style.visibility=o>.01?'visible':'hidden';$(id).style.transform=`scale(${.9+.1*o})`};
+ say('s0',-1,3);say('s00',3.05,6.2);say('s1',6.25,10.2);say('s2',10.25,11.75);say('s3',11.8,13.4);say('s4',13.45,16.15);say('s5',16.2,CARD+1.2);say('s6',CARD+1.25,END+1);
+ const row=(id,a,b,bg,ink)=>{const e=$(id);e.firstChild.textContent=a;e.lastChild.textContent=b;e.style.background=bg||'transparent';e.style.color=bg?'#0c1a26':'#fff';e.lastChild.style.color=bg?'#0c1a26':ink};
+ const lunch=t>BACK[1]&&t<HOLD,night=t>=HOLD,step=t<HOLD?10:5;
+ if(t<=BACK[1]){row('r0','New York',time(h-5,10),'','#7fd0ff');row('r1','London',time(h,10),'','#ffd166')}
+ else{row('r0','Leave New York',lunch?'1:00pm':'8:00pm','','#7fd0ff');const there=lunch?t>=LUNCH[1]:t>=NIGHT[1];row('r1',there?'Land in London':'Time in London',there?(lunch?'1:00am':'8:00am'):time(h,step),there?(lunch?'#ff6b6b':'#ffd166'):'','#fff')}
+ const part=clamp((h-(lunch?-6:1))/7),won=t>=NIGHT[1];row('r2',won?'7 hours in the air':'Miles flown',Math.round(part*MILES).toLocaleString('en-GB')+(won?' mi':''),'','#4dffb0');$('r2').style.height=`${116*ease(span(t,BACK[1]-.3,BACK[1]+.1))}px`;$('r2').style.overflow='hidden';
+ const o=ease(span(t,CARD+.3,CARD+.75));$('board').style.opacity=1-ease(span(t,CARD+.1,CARD+.4));$('ask').style.opacity=o;$('ask').style.transform=`translateY(${(1-o)*90}px) scale(${1+.01*Math.sin(t*5)*o})`;
+};
+window.ready=(async()=>{const get=u=>fetch(u).then(r=>r.json()),[m,world,uk]=await Promise.all([get('/scripts/shorts/night-map.json'),get('/prototypes/above-you/world.json'),get('/scripts/shorts/santa-route.json')]);
+ globe([paint(m,8192,4096,[-180,180,-90,90],m.world,world,uk,3),paint(m,4096,3400,BOX,m.near,world,uk,4)]);
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('46px "Noto Color Emoji"','👇🤔')]);render(0);return {planes:SWARM.length,over:SWARM.filter(f=>f.land>3&&f.land-f.h<3).length}})();
+</script></body></html>

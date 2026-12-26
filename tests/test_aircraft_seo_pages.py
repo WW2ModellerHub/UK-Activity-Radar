@@ -46,7 +46,7 @@ def test_each_page_is_server_rendered_canonical_and_actionable(path, view):
     assert page.find("meta", attrs={"name": "viewport"})
     assert page.find("meta", attrs={"name": "robots"})["content"].startswith("index,follow")
     assert page.find("link", rel="canonical")["href"] == f"https://radar.example{path}"
-    assert page.title.string.endswith(("Live Map", "Aircraft Map", "HEMS Map"))
+    assert page.title.string.endswith(("Live Map", "Live map", "Helicopter Map")) and len(page.title.string) <= 62
     assert 110 <= len(page.find("meta", attrs={"name": "description"})["content"]) <= 165
     assert len(page.find_all("h1")) == 1
     assert page.find("nav", attrs={"aria-label": "Breadcrumb"})

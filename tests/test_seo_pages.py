@@ -74,8 +74,8 @@ def test_a_station_page_reads_well_with_live_departures(monkeypatch):
     page = client.get("/station/rugby-rug")
     assert page.status_code == 200
     html = page.text
-    assert "<title>Rugby live departures and delays | UK Activity Radar</title>" in html
-    assert "<h1>Rugby departures</h1>" in html
+    assert "<title>Rugby train times: live departures and delays</title>" in html
+    assert "<h1>Rugby train times and live departures</h1>" in html
     assert "1 of the next 4 trains are on time or within 5 minutes, 1 running late, 1 cancelled" in html
     assert "Birmingham New Street" in html and "Expected 17:24" in html and "Cancelled" in html
     assert "usually 6" in html
@@ -186,7 +186,7 @@ def test_aircraft_search_pages_are_live_routes_with_working_map_links(monkeypatc
     for path, view in expected.items():
         response = client.get(path)
         assert response.status_code == 200
-        assert response.headers["cache-control"] == "public, max-age=3600"
+        assert response.headers["cache-control"] == "public, max-age=60"   # live numbers
         assert f'rel="canonical" href="http://testserver{path}"' in response.text
         assert f'href="/?view={view}"' in response.text
 

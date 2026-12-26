@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "Why do planes fly curved routes?", 1080 x 1920, drawn a frame at a time by curve.js: render(t).
+     London to Los Angeles twice at one speed: the shortest way over a round Earth, and the straight line on a flat map
+     (one compass heading all the way). Then the flat map, a real sheet, wraps itself into the globe. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#04101f;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}.shade{position:absolute;left:0;right:0;top:0;height:560px;background:linear-gradient(#04101f 74%,#04101f00)}
+.brand{position:absolute;left:64px;top:60px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:20px;top:136px;margin:0;font-size:112px;line-height:.96;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
+.say{position:absolute;left:64px;top:382px;font-size:52px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:12px 26px 16px;white-space:nowrap}.say b{color:#c8102e;font-weight:900}
+#board{position:absolute;left:56px;width:850px;top:1196px;background:#071a2bf5;border:3px solid #2b5f80;border-radius:28px;box-shadow:0 24px 80px #000b;overflow:hidden}
+.row{display:flex;align-items:center;justify-content:space-between;padding:0 34px;height:116px;font-size:54px;font-weight:850;letter-spacing:-.035em}.row b{font-size:66px;font-weight:900;font-variant-numeric:tabular-nums}.row i{display:inline-block;width:52px;height:12px;border-radius:6px;margin-right:20px;vertical-align:middle}
+#ask{position:absolute;left:56px;right:150px;top:1140px;background:#fff;color:#0c1a26;border-radius:30px;padding:32px 38px 36px;box-shadow:0 24px 80px #000b}#ask h2{margin:0;font-size:82px;line-height:.98;font-weight:900;letter-spacing:-.045em}#ask p{margin:16px 0 0;font-size:44px;line-height:1.16;font-weight:750;letter-spacing:-.02em;color:#c8102e}
+#src{position:absolute;left:64px;right:150px;top:1552px;font-size:24px;line-height:1.25;font-weight:600;color:#a9c0d2;text-shadow:0 0 8px #04101f}
+</style></head><body><canvas id="sky" width="1080" height="1920"></canvas><canvas id="map" width="1080" height="1920"></canvas><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>Why do planes fly<br><em>curved routes?</em></h1>
+<div class="say" id="s0">The curve is <b>604 miles shorter!</b></div><div class="say" id="s1"></div><div class="say" id="s2">Flat maps <b>stretch</b> the Earth</div><div class="say" id="s3">On a round Earth, it’s <b>straight</b></div>
+<div id="board"><div class="row" id="r0"><span><i style="background:#ffd166"></i>Curved route</span><b></b></div><div class="row" id="r1"><span><i style="background:#ff6b6b"></i>Straight line</span><b></b></div></div>
+<div id="ask"><h2>Where are you flying next?</h2><p>Comment your route 👇<br>I’ll tell you what you’ll fly over.</p></div><div id="src">Real flights also bend for wind, weather and closed airspace.</div>
+<script src="/prototypes/above-you/lib/d3.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180,EARTH=3958.76;
+const A={n:'London',lat:51.47,lon:-.4543},B={n:'Los Angeles',lat:33.9425,lon:-118.408};
+// The film: the race on the flat map, the wrap, the same race on the globe, the question.
+const LEAD=1.7,LAND=6.4,LATE=7.6,WRAP=[7.5,11.2],AGAIN=[11.2,17.9],CARD=17.8;
+const merc=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),unmerc=y=>(2*Math.atan(Math.exp(y))-Math.PI/2)/R;
+const way=d3.geoInterpolate([A.lon,A.lat],[B.lon,B.lat]),CURVE=d3.geoDistance([A.lon,A.lat],[B.lon,B.lat])*EARTH;
+// One compass heading: straight on this map, so its length is the change of latitude over the cosine of the heading.
+const q=(B.lat-A.lat)*R/(merc(B.lat)-merc(A.lat)),LINE=Math.hypot((B.lat-A.lat)*R,q*(B.lon-A.lon)*R)*EARTH;
+const curve=f=>{const [lon,lat]=way(f);return {lat,lon}},line=f=>{const lat=mix(A.lat,B.lat,f);return {lat,lon:mix(A.lon,B.lon,(merc(lat)-merc(A.lat))/(merc(B.lat)-merc(A.lat)))}};
+const mid=curve(.5);let C=mid,F0=mid.lat*R,k=0,scale=1,cx=0,cy=0;
+// A place on the sheet and on the ball, in Earth radii, seen from above the middle of the curve; k bends one into the other.
+function place(lat,lon){const l=((lon-C.lon+900)%360-180)*R,f=lat*R,s=[Math.cos(f)*Math.sin(l),Math.cos(F0)*Math.sin(f)-Math.sin(F0)*Math.cos(f)*Math.cos(l),Math.sin(F0)*Math.sin(f)+Math.cos(F0)*Math.cos(f)*Math.cos(l)],p=[l,merc(lat)-merc(C.lat),1];return s.map((v,i)=>mix(p[i],v,k))}
+const put=p=>{const [x,y]=place(p.lat,p.lon);return [cx+x*scale,cy-y*scale]};
+const MORE=[['New York',40.64,-73.78],['Dubai',25.25,55.36],['Tokyo',35.55,139.78],['Cape Town',-33.97,18.6],['Reykjavik',63.98,-22.6],['Delhi',28.56,77.1],['Tenerife',28.04,-16.57],['Athens',37.94,23.94],['Los Angeles',B.lat,B.lon]].map(([n,lat,lon],i)=>{const w=d3.geoInterpolate([A.lon,A.lat],[lon,lat]);return {n,to:{lat,lon},way:f=>{const p=w(f);return {lat:p[1],lon:p[0]}},d:d3.geoDistance([A.lon,A.lat],[lon,lat]),c:['#ffd166','#7fd0ff','#4dffb0','#ff9d5c'][i%4]}});
+let gl,U,count;
+function sheet(texture){gl=$('map').getContext('webgl2',{antialias:true,preserveDrawingBuffer:true,premultipliedAlpha:true});const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},P=gl.createProgram();
+ gl.attachShader(P,sh(gl.VERTEX_SHADER,`#version 300 es
+ in vec2 a;uniform float k,s,f0,m0,l0;uniform vec2 c;out vec2 uv;out float n;
+ void main(){float l=a.x,f=a.y;vec3 b=vec3(cos(f)*sin(l),cos(f0)*sin(f)-sin(f0)*cos(f)*cos(l),sin(f0)*sin(f)+cos(f0)*cos(f)*cos(l));
+ vec3 p=vec3(l,log(tan(.785398+f/2.))-m0,1.);vec3 v=mix(p,b,k);n=b.z;uv=vec2((l+l0)/6.283185+.5,.5-f/3.141593);
+ vec2 q=c+vec2(v.x,-v.y)*s;gl_Position=vec4(q.x/540.-1.,1.-q.y/960.,-v.z*.3,1.);}`));
+ gl.attachShader(P,sh(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;uniform sampler2D t;uniform float k;in vec2 uv;in float n;out vec4 o;
+ void main(){float e=smoothstep(0.,.06,n);o=vec4(texture(t,uv).rgb*mix(1.,.35+.75*max(n,0.),k),1.);if(n<mix(-1.1,0.,smoothstep(.12,.7,k)))discard;}`));
+ gl.linkProgram(P);gl.useProgram(P);const v=[],W=240,H=140,TOP=84;for(let i=0;i<W;i++)for(let j=0;j<H;j++){const l=i=>(-180+360*i/W)*R,f=j=>(-TOP+2*TOP*j/H)*R;v.push(l(i),f(j),l(i+1),f(j),l(i),f(j+1),l(i+1),f(j),l(i+1),f(j+1),l(i),f(j+1))}
+ // Caps, so the ball has no holes at the poles
+ for(const [u,w] of [[TOP,89.9],[-89.9,-TOP]])for(let i=0;i<W;i++){const l=i=>(-180+360*i/W)*R;v.push(l(i),u*R,l(i+1),u*R,l(i),w*R,l(i+1),u*R,l(i+1),w*R,l(i),w*R)}
+ count=v.length/2;gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);const a=gl.getAttribLocation(P,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,texture);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+ U=Object.fromEntries(['k','s','f0','m0','l0','c'].map(n=>[n,gl.getUniformLocation(P,n)]));gl.enable(gl.DEPTH_TEST);gl.viewport(0,0,1080,1920);}
+function plane(x,y,a,z,c){g.save();g.translate(x,y);g.rotate(a);g.scale(z,z);g.shadowColor='#000a';g.shadowBlur=16;g.fillStyle='#fff';g.strokeStyle=c;g.lineWidth=5;g.lineJoin='round';g.beginPath();
+ for(const s of [1,-1]){const pts=[[48,0],[40,6.5],[14,7],[-12,44],[-21,44],[-8,7],[-32,6],[-42,18],[-48,18],[-43,0]];(s<0?pts.reverse():pts).forEach(([u,v],i)=>s>0&&!i?g.moveTo(u,v):g.lineTo(u,v*s))}g.closePath();g.stroke();g.fill();g.restore()}
+const seen=p=>place(p.lat,p.lon)[2]>.04||k<.9;
+function route(f,part,c,fly,fade=1,plain){const n=120,pts=[];for(let i=0;i<=n;i++){const p=f(i/n);if(!seen(p)){if(i/n<part)part=i/n;break}pts.push(put(p))}if(pts.length<2)return;g.strokeStyle=c;g.lineCap='round';g.lineJoin='round';
+ if(!plain){g.setLineDash([3,17]);g.globalAlpha=.75*fade;g.lineWidth=6;g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.stroke();g.setLineDash([])}
+ const end=put(f(part));g.globalAlpha=.3*fade;g.lineWidth=plain?18:26;for(let pass=0;pass<2;pass++){g.beginPath();pts.forEach(([x,y],i)=>{if(i/n<part)i?g.lineTo(x,y):g.moveTo(x,y)});g.lineTo(...end);g.stroke();g.globalAlpha=fade;g.lineWidth=plain?7:11}
+ if(fly){const [x0,y0]=put(f(clamp(part-.01))),[x1,y1]=put(f(clamp(part+.01)));plane(...end,Math.atan2(y1-y0,x1-x0),fly,c)}}
+window.render=t=>{
+ k=ease(span(t,...WRAP));const on=ease(span(t,WRAP[0],WRAP[1])),slow=ease(span(t,WRAP[1]-1,24));
+ scale=mix(405+22*span(t,0,WRAP[0])**1.6,535,on)+45*slow;cx=mix(445,540,on);cy=mix(690,850,on);
+ // It opens close on the two planes leaving London, then the camera pulls back to the whole map.
+ const near=(1-ease(span(t,0,1.7)))**1.5,z=1+1.25*near;scale*=z;cx=850+(cx-850)*z-190*near;cy=760+(cy-760)*z+20*near;
+ // For the question the globe turns to bring London to the middle, and flights leave it for everywhere.
+ const turn=ease(span(t,CARD-.3,CARD+2.6)),drift=Math.max(0,t-CARD-2)*1.6;C={lat:mix(mid.lat,43,turn),lon:mix(mid.lon,-4,turn)+drift*turn};F0=C.lat*R;
+ gl.uniform1f(U.f0,F0);gl.uniform1f(U.m0,merc(C.lat));gl.uniform1f(U.l0,C.lon*R);
+ gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform1f(U.k,k);gl.uniform1f(U.s,scale);gl.uniform2f(U.c,cx,cy);gl.drawArrays(gl.TRIANGLES,0,count);
+ g.clearRect(0,0,1080,1920);if(k>.9){const h=g.createRadialGradient(cx,cy,scale*.98,cx,cy,scale*1.09);h.addColorStop(0,'#7fd0ff88');h.addColorStop(1,'#7fd0ff00');g.globalAlpha=(k-.9)*10;g.fillStyle=h;g.beginPath();g.arc(cx,cy,scale*1.09,0,7);g.arc(cx,cy,scale*.995,0,7,true);g.fill();g.globalAlpha=1}
+ // Both planes keep one speed; once the curve has landed the film slows so the other's last miles can be seen.
+ const first=t<AGAIN[0],v=CURVE/(LAND+LEAD),v2=CURVE/(AGAIN[1]-AGAIN[0]-1.1);
+ const done=first?(t<LAND?(t+LEAD)*v:mix(CURVE,LINE,span(t,LAND+.15,LATE))):Math.max(0,(t-AGAIN[0]-.1)*v2),m0=Math.min(CURVE,done),m1=Math.min(LINE,done);
+ const gone=t>WRAP[0]&&first?1-ease(span(t,WRAP[0],WRAP[0]+.4)):1,back=first?gone:1;
+ const park=m=>1-ease(span(done,m+60,m+330)),over=1-ease(span(t,CARD-.3,CARD+.2));
+ if(over>0){g.save();g.globalAlpha=over;route(line,m1/LINE,'#ff6b6b',(1+.6*near)*back*.95*(first?1:park(LINE)),over);route(curve,m0/CURVE,'#ffd166',(1+.6*near)*back*1.15*(first?1:park(CURVE)),over);g.restore()}
+ if(turn>0)MORE.forEach((m,i)=>{const f=span(t,CARD+.15+i*.12,CARD+2.6+i*.12+m.d*1.6),e=put(m.to);if(f<=0)return;route(m.way,f,m.c,f<1?.8*Math.min(1,f*12):0,1,true);
+  if(f>.97&&seen(m.to)){g.globalAlpha=ease((f-.97)/.03);g.fillStyle='#fff';g.beginPath();g.arc(...e,9,0,7);g.fill();g.font='900 34px Inter';g.textAlign='center';g.lineWidth=9;g.lineJoin='round';g.strokeStyle='#04101f';g.strokeText(m.n,e[0],e[1]+46);g.fillText(m.n,e[0],e[1]+46);g.globalAlpha=1}});
+ for(const c of over>0?[A,B]:[A]){const [x,y]=put(c);g.globalAlpha=span(x,-40,40);g.fillStyle='#fff';g.strokeStyle='#04101f';g.lineWidth=6;g.beginPath();g.arc(x,y,13,0,7);g.stroke();g.fill();g.font='900 42px Inter';g.lineWidth=11;g.lineJoin='round';const right=c===A,X=right?Math.min(x+66,1050):Math.max(x-60,34);g.textAlign=right?'right':'left';g.save();g.translate(X,y+66);g.rotate(1e-4);g.strokeText(c.n,0,0);g.fillText(c.n,0,0);g.restore();g.globalAlpha=1}
+ const say=(id,a,b)=>{const o=(a<0?1:ease(span(t,a,a+.25)))*(1-ease(span(t,b-.2,b)));$(id).style.opacity=o;$(id).style.visibility=o>.01?'visible':'hidden';$(id).style.transform=`scale(${.9+.1*o})`;$(id).style.transformOrigin='0 50%'};
+ say('s0',-1,6.35);say('s1',6.4,8.3);say('s2',8.35,11.4);say('s3',11.45,CARD+.1);
+ const num=(id,m,all,c)=>{const e=$(id),end=m>=all-.5;e.lastChild.textContent=Math.round(m).toLocaleString('en-GB')+' mi';e.style.background=end?c:'transparent';e.style.color=end?'#0c1a26':'#fff';e.lastChild.style.color=end?'#0c1a26':c};
+ num('r0',first?m0:CURVE,CURVE,'#ffd166');num('r1',first?m1:LINE,LINE,'#ff6b6b');
+ const o=ease(span(t,CARD,CARD+.45));$('board').style.opacity=1-ease(span(t,CARD-.1,CARD+.25));$('ask').style.opacity=o;$('ask').style.transform=`translateY(${(1-o)*90}px) scale(${1+.01*Math.sin(t*5)*o})`;
+};
+window.ready=(async()=>{const world=await fetch('/prototypes/above-you/world.json').then(r=>r.json()),c=document.createElement('canvas');c.width=8192;c.height=4096;const x=c.getContext('2d'),p=d3.geoEquirectangular().scale(8192/2/Math.PI).translate([4096,2048]).precision(.1),d=d3.geoPath(p,x);
+ x.fillStyle='#0b2c49';x.fillRect(0,0,8192,4096);x.strokeStyle='#2d6089';x.lineWidth=4;x.beginPath();d(d3.geoGraticule().step([15,15]).extentMinor([[-180,-89.9],[180,89.9]])());x.stroke();
+ x.beginPath();d(world);x.fillStyle='#2a8268';x.fill('evenodd');x.strokeStyle='#5fe0b4';x.lineWidth=5;x.stroke();sheet(c);
+ const sky=$('sky').getContext('2d');let s=7;const n=()=>(s=s*16807%2147483647)/2147483647;sky.fillStyle='#04101f';sky.fillRect(0,0,1080,1920);for(let i=0;i<260;i++){sky.globalAlpha=.2+n()*.7;sky.fillStyle='#dff1ff';sky.beginPath();sky.arc(n()*1080,n()*1920,.8+n()*1.8,0,7);sky.fill()}
+ const extra=Math.round(LINE-CURVE);$('s1').innerHTML=`Straight line: <b>${extra} miles</b> to go`;$('s0').innerHTML=`The curve is <b>${extra} miles shorter!</b>`;await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('44px "Noto Color Emoji"','👇')]);render(0);return {curve:CURVE,line:LINE,extra}})();
+</script></body></html>

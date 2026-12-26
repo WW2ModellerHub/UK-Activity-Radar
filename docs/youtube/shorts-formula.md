@@ -1,0 +1,63 @@
+# The Shorts formula
+
+The baseline is **"Which UK Town Does Santa Visit Last?"** (`scripts/shorts/santa.html`). Every new Short starts
+from it and changes one or two things, so the numbers show what helped.
+
+## The numbers to beat (23 December 2026)
+
+| Short | Stayed to watch | Thumbnail clicks | Likes | Views |
+|---|---|---|---|---|
+| Which UK town does Santa visit last? (31 s) | **72.3%** | **9.0%** of 2,656 | 22 | 1,911 |
+| Is this why British trains are so slow? (27 s) | 63.7% | 4.4% of 473 | 7 | 1,797 |
+| How many Starlinks are over the UK right now? (14 s) | 58.7% | 6.0% of 888 | 8 | 1,947 |
+| Channel average | 45.8% | 4.5% | | |
+
+## What every Short has
+
+This is the rule for every Short from 23 December 2026, search Shorts included.
+
+1. **One question about Britain** that anyone can guess at, on screen from the first frame to the last.
+2. **Movement from the first frame**: one thing to follow across a real map of the UK.
+   The camera stays steady or drifts slowly; it never copies every turn. If it looks shaky, it is not finished.
+3. **The answer held back to the end**, with wrong answers ruled out on the way ("Not London: 1:14am").
+   **A clear payoff for staying.** The opening says what is coming ("watch what time they land"), and the end pays it in full:
+   the answer plus the final numbers, big, held for at least 2 seconds before the question. Santa gave three at once: his last
+   town, his finish time and his total miles. If you can't say in one line what the viewer gets for staying, don't make it.
+4. **A number that keeps changing** (clock, count, miles).
+5. **Their town**: the end asks for it in the comments, and we can really answer.
+6. Real data only, with the source in small print. Soft music, no sharp sounds.
+7. **Check the last frame for accidental shapes.** The train race ended with its five circles in a rude one, and viewers noticed.
+
+## Covers
+
+Use a real frame from the film: the map, the question, the thing that moves. No AI-made pictures (vidIQ's thumbnail
+maker or any other): they look fake, and the plain map has the best click rate on the channel.
+
+## Titles
+
+Always a question. Thumbnail clicks, 25 November to 23 December 2026: five question titles 6.3% of 4,681 (2.8% without
+the Santa Short), five statement titles 1.2% of 3,003. Questions that touch the viewer (their town, their train) did best.
+Clicks only count where a cover is shown; in the Shorts feed, stayed to watch matters more. No more than one Short a day.
+
+## What to leave out
+
+Facts nobody was wondering about, stories about one plane or one train, and ideas that need explaining first.
+
+## Two buckets
+
+**Feed Shorts** (Santa, slow trains): a guessing question about Britain. Judge them after two days on stayed to watch.
+
+**Search Shorts**: the title is a question people already type, word for word. The film still follows the Santa formula: the
+question on screen, the answer held to the end. The description answers it in its first line. Judge them
+at 30, 60 and 90 days on views from YouTube search, not after two days. Only a few will ever do well, so make several.
+Choose one only if a moving map can answer it in under 30 seconds and Shorts already show up for it.
+
+Ideas checked on 23 December 2026 (vidIQ's estimated monthly searches, worldwide; competition out of 100, lower is easier):
+
+| Question | Searches | Competition | Notes |
+|---|---|---|---|
+| Why planes fly curved routes | 18,066 | 44 ("why planes fly curved": 16,809, 28) | Channels with under 25 subscribers have reached 2,740 to 15,261 views this month |
+| What if satellites stopped working | 20,254 | 29 | Same kind of Short is mostly small numbers so far |
+| Why do planes fly across the Atlantic at night | 15,936 | 26 | Nine small channels, most under 2,000 views |
+| Why trains can't stop quickly | 10,251 | 37 | 1,000 to 40,000 views; all about American freight, no British one seen |
+| Why don't dead satellites fall on our heads | 4,656 | 24 | Not checked for Shorts yet |

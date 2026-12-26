@@ -524,7 +524,7 @@ def station_page(
                         f'<small>{int(row["trains"])} direct a day</small></li>' for row in popular)
         popular_html = f'<h2>Popular train routes from {escape(name)}</h2><ul class="links">{items}</ul>'
     body = f"""<p class="eyebrow">Live train times · {escape(crs)}</p>
-<h1>{escape(name)} departures</h1>
+<h1>{escape(name)} train times and live departures</h1>
 <p class="lede">{summary}</p>
 <p class="station-actions"><a class="button" href="/?place=rail-station:{escape(crs)}">See them moving on the live map</a>{affiliate}</p>
 {facts_chips}
@@ -540,7 +540,7 @@ def station_page(
 {f'<h2>Stations near {escape(name)}</h2><ul class="links">{nearby_links}</ul>' if nearby_links else ''}"""
     canonical = origin + station["path"]
     return _shell(
-        title=f"{name} live departures and delays | UK Activity Radar",
+        title=f"{name} train times: live departures and delays | UK Activity Radar",
         description=f"Live departures from {name} ({crs}): the next trains, platforms and delays right now, and every train near {name} on a live map.",
         canonical=canonical, body=body,
         json_ld={"@context": "https://schema.org", "@graph": [
@@ -743,13 +743,13 @@ def rail_now_page(facts: dict, origin: str) -> str:
     lede = (f"At {clock}, {on_time}% of the {facts['running']:,} passenger trains reporting are on time "
             f"(within five minutes), {facts['late']:,} are late" + (f" and {facts['cancelled']:,} cancelled." if facts.get("cancelled") else ".")
             ) if on_time is not None else "No trains are reporting right now."
-    body = f"""<p class="eyebrow">Live, updated every minute</p><h1>UK train delays right now</h1>
+    body = f"""<p class="eyebrow">Live, updated every minute</p><h1>UK train delays and cancellations right now</h1>
 <p class="lede">{escape(lede)}</p>
 {f'<table class="board rail-now"><tbody>{table}</tbody></table>' if table else ''}
 <p><a class="button" href="/?view=line-status">See every operator and train on the live map</a></p>
 <h2>About this page</h2><p>Worked out from every passenger train reporting to Network Rail at this moment. A train is late at five or more minutes behind, as the railway counts it. Operators need at least ten trains running to be ranked worst, and twenty to be ranked best, so one late train out of three doesn't top the table. See <a href="/operators">every operator's status</a> and the <a href="/operators/league-table">official punctuality league table</a>.</p>"""
     canonical = origin + "/rail-now"
-    return _shell(title="UK train delays right now: worst operator and biggest delay",
+    return _shell(title="UK train delays and cancellations right now | Live",
                   description=f"Live at {clock}: which UK train operator is running worst, the biggest delay and the worst stretch of line right now.",
                   canonical=canonical, body=body, image=_live_card(origin + "/rail-now/card.png"),
                   json_ld={"@context": "https://schema.org", "@type": "WebPage", "name": "UK train delays right now", "url": canonical})
