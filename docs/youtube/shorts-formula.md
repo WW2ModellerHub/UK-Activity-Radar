@@ -108,7 +108,8 @@ is the shock in the opening, not the story. The ghost train to Reddish South (`g
   hours and reached 2,200 later, so time of day may explain part of it. One Short a day, late afternoon, or we can't tell what worked.
 - A vidIQ title score of 97 did not mean views. Use it to compare wordings, not to predict.
 - A town or station question at the end has not brought comments by itself. Both Santa films had a date everyone was waiting for as well.
-- Next test: the season and the town together (first sunrise of 2027: Dover 7:58, Stornoway last at 9:12).
+- Next test: the season and the town together (first sunrise of 2027: Dover 7:59, Stornoway last at 9:13), made as `sunrise.js`. It runs
+  backwards, so the lights go out until one town is left and the winner stays hidden. Replies: `node scripts/shorts/sunrise.js --town Leeds`.
 
 ## Score the idea before building it
 
