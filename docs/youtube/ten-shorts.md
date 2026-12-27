@@ -1,0 +1,343 @@
+# Ten Shorts, 29 December 2026 to 7 January 2027
+
+Paste-ready listings. Films: `node scripts/shorts/ten.js NAME`. Scores use the table in `shorts-formula.md`, in its order.
+Replies: `node scripts/shorts/ten.js evenings|space|clock --town Leeds`.
+Bonus answers, not to be given away in the listing: `photo` is Hull, `city` is Glasgow.
+
+## space: Tue 29 Dec, 5pm
+
+Score 84 (18, 17, 14, 13, 7, 8, 4, 3)
+
+Title
+
+```
+Which is closer to you: London or SPACE? 🚀 #space #uk #shorts
+```
+
+Description
+
+```
+For most of the UK, it's space. It starts about 62 miles up, and most of Britain is further than that from London in a straight line.
+
+Manchester is 163 miles from London. Glasgow is 345. Only the south east is inside the ring.
+
+Tell me your town and I'll tell you which one is closer.
+
+Distances are straight lines. Space is taken as the Kármán line, 100 km (62 miles) up.
+
+See what's up there right now, live: https://www.youtube.com/@activityradaruk/streams
+```
+
+Tags
+
+```
+how far is space, space, karman line, distance to space, uk geography, london, space facts, uk map, geography quiz, activity radar uk
+```
+
+Pinned comment
+
+```
+Be honest: which did you say? Tell me your town and I'll tell you which is closer 🚀
+```
+
+## newyear: Wed 30 Dec, 5pm
+
+Score 83 (17, 17, 15, 13, 6, 8, 4, 3)
+
+Title
+
+```
+What time does 2027 actually begin? 🎆 #newyear #2027 #shorts
+```
+
+Description
+
+```
+10am on New Year's Eve, UK time. That's when Kiritimati, an island in the Pacific, becomes the first place in the world to reach 2027. It's 14 hours ahead of us.
+
+Then, in UK time: Auckland 11am, Sydney 1pm, Tokyo 3pm, Dubai 8pm, Paris 11pm.
+
+Where will you be at midnight?
+
+Times: IANA time zone database. Map: Natural Earth.
+```
+
+Tags
+
+```
+new year 2027, first country to celebrate new year, new years eve, new year countdown, time zones, kiritimati, sydney fireworks, new year around the world, 2027, activity radar uk
+```
+
+Pinned comment
+
+```
+Where will YOU be at midnight? Tell me your town, or how far from home you'll be 🎆
+```
+
+## west: Thu 31 Dec, 12pm
+
+Score 83 (17, 16, 13, 13, 7, 9, 4, 4)
+
+Title
+
+```
+Which is further WEST: Bristol or Edinburgh? 🤯 #geography #uk #shorts
+```
+
+Description
+
+```
+Edinburgh. It's further west than Bristol, and further west than Liverpool too.
+
+Bristol is 2.59° west, Liverpool 2.98° and Edinburgh 3.19°. Britain leans to the left as you go north, and most of us picture it standing up straight.
+
+Did you get it right?
+
+Coastline: Natural Earth.
+```
+
+Tags
+
+```
+uk geography, geography quiz, edinburgh, bristol, uk map, map facts, geography facts, britain map, uk quiz, activity radar uk
+```
+
+Pinned comment
+
+```
+Did you get it right? No looking at a map first 👀
+```
+
+## evenings: Fri 1 Jan, 5pm
+
+Score 86 (17, 18, 14, 14, 6, 9, 5, 3)
+
+Title
+
+```
+Which UK town gets light evenings back first? 🌅 #winter #uk #shorts
+```
+
+Description
+
+```
+Penzance. On 23 January it becomes the first UK town of its size where the sun sets at 5pm or later.
+
+Cardiff follows on 31 January, Manchester and Glasgow on 6 February, London on 7 February and Lerwick on 18 February.
+
+Comment your town and I'll tell you your date.
+
+Sunset times worked out for each town in 2027 on a flat horizon. Towns of 5,000 people or more.
+```
+
+Tags
+
+```
+light evenings, sunset time, when do the days get longer, sunset uk, winter, january, seasonal, longer days, penzance, uk weather, activity radar uk
+```
+
+Pinned comment
+
+```
+Comment your town and I'll tell you the first day it's still light at 5pm 🌅
+```
+
+## barra: Sat 2 Jan, 5pm
+
+Score 85 (18, 17, 13, 14, 7, 9, 4, 3)
+
+Title
+
+```
+Which UK airport disappears twice a day? 🌊 #aviation #scotland #shorts
+```
+
+Description
+
+```
+Barra Airport, in Scotland's Outer Hebrides. Its runways are on the beach, and the tide covers them twice a day.
+
+Flight times change with the tide. It's the only airport in the world where scheduled flights land on a beach the tide covers.
+
+Would you land on it?
+
+The sand, runways and tide are drawn to show the idea. Coastline: Ordnance Survey, Open Government Licence v3.0.
+```
+
+Tags
+
+```
+barra airport, beach runway, beach landing, scotland, outer hebrides, unusual airports, plane landing, aviation, airport, flight tracker, activity radar uk
+```
+
+Pinned comment
+
+```
+Would you land on it, yes or no? ✈️🌊
+```
+
+## photo: Sun 3 Jan, 5pm
+
+Score 82 (16, 17, 14, 13, 8, 7, 4, 3)
+
+Title
+
+```
+Can you name these UK cities from SPACE? 🛰️ #quiz #uk #shorts
+```
+
+Description
+
+```
+The answers are Liverpool, Portsmouth and Newcastle. There's one more at the end with no options: tell me what you think it is.
+
+These are real photos taken by Europe's Sentinel-2 satellites in 2026.
+
+Contains modified Copernicus Sentinel data 2026.
+
+More of these on our satellite live: https://www.youtube.com/@activityradaruk/streams
+```
+
+Tags
+
+```
+satellite images, geography quiz, uk quiz, uk cities, satellite photos, guess the city, liverpool, portsmouth, newcastle, from space, activity radar uk
+```
+
+Pinned comment
+
+```
+What did you score out of 3? And what's the last city? 👀 (Answer in the replies tomorrow)
+```
+
+## race: Mon 4 Jan, 5pm
+
+Score 81 (15, 17, 14, 13, 6, 8, 5, 3)
+
+Title
+
+```
+London to Manchester: train or plane? 🚆✈️ #train #travel #shorts
+```
+
+Description
+
+```
+The train, by nearly two hours. Leave central London at 9:00 and the fastest train has you in Manchester at 11:06. By then, the plane passenger still hasn't taken off.
+
+How we worked it out: 40 minutes to Heathrow, there 90 minutes before take-off, a 65-minute flight, then 45 minutes into the city. Those are our estimates, so yours will vary.
+
+Which would you take? Does the price change your mind?
+```
+
+Tags
+
+```
+train vs plane, london to manchester, train travel uk, avanti west coast, heathrow, uk trains, train tickets, flights uk, travel uk, activity radar uk
+```
+
+Pinned comment
+
+```
+Train or plane? And does the price change your mind? 🚆✈️
+```
+
+## clock: Tue 5 Jan, 5pm
+
+Score 85 (17, 18, 13, 15, 7, 8, 4, 3)
+
+Title
+
+```
+Why does this clock have TWO minute hands? 🤔 #history #bristol #shorts
+```
+
+Description
+
+```
+One hand showed Bristol time and the other showed London time. The sun reaches Bristol 10 minutes after London, so Bristol ran its clocks 10 minutes behind.
+
+Then the trains came, running on London time. Bristol switched in 1852, and one time became the law across Great Britain in 1880.
+
+You can still see the clock on The Exchange in Corn Street. This is our drawing of it.
+
+Tell me your town and I'll tell you how far ahead or behind it is by the sun.
+```
+
+Tags
+
+```
+bristol, railway history, history facts, gmt, why do we have time zones, bristol clock, corn street, british history, railway time, trains uk, activity radar uk
+```
+
+Pinned comment
+
+```
+Tell me your town and I'll tell you what time it REALLY is there, by the sun ☀️
+```
+
+## city: Wed 6 Jan, 5pm
+
+Score 78 (15, 17, 12, 13, 7, 7, 4, 3)
+
+Title
+
+```
+Guess the city from its train lines 🚆 #trains #quiz #shorts
+```
+
+Description
+
+```
+The answers are London, Liverpool and Cardiff. The last one has no options: tell me what you think it is.
+
+The moving dots are for show, not real trains. To see the real ones, live: https://www.youtube.com/@activityradaruk/streams
+
+Railway lines: © OpenStreetMap contributors.
+```
+
+Tags
+
+```
+train map uk, uk trains, geography quiz, guess the city, rail map, uk cities, train lines, london trains, railway map, quiz, activity radar uk
+```
+
+Pinned comment
+
+```
+What did you score out of 3? And what's the last city? 🚆 (Answer in the replies tomorrow)
+```
+
+## longest: Thu 7 Jan, 5pm
+
+Score 80 (15, 17, 13, 14, 6, 8, 4, 3)
+
+Title
+
+```
+What's the longest train ride in Britain? 🚆 #trains #uk #shorts
+```
+
+Description
+
+```
+Plymouth to Aberdeen, on one direct CrossCountry train: about 695 miles in 11 hours 17 minutes. It leaves at 9:27am and gets in at 8:44pm.
+
+That's the longest by distance. The London to Fort William sleeper takes longer, but covers fewer miles.
+
+Could you do it?
+
+Times: Network Rail timetable for Monday 28 December 2026. Contains public sector information licensed under the Open Government Licence v3.0.
+```
+
+Tags
+
+```
+longest train journey uk, longest train ride, crosscountry trains, plymouth, aberdeen, uk trains, train journey, railway facts, uk rail, activity radar uk
+```
+
+Pinned comment
+
+```
+What's the longest train ride you've ever sat through? 🚆
+```

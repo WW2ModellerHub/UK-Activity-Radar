@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// Ten Shorts from one page (ten.html, films in ten-films.js).
+//   node scripts/shorts/ten.js FILM [--out DIR] [--stills 0,5,14] [--cover OUT.jpg]
+//   node scripts/shorts/ten.js evenings --town Leeds "Milton Keynes"     answers for replies: also clock, space
+// Films: newyear evenings clock space photo west barra race longest city
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
+const { execFileSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2];
+const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
+
+if (process.argv.includes('--town')) {
+  const { firstLight, day, miles } = require('./ten-films.js'), all = require('./santa-route.json'), LONDON = [-0.1276, 51.5072];
+  for (const name of process.argv.slice(process.argv.indexOf('--town') + 1)) {
+    const hits = all.filter((r) => r[0].toLowerCase() === name.toLowerCase());
+    if (!hits.length) console.log(`${name}: not in the list of towns`);
+    for (const [n, lo, la] of hits) {
+      const m = Math.round(lo * 4), d = miles([lo, la], LONDON);
+      console.log(film === 'evenings' ? `${n} (${la}, ${lo}): first 5pm sunset ${day(firstLight(la, lo))}`
+        : film === 'space' ? `${n} (${la}, ${lo}): London ${Math.round(d)} miles in a straight line, space 62: ${d > 62 ? 'SPACE' : 'LONDON'} is closer`
+          : `${n} (${la}, ${lo}): by the sun, ${m === 0 ? 'the same as Greenwich' : `${Math.abs(m)} minutes ${m < 0 ? 'behind' : 'ahead of'} Greenwich`}`);
+    }
+  }
+  process.exit(0);
+}
+
+(async () => {
+  const { chromium } = require('playwright'), { soundArgs } = require('./sound.js'), { music } = require('./tune.js'), { encode } = require('./encode.js');
+  const out = path.resolve(arg('out') || 'shorts-output'), stills = arg('stills');
+  const server = http.createServer((q, a) => {
+    const file = path.join(ROOT, path.normalize(decodeURIComponent(q.url.split('?')[0])));
+    if (!file.startsWith(ROOT) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { a.writeHead(404); a.end(); return; }
+    a.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' }); fs.createReadStream(file).pipe(a);
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ten-')), browser = await chromium.launch();
+  const open = async () => {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+    page.on('pageerror', (e) => console.error(e.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/ten.html?film=${film}`);
+    return [page, await page.evaluate(() => window.ready)];
+  };
+  try {
+    fs.mkdirSync(out, { recursive: true });
+    const first = await open(), info = first[1], SECONDS = info.secs; console.log(JSON.stringify(info));
+    if (arg('cover')) { await first[0].evaluate(() => window.cover()); await first[0].screenshot({ path: path.resolve(arg('cover')), type: 'jpeg', quality: 94 }); return; }
+    const times = stills ? stills.split(',').map(Number) : Array.from({ length: FPS * SECONDS }, (_, i) => i / FPS);
+    await Promise.all(Array.from({ length: Math.min(PAGES, times.length) }, async (_, n) => {
+      const [page] = n ? await open() : first;
+      for (let i = n; i < times.length; i += PAGES) {
+        await page.evaluate((t) => window.render(t), times[i]);
+        await page.screenshot({ path: stills ? path.join(out, `still-${times[i]}.jpg`) : path.join(work, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 93 });
+      }
+    }));
+    if (stills) return;
+    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, info.bells.at(-1)[0]);
+    const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
+    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: 1 }, ...info.bells.map(([at, gain]) => ({ ...bell, at, gain }))], SECONDS, sound));
+    console.log(encode({ frames: work, sound, out: path.join(out, `${film}.mp4`), fps: FPS, seconds: SECONDS }));
+  } finally { await browser.close(); server.close(); fs.rmSync(work, { recursive: true, force: true }); }
+})().catch((error) => { console.error(error); process.exit(1); });
