@@ -34,8 +34,8 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
       if (arg('cover')) {                                       // the thumbnail: node hop.js --cover OUT.jpg --stills 0
         await page.evaluate(() => {
           window.render(13.9); document.querySelectorAll('#board,#clock,#says,#src,.card').forEach((e) => e.remove());
-          const h = document.querySelector('h1'); h.style.cssText = 'left:56px;right:0;font-size:138px;line-height:.93;letter-spacing:-.06em'; h.innerHTML = 'This is a<br>WHOLE <em>FLIGHT</em>';
-          document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:56px;right:56px;top:1330px;background:#ffd166;color:#0c1a26;border-radius:34px;padding:30px 20px 40px;font-size:112px;line-height:1;font-weight:900;letter-spacing:-.05em;text-align:center">How long<br>does it take?</div>');
+          const h = document.querySelector('h1'); h.style.cssText = 'left:56px;right:0;font-size:128px;line-height:.95;letter-spacing:-.06em'; h.innerHTML = 'Is this the<br><em>QUICKEST</em> flight<br>in history?';
+          document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:56px;right:56px;top:1400px;background:#ffd166;color:#0c1a26;border-radius:34px;padding:30px 20px 40px;font-size:112px;line-height:1;font-weight:900;letter-spacing:-.05em;text-align:center">Only 1.7 miles</div>');
         });
         await page.screenshot({ path: path.resolve(arg('cover')), type: 'jpeg', quality: 94 }); return;
       }
