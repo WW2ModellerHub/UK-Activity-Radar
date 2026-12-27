@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "How long does Britain's SHORTEST flight take?", 1080 x 1920, drawn a frame at a time by hop.js: render(t).
+     Longer flights are ruled out, then the real one is flown against a clock, with Heathrow's runway laid beside it to scale. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#030a14;font-family:Inter,system-ui,sans-serif;color:#fff}canvas{position:absolute;inset:0}
+.shade{position:absolute;left:0;right:0;top:0;height:640px;background:linear-gradient(#030a14 82%,#030a1400)}
+.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:20px;top:128px;margin:0;font-size:96px;line-height:.98;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
+.say{position:absolute;left:64px;top:446px;font-size:54px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:13px 26px 17px;white-space:nowrap}.say.no{background:#c8102e;color:#fff}.say small{display:block;font-size:38px;font-weight:750;letter-spacing:-.02em;margin-top:2px}
+.card{position:absolute;left:56px;right:140px;background:#fff;color:#0c1a26;border-radius:30px;padding:32px 40px 38px;box-shadow:0 24px 80px #000b}.card small{font-size:38px;font-weight:900;color:#c8102e}.card h2{margin:4px 0 0;font-size:104px;line-height:1;font-weight:900;letter-spacing:-.05em}.card p{margin:14px 0 0;font-size:45px;line-height:1.22;font-weight:700;color:#33475a}.card p b{color:#0c1a26}#end{top:1200px}#ask{top:1130px}#ask h2{font-size:92px}
+#src{position:absolute;left:50px;right:170px;top:1590px;font-size:24px;line-height:1.25;font-weight:600;color:#a4bacb;background:#030a14d0;border-radius:14px;padding:10px 14px}
+#board{position:absolute;left:48px;top:1290px;width:700px;background:#06101fee;border:3px solid #7fc4e8;border-radius:28px;overflow:hidden;box-shadow:0 24px 80px #0009}#board small{display:block;font-size:36px;font-weight:800;color:#a9c4d8;padding:16px 26px 10px}#board div{display:flex;justify-content:space-between;padding:9px 26px 12px;font-size:45px;line-height:1.1;font-weight:850;letter-spacing:-.04em;border-top:2px solid #1c3a55}#board div b{color:#ffd166;font-weight:900}#board .top{background:#ffd166;color:#0c1a26;font-size:64px;border:0}#board .top b{color:#0c1a26}
+#clock{position:absolute;left:56px;top:612px;background:#06101fee;border:4px solid #ffd166;border-radius:28px;padding:10px 34px 20px;font-size:150px;line-height:1;font-weight:900;letter-spacing:-.06em;color:#ffd166;font-variant-numeric:tabular-nums}#clock small{font-size:56px;letter-spacing:-.03em;margin-left:14px;color:#fff}
+.card{right:120px}#end{top:1330px}#end h2{font-size:92px}#ask{top:1130px}#src{top:1650px}
+</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>How long does<br>Britain’s <em>SHORTEST</em><br>flight take?</h1><div id="says"></div>
+<div id="clock"></div><div id="board"></div>
+<div class="card" id="end"><h2>53 seconds.</h2><p>That’s the record. It’s normally about <b>90 seconds</b>, and it’s the <b>shortest in the WORLD</b>.</p></div>
+<div class="card" id="ask"><small>WATCH THIS TWICE = YOU’VE LANDED ✈️</small><h2>Would you<br>get on it?</h2><p>And what’s the <b>shortest flight</b><br>you’ve ever been on? 👇</p></div>
+<div id="src">Straight lines between airports. Record: Guinness World Records. Coastline: Ordnance Survey (OGL v3.0).</div>
+<script src="/prototypes/above-you/lib/d3.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),END=26,ASK=21.4,GO=11.6,LAND=16.2,RUN=17.2;
+const mi=(a,b)=>{const x=Math.sin((b[0]-a[0])*R/2)**2+Math.cos(a[0]*R)*Math.cos(b[0]*R)*Math.sin((b[1]-a[1])*R/2)**2;return 7917.5*Math.asin(Math.sqrt(x))};
+const WRY=[59.3503,-2.95],PPW=[59.3517,-2.9003],HEATHROW=3902/1609.344;
+// The flights ruled out: airport to airport, when each goes, which way its line bends.
+const NO=[{a:[51.4706,-.4619],b:[53.3537,-2.275],n:'London to Manchester',s:'London → Manchester',t:[2.4,4.5],k:.16},{a:[54.6575,-6.2158],b:[55.8719,-4.4331],n:'Belfast to Glasgow',s:'Belfast → Glasgow',t:[4.5,6.5],k:.2},{a:[50.1028,-5.6706],b:[49.9133,-6.2917],n:'Land’s End to Scilly',s:'Land’s End → Scilly',t:[6.5,8.5],k:.3}];
+let cam,uk,near,ork,into,home;
+const WIDE=[MX(-3.6),MY(55.15),1080/(1010/(MY(60.9)-MY(49.8)))],ISLE=[MX(-2.9265),MY(59.3478),(4.1/3958.75)/Math.cos(59.35*R)];
+const S=(la,lo)=>[540+(MX(lo)-cam[0])*1080/cam[2],1100-(MY(la)-cam[1])*1080/cam[2]];
+function rings(list){g.beginPath();for(const r of list){r.forEach(([lo,la],i)=>{const [x,y]=S(la,lo);i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath()}}
+const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'hidden';el.style.transform=`translateY(${y}px)`};
+const text=(s,x,y,font,fill,w=12,al='center')=>{g.font=font;g.textAlign=al;g.lineJoin='round';g.strokeStyle='#06203a';g.lineWidth=w;g.strokeText(s,x,y);g.fillStyle=fill;g.fillText(s,x,y)};
+// A little twin-propeller plane from above, nose to the right.
+function plane(x,y,a,s,t){g.save();g.translate(x,y);g.rotate(a);g.scale(s,s);g.lineJoin='round';const P=(c,f)=>{g.beginPath();c();g.fillStyle=f;g.fill();g.lineWidth=3;g.strokeStyle='#0c1a26';g.stroke()};
+ P(()=>g.roundRect(-10,-74,30,148,9),'#fff');P(()=>g.roundRect(-72,-27,20,54,6),'#fff');P(()=>{g.moveTo(-74,-5);g.lineTo(-20,-13);g.lineTo(34,-13);g.quadraticCurveTo(58,-10,60,0);g.quadraticCurveTo(58,10,34,13);g.lineTo(-20,13);g.lineTo(-74,5);g.closePath()},'#fff');
+ g.fillStyle='#c8102e';g.fillRect(-9,-73,28,15);g.fillRect(-9,58,28,15);g.fillRect(-71,-26,18,9);g.fillRect(-71,17,18,9);g.fillStyle='#17405c';g.beginPath();g.roundRect(30,-8,13,16,4);g.fill();
+ for(const w of [-31,31]){P(()=>g.roundRect(6,w-7,30,14,6),'#dfe8ee');g.fillStyle='#ffffff99';g.beginPath();g.ellipse(39,w,4,20,0,0,7);g.fill();g.strokeStyle='#0c1a26';g.lineWidth=3;const q=Math.sin(t*41+w)*18;g.beginPath();g.moveTo(39,w-q);g.lineTo(39,w+q);g.stroke()}g.restore()}
+const arc=(f,k)=>{const [ax,ay]=S(...f.a),[bx,by]=S(...f.b),cx=(ax+bx)/2+(by-ay)*f.k,cy=(ay+by)/2-(bx-ax)*f.k,u=1-k;return [u*u*ax+2*u*k*cx+k*k*bx,u*u*ay+2*u*k*cy+k*k*by]};
+const view=t=>t<8.5?[WIDE[0],WIDE[1],WIDE[2]*(1.03-.08*span(t,0,8.5))]:t<10.9?into(ease(span(t,8.5,10.9))):t<ASK?[ISLE[0],ISLE[1],ISLE[2]*(1-.05*span(t,10.9,ASK))]:t<ASK+2.6?home(ease(span(t,ASK,ASK+2.6))):[WIDE[0],WIDE[1],WIDE[2]*(1+.03*ease(span(t,ASK+2.6,END)))];
+window.render=t=>{
+ cam=view(t);const close=clamp(Math.log(WIDE[2]/cam[2])/Math.log(WIDE[2]/ISLE[2]));
+ const q=g.createLinearGradient(0,500,0,1920);q.addColorStop(0,'#1a7fa8');q.addColorStop(1,'#0c4a78');g.globalAlpha=1;g.fillStyle=q;g.fillRect(0,0,1080,1920);
+ // Light on the water, so close in it is never a flat blue.
+ g.strokeStyle='#ffffff';g.lineWidth=4;g.lineCap='round';for(let i=0;i<70;i++){const x=(i*397%1180)-50+Math.sin(t*.9+i)*16,y=560+(i*211%1360);g.globalAlpha=.1+.1*Math.sin(t*1.7+i*2.1);g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+16,y-9,x+32,y);g.stroke()}g.globalAlpha=1;
+ g.fillStyle='#6f9c86';rings(near);g.fill();const f=ease(span(close,.3,.55));
+ if(f<1){g.shadowColor='#063a5c';g.shadowBlur=18;g.fillStyle='#8cc66d';rings(uk);g.fill('evenodd');g.shadowBlur=0;g.strokeStyle='#eafbd8';g.lineWidth=2;g.stroke()}
+ if(f>0){g.globalAlpha=f;g.fillStyle=q;const [ox,oy]=S(59.45,-3.5),[px,py]=S(58.65,-2.3);if(close>.5||f>=1){g.fillStyle='#8cc66d';g.shadowColor='#063a5c';g.shadowBlur=30*close;rings(ork);g.fill();g.shadowBlur=0;g.strokeStyle='#fff3c4';g.lineWidth=2+7*close;g.lineJoin='round';g.stroke()}g.globalAlpha=1}
+ for(const [i,f] of NO.entries()){const o=1-span(t,8.4,9.2)+span(t,ASK+1.9,ASK+2.6),on=t>=f.t[0]&&t<f.t[1],gone=t>=f.t[0]+.3&&t<ASK;if(o<=0)continue;g.globalAlpha=Math.min(1,o)*(gone&&!on?.35:1);g.beginPath();for(let k=0;k<=30;k++){const p=arc(f,k/30);k?g.lineTo(...p):g.moveTo(...p)}g.strokeStyle='#06203a';g.lineWidth=on?17:12;g.setLineDash([]);g.stroke();g.strokeStyle=on?'#ff4d5e':'#ffd166';g.lineWidth=on?9:6;g.stroke();for(const e of [f.a,f.b]){const [x,y]=S(...e);g.fillStyle='#fff';g.strokeStyle='#06203a';g.lineWidth=5;g.beginPath();g.arc(x,y,on?13:9,0,7);g.fill();g.stroke()}
+  const k=(t/END*(4+i)+i*.31+.3)%1,p=arc(f,k),n=arc(f,Math.min(1,k+.01)),z=arc(f,Math.max(0,k-.01));plane(...p,Math.atan2(n[1]-z[1],n[0]-z[0]),on?.62:.46,t)}
+ g.globalAlpha=1;
+ const up=ease(span(t,10.7,11.1))*(1-ease(span(t,ASK,ASK+.4)));
+ if(up>0){const [ax,ay]=S(...WRY),[bx,by]=S(...PPW);g.globalAlpha=up;for(const [x,y,a] of [[ax,ay,-.25],[bx,by,-.35]]){g.save();g.translate(x,y);g.rotate(a);g.fillStyle='#465362';g.fillRect(-52,-9,104,18);g.fillStyle='#fff';for(let i=-44;i<44;i+=18)g.fillRect(i,-1.5,9,3);g.restore()}
+  const k=ease(span(t,GO,LAND))*.35+span(t,GO,LAND)*.65,x=mix(ax,bx,k),h=Math.sin(Math.PI*k),y=mix(ay,by,k)-46*h;g.setLineDash([20,16]);g.strokeStyle='#fff';g.lineWidth=7;g.beginPath();for(let i=0;i<=30;i++){const u=i/30;i?g.lineTo(mix(ax,bx,u),mix(ay,by,u)-46*Math.sin(Math.PI*u)):g.moveTo(ax,ay)}g.stroke();g.setLineDash([]);
+  text('Westray',ax-70,ay-62,'900 58px Inter','#fff',14);text('Papa Westray',Math.min(bx+60,840),by-190,'900 58px Inter','#fff',14);
+  // Heathrow's northern runway beside it, to the same scale.
+  const r=ease(span(t,RUN,RUN+.7));if(r>0){const w=HEATHROW/mi(WRY,PPW)*Math.hypot(bx-ax,by-ay),x0=(ax+bx)/2-w/2,yy=ay+168;g.globalAlpha=up*r;g.save();g.translate((1-r)*-900,0);g.fillStyle='#2b3440';g.strokeStyle='#fff';g.lineWidth=4;g.fillRect(x0,yy,w,62);g.strokeRect(x0,yy,w,62);g.fillStyle='#fff';for(let i=70;i<w-90;i+=58)g.fillRect(x0+i,yy+28,32,6);for(let j=0;j<4;j++){g.fillRect(x0+14,yy+9+j*13,36,6);g.fillRect(x0+w-50,yy+9+j*13,36,6)}
+   text('Heathrow’s runway is LONGER 🤯',540,yy+-22,'900 50px Inter','#ffd166',16);g.restore()}
+  g.globalAlpha=up*.35;g.fillStyle='#06203a';g.beginPath();g.ellipse(x+10*h,y+20+80*h,46,15,0,0,7);g.fill();g.globalAlpha=up;const a=Math.atan2(by-ay-46*Math.PI*Math.cos(Math.PI*k),bx-ax);plane(x,y,a,1.15+.55*h,t)}
+ const dim=.35*ease(span(t,ASK-.1,ASK+.5))*(1-ease(span(t,END-.5,END-.05)));if(dim>0){g.globalAlpha=dim;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920)}g.globalAlpha=1;
+ const sec=Math.round(53*span(t,GO,LAND));$('clock').innerHTML=`${sec}<small>second${sec===1?'':'s'}</small>`;const c=ease(span(t,10.9,11.2))*(1-ease(span(t,ASK-.3,ASK)));show($('clock'),c);const pop=1+.18*Math.exp(-Math.max(0,t-LAND)*5)*(t>=LAND?1:0);$('clock').style.transform=`scale(${pop})`;$('clock').style.transformOrigin='0 50%';$('clock').style.background=t>=LAND&&t<LAND+.25?'#c8102e':'';
+ for(const s of SAY){const v=(s[0]?ease(span(t,s[0],s[0]+.2)):1)*(1-ease(span(t,s[1]-.18,s[1])));show(s.el,Math.max(v,s[0]?0:ease(span(t,END-.35,END-.04))))}
+ const b=Math.max(1-ease(span(t,2.2,2.5)),ease(span(t,END-.35,END-.04)));show($('board'),b,(1-b)*60);
+ const e=ease(span(t,RUN+1.3,RUN+1.7))*(1-ease(span(t,ASK-.35,ASK)));show($('end'),e,(1-e)*70);const a=ease(span(t,ASK+.1,ASK+.5))*(1-ease(span(t,END-.4,END-.05)));show($('ask'),a,(1-a)*70);show($('src'),1-Math.max(e,b))};
+const SAY=[[0,2.4,'Can you guess it?'],[8.6,10.8,'It’s right up here…'],[10.9,GO+.4,'Two tiny islands in Orkney'],[GO+.5,LAND,'Start the clock ⏱️'],[LAND,RUN+.2,'And that’s it. You’ve landed.'],[RUN+.3,ASK,'1.7 miles, start to finish']];
+window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];ork=await J('orkney.json');
+ into=d3.interpolateZoom([WIDE[0],WIDE[1],WIDE[2]*.95],ISLE);home=d3.interpolateZoom([ISLE[0],ISLE[1],ISLE[2]*.95],WIDE);
+ $('board').innerHTML='<small>Miles in the air ✈️</small><div class="top"><span>???</span><b>1.7 miles</b></div>';
+ for(const f of NO){f.m=Math.round(mi(f.a,f.b));SAY.push([f.t[0],f.t[1],`✕ Not ${f.n}: ${f.m}`,1]);SAY.at(-1)[2]=`✕ Not ${f.n}<small>${f.m} miles</small>`;$('board').insertAdjacentHTML('beforeend',`<div><span>${f.s}</span><b>${f.m}</b></div>`)}
+ for(const s of SAY){s.el=document.createElement('div');s.el.className='say '+(s[3]?'no':'');s.el.innerHTML=s[2];$('says').append(s.el)}
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('850 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇🤯✈️⏱️')]);render(0);return {hop:mi(WRY,PPW).toFixed(2),runway:HEATHROW.toFixed(2),others:NO.map(f=>f.m)}})();
+</script></body></html>

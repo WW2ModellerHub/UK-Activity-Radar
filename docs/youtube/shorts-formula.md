@@ -111,6 +111,13 @@ is the shock in the opening, not the story. The ghost train to Reddish South (`g
 - Next test: the season and the town together (first sunrise of 2027: Dover 7:59, Stornoway last at 9:13), made as `sunrise.js`. It runs
   backwards, so the lights go out until one town is left and the winner stays hidden. Replies: `node scripts/shorts/sunrise.js --town Leeds`.
 
+## UK records series
+
+Asked for on 27 December. One record per Short, never a list. Made: shortest flight (`hop.js`), Westray to Papa Westray, 1.7 miles,
+53 seconds at its fastest, with Heathrow's 2.4-mile runway beside it. It has a bright daytime map, unlike the dark ones: compare.
+Next: longest train. Aberdeen to Penzance ended in May 2025; news reports now name the London to Fort William sleeper as the longest
+by time (about 12 h 45). Check the timetable before making it. Shortest train ride: no reliable source found yet.
+
 ## Score the idea before building it
 
 The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
