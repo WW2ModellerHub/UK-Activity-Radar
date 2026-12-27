@@ -101,6 +101,15 @@ A count by itself ("most planes overhead") was turned down: "That's not going to
 a reason behind it, rule out the obvious reasons, give the real one, then let people argue ("Keep it or close it?"). The number
 is the shock in the opening, not the story. The ghost train to Reddish South (`ghost.js`) is the pattern.
 
+## Checked against results, 27 December 2026
+
+- Furthest station: 1,200 views at 10 hours, third of the last ten. Ghost train: 458 at 10 hours, ninth, with no likes or comments.
+- The ghost train went out at 10:23pm, the third Short in five hours. Santa REVEALED also went out at night, had about 597 at 10
+  hours and reached 2,200 later, so time of day may explain part of it. One Short a day, late afternoon, or we can't tell what worked.
+- A vidIQ title score of 97 did not mean views. Use it to compare wordings, not to predict.
+- A town or station question at the end has not brought comments by itself. Both Santa films had a date everyone was waiting for as well.
+- Next test: the season and the town together (first sunrise of 2027: Dover 7:58, Stornoway last at 9:12).
+
 ## Score the idea before building it
 
 The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
