@@ -7,6 +7,50 @@ Paste-ready listings. Films: `node scripts/shorts/ten.js NAME`. Scores use the t
 Replies: `node scripts/shorts/ten.js evenings|space|clock --town Leeds`.
 Bonus answers, not to be given away in the listing: `photo` is Hull, `city` is Glasgow.
 
+## potter: Tue 29 Dec, 9am
+
+Score 88 (18, 17, 14, 14, 7, 8, 5, 5). vidIQ gives the title 96.
+
+Title
+
+```
+What If Harry Potter Took a REAL Train to Hogwarts? 🚂 #harrypotter #hogwarts #shorts
+```
+
+Description
+
+```
+Will he make it for the feast? We sent Harry Potter to Hogwarts on real British trains, using the real timetable.
+
+There's no 11 o'clock from King's Cross to Scotland. The real one leaves at 11:03. After that it's a change at Edinburgh, a change at Glasgow and a very long wait.
+
+Then we gave him his broom.
+
+Train, broom or flying car: which would you take? And which house are you in?
+
+With the new Harry Potter HBO series out, we wanted to know how the Hogwarts Express compares with the real thing. Hogwarts isn't on any timetable, so we used Glenfinnan, home of the railway viaduct in the Harry Potter films. Trains are for Monday to Thursday, winter 2026-27. The broom flies in a straight line at 150mph, the speed given for the Firebolt in Prisoner of Azkaban.
+
+See every train in Britain moving, live: https://activityradar.uk/live
+
+Unofficial and just for fun. Not connected with Warner Bros., HBO or J.K. Rowling. Train times: Network Rail and ScotRail. Railway lines: Raileasy (CC BY-SA 4.0). Map: Natural Earth.
+```
+
+Tags
+
+```
+harry potter, harry potter hbo, hogwarts express, hogwarts, harry potter series, new harry potter series, harry potter what if, what if harry potter, real hogwarts express, platform 9 3/4, kings cross station, glenfinnan viaduct, harry potter train, firebolt, train journey uk, activity radar uk
+```
+
+Pinned comment
+
+```
+Train, broom or flying car? 🚂🧹🚗 And which house are you in: Gryffindor, Slytherin, Ravenclaw or Hufflepuff?
+```
+
+Where the numbers come from: King's Cross 11:03 to Edinburgh 15:34, Edinburgh 15:46 to Glasgow Queen Street 16:37 and Glenfinnan 22:44 are from the timetable on the website
+(28 December 2026). Glasgow 18:24 is ScotRail's Monday to Thursday timetable from 13 December 2026. Straight line 427 miles, 2 h 51 at 150mph. No clips, music or pictures from the
+films or the series are used.
+
 ## space: Spare, no date
 
 Score 84 (18, 17, 14, 13, 7, 8, 4, 3)
@@ -111,7 +155,7 @@ Pinned comment
 Did you get it right? No looking at a map first 👀
 ```
 
-## evenings: Tue 29 Dec, 9am
+## evenings: Dropped, the owner did not find it clear
 
 Score 86 (17, 18, 14, 14, 6, 9, 5, 3)
 
