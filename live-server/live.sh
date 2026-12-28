@@ -15,7 +15,7 @@ KEYFILE=${KEYFILE:-/etc/live/$NAME.key}
 CHROME=${CHROME:-google-chrome}
 PROFILE=${PROFILE:-$HOME/chrome-$NAME}
 MUSIC=${MUSIC:-$HERE/music}
-RATE=${RATE:-6000}
+RATE=${RATE:-4500}
 if [ -z "${OUT:-}" ]; then
   [ -s "$KEYFILE" ] || { echo "No stream key yet for $NAME. Run: sudo bash install.sh"; sleep 60; exit 1; }
   OUT="rtmps://a.rtmps.youtube.com:443/live2/$(tr -d '[:space:]' < "$KEYFILE")"
@@ -24,14 +24,14 @@ export DISPLAY=:$SCREEN
 trap 'trap - EXIT TERM INT; kill $(jobs -p) 2>/dev/null; pkill -f -- "--user-data-dir=$PROFILE( |$)" 2>/dev/null; wait; exit' EXIT TERM INT
 
 rm -f "/tmp/.X$SCREEN-lock"
-Xvfb ":$SCREEN" -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
+Xvfb ":$SCREEN" -screen 0 1280x720x24 -nolisten tcp >/dev/null 2>&1 &
 XVFB=$!
 sleep 2
 
 browser() {
   while true; do
     rm -f "$PROFILE"/Singleton*
-    timeout -k 10 "${CHROME_FOR:-24h}" "$CHROME" --kiosk --test-type --user-data-dir="$PROFILE" --window-size=1920,1080 --window-position=0,0 \
+    timeout -k 10 "${CHROME_FOR:-24h}" nice -n 15 "$CHROME" --kiosk --force-device-scale-factor=0.66667 --test-type --user-data-dir="$PROFILE" --window-size=1920,1080 --window-position=0,0 \
       --no-first-run --no-default-browser-check --disable-session-crashed-bubble --noerrdialogs --disable-translate --mute-audio \
       --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
       --disable-dev-shm-usage --password-store=basic ${CHROME_EXTRA:-} "$URL" >/dev/null 2>&1
@@ -57,8 +57,8 @@ fi
 if [ -s "$TRACK" ] && [ -f "${SONGS[0]}" ]; then SOUND=(-re -stream_loop -1 -i "$TRACK"); else SOUND=(-f lavfi -i "anullsrc=r=44100:cl=stereo"); echo "$NAME: no mp3s in $MUSIC, so no music"; fi
 
 echo "$NAME: sending"
-ffmpeg -hide_banner -loglevel error -nostdin -thread_queue_size 512 -f x11grab -draw_mouse 0 -video_size 1920x1080 -framerate 30 -i ":$SCREEN" \
-  -thread_queue_size 512 "${SOUND[@]}" -map 0:v -map 1:a -c:v libx264 -preset "${PRESET:-veryfast}" -b:v "${RATE}k" -maxrate "${RATE}k" -bufsize "$((RATE * 2))k" \
+ffmpeg -hide_banner -loglevel error -nostdin -thread_queue_size 512 -f x11grab -draw_mouse 0 -video_size 1280x720 -framerate 30 -i ":$SCREEN" \
+  -thread_queue_size 512 "${SOUND[@]}" -map 0:v -map 1:a -c:v libx264 -preset "${PRESET:-superfast}" -b:v "${RATE}k" -maxrate "${RATE}k" -bufsize "$((RATE * 2))k" \
   -g 60 -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p -af aresample=async=1000 -c:a aac -b:a 128k -ar 44100 -ac 2 -rw_timeout 20000000 -f flv "$OUT" \
   2> >(sed -u -E 's#(live2/)[^ :]+#\1(key hidden)#g' >&2) &
 FF=$!

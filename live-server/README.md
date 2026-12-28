@@ -19,4 +19,6 @@ Run `install.sh` again to change a key or add songs. Chat guessing on the satell
 | Restart one | `sudo systemctl restart live@trains` |
 | Stop one | `sudo systemctl stop live@trains` |
 
-Tested on a 4-processor machine with no graphics card: both lives at 1080p and 30 frames a second used about 80% of it. If a small server struggles, `PRESET=superfast` is lighter.
+The picture is 1280 x 720. At 1920 x 1080 a six-processor shared server juddered and YouTube called the stream poor. With both lives
+running on 4 processors, 1080p used 94% and the trains page drew 519 of 763 frames; 720p used 71% and drew 806 of 807. The page also
+runs at low priority, so when the server is busy the sending comes first.
