@@ -87,6 +87,21 @@ Two videos is a small sample, so keep checking these:
 2. **Does the end offer something they can't work out themselves?** "What time does Santa reach your town?" drew 97 comments.
    "How far are you from a station?" drew none in 2 hours: people already know. If they know the answer, find another question.
 
+## Four checks before posting, and one after
+
+From a guide to feed algorithms the owner sent on 28 December 2026. It is mostly about X and gives no sources for its numbers, so only what fits our figures is kept.
+
+1. **Clear in two seconds**, to someone who has never seen the channel.
+2. **The group chat test:** write the few words a mate would send with it ("this is you driving"). If you can't, rework it. Sharing is our weakest
+   point: the first Santa film had 8 shares, every other Short 0 to 2.
+3. **Something to disagree about.** Santa (99 comments), slow British trains (19) and Santa REVEALED (42) are the three most commented and three of the four most
+   watched. No other Short has had more than 4 comments. More views bring more comments too, so this is a link, not proof.
+4. **Our subject, a wider crowd:** a UK map or trains, joined to something millions already care about (Christmas, Harry Potter).
+5. **Afterwards, answer comments quickly and end with a question.** Cheap to do, not yet tested here.
+
+Not kept: "reach is decided in the first hour". Santa had 1,104 engaged views on day one and 5,923 on day two; slow trains 1,003, then 1,092. Judge at 48 hours.
+Watch for tiredness: every film from `ten.html` shares one look, so change it if the numbers slide.
+
 ## Length and reactions (YouTube figures, 10 to 26 December 2026)
 
 - Short films aren't the answer by themselves. Average share watched: 8-second films 138% (they loop), 25 to 31-second ones that ask a

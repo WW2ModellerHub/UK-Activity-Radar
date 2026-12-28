@@ -44,7 +44,7 @@ harry potter, harry potter hbo, hogwarts express, hogwarts, harry potter series,
 Pinned comment
 
 ```
-Train, broom or flying car? 🚂🧹🚗 And which house are you in: Gryffindor, Slytherin, Ravenclaw or Hufflepuff?
+Train, broom or flying car? 🚂🧹🚗 And send this to the mate who'd end up in the tree 🌳😂
 ```
 
 Where the numbers come from: King's Cross 11:03 to Edinburgh 15:34, Edinburgh 15:46 to Glasgow Queen Street 16:37 and Glenfinnan 22:44 are from the timetable on the website
