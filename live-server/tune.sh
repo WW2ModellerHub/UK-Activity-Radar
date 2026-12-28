@@ -4,7 +4,7 @@
 HERE=$(cd "$(dirname "$0")" && pwd); SETTINGS=${SETTINGS:-$HERE/settings}
 PAGES=${PAGES:---user-data-dir=/home/live/chrome-}
 AS=(); id live >/dev/null 2>&1 && [ "$(id -u)" = 0 ] && AS=(runuser -u live --)
-new() { "${AS[@]}" ffmpeg -hide_banner -nostdin -f x11grab -draw_mouse 0 -video_size 1280x720 -framerate 30 -i ":$1" -t 8 \
+new() { "${AS[@]}" ffmpeg -hide_banner -nostdin -f x11grab -draw_mouse 0 -video_size 1280x720 -framerate 30 -t 8 -i ":$1" \
   -vf "mpdecimate=hi=200:lo=100:frac=0.0001,showinfo" -an -f null - 2>&1 | grep -c pts_time; }
 best=-1
 while IFS='|' read -r name set <&4; do
