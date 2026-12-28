@@ -15,7 +15,7 @@ if ! command -v google-chrome >/dev/null; then
 fi
 id live >/dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin live
 mkdir -p /opt/live /etc/live
-cp -r "$HERE/live.sh" "$HERE/check.sh" "$HERE/music" "$HERE/above-you" /opt/live/
+cp -r "$HERE/live.sh" "$HERE/check.sh" "$HERE/tune.sh" "$HERE/music" "$HERE/above-you" /opt/live/
 if [ ! -s /opt/live/above-you/contact.txt ]; then
   echo; echo "The satellite map's cloud comes from the Norwegian weather service, which asks for a contact email."
   read -rp "Email to give them (or press Enter for no cloud): " mail

@@ -16,6 +16,7 @@ CHROME=${CHROME:-google-chrome}
 PROFILE=${PROFILE:-$HOME/chrome-$NAME}
 MUSIC=${MUSIC:-$HERE/music}
 RATE=${RATE:-4500}
+SETTINGS=${SETTINGS:-$HERE/settings}
 if [ -z "${OUT:-}" ]; then
   [ -s "$KEYFILE" ] || { echo "No stream key yet for $NAME. Run: sudo bash install.sh"; sleep 60; exit 1; }
   OUT="rtmps://a.rtmps.youtube.com:443/live2/$(tr -d '[:space:]' < "$KEYFILE")"
@@ -31,10 +32,13 @@ sleep 2
 browser() {
   while true; do
     rm -f "$PROFILE"/Singleton*
-    timeout -k 10 "${CHROME_FOR:-24h}" nice -n 15 "$CHROME" --kiosk --force-device-scale-factor=0.66667 --test-type --user-data-dir="$PROFILE" --window-size=1920,1080 --window-position=0,0 \
+    # settings: how low Chrome's priority is, then extra switches. tune.sh finds the best for a server and saves them here.
+    # Never --disable-dev-shm-usage: it moves Chrome's picture memory from RAM to the disk, for containers with no room in /dev/shm.
+    read -r low extra < "$SETTINGS" 2>/dev/null || { low=5; extra=; }
+    timeout -k 10 "${CHROME_FOR:-24h}" nice -n "$low" "$CHROME" --kiosk --force-device-scale-factor=0.66667 --test-type --user-data-dir="$PROFILE" --window-size=1920,1080 --window-position=0,0 \
       --no-first-run --no-default-browser-check --disable-session-crashed-bubble --noerrdialogs --disable-translate --mute-audio \
       --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
-      --disable-dev-shm-usage --password-store=basic ${CHROME_EXTRA:-} "$URL" >/dev/null 2>&1
+      --password-store=basic $extra ${CHROME_EXTRA:-} "$URL" >/dev/null 2>&1
     echo "$NAME: the page was restarted"
     sleep 2
   done

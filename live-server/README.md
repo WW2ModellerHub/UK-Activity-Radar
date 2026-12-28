@@ -15,6 +15,7 @@ Run `install.sh` again to change a key or add songs. Chat guessing on the satell
 | To | Run |
 |---|---|
 | Check how smooth they are | `bash /opt/live/check.sh` |
+| Find the smoothest settings for this server | `bash /opt/live/tune.sh` |
 | See how they are | `systemctl status live@trains live@satellites` |
 | Read the last messages | `journalctl -u live@trains -n 30` |
 | Restart one | `sudo systemctl restart live@trains` |
