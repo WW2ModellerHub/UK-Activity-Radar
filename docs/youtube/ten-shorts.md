@@ -9,7 +9,7 @@ Bonus answers, not to be given away in the listing: `photo` is Hull, `city` is G
 
 ## potter: Tue 29 Dec, 9am
 
-Score 88 (18, 17, 14, 14, 7, 8, 5, 5). vidIQ gives the title 96.
+Score 90 (19, 18, 14, 14, 7, 8, 5, 5). vidIQ gives the title 96. 21 seconds; opens on the castle, and the feast is eaten while he travels.
 
 Title
 

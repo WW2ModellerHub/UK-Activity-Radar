@@ -91,6 +91,8 @@ Two videos is a small sample, so keep checking these:
 
 - Short films aren't the answer by themselves. Average share watched: 8-second films 138% (they loop), 25 to 31-second ones that ask a
   UK question 75 to 83%, 25 to 35-second plain statistics 35 to 58%. The 31-second Santa film was watched for 24 seconds on average.
+- Where they leave (YouTube, 28 December): the furthest-station Short fell from 105% to 78% between 4 and 7 seconds, once its opening was over. Santa never fell suddenly
+  before the end card, and still had 79% at half way. So: the best picture first, something new every two seconds, and one thing on screen that is running out.
 - Aim for 20 to 25 seconds, and cut anything that isn't the question, a near miss, the answer or the ask.
 - Put an opinion on the answer ("Would you live there?") and the town question at the end.
 - Never put the answer in the title. The shocking number may show if the name stays hidden.
