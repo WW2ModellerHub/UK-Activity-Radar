@@ -5,7 +5,7 @@ Paste-ready text for the trains and planes stream, and the channel set-up.
 ## Title
 
 ```
-LIVE UK Train Map & Flight Tracker | Pick Any Town in the Chat
+🔴 LIVE UK Train Map & Flight Tracker: Type Your Town, See What's Moving
 ```
 
 Until 22 December 2026 it was "🔴 UK Trains & Planes LIVE 24/7 | Heathrow Live
@@ -16,6 +16,10 @@ Storms, strikes and big delays, for that day only:
 ```
 LIVE UK Train Delays Map: Storm Disruption Right Now
 ```
+
+27 December 2026: thumbnail `live-trains.jpg` (`node docs/youtube/live-thumbnails.js`). Link to the other live with
+`@activityradaruk/streams`, never one broadcast's link: each restart had made a new one and left the old link dead.
+Keep one broadcast going (Live Control Room, turn off Auto-stop): seven broadcasts since 18 December split about 534 views.
 
 ## Description
 
@@ -37,6 +41,8 @@ WHAT YOU'LL SEE
 • Steam specials, railtours and test trains
 • Buses, rain radar, flood alerts and Met Office weather warnings
 
+MORE FROM US
+Satellites over the UK, live: https://www.youtube.com/@activityradaruk/streams
 Explore the map yourself, free: https://activityradar.uk
 
 Live data can be delayed or incomplete. Please check with your train company or airline before you travel.

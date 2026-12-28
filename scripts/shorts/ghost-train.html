@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "Why does this train stop where almost nobody gets on?", 1080 x 1920, drawn a frame at a time by ghost-train.js: render(t).
+     Reddish South, Greater Manchester: 94 entries and exits in 2025-26 and one train a week each way (ORR, 19 November 2026).
+     The other lights are real trains, one hour on Christmas Eve 2026, from our own recording. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#030a14;font-family:Inter,system-ui,sans-serif;color:#fff}canvas{position:absolute;inset:0}
+.shade{position:absolute;left:0;right:0;top:0;height:640px;background:linear-gradient(#030a14 82%,#030a1400)}
+.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:20px;top:128px;margin:0;font-size:96px;line-height:.98;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
+.say{position:absolute;left:64px;top:446px;font-size:54px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:13px 26px 17px;white-space:nowrap}.say.no{background:#c8102e;color:#fff}.say small{display:block;font-size:38px;font-weight:750;letter-spacing:-.02em;margin-top:2px}
+.card{position:absolute;left:56px;right:140px;background:#fff;color:#0c1a26;border-radius:30px;padding:32px 40px 38px;box-shadow:0 24px 80px #000b}.card small{font-size:38px;font-weight:900;color:#c8102e}.card h2{margin:4px 0 0;font-size:104px;line-height:1;font-weight:900;letter-spacing:-.05em}.card p{margin:14px 0 0;font-size:45px;line-height:1.22;font-weight:700;color:#33475a}.card p b{color:#0c1a26}#end{top:1200px}#ask{top:1130px}#ask h2{font-size:92px}
+#board{position:absolute;left:48px;top:1010px;width:650px;background:#06101ff2;border:3px solid #2f6a94;border-radius:28px;overflow:hidden;box-shadow:0 24px 80px #000b}#board small{display:block;font-size:36px;font-weight:800;color:#a9c4d8;padding:20px 30px 12px}#board div{display:flex;justify-content:space-between;padding:13px 30px 15px;font-size:56px;line-height:1.1;font-weight:850;letter-spacing:-.035em;border-top:2px solid #1c3a55}#board div b{color:#ffd166;font-weight:900}#board .top{background:#ffd166;color:#0c1a26;font-size:76px;padding:14px 30px 18px;border:0}#board .top b{color:#0c1a26}
+#src{position:absolute;left:50px;right:170px;top:1590px;font-size:24px;line-height:1.25;font-weight:600;color:#a4bacb;background:#030a14d0;border-radius:14px;padding:10px 14px}
+
+.card h2.big{font-size:104px}#board b{white-space:nowrap}
+</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>Why does this train<br>stop where almost<br><em>NOBODY</em> gets on?</h1>
+<div id="says"></div>
+<div id="board"><small>People using it in a year 🚆</small></div>
+<div class="card" id="end"><small>IT’S A GHOST TRAIN 👻</small><h2>Reddish South</h2><p>Closing it needs a <b>public consultation</b> and official sign-off. One train a week <b>keeps it open</b>.</p></div>
+<div class="card" id="ask"><small>94 PEOPLE. ONE TRAIN A WEEK.</small><h2 class="big">Keep it or<br>close it?</h2><p>And what’s your station? 👇<br>I’ll tell you how many use it.</p></div>
+<div id="src">“People” = entries and exits, April 2025 to March 2026 (ORR, OGL v3.0). Moving lights: real trains, Christmas Eve.</div>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),END=25,STOP=12.6,LEAVE=18.6,ASK=19.6;
+// The ghost train's line, station to station.
+const LINE=[[53.4055,-2.163],[53.4155,-2.1652],[53.4359,-2.1588],[53.4569,-2.1317],[53.4746,-2.1137],[53.4846,-2.0627]],HERE=LINE[2];
+const W=w=>w*R/69/Math.cos(53.45*R)*1; // miles across the picture, in map units
+const A=[MX(-2.25),MY(53.396),W(16)],B=[MX(-2.150),MY(53.428),W(6.2)];let cam=A,D,dot,gold;
+const S=(la,lo)=>[540+(MX(lo)-cam[0])*1080/cam[2],1060-(MY(la)-cam[1])*1080/cam[2]];
+const SAY=[[0,2.9,'Can you guess why?'],[3.1,4.3,'Middle of nowhere?'],[4.3,6.1,'✕ No: under 5 miles from Manchester',1],[6.3,7.5,'Falling apart?'],[7.5,9.4,'✕ No: its garden won an award 🌷',1],[9.6,12.5,'It gets <b>ONE</b> train a week, each way']];
+const sprite=(a,b)=>{const c=document.createElement('canvas');c.width=c.height=64;const q=c.getContext('2d'),r=q.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.18,a);r.addColorStop(.42,b);r.addColorStop(1,'#0000');q.fillStyle=r;q.fillRect(0,0,64,64);return c};
+const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'hidden';el.style.transform=`translateY(${y}px)`};
+const text=(s,x,y,font,fill,w=12,al='center')=>{g.font=font;g.textAlign=al;g.lineJoin='round';g.strokeStyle='#030a14';g.lineWidth=w;g.strokeText(s,x,y);g.fillStyle=fill;g.fillText(s,x,y)};
+const along=k=>{const i=Math.min(Math.floor(k),LINE.length-2);return [mix(LINE[i][0],LINE[i+1][0],k-i),mix(LINE[i][1],LINE[i+1][1],k-i)]};
+window.render=t=>{
+ const z=ease(span(t,2.9,STOP))*(1-ease(span(t,LEAVE+.6,END-1.4))),q=Math.exp(mix(Math.log(A[2]*(1-.03*span(t,0,3))),Math.log(B[2]),z)),u=clamp((A[2]-q)/(A[2]-B[2]));
+ cam=[mix(A[0],B[0],u),mix(A[1],B[1],u),t>END-1.4?mix(q,A[2],span(t,END-1.4,END)):q];const big=(A[2]/cam[2])**.5;
+ g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#071422';g.fillRect(0,0,1080,1920);
+ // Everyone else's railway: where trains went that hour, and the trains.
+ g.globalCompositeOperation='lighter';g.lineJoin='round';g.lineCap='round';g.strokeStyle='#3b8fc4';g.lineWidth=2.6*big;g.globalAlpha=.1;
+ for(const p of D.trains){g.beginPath();p.forEach(([s,la,lo],i)=>{const [x,y]=S(la,lo);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
+ for(const s of D.stations){const [x,y]=S(s[1],s[2]);if(x<-60||x>1140||y<-60||y>1980)continue;const w=clamp(Math.log10(s[3]+1)-3,.4,5)*13*big;g.globalAlpha=.55;g.drawImage(dot,x-w/2,y-w/2,w,w)}
+ const m=3600*(t<END-1.4?.05+.9*t/(END-1.4):mix(.95,.05,ease(span(t,END-1.4,END))));
+ for(const p of D.trains){if(m<p[0][0]||m>p.at(-1)[0])continue;let i=p.findIndex(v=>v[0]>m);if(i<1)continue;const a=p[i-1],b=p[i],k=ease((m-a[0])/(b[0]-a[0])),[x,y]=S(mix(a[1],b[1],k),mix(a[2],b[2],k)),w=34*big;g.globalAlpha=1;g.drawImage(gold,x-w/2,y-w/2,w,w)}
+ g.globalCompositeOperation='source-over';
+ // The ghost train and its line.
+ g.globalAlpha=.95;g.strokeStyle='#4dffb0';g.lineWidth=5*big;g.setLineDash([3,13*big]);g.lineDashOffset=-t*22;g.beginPath();LINE.forEach((p,i)=>{const [x,y]=S(...p);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();g.setLineDash([]);
+ const [hx,hy]=S(...HERE),pulse=(t*.8)%1,named=t>STOP+.2&&t<ASK+.3;
+ g.strokeStyle='#ffd166';g.globalAlpha=1-pulse;g.lineWidth=7;g.beginPath();g.arc(hx,hy,22+70*pulse,0,7);g.stroke();g.globalAlpha=1;g.fillStyle='#ffd166';g.beginPath();g.arc(hx,hy,15,0,7);g.fill();g.strokeStyle='#030a14';g.lineWidth=5;g.stroke();
+ for(const [n,la,lo,al,dx,dy,from] of [['Manchester',53.4749,-2.2222,'center',0,-34,0],['Stockport',53.4055,-2.163,'left',28,16,0]]){const [x,y]=S(la,lo);if(y<620)continue;g.globalAlpha=.95*ease(span(t,2.7,3.2))*(1-ease(span(t,END-1,END-.6)));text(n,x+dx,y+dy,'800 42px Inter','#d5e6f2',12,al)}
+ g.globalAlpha=1;const off=ease(span(t,ASK-.2,ASK+.2))*(1-ease(span(t,END-.6,END-.2)));g.globalAlpha=1-off;text(named?'Reddish South':'???',hx+44,hy+18,'900 60px Inter','#ffd166',16,'left');
+ const k=t<STOP?mix(.35,2,ease(span(t,0,STOP)*.5+.0)*2):t<LEAVE?2:mix(2,4.6,ease(span(t,LEAVE,END-1.2))),fade=(1-ease(span(t,END-1.1,END-.7)))+ease(span(t,END-.5,END-.05)),[gx,gy]=S(...along(t>END-.6?.35:k));
+ g.globalAlpha=clamp(fade);g.font=`${92}px "Noto Color Emoji"`;g.textAlign='center';if(!window.cover)g.fillText('👻',gx,gy+22+8*Math.sin(t*4)-46);
+ const dim=.6*ease(span(t,ASK-.1,ASK+.6))*(1-ease(span(t,END-.5,END-.05)));if(dim>0){g.globalAlpha=dim;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920)}g.globalAlpha=1;
+ for(const s of SAY){const v=(s[0]?ease(span(t,s[0],s[0]+.18)):1)*(1-ease(span(t,s[1]-.16,s[1])));show(s.el,Math.max(v,s[0]?0:ease(span(t,END-.35,END-.04))))}
+ const b=Math.max(1-ease(span(t,2.7,3)),ease(span(t,END-.35,END-.04)));show($('board'),b,(1-b)*60);
+ const e=ease(span(t,STOP+.5,STOP+.95))*(1-ease(span(t,ASK-.5,ASK-.15)));show($('end'),e,(1-e)*70);const a=ease(span(t,ASK,ASK+.4))*(1-ease(span(t,END-.35,END-.04)));show($('ask'),a,(1-a)*70);show($('src'),1-e)};
+window.ready=(async()=>{D=await fetch('/ghost.json').then(r=>r.json());dot=sprite('#ffe9b8','#ffc65a44');gold=sprite('#fff3cf','#ffb22e66');
+ $('board').insertAdjacentHTML('beforeend','<div class="top"><span>???</span><b>94</b></div>'+D.board.map(([n,v])=>`<div><span>${n}</span><b>${v}</b></div>`).join(''));
+ for(const s of SAY){s.el=document.createElement('div');s.el.className=s[3]?'say no':'say';s.el.innerHTML=s[2];$('says').append(s.el)}
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇👻🌷🚆')]);render(0);return {trains:D.trains.length,stations:D.stations.length,board:D.board}})();
+</script></body></html>

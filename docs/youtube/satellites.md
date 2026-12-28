@@ -7,7 +7,7 @@ is `satellites-thumbnail-2.jpg` (made from `satellites-thumbnail-2.html`). The f
 ## Title
 
 ```
-LIVE Satellite Map UK: Starlink, ISS & Satellites Overhead Now
+🔴 LIVE Satellite Map: ISS, Starlink & Every Satellite Over the UK Right Now
 ```
 
 Others to try later, one change at a time, each for at least two weeks:
@@ -20,6 +20,9 @@ Every Satellite Over Britain, LIVE: Spy Satellites, Starlink & Space Station
 ```
 
 Add "24/7" only once it really runs around the clock.
+
+27 December 2026: thumbnail `live-satellites.jpg`. The "LIVE Satellite Map … Over the UK Right Now" wording got 266 views in
+2 h 18, the best of seven broadcasts, so this keeps it and adds ISS. The last two broadcasts had no tags: paste them every time.
 
 ## Description
 
@@ -47,7 +50,7 @@ Can I see a satellite tonight?
 Yes, if the sky is clear. The Space Station is the brightest. Wait for "Look up tonight" for the time and the direction to face.
 
 MORE LIVE MAPS
-UK trains and planes, live: https://www.youtube.com/@activityradaruk/live
+UK trains and planes, live: https://www.youtube.com/@activityradaruk/streams
 The live map: https://activityradar.uk
 
 DATA AND CREDITS
@@ -64,7 +67,7 @@ Positions are calculated, not official. Not for navigation or safety.
 
 Before posting:
 
-- `@activityradaruk/live` opens only one of your live streams. With two running, use the trains stream's own link.
+- Link to `@activityradaruk/streams`: `/live` opens only one of two lives, and a broadcast's own link dies when it ends.
 - When chat guessing is on, add this under ON SCREEN: `• Play along: type A, B or C in the chat when a town photo appears`
 
 ## Tags
