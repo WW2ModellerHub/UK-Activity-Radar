@@ -7,7 +7,56 @@ Paste-ready listings. Films: `node scripts/shorts/ten.js NAME`. Scores use the t
 Replies: `node scripts/shorts/ten.js evenings|space|clock --town Leeds`.
 Bonus answers, not to be given away in the listing: `photo` is Hull, `city` is Glasgow.
 
-## potter: Tue 29 Dec, 9am
+## hogwarts: Mon 4 Jan, 9am
+
+Score 90 (17, 18, 14, 14, 8, 9, 5, 5), on the same scale that gave potter 91, so treat it as a guess. 25 seconds. The second go at Harry Potter, after potter started slowly:
+this one is about the viewer's own town, as the Santa film was, and Harry Potter is only the setting. Not before 4 January: until then the Christmas timetable is running and people's own checks would not match.
+
+Title
+
+```
+How Long Would It Take YOU to Get to Hogwarts? 🚂 #uk #trains #harrypotter
+```
+
+Description
+
+```
+Everyone in Britain leaves home at 8am and gets the train to Hogwarts. Who makes it for the feast?
+
+Fort William: 48 minutes
+Glasgow: 12:50pm
+Liverpool, York, Newcastle, Edinburgh, Aberdeen: 4:51pm, just in time
+Manchester, Leeds, Birmingham, London, Cardiff: 10:44pm, too late
+Penzance: 12:50pm TOMORROW
+
+Where are you? Tell me your nearest town and I'll tell you when you'd arrive.
+
+How we worked it out: real train times for a normal Tuesday, leaving your town's main station at 8am or later. Hogwarts isn't on any timetable, so we used Glenfinnan, home of the railway viaduct in the Harry Potter films. Only a few trains a day go there, and you have to catch the 12:22 from Glasgow to make the feast. We allowed 30 minutes to cross Glasgow between stations, which is what ScotRail suggests. If you fancy running it, Manchester, good luck.
+
+See every train in Britain moving, live: https://activityradar.uk/live
+
+Unofficial and just for fun. Not connected with Warner Bros., HBO or J.K. Rowling. Train times: Network Rail timetable for Tuesday 5 January 2027, with the first leg from the south coast from 29 December 2026. Map: Natural Earth.
+```
+
+Tags
+
+```
+how long to get to hogwarts, hogwarts, hogwarts express, harry potter, harry potter train, real hogwarts, where is hogwarts, glenfinnan viaduct, glenfinnan, west highland line, uk trains, train journey uk, uk map, liverpool, manchester, leeds, york, penzance, harry potter hbo, activity radar uk
+```
+
+Pinned comment
+
+```
+Liverpool makes the feast. Manchester misses it by 9 minutes 💀 Where are you? Tell me your nearest town and I'll tell you when you'd arrive 🍗👇
+```
+
+Answers for replies: `python3 scripts/shorts/hogwarts_times.py Leeds "Milton Keynes"`. It knows the cross-border trains and the main ones that feed them, not the whole timetable.
+To be on the 12:22 from Glasgow Queen Street (feast, 4:51pm) the last trains are Liverpool 8:13, Crewe 8:08, Wigan 8:42, Preston 8:58, Lancaster 9:14, Carlisle 10:10, York 8:20, Newcastle 9:17,
+Aberdeen 8:35 and Edinburgh 11:15. To be on the 18:24 (10:44pm) they are London 12:30, Birmingham 13:07, Crewe 14:10 and York 14:19. After that it is 12:50pm the next day. Changes allowed: 30 minutes across Glasgow
+(ScotRail's advice), 10 at Edinburgh and Queen Street, 5 elsewhere. Manchester reaches Glasgow Central at 12:01, so needs until 12:31; Leeds reaches Edinburgh at 11:09 for the 11:15.
+Inverness gets 8 minutes at Queen Street, so it is left off the map. The steam excursion from Fort William is not counted.
+
+## potter: posted Mon 28 Dec, 9:05pm
 
 Score 91 (19, 18, 14, 15, 7, 8, 5, 5). vidIQ gives the title 96. 23.5 seconds; opens on the castle, and the feast is eaten while he travels.
 
@@ -257,7 +306,7 @@ Pinned comment
 What did you score out of 3? And what's the last city? 👀 (Answer in the replies tomorrow)
 ```
 
-## race: Mon 4 Jan, 9am
+## race: Thu 7 Jan, 9am
 
 Score 81 (15, 17, 14, 13, 6, 8, 5, 3)
 

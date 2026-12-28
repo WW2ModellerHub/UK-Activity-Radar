@@ -102,6 +102,10 @@ From a guide to feed algorithms the owner sent on 28 December 2026. It is mostly
 Not kept: "reach is decided in the first hour". Santa had 1,104 engaged views on day one and 5,923 on day two; slow trains 1,003, then 1,092. Judge at 48 hours.
 Watch for tiredness: every film from `ten.html` shares one look, so change it if the numbers slide.
 
+**Who is it about?** (28 December 2026, a hunch until the next one is posted.) `potter` had 132 views in its first hour, 9th of the last ten. It went out at 9:05pm, and it was
+about a made-up character's journey. The best ones were about the viewer: their town (Santa, sunrise) or a moan they share (slow trains). A famous name can be the setting, not the subject.
+`hogwarts` tests that: same castle, but it asks how long it takes from your town.
+
 ## Length and reactions (YouTube figures, 10 to 26 December 2026)
 
 - Short films aren't the answer by themselves. Average share watched: 8-second films 138% (they loop), 25 to 31-second ones that ask a

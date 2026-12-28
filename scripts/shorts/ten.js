@@ -2,7 +2,7 @@
 // Ten Shorts from one page (ten.html, films in ten-films.js).
 //   node scripts/shorts/ten.js FILM [--out DIR] [--stills 0,5,14] [--cover OUT.jpg]
 //   node scripts/shorts/ten.js evenings --town Leeds "Milton Keynes"     answers for replies: also clock, space
-// Films: newyear evenings clock space photo west barra race longest city potter
+// Films: newyear evenings clock space photo west barra race longest city potter hogwarts (its towns: hogwarts_times.py)
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { execFileSync } = require('node:child_process');
 
