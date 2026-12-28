@@ -29,12 +29,27 @@ Xvfb ":$SCREEN" -screen 0 1280x720x24 -nolisten tcp >/dev/null 2>&1 &
 XVFB=$!
 sleep 2
 
+# Chrome draws 60 pictures a second and we send 30. Its energy saver, switched on for good, holds it to 30: a third less work.
+saver() {
+  python3 - "$PROFILE" <<'P'
+import json, os, sys
+path = os.path.join(sys.argv[1], "Local State")
+os.makedirs(sys.argv[1], exist_ok=True)
+try:
+    state = json.load(open(path))
+except (OSError, ValueError):
+    state = {}
+state.setdefault("performance_tuning", {})["battery_saver_mode"] = {"state": 3}
+json.dump(state, open(path, "w"))
+P
+}
 browser() {
   while true; do
     rm -f "$PROFILE"/Singleton*
+    saver
     # settings: how low Chrome's priority is, then extra switches. tune.sh finds the best for a server and saves them here.
     # Never --disable-dev-shm-usage: it moves Chrome's picture memory from RAM to the disk, for containers with no room in /dev/shm.
-    read -r low extra < "$SETTINGS" 2>/dev/null || { low=5; extra=; }
+    read -r low extra < "$SETTINGS" 2>/dev/null || { low=0; extra=; }
     timeout -k 10 "${CHROME_FOR:-24h}" nice -n "$low" "$CHROME" --kiosk --force-device-scale-factor=0.66667 --test-type --user-data-dir="$PROFILE" --window-size=1920,1080 --window-position=0,0 \
       --no-first-run --no-default-browser-check --disable-session-crashed-bubble --noerrdialogs --disable-translate --mute-audio \
       --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
