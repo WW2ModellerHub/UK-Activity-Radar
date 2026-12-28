@@ -24,3 +24,10 @@ Run `install.sh` again to change a key or add songs. Chat guessing on the satell
 The picture is 1280 x 720. At 1920 x 1080 a six-processor shared server juddered and YouTube called the stream poor. With both lives
 running on 4 processors, 1080p used 94% and the trains page drew 519 of 763 frames; 720p used 71% and drew 806 of 807. The page also
 is held to 30 pictures a second with Chrome's energy saver, because Chrome otherwise draws 60 and the server cannot spare that.
+
+## When `check.sh` says the server is being paused
+
+28 December 2026, Contabo Cloud VPS 6: 82 pauses over 20 ms in 6 seconds, the longest 324 ms, 19.2% of the time, while it reported 0% taken by
+other customers. One processor took 394 ms for a sum another cloud machine did in 99 ms. That machine had no pause over 20 ms even with every
+processor swamped, so the lives themselves don't cause this. Nothing here can fix it: ask the host to move the server to a less busy machine
+(Contabo: control panel, Support, Contact Us, Technical), and give them these figures. Then run `check.sh` again.
