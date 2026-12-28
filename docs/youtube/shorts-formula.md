@@ -99,7 +99,7 @@ Two videos is a small sample, so keep checking these:
 
 A count by itself ("most planes overhead") was turned down: "That's not going to bang". Start from a mystery about Britain that has
 a reason behind it, rule out the obvious reasons, give the real one, then let people argue ("Keep it or close it?"). The number
-is the shock in the opening, not the story. The ghost train to Reddish South (`ghost.js`) is the pattern.
+is the shock in the opening, not the story. The ghost train to Reddish South (`ghost-train.js`) is the pattern.
 
 ## Checked against results, 27 December 2026
 

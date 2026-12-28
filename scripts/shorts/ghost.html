@@ -1,65 +1,138 @@
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8">
-<!-- "Why does this train stop where almost nobody gets on?", 1080 x 1920, drawn a frame at a time by ghost.js: render(t).
-     Reddish South, Greater Manchester: 94 entries and exits in 2025-26 and one train a week each way (ORR, 19 November 2026).
-     The other lights are real trains, one hour on Christmas Eve 2026, from our own recording. -->
+<html><head><meta charset="utf-8">
+<!-- The "unidentified aircraft" Short, 1080 x 1920, one frame at a time:
+     render(t, r) draws film second t, when the recording is at second r. -->
 <style>
-html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#030a14;font-family:Inter,system-ui,sans-serif;color:#fff}canvas{position:absolute;inset:0}
-.shade{position:absolute;left:0;right:0;top:0;height:640px;background:linear-gradient(#030a14 82%,#030a1400)}
-.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
-h1{position:absolute;left:64px;right:20px;top:128px;margin:0;font-size:96px;line-height:.98;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
-.say{position:absolute;left:64px;top:446px;font-size:54px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:13px 26px 17px;white-space:nowrap}.say.no{background:#c8102e;color:#fff}.say small{display:block;font-size:38px;font-weight:750;letter-spacing:-.02em;margin-top:2px}
-.card{position:absolute;left:56px;right:140px;background:#fff;color:#0c1a26;border-radius:30px;padding:32px 40px 38px;box-shadow:0 24px 80px #000b}.card small{font-size:38px;font-weight:900;color:#c8102e}.card h2{margin:4px 0 0;font-size:104px;line-height:1;font-weight:900;letter-spacing:-.05em}.card p{margin:14px 0 0;font-size:45px;line-height:1.22;font-weight:700;color:#33475a}.card p b{color:#0c1a26}#end{top:1200px}#ask{top:1130px}#ask h2{font-size:92px}
-#board{position:absolute;left:48px;top:1010px;width:650px;background:#06101ff2;border:3px solid #2f6a94;border-radius:28px;overflow:hidden;box-shadow:0 24px 80px #000b}#board small{display:block;font-size:36px;font-weight:800;color:#a9c4d8;padding:20px 30px 12px}#board div{display:flex;justify-content:space-between;padding:13px 30px 15px;font-size:56px;line-height:1.1;font-weight:850;letter-spacing:-.035em;border-top:2px solid #1c3a55}#board div b{color:#ffd166;font-weight:900}#board .top{background:#ffd166;color:#0c1a26;font-size:76px;padding:14px 30px 18px;border:0}#board .top b{color:#0c1a26}
-#src{position:absolute;left:50px;right:170px;top:1590px;font-size:24px;line-height:1.25;font-weight:600;color:#a4bacb;background:#030a14d0;border-radius:14px;padding:10px 14px}
-
-.card h2.big{font-size:104px}#board b{white-space:nowrap}
-</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
-<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
-<h1>Why does this train<br>stop where almost<br><em>NOBODY</em> gets on?</h1>
-<div id="says"></div>
-<div id="board"><small>People using it in a year 🚆</small></div>
-<div class="card" id="end"><small>IT’S A GHOST TRAIN 👻</small><h2>Reddish South</h2><p>Closing it needs a <b>public consultation</b> and official sign-off. One train a week <b>keeps it open</b>.</p></div>
-<div class="card" id="ask"><small>94 PEOPLE. ONE TRAIN A WEEK.</small><h2 class="big">Keep it or<br>close it?</h2><p>And what’s your station? 👇<br>I’ll tell you how many use it.</p></div>
-<div id="src">“People” = entries and exits, April 2025 to March 2026 (ORR, OGL v3.0). Moving lights: real trains, Christmas Eve.</div>
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #071019; }
+  body { font-family: "Inter", system-ui, sans-serif; color: #fff; }
+  canvas { position: absolute; inset: 0; }
+  .shade { position: absolute; left: 0; right: 0; top: 0; height: 960px; background: linear-gradient(#071019 0, #071019f4 62%, #07101900); }
+  .slide { position: absolute; left: 64px; right: 40px; top: 190px; }
+  .ask { font-size: 58px; font-weight: 800; color: #c9d6e6; letter-spacing: -.01em; }
+  .big { margin-top: 6px; font-size: 208px; line-height: 1.1; font-weight: 900; letter-spacing: -.05em; color: #ff5a4d; white-space: nowrap; font-variant-numeric: tabular-nums; transform-origin: 0 60%; }
+  .big small { font-size: 104px; letter-spacing: -.03em; margin-left: 22px; }
+  .then { margin-top: 10px; font-size: 62px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+  .then span { display: inline-block; }
+  .fine { margin-top: 12px; font-size: 36px; font-weight: 700; color: #9fb1c6; font-variant-numeric: tabular-nums; }
+  .fine.loud { font-size: 54px; font-weight: 800; color: #ffd23f; }
+</style></head>
+<body>
+<canvas id="ink" width="1080" height="1920"></canvas>
+<div class="shade"></div>
+<div class="slide" id="s0"><div class="ask">Unidentified aircraft</div><div class="big">No name</div><div class="then"><span id="h0">No height.</span> <span id="h1">No speed.</span></div><div class="fine" id="when"></div></div>
+<div class="slide" id="s1"><div class="ask">Then it kept jumping</div><div class="big"><span id="count"></span><small id="unit">places</small></div><div class="then" id="over"></div><div class="fine" id="clock"></div></div>
+<div class="slide" id="s2"><div class="ask">If the map's right, it did over</div><div class="big"><span id="mph"></span><small>mph</small></div><div class="then" id="c0">Faster than Concorde.</div><div class="fine loud" id="c1">Real plane, or ghost signal?</div></div>
+<script src="/plan.js"></script>
 <script>
-const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
-const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),END=25,STOP=12.6,LEAVE=18.6,ASK=19.6;
-// The ghost train's line, station to station.
-const LINE=[[53.4055,-2.163],[53.4155,-2.1652],[53.4359,-2.1588],[53.4569,-2.1317],[53.4746,-2.1137],[53.4846,-2.0627]],HERE=LINE[2];
-const W=w=>w*R/69/Math.cos(53.45*R)*1; // miles across the picture, in map units
-const A=[MX(-2.25),MY(53.396),W(16)],B=[MX(-2.150),MY(53.428),W(6.2)];let cam=A,D,dot,gold;
-const S=(la,lo)=>[540+(MX(lo)-cam[0])*1080/cam[2],1060-(MY(la)-cam[1])*1080/cam[2]];
-const SAY=[[0,2.9,'Can you guess why?'],[3.1,4.3,'Middle of nowhere?'],[4.3,6.1,'✕ No: under 5 miles from Manchester',1],[6.3,7.5,'Falling apart?'],[7.5,9.4,'✕ No: its garden won an award 🌷',1],[9.6,12.5,'It gets <b>ONE</b> train a week, each way']];
-const sprite=(a,b)=>{const c=document.createElement('canvas');c.width=c.height=64;const q=c.getContext('2d'),r=q.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.18,a);r.addColorStop(.42,b);r.addColorStop(1,'#0000');q.fillStyle=r;q.fillRect(0,0,64,64);return c};
-const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'hidden';el.style.transform=`translateY(${y}px)`};
-const text=(s,x,y,font,fill,w=12,al='center')=>{g.font=font;g.textAlign=al;g.lineJoin='round';g.strokeStyle='#030a14';g.lineWidth=w;g.strokeText(s,x,y);g.fillStyle=fill;g.fillText(s,x,y)};
-const along=k=>{const i=Math.min(Math.floor(k),LINE.length-2);return [mix(LINE[i][0],LINE[i+1][0],k-i),mix(LINE[i][1],LINE[i+1][1],k-i)]};
-window.render=t=>{
- const z=ease(span(t,2.9,STOP))*(1-ease(span(t,LEAVE+.6,END-1.4))),q=Math.exp(mix(Math.log(A[2]*(1-.03*span(t,0,3))),Math.log(B[2]),z)),u=clamp((A[2]-q)/(A[2]-B[2]));
- cam=[mix(A[0],B[0],u),mix(A[1],B[1],u),t>END-1.4?mix(q,A[2],span(t,END-1.4,END)):q];const big=(A[2]/cam[2])**.5;
- g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#071422';g.fillRect(0,0,1080,1920);
- // Everyone else's railway: where trains went that hour, and the trains.
- g.globalCompositeOperation='lighter';g.lineJoin='round';g.lineCap='round';g.strokeStyle='#3b8fc4';g.lineWidth=2.6*big;g.globalAlpha=.1;
- for(const p of D.trains){g.beginPath();p.forEach(([s,la,lo],i)=>{const [x,y]=S(la,lo);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
- for(const s of D.stations){const [x,y]=S(s[1],s[2]);if(x<-60||x>1140||y<-60||y>1980)continue;const w=clamp(Math.log10(s[3]+1)-3,.4,5)*13*big;g.globalAlpha=.55;g.drawImage(dot,x-w/2,y-w/2,w,w)}
- const m=3600*(t<END-1.4?.05+.9*t/(END-1.4):mix(.95,.05,ease(span(t,END-1.4,END))));
- for(const p of D.trains){if(m<p[0][0]||m>p.at(-1)[0])continue;let i=p.findIndex(v=>v[0]>m);if(i<1)continue;const a=p[i-1],b=p[i],k=ease((m-a[0])/(b[0]-a[0])),[x,y]=S(mix(a[1],b[1],k),mix(a[2],b[2],k)),w=34*big;g.globalAlpha=1;g.drawImage(gold,x-w/2,y-w/2,w,w)}
- g.globalCompositeOperation='source-over';
- // The ghost train and its line.
- g.globalAlpha=.95;g.strokeStyle='#4dffb0';g.lineWidth=5*big;g.setLineDash([3,13*big]);g.lineDashOffset=-t*22;g.beginPath();LINE.forEach((p,i)=>{const [x,y]=S(...p);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();g.setLineDash([]);
- const [hx,hy]=S(...HERE),pulse=(t*.8)%1,named=t>STOP+.2&&t<ASK+.3;
- g.strokeStyle='#ffd166';g.globalAlpha=1-pulse;g.lineWidth=7;g.beginPath();g.arc(hx,hy,22+70*pulse,0,7);g.stroke();g.globalAlpha=1;g.fillStyle='#ffd166';g.beginPath();g.arc(hx,hy,15,0,7);g.fill();g.strokeStyle='#030a14';g.lineWidth=5;g.stroke();
- for(const [n,la,lo,al,dx,dy,from] of [['Manchester',53.4749,-2.2222,'center',0,-34,0],['Stockport',53.4055,-2.163,'left',28,16,0]]){const [x,y]=S(la,lo);if(y<620)continue;g.globalAlpha=.95*ease(span(t,2.7,3.2))*(1-ease(span(t,END-1,END-.6)));text(n,x+dx,y+dy,'800 42px Inter','#d5e6f2',12,al)}
- g.globalAlpha=1;const off=ease(span(t,ASK-.2,ASK+.2))*(1-ease(span(t,END-.6,END-.2)));g.globalAlpha=1-off;text(named?'Reddish South':'???',hx+44,hy+18,'900 60px Inter','#ffd166',16,'left');
- const k=t<STOP?mix(.35,2,ease(span(t,0,STOP)*.5+.0)*2):t<LEAVE?2:mix(2,4.6,ease(span(t,LEAVE,END-1.2))),fade=(1-ease(span(t,END-1.1,END-.7)))+ease(span(t,END-.5,END-.05)),[gx,gy]=S(...along(t>END-.6?.35:k));
- g.globalAlpha=clamp(fade);g.font=`${92}px "Noto Color Emoji"`;g.textAlign='center';if(!window.cover)g.fillText('👻',gx,gy+22+8*Math.sin(t*4)-46);
- const dim=.6*ease(span(t,ASK-.1,ASK+.6))*(1-ease(span(t,END-.5,END-.05)));if(dim>0){g.globalAlpha=dim;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920)}g.globalAlpha=1;
- for(const s of SAY){const v=(s[0]?ease(span(t,s[0],s[0]+.18)):1)*(1-ease(span(t,s[1]-.16,s[1])));show(s.el,Math.max(v,s[0]?0:ease(span(t,END-.35,END-.04))))}
- const b=Math.max(1-ease(span(t,2.7,3)),ease(span(t,END-.35,END-.04)));show($('board'),b,(1-b)*60);
- const e=ease(span(t,STOP+.5,STOP+.95))*(1-ease(span(t,ASK-.5,ASK-.15)));show($('end'),e,(1-e)*70);const a=ease(span(t,ASK,ASK+.4))*(1-ease(span(t,END-.35,END-.04)));show($('ask'),a,(1-a)*70);show($('src'),1-e)};
-window.ready=(async()=>{D=await fetch('/ghost.json').then(r=>r.json());dot=sprite('#ffe9b8','#ffc65a44');gold=sprite('#fff3cf','#ffb22e66');
- $('board').insertAdjacentHTML('beforeend','<div class="top"><span>???</span><b>94</b></div>'+D.board.map(([n,v])=>`<div><span>${n}</span><b>${v}</b></div>`).join(''));
- for(const s of SAY){s.el=document.createElement('div');s.el.className=s[3]?'say no':'say';s.el.innerHTML=s[2];$('says').append(s.el)}
- await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇👻🌷🚆')]);render(0);return {trains:D.trains.length,stations:D.stations.length,board:D.board}})();
-</script></body></html>
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const merc = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+const WIDE = { x: -0.85, y: 60.65, z: 152 }, IN = 1.3, OUT = [1.4, 2.25];
+let NEAR = null, S = null, LAND = null, W = null;
+const hm = (r) => new Date(S.started + r * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+
+// The camera pushes in on the blip across the join of the loop, so it is moving from the first frame.
+const swing = (x) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(x));
+function camera(t) {
+  const from = W.back - 0.25, end = W.seconds + IN, late = t < IN ? t + W.seconds : t;
+  if (late > from) return glide(WIDE, NEAR, swing(span(late, from, end)));
+  return t < OUT[0] ? NEAR : glide(NEAR, WIDE, swing(span(t, ...OUT)));
+}
+
+window.setup = (story, land, when) => {
+  S = story; LAND = land; W = when;
+  for (const p of S.places) p.y = merc(p.lat);
+  NEAR = { x: S.places[0].lon + 0.75, y: S.places[0].y + 0.75, z: 250 };
+  for (const p of S.planes) p.track = p.track.map(([t, lat, lon]) => [t, lon, merc(lat)]);
+  $('when').textContent = `Our live map, ${new Date(S.started).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/London' })}, ${hm(0)}`;
+  $('over').textContent = `in ${S.minutes} minutes`;
+  $('mph').textContent = S.mph.toLocaleString('en-GB');
+  // Which planes carry their name at the start: airline flights, clear of each other, of the blip and of every other plane.
+  const c = camera(0), px = (x, y) => [540 + (x - c.x) * c.z, 1240 - (y - c.y) * c.z], first = px(S.places[0].lon, S.places[0].y), taken = [[first[0] - 130, first[1] - 130, first[0] + 130, first[1] + 130]];
+  const others = S.planes.map((p) => { const w = where(p.track, 0); return w && { p, q: px(w[0], w[1]) }; }).filter(Boolean);
+  for (const p of S.planes) {
+    const w = /^[A-Z]{3}\d/.test(p.name) && where(p.track, 0); if (!w) continue;
+    const q = px(w[0], w[1]), box = [q[0] - 30, q[1] - 34, q[0] + 165, q[1] + 34];
+    if (q[0] < 30 || box[2] > 1060 || q[1] < 850 || taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+    if (others.some((o) => o.p !== p && o.q[0] > q[0] - 4 && o.q[0] < box[2] && Math.abs(o.q[1] - q[1]) < 30)) continue;
+    p.named = true; taken.push(box);
+  }
+  return Promise.all(['900 100px Inter', '800 50px Inter', '700 30px Inter'].map((f) => document.fonts.load(f)));
+};
+
+// A plane's place at recording second r, between its readings; null while it is off the map.
+function where(track, r) {
+  let a = 0, b = track.length - 1;
+  if (r < track[0][0] || r > track[b][0]) return null;
+  while (b - a > 1) { const m = (a + b) >> 1; if (track[m][0] <= r) a = m; else b = m; }
+  const p = track[a], q = track[b] || p, gap = q[0] - p[0];
+  if (gap > 200) return null;
+  const k = gap ? (r - p[0]) / gap : 0;
+  return [p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k, q[1] - p[1], q[2] - p[2]];
+}
+
+// Everyone else steps back while the blip is jumping, so the eye stays on it.
+function hush(t) { return 1 - 0.68 * smooth(span(t, W.jumps - 0.2, W.jumps + 0.4)) * (1 - smooth(span(t, W.back, W.seconds))); }
+
+window.render = (t, r) => {
+  const g = $('ink').getContext('2d'), c = camera(t), z = c.z;
+  const at = (x, y) => [540 + (x - c.x) * z, 1240 - (y - c.y) * z];
+  g.fillStyle = '#071019'; g.fillRect(0, 0, 1080, 1920); g.lineJoin = g.lineCap = 'round';
+  g.beginPath();
+  for (const rings of LAND) for (const ring of rings) { ring.forEach((p, i) => { const q = at(p[0], p[1]); i ? g.lineTo(...q) : g.moveTo(...q); }); g.closePath(); }
+  g.fillStyle = '#13233a'; g.fill('evenodd'); g.lineWidth = 2; g.strokeStyle = '#2f4a68'; g.stroke();
+
+  // Everyone else, each with a name. The end crosses over to the start for the loop.
+  const again = smooth(span(t, W.back, W.seconds));
+  const names = (1 - smooth(span(t, W.jumps - 0.1, W.jumps + 0.3))) * 0.85;
+  const sky = (when, on, named) => {
+    if (on <= 0) return;
+    g.font = '700 28px Inter';
+    for (const p of S.planes) {
+      const w = where(p.track, when); if (!w) continue;
+      const q = at(w[0], w[1]); if (q[0] < -40 || q[0] > 1120 || q[1] < 700 || q[1] > 1960) continue;
+      const fly = Math.atan2(w[2], w[3]);
+      const tail = [0.5, 1, 1.5, 2, 3].map((k) => where(p.track, when - k * 60)).filter(Boolean);
+      if (tail.length) { g.beginPath(); g.moveTo(...q); tail.forEach((b) => g.lineTo(...at(b[0], b[1]))); g.lineWidth = 3; g.strokeStyle = `rgba(84,215,165,${0.28 * on})`; g.stroke(); }
+      g.save(); g.translate(...q); g.rotate(fly); g.beginPath(); g.moveTo(0, -14); g.lineTo(10, 11); g.lineTo(0, 5); g.lineTo(-10, 11); g.closePath(); g.fillStyle = `rgba(84,215,165,${0.95 * on})`; g.fill(); g.restore();
+      if (named > 0 && p.named) { g.fillStyle = `rgba(150,205,186,${named * on})`; g.fillText(p.name, q[0] + 14, q[1] + 8); }
+    }
+  };
+  sky(r, (1 - again) * hush(t), names); sky(0, again, 0.85);
+
+  // The blip: where it has been, joined up, and where it is now.
+  const been = S.places.filter((p) => p.from <= r), gone = 1 - again;
+  const q = been.map((p) => at(p.lon, p.y));
+  for (let i = 1; i < q.length; i += 1) {
+    const age = r - been[i].from, fresh = clamp(1 - age / 700);
+    g.beginPath(); g.moveTo(...q[i - 1]); g.lineTo(...q[i]); g.lineWidth = 2.5 + 8 * fresh; g.strokeStyle = `rgba(255,90,77,${(0.2 + 0.78 * fresh) * gone})`; g.stroke();
+  }
+  q.forEach((p, i) => { if (i < q.length - 1) { g.beginPath(); g.arc(...p, 7, 0, 7); g.fillStyle = `rgba(255,90,77,${0.6 * gone})`; g.fill(); } });
+  const blip = (p, on) => {
+    if (on <= 0) return;
+    const dark = g.createRadialGradient(...p, 30, ...p, 150);           // a dark halo, so nothing beside it competes
+    dark.addColorStop(0, `rgba(7,16,25,${0.85 * on})`); dark.addColorStop(1, 'rgba(7,16,25,0)'); g.beginPath(); g.arc(...p, 150, 0, 7); g.fillStyle = dark; g.fill();
+    for (const off of [0, 0.5]) { const k = (t * (6 / W.seconds) + off) % 1; g.beginPath(); g.arc(...p, 44 + k * 90, 0, 7); g.lineWidth = 7 * (1 - k); g.strokeStyle = `rgba(255,90,77,${0.9 * (1 - k) * on})`; g.stroke(); }
+    g.beginPath(); g.arc(...p, 46, 0, 7); g.fillStyle = `rgba(255,90,77,${on})`; g.fill(); g.lineWidth = 5; g.strokeStyle = `rgba(255,255,255,${on})`; g.stroke();
+    g.fillStyle = `rgba(255,255,255,${on})`; g.font = '900 66px Inter'; g.textAlign = 'center'; g.fillText('?', p[0], p[1] + 24); g.textAlign = 'left';
+  };
+  blip(q[q.length - 1], gone);                                        // where it was last seen
+  blip(at(S.places[0].lon, S.places[0].y), again);
+
+  const words = (id, a, b) => {
+    const up = smooth(span(t, a, a + 0.2)), down = smooth(span(t, b - 0.16, b)), el = $(id), on = up * (1 - down);
+    el.style.opacity = on.toFixed(3); el.style.visibility = on > 0.004 ? 'visible' : 'hidden'; el.style.transform = `translateY(${(30 * (1 - up) - 24 * down).toFixed(2)}px)`;
+  };
+  if (t > W.back) words('s0', W.back + 0.05, 99); else words('s0', -1, W.jumps);
+  words('s1', W.jumps, W.speed); words('s2', W.speed, W.back + 0.05);
+  // The name first, then the rest a line at a time; only the first two lines are there at the join.
+  for (const [id, wait] of [['h0', 0.35], ['h1', 0.65], ['when', 0.95]]) { const k = t > W.back ? 0 : smooth(span(t, wait, wait + 0.22)); $(id).style.opacity = k.toFixed(3); $(id).style.transform = `translateX(${(40 * (1 - k)).toFixed(2)}px)`; }
+  for (const [id, at] of [['c0', W.concorde], ['c1', W.ask]]) { const k = smooth(span(t, at, at + 0.2)); $(id).style.opacity = k.toFixed(3); $(id).style.transform = `translateX(${(-40 * (1 - k)).toFixed(2)}px)`; }
+  $('count').textContent = String(been.length); $('unit').textContent = been.length === 1 ? 'place' : 'places';
+  $('clock').textContent = hm(r);
+  document.querySelector('#s2 .big').style.transform = `scale(${(1 + 0.08 * Math.sin(Math.PI * span(t, W.speed + 0.05, W.speed + 0.4))).toFixed(4)})`;
+};
+</script>
+</body></html>
