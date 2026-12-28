@@ -531,25 +531,51 @@ function showTonight(){
 // The Earth turning, with everything that can pass within sight of the UK at its real height. Positions are live; only the view turns.
 const coarse=(polys,step)=>polys.map(p=>p.map(r=>{let last=null;const out=r.filter((q,i)=>{if(i===0||i===r.length-1||!last||Math.abs(q[0]-last[0])+Math.abs(q[1]-last[1])>step){last=q;return true}return false});return out}).filter(r=>r.length>4)).filter(p=>p.length);
 let ball=null,drawn=0;
-function spin(){
- const now=Date.now();if(now-drawn<30||!earth)return;drawn=now;const [c,w,h]=ready($('globe'));if(!w||!h)return;
- if(!ball)ball={land:{type:'MultiPolygon',coordinates:coarse(land.coordinates,.9)},uk:rings&&{type:'MultiPolygon',coordinates:coarse(rings.uk.map(r=>[r]),.12)}};
- const R=Math.min(w*.4,h*.435),X=w/2,Y=h/2,lat0=30,lon0=-3-(now-earth)/WORLD*360,q=d3.geoOrthographic().rotate([-lon0,-lat0]).scale(R).translate([X,Y]).clipAngle(90).precision(1),g=d3.geoPath(q,c),d=new Date(now);
+const pixel=hex=>{const v=parseInt(hex.slice(1),16);return (255<<24|(v&255)<<16|(v>>8&255)<<8|v>>16)>>>0};
+// The globe is one picture, set pixel by pixel. A server with no graphics card is too slow at drawing 30 times a second the
+// coastlines and nearly 17,000 dots as shapes. The land is drawn flat once; the view's tilt never changes, so each pixel of
+// the ball keeps its latitude, and turning the Earth only slides along the flat map.
+function makeBall(w,h,R,X,Y,lat0){
+ const make=(a,b)=>{const e=document.createElement('canvas');e.width=a;e.height=b;return [e,e.getContext('2d',{willReadFrequently:true})]};
+ const TW=4096,TH=2048,[,t]=make(TW,TH),g=d3.geoPath(d3.geoEquirectangular().scale(TW/2/Math.PI).translate([TW/2,TH/2]).precision(.1),t);
+ t.beginPath();g({type:'MultiPolygon',coordinates:coarse(land.coordinates,.15)});t.fillStyle='#ff0000';t.fill();
+ if(rings){t.beginPath();g({type:'MultiPolygon',coordinates:coarse(rings.uk.map(r=>[r]),.12)});t.globalCompositeOperation='lighter';t.fillStyle='#00ff00';t.fill()}
+ const flat=t.getImageData(0,0,TW,TH).data,map=new Uint8Array(TW*TH);for(let i=0;i<map.length;i++)map[i]=flat[i*4+1]>127?255:flat[i*4]*254/255;
+ const [,c]=make(w,h);c.fillStyle='#030810';c.fillRect(0,0,w,h);
  for(const [a,b,k] of speck){c.globalAlpha=.2+.5*k;c.fillStyle='#fff';c.fillRect(a*w,b*h,1+k*1.6,1+k*1.6)}c.globalAlpha=1;
  let f=c.createRadialGradient(X,Y,R*.97,X,Y,R*1.2);f.addColorStop(0,'#5fb8ff88');f.addColorStop(1,'#5fb8ff00');c.fillStyle=f;c.beginPath();c.arc(X,Y,R*1.2,0,7);c.fill();
  f=c.createRadialGradient(X-R*.35,Y-R*.35,R*.1,X,Y,R);f.addColorStop(0,'#1f6f9f');f.addColorStop(1,'#0a2c49');c.fillStyle=f;c.beginPath();c.arc(X,Y,R,0,7);c.fill();
- c.beginPath();g(ball.land);c.fillStyle=c.strokeStyle='#4c8f6d';c.fill();c.lineWidth=1.5;c.stroke();
- if(ball.uk){c.beginPath();g(ball.uk);c.fillStyle='#6effc0';c.fill()}
- const u=sun(d),gst=satellite.gstime(d);c.beginPath();g(d3.geoCircle().center([((Math.atan2(u.y,u.x)-gst)/RAD+180+540)%360-180,-Math.asin(u.z)/RAD]).radius(90)());c.fillStyle='#02081399';c.fill();
+ const back=new Uint32Array(c.getImageData(0,0,w,h).data.buffer),at=[],row=[],lon=[],nx=[],ny=[],nz=[],sp=Math.sin(lat0*RAD),cp=Math.cos(lat0*RAD);
+ for(let j=Math.max(0,Math.floor(Y-R));j<Math.min(h,Y+R);j++)for(let i=Math.max(0,Math.floor(X-R));i<Math.min(w,X+R);i++){
+  const u=(i+.5-X)/R,v=(Y-j-.5)/R,q=1-u*u-v*v;if(q<=.002)continue;const m=Math.sqrt(q),z=v*cp+m*sp,x=m*cp-v*sp;       // x towards us along the equator, u to the east, z north
+  at.push(j*w+i);row.push(Math.min(TH-1,Math.floor((.5-Math.asin(z)/Math.PI)*TH))*TW);lon.push((Math.atan2(u,x)/2/Math.PI+.5)*TW);nx.push(x);ny.push(u);nz.push(z)}
+ const image=c.createImageData(w,h);
+ return {w,h,TW,map,back,image,px:new Uint32Array(image.data.buffer),at:Uint32Array.from(at),row:Uint32Array.from(row),lon:Float32Array.from(lon),nx:Float32Array.from(nx),ny:Float32Array.from(ny),nz:Float32Array.from(nz)};
+}
+
+function spin(){
+ const now=Date.now();if(now-drawn<25||!earth)return;drawn=now;const e=$('globe'),w=e.clientWidth,h=e.clientHeight;if(!w||!h)return;
+ const dpr=Math.min(2,devicePixelRatio||1),pw=Math.round(w*dpr),ph=Math.round(h*dpr);if(e.width!==pw||e.height!==ph){e.width=pw;e.height=ph}
+ const c=e.getContext('2d',{alpha:false}),R=Math.min(w*.4,h*.435),X=w/2,Y=h/2,lat0=30,lon0=-3-(now-earth)/WORLD*360,d=new Date(now);
+ if(!ball||ball.w!==pw||ball.h!==ph)ball=makeBall(pw,ph,R*dpr,X*dpr,Y*dpr,lat0);
+ const u=sun(d),gst=satellite.gstime(d),L=gst+lon0*RAD,sl=Math.sin(L),cl=Math.cos(L),sp=Math.sin(lat0*RAD),cp=Math.cos(lat0*RAD),z=h>700?1.5:1;
+ const {px,map,at,row,lon,nx,ny,nz,TW}=ball,turn=((lon0/360*TW)%TW+TW)%TW,sx=u.x*cl+u.y*sl,sy=u.y*cl-u.x*sl;px.set(ball.back);
+ for(let i=0,n=at.length;i<n;i++){
+  const v=map[row[i]+((lon[i]+turn)|0)%TW],o=at[i],p=px[o];let r=p&255,g=p>>8&255,b=p>>16&255;
+  if(v===255){r=110;g=255;b=192}else if(v){const f=v/254;r+=(76-r)*f;g+=(143-g)*f;b+=(109-b)*f}
+  let k=(nx[i]*sx+ny[i]*sy+nz[i]*u.z)*60+.5;k=k<0?.4:k>1?1:.4+.6*k;        // night: 60% darker, its edge softened over a couple of pixels
+  px[o]=0xff000000|(b*k)<<16|(g*k)<<8|r*k}
  // Each dot: carry it round its circle to now, then turn it to face the way we are looking.
- const L=gst+lon0*RAD,sl=Math.sin(L),cl=Math.cos(L),sp=Math.sin(lat0*RAD),cp=Math.cos(lat0*RAD),k=R/6371,z=h>700?1.5:1;let me=null;
- for(const [test,col,size] of [[s=>s.sl,'#d3ecff',1.7],[s=>!s.sl,'',2]]){c.fillStyle=col;for(const s of sats){const o=s.g;if(!o||!test(s))continue;
-  const t=(now-o.t)*o.w,C=Math.cos(t),S=Math.sin(t),x=o.x*C+o.a*S,y=o.y*C+o.b*S,e=o.z*C+o.c*S,m=x*cl+y*sl,px=(y*cl-x*sl)*k,py=(e*cp-m*sp)*k,out=m*cp+e*sp;
-  if(out<0&&px*px+py*py<R*R)continue;const a=X+px,b=Y-py;if(a<0||b<0||a>w||b>h)continue;
-  if(s.iss){me=[a,b];continue}if(!col)c.fillStyle=KINDS[s.k][1];const r=size*z*(out<0?.6:1);c.fillRect(a-r/2,b-r/2,r,r)}}
+ const k=R/6371,near=Math.max(1,Math.round(1.8*z*dpr)),far=Math.max(1,Math.round(1.1*z*dpr));let me=null;
+ for(const s of sats){const o=s.g;if(!o)continue;
+  const t=(now-o.t)*o.w,C=Math.cos(t),S=Math.sin(t),x=o.x*C+o.a*S,y=o.y*C+o.b*S,e=o.z*C+o.c*S,m=x*cl+y*sl,qx=(y*cl-x*sl)*k,qy=(e*cp-m*sp)*k,out=m*cp+e*sp;
+  if(out<0&&qx*qx+qy*qy<R*R)continue;const a=X+qx,b=Y-qy;if(s.iss){me=[a,b];continue}
+  const r=out<0?far:near,i=Math.round(a*dpr-r/2),j=Math.round(b*dpr-r/2);if(i<0||j<0||i+r>pw||j+r>ph)continue;
+  const ink=s.ink||(s.ink=pixel(s.sl?'#d3ecff':KINDS[s.k][1]));for(let v=0;v<r;v++)for(let u=0,n=(j+v)*pw+i;u<r;u++)px[n+u]=ink}
+ c.setTransform(1,0,0,1,0,0);c.putImageData(ball.image,0,0);c.setTransform(dpr,0,0,dpr,0,0);
  c.textAlign='center';c.font=`700 ${19*z}px system-ui,sans-serif`;
  const say=(t,a,b,col)=>{const m=c.measureText(t).width/2+10*z;c.fillStyle='#030810d9';c.beginPath();c.roundRect(a-m,b-44*z,m*2,28*z,7*z);c.fill();c.fillStyle=col;c.fillText(t,a,b-23*z)};
- if(d3.geoDistance([lon0,lat0],[-3,55])<1.25){const [a,b]=q([-3,55]);say('UK',a,b,'#6effc0')}
+ if(d3.geoDistance([lon0,lat0],[-3,55])<1.25){const [a,b]=d3.geoOrthographic().rotate([-lon0,-lat0]).scale(R).translate([X,Y])([-3,55]);say('UK',a,b,'#6effc0')}
  if(me){const r=20*z;c.drawImage(spot('255,209,102'),me[0]-r,me[1]-r,r*2,r*2);c.fillStyle='#fff';c.beginPath();c.arc(me[0],me[1],5*z,0,7);c.fill();say('Space Station',me[0],me[1],'#ffd166')}
  c.textAlign='left';
 }
