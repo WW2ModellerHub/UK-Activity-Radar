@@ -9,7 +9,7 @@ Bonus answers, not to be given away in the listing: `photo` is Hull, `city` is G
 
 ## potter: Tue 29 Dec, 9am
 
-Score 90 (19, 18, 14, 14, 7, 8, 5, 5). vidIQ gives the title 96. 21 seconds; opens on the castle, and the feast is eaten while he travels.
+Score 91 (19, 18, 14, 15, 7, 8, 5, 5). vidIQ gives the title 96. 23.5 seconds; opens on the castle, and the feast is eaten while he travels.
 
 Title
 
@@ -24,11 +24,11 @@ Will he make it for the feast? We sent Harry Potter to Hogwarts on real British 
 
 There's no 11 o'clock from King's Cross to Scotland. The real one leaves at 11:03. After that it's a change at Edinburgh, a change at Glasgow and a very long wait.
 
-Then we gave him his broom.
+Then we let him fly: once on his broom, and once in the flying car. We all know how that ends.
 
 Train, broom or flying car: which would you take? And which house are you in?
 
-With the new Harry Potter HBO series out, we wanted to know how the Hogwarts Express compares with the real thing. Hogwarts isn't on any timetable, so we used Glenfinnan, home of the railway viaduct in the Harry Potter films. Trains are for Monday to Thursday, winter 2026-27. The broom flies in a straight line at 150mph, the speed given for the Firebolt in Prisoner of Azkaban.
+With the new Harry Potter HBO series out, we wanted to know how the Hogwarts Express compares with the real thing. Hogwarts isn't on any timetable, so we used Glenfinnan, home of the railway viaduct in the Harry Potter films. Trains are for Monday to Thursday, winter 2026-27. The broom flies in a straight line at 150mph, the speed given for the Firebolt in Prisoner of Azkaban. The flying car does 73.8mph, the top speed The Motor magazine measured for a real Ford Anglia in 1959.
 
 See every train in Britain moving, live: https://activityradar.uk/live
 
@@ -38,7 +38,7 @@ Unofficial and just for fun. Not connected with Warner Bros., HBO or J.K. Rowlin
 Tags
 
 ```
-harry potter, harry potter hbo, hogwarts express, hogwarts, harry potter series, new harry potter series, harry potter what if, what if harry potter, real hogwarts express, platform 9 3/4, kings cross station, glenfinnan viaduct, harry potter train, firebolt, train journey uk, activity radar uk
+harry potter, harry potter hbo, hogwarts express, hogwarts, harry potter series, new harry potter series, harry potter what if, what if harry potter, real hogwarts express, platform 9 3/4, kings cross station, glenfinnan viaduct, harry potter train, firebolt, harry potter flying car, whomping willow, ford anglia, train journey uk, activity radar uk
 ```
 
 Pinned comment
@@ -48,7 +48,7 @@ Train, broom or flying car? 🚂🧹🚗 And which house are you in: Gryffindor,
 ```
 
 Where the numbers come from: King's Cross 11:03 to Edinburgh 15:34, Edinburgh 15:46 to Glasgow Queen Street 16:37 and Glenfinnan 22:44 are from the timetable on the website
-(28 December 2026). Glasgow 18:24 is ScotRail's Monday to Thursday timetable from 13 December 2026. Straight line 427 miles, 2 h 51 at 150mph. No clips, music or pictures from the
+(28 December 2026). Glasgow 18:24 is ScotRail's Monday to Thursday timetable from 13 December 2026. Straight line 427 miles: 2 h 51 at 150mph, 5 h 47 at 73.8mph (Ford Anglia 105E, The Motor, 1959, as quoted by Wikipedia). No clips, music or pictures from the
 films or the series are used.
 
 ## space: Spare, no date

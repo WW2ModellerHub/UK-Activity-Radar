@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 // as it goes on. It loops if `seconds` is even. From `card` on it is quieter, for the end card.
 const RATE = 44100;
 function music(file, SECONDS, card = SECONDS) {
-  const total = RATE * SECONDS, mix = new Float64Array(total), beat = 0.5;
+  const total = Math.round(RATE * SECONDS), mix = new Float64Array(total), beat = 0.5;
   const play = (f, start, gain, ring, soft = 0.008, slide = 0) => {
     const from = Math.round(start * RATE), n = Math.round(Math.min(ring * 6, 3) * RATE);
     for (let i = 0; i < n; i += 1) {
