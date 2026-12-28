@@ -1,10 +1,13 @@
-# Ten Shorts, 29 December 2026 to 7 January 2027
+# Ten Shorts, 29 December 2026 to 6 January 2027
+
+28 December: `space` lost its date. The owner did not rate it, and the last satellite Short had 128 views in a day. Own town plus a date
+(Santa, sunrise: 1,482 in a day, third of the last ten) goes first instead.
 
 Paste-ready listings. Films: `node scripts/shorts/ten.js NAME`. Scores use the table in `shorts-formula.md`, in its order.
 Replies: `node scripts/shorts/ten.js evenings|space|clock --town Leeds`.
 Bonus answers, not to be given away in the listing: `photo` is Hull, `city` is Glasgow.
 
-## space: Tue 29 Dec, 5pm
+## space: Spare, no date
 
 Score 84 (18, 17, 14, 13, 7, 8, 4, 3)
 
@@ -40,7 +43,7 @@ Pinned comment
 Be honest: which did you say? Tell me your town and I'll tell you which is closer 🚀
 ```
 
-## newyear: Wed 30 Dec, 5pm
+## newyear: Wed 30 Dec, 9am
 
 Score 83 (17, 17, 15, 13, 6, 8, 4, 3)
 
@@ -74,7 +77,7 @@ Pinned comment
 Where will YOU be at midnight? Tell me your town, or how far from home you'll be 🎆
 ```
 
-## west: Thu 31 Dec, 12pm
+## west: Thu 31 Dec, 9am
 
 Score 83 (17, 16, 13, 13, 7, 9, 4, 4)
 
@@ -108,14 +111,14 @@ Pinned comment
 Did you get it right? No looking at a map first 👀
 ```
 
-## evenings: Fri 1 Jan, 5pm
+## evenings: Tue 29 Dec, 9am
 
 Score 86 (17, 18, 14, 14, 6, 9, 5, 3)
 
 Title
 
 ```
-Which UK town gets light evenings back first? 🌅 #winter #uk #shorts
+When is it light at 5pm again? 🌅 #winter #uk #shorts
 ```
 
 Description
@@ -142,7 +145,7 @@ Pinned comment
 Comment your town and I'll tell you the first day it's still light at 5pm 🌅
 ```
 
-## barra: Sat 2 Jan, 5pm
+## barra: Fri 1 Jan, 9am
 
 Score 85 (18, 17, 13, 14, 7, 9, 4, 3)
 
@@ -176,7 +179,7 @@ Pinned comment
 Would you land on it, yes or no? ✈️🌊
 ```
 
-## photo: Sun 3 Jan, 5pm
+## photo: Sat 2 Jan, 9am
 
 Score 82 (16, 17, 14, 13, 8, 7, 4, 3)
 
@@ -210,7 +213,7 @@ Pinned comment
 What did you score out of 3? And what's the last city? 👀 (Answer in the replies tomorrow)
 ```
 
-## race: Mon 4 Jan, 5pm
+## race: Mon 4 Jan, 9am
 
 Score 81 (15, 17, 14, 13, 6, 8, 5, 3)
 
@@ -242,7 +245,7 @@ Pinned comment
 Train or plane? And does the price change your mind? 🚆✈️
 ```
 
-## clock: Tue 5 Jan, 5pm
+## clock: Sun 3 Jan, 9am
 
 Score 85 (17, 18, 13, 15, 7, 8, 4, 3)
 
@@ -276,7 +279,7 @@ Pinned comment
 Tell me your town and I'll tell you what time it REALLY is there, by the sun ☀️
 ```
 
-## city: Wed 6 Jan, 5pm
+## city: Tue 5 Jan, 9am
 
 Score 78 (15, 17, 12, 13, 7, 7, 4, 3)
 
@@ -308,7 +311,7 @@ Pinned comment
 What did you score out of 3? And what's the last city? 🚆 (Answer in the replies tomorrow)
 ```
 
-## longest: Thu 7 Jan, 5pm
+## longest: Wed 6 Jan, 9am
 
 Score 80 (15, 17, 13, 14, 6, 8, 4, 3)
 
