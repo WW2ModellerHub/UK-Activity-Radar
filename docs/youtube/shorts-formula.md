@@ -205,3 +205,7 @@ Our scores are a judgement, not a forecast. Write the real views beside them, an
 Across the Map, 45 seconds with a voice: 155,860 views in under five days. Their 12 other latest Shorts, made the same way, got about 1,200 to 3,100, so the question did the work, not the voice or the channel. Most of the views (over 105,000) came on day two.
 
 What to copy: a "what if" anyone understands in two seconds; a falling count; then "it has really happened". What to leave: only 10 comments from 155,860 views, because it asks nothing people can answer quickly. We ask for a town.
+
+## When is the sky's rush hour? (28 and 29 December 2026, our own counts)
+
+Planes in the air on our map, all of the area we cover: 316 at 7am, 418 at 9:09am, then over 600 between about 11am and 2pm (highest 630, at 1:29pm), and under 300 by 7pm. So a "how many planes" Short should use a snapshot from 11am to 2pm, not first thing. NATS's 6 to 8am peak is about flights being handled in summer, not planes up at once.
