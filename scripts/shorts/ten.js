@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Ten Shorts from one page (ten.html, films in ten-films.js).
 //   node scripts/shorts/ten.js FILM [--out DIR] [--stills 0,5,14] [--cover OUT.jpg]
-//   node scripts/shorts/ten.js evenings --town Leeds "Milton Keynes"     answers for replies: also clock, space
-// Films: newyear evenings clock space photo west barra race longest city potter hogwarts (its towns: hogwarts_times.py)
+//   node scripts/shorts/ten.js evenings --town Leeds "Milton Keynes"     answers for replies: also clock, space, land
+// Films: newyear evenings clock space photo west barra race longest city potter hogwarts (its towns: hogwarts_times.py) land
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { execFileSync } = require('node:child_process');
 
@@ -17,6 +17,7 @@ if (process.argv.includes('--town')) {
     if (!hits.length) console.log(`${name}: not in the list of towns`);
     for (const [n, lo, la] of hits) {
       const m = Math.round(lo * 4), d = miles([lo, la], LONDON);
+      if (film === 'land') { const [near] = require('./land-planes.json').airports.map((r) => [miles([lo, la], [r[1], r[2]]), r]).sort((x, y) => x[0] - y[0]); console.log(`${n} (${la}, ${lo}): nearest is ${near[1][0]}, ${Math.round(near[0])} miles, where ${near[1][3]} landed`); continue; }
       console.log(film === 'evenings' ? `${n} (${la}, ${lo}): first 5pm sunset ${day(firstLight(la, lo))}`
         : film === 'space' ? `${n} (${la}, ${lo}): London ${Math.round(d)} miles in a straight line, space 62: ${d > 62 ? 'SPACE' : 'LONDON'} is closer`
           : `${n} (${la}, ${lo}): by the sun, ${m === 0 ? 'the same as Greenwich' : `${Math.abs(m)} minutes ${m < 0 ? 'behind' : 'ahead of'} Greenwich`}`);
