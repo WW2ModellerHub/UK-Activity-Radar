@@ -3,6 +3,20 @@
 The baseline is **"Which UK Town Does Santa Visit Last?"** (`scripts/shorts/santa.html`). Every new Short starts
 from it and changes one or two things, so the numbers show what helped.
 
+## What Shorts are for (29 December 2026)
+
+The aim is people using activityradar.uk and watching the lives, not views. YouTube figures for 1 to 28 December:
+
+| Shorts | Views | Subscribers | Views per subscriber |
+|---|---|---|---|
+| Something real on our map (late train, buses, Gatwick, military) | 6,198 | 7 | 885 |
+| Santa, two films | 17,722 | 21 | 844 |
+| Facts and questions (slow trains, Starlinks, curve, scam...) | 14,290 | 3 | 4,763 |
+
+Shorts had 38,731 views; 123 views of the lives came from them (1 in 315), and most of those stayed about 21 seconds. The lives had 637 views and 10 hours watched in all. Subscribers (255 views)
+and YouTube search (129) sent the most. Small numbers, but they point one way: make fewer Shorts, about what our map shows that day, each with the live set as its related video.
+The `hogwarts` film is parked.
+
 ## The numbers to beat (23 December 2026)
 
 | Short | Stayed to watch | Thumbnail clicks | Likes | Views |

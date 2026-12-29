@@ -7,7 +7,9 @@ Paste-ready listings. Films: `node scripts/shorts/ten.js NAME`. Scores use the t
 Replies: `node scripts/shorts/ten.js evenings|space|clock --town Leeds`.
 Bonus answers, not to be given away in the listing: `photo` is Hull, `city` is Glasgow.
 
-## hogwarts: Mon 4 Jan, 9am
+## hogwarts: parked, not for posting
+
+The owner found it unclear and off target. The film in `ten-films.js` is now a simpler, unfinished version, so the listing below no longer matches it.
 
 Score 90 (17, 18, 14, 14, 8, 9, 5, 5), on the same scale that gave potter 91, so treat it as a guess. 25 seconds. The second go at Harry Potter, after potter started slowly:
 this one is about the viewer's own town, as the Santa film was, and Harry Potter is only the setting. Not before 4 January: until then the Christmas timetable is running and people's own checks would not match.
