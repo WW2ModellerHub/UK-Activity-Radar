@@ -202,9 +202,13 @@ Our scores are a judgement, not a forecast. Write the real views beside them, an
 
 ## A rival's proof: "What If Every Plane Had to Land Right Now?" (checked 29 December 2026)
 
-Across the Map, 45 seconds with a voice: 155,860 views in under five days. Their 12 other latest Shorts, made the same way, got about 1,200 to 3,100, so the question did the work, not the voice or the channel. Most of the views (over 105,000) came on day two.
+Across the Map, 45 seconds with a voice: 155,860 views in under five days. Their 12 other latest Shorts, made the same way, got about 1,200 to 3,100, so this one question did the work, not the voice or the channel. (Two later "What if" Shorts of theirs got about 3,000 each: it was planes and "right now", not the words "what if". One hit in 13 is also partly luck.) Most of the views (over 105,000) came on day two.
 
 What to copy: a "what if" anyone understands in two seconds; a falling count; then "it has really happened". What to leave: only 10 comments from 155,860 views, because it asks nothing people can answer quickly. We ask for a town.
+
+Its details: no description, no tags, never retitled, two hashtags (#maps #facts), posted at 5:34pm on Christmas Eve. The channel is a month old and had 11 subscribers. It gained about 40 from the 155,860 views, 1 in about 4,000, against 1 in 885 for our own map Shorts. One of the few comments was about not having an airport in their town, which is the reply our ending asks for.
+
+Similar breakouts on small channels (vidIQ, winners only): "What If Every Country Was a Boat?" 169,800 views with 183 subscribers; "What If a Plane Carried All 8 Billion People?" 78,800 with 317; "What If Everyone Ran to the Back of the Plane?" 30,000 with 188. The pattern: "What if EVERY..." and one thing anyone can picture.
 
 ## When is the sky's rush hour? (28 and 29 December 2026, our own counts)
 
