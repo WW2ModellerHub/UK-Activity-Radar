@@ -440,9 +440,9 @@ Pinned comment
 What's the longest train ride you've ever sat through? 🚆
 ```
 
-## land: post on the day it was made (29 December 2026)
+## land: Tue 29 December 2026 (rush-hour version, 630 planes)
 
-Score 85 (17, 18, 13, 14, 7, 8, 4, 4)
+Score 87 (18, 18, 13, 14, 7, 9, 4, 4)
 
 Related video: the **trains** live. It shows planes and takes `!show Leeds`; the satellites live has no planes.
 
@@ -455,9 +455,9 @@ What if EVERY plane over the UK had to land NOW? ✈️ #planes #aviation #short
 Description
 
 ```
-What if every plane over the UK had to land right now? We took the 212 planes on our live map at 9:12am on 29 December 2026 and worked out where each one could land, and how long it would take.
+What if every plane over the UK had to land right now, at rush hour? At 1:29pm on 28 December 2026 our live map showed 630 planes up at once, over the UK and the skies around it. That was the busiest moment of the day.
 
-How we did it: this is our own estimate, not an emergency plan. Each plane goes to whichever of 28 main airports can take it soonest, with one landing every 2 minutes on each runway (Heathrow and Manchester have two). 23 small, slow planes land at small airfields instead. Helicopters are left out. It counts planes over the UK and up to 12 miles off the coast.
+How we did it: this is our own estimate, not an emergency plan. We put 630 real planes seen on our map on 26 and 29 December into one sky. Each one goes to whichever of 28 main UK airports can take it soonest, with one landing every 2 minutes on each runway (Heathrow and Manchester have two). 76 small, slow planes land at small airfields instead. Helicopters are left out.
 
 It has really happened: ash from the Icelandic volcano Eyjafjallajökull shut UK airspace from 15 to 20 April 2010.
 
@@ -467,7 +467,7 @@ See what's flying above your town right now on our live stream: type !show and y
 Tags
 
 ```
-what if plane, what if every plane landed, plane, planes, plane landing, airport, heathrow, flight, aviation, aircraft, planes over uk, flight radar, live tracker, activity radar uk
+what if plane, what if every plane landed, rush hour, plane, planes, plane landing, airport, heathrow, flight, aviation, aircraft, planes over uk, flight radar, live tracker, activity radar uk
 ```
 
 Pinned comment

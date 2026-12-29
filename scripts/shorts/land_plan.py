@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Where every plane over the UK would land, for the `land` Short (ten-films.js).
 
-    python3 scripts/shorts/land_plan.py SNAPSHOT.json [more.json ...] [--rush]
+    python3 scripts/shorts/land_plan.py SNAPSHOT.json [more.json ...] [--rush] [--peak=630 --wide]
 
 A snapshot is /api/tv/positions?w=-11&s=49&e=3&n=61&kinds=a saved as DD-HHMM.json
 (December 2026, UK time). Of several, the one with the most planes is used. Writes land-planes.json.
+--peak=N makes a busier sky than any one snapshot: the fullest, plus planes from the others that had since landed or left, up to N. The film then says it is from our
+live map. --wide keeps every plane on the map, over Ireland, the sea and the near Continent too, as the site's own count does.
+Recordings from planes-log.js (.ndjson.xz) can fill in the last few.
 Our own estimate: each plane goes to whichever main airport can take it soonest, one landing every
 2 minutes on each runway; small slow planes go to a small field near by. Helicopters are left out.
 """
-import collections, json, math, os, re, sys
+import collections, json, lzma, math, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAP, NEAR_MILES = 2.0, 12
@@ -40,10 +43,21 @@ def on_land(lo, la):
     return inside
 
 
+def flying(rows):
+    return [r for r in rows if (r[6] or 0) > 400 and (r[7] or 0) > 50 and not HELICOPTERS.match(r[5])]
+
+
+def recorded(path):
+    first = {}
+    for line in lzma.open(path, "rt"):
+        for call, la, lo, heading, feet, knots in json.loads(line)["rows"]:
+            first.setdefault(call, ["a", la, lo, heading, "", call, feet, knots, 0])
+    return flying(first.values())
+
+
 def over_uk(rows):
     """Rows in the air over the UK or within 12 miles of it: [_, lat, lon, heading, _, callsign, feet, knots, _]."""
-    return [r for r in rows if (r[6] or 0) > 400 and (r[7] or 0) > 50 and not HELICOPTERS.match(r[5])
-            and (on_land(r[2], r[1]) or min(miles((r[2], r[1]), p) for p in COAST) <= NEAR_MILES)]
+    return [r for r in flying(rows) if (on_land(r[2], r[1]) or min(miles((r[2], r[1]), p) for p in COAST) <= NEAR_MILES)]
 
 
 def big(r):
@@ -74,17 +88,30 @@ def plan(planes):
 
 
 if __name__ == "__main__":
-    found = []
+    found, spare = [], []
     for name in (a for a in sys.argv[1:] if not a.startswith("--")):
         try:
-            found.append((over_uk(json.load(open(name))["rows"]), os.path.basename(name)[:-5]))
+            if name.endswith(".xz"):
+                spare += recorded(name)
+                continue
+            found.append(((flying if "--wide" in sys.argv else over_uk)(json.load(open(name))["rows"]), os.path.basename(name)[:-5]))
         except (ValueError, KeyError) as error:
             print(name, "skipped:", type(error).__name__)
     print(" ".join(f"{at}={len(p)}" for p, at in found))
     planes, at = max(found, key=lambda f: len(f[0]))
+    peak = next((int(a[7:]) for a in sys.argv if a.startswith("--peak=")), 0)
+    if peak:
+        seen, planes = {r[5] for r in planes}, list(planes)
+        for other in [f[0] for f in sorted(found, key=lambda f: f[1])] + [spare]:
+            for r in other:
+                if len(planes) < peak and r[5] not in seen:
+                    seen.add(r[5])
+                    planes.append(r)
+        if len(planes) < peak:
+            sys.exit(f"only {len(planes)} different planes in these snapshots")
     done = plan(planes)
     landed = collections.Counter(p[4] for p in done)
-    json.dump({"at": f"2026-12-{at[:2]}T{at[3:5]}:{at[5:7]}Z", "rush": "--rush" in sys.argv, "airports": [[*a[:3], landed[i]] for i, a in enumerate(AIRPORTS)], "planes": done},
+    json.dump({"at": f"2026-12-{at[:2]}T{at[3:5]}:{at[5:7]}Z", "rush": "--rush" in sys.argv, "peak": peak, "airports": [[*a[:3], landed[i]] for i, a in enumerate(AIRPORTS)], "planes": done},
               open(os.path.join(HERE, "land-planes.json"), "w"), separators=(",", ":"))
     last = done[-1]
     print(at, len(done), "planes,", landed[-1], "small; last", AIRPORTS[last[4]][0], last[8], "waited", round(last[8] - last[7], 1), "| top", [(AIRPORTS[i][0], n) for i, n in landed.most_common(5) if i >= 0])
