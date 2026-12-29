@@ -151,6 +151,7 @@ is the shock in the opening, not the story. The ghost train to Reddish South (`g
   backwards, so the lights go out until one town is left and the winner stays hidden. Replies: `node scripts/shorts/sunrise.js --town Leeds`.
 
 - Sunrise went out on 27 December at 9:37am: 707 views in 1.5 hours, second of the last ten at that age. Season plus own town works.
+- Every plane lands (630, scored 87) went out on 29 December at 9:54am: 73 views at 8 minutes, 341 at 28, 601 at 49, 1,212 at 3 h 37, then it slowed. Furthest station needed 10 hours for 1,200. Judge on Thursday morning.
 
 ## Ten films from one page (27 December 2026)
 
