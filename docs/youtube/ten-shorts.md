@@ -479,3 +479,43 @@ What's your nearest town? 🛬 I'll tell you how many planes landed near you.
 Facts: UK airspace shut 15 to 20 April 2010, about six days (UCL report on the ash cloud; NATS). Rescue and some other flights still flew, so never say the sky was completely empty.
 
 Replies: `node scripts/shorts/ten.js land --town Leeds "Milton Keynes"`
+
+## stop: made Tue 29 December 2026, next after land
+
+Score 82 (17, 16, 12, 13, 7, 8, 4, 5)
+
+Related video: the **trains** live. It takes `!show Leeds`; the satellites live has no trains.
+
+Title
+
+```
+What if EVERY train in Britain STOPPED at rush hour? 🚨 #trains #maps #facts
+```
+
+Description
+
+```
+What if every train in Britain stopped at rush hour? We froze 2,418 real passenger trains on our live map, starting in London, to see how many people would be stuck and where.
+
+How we did it: the trains are where our map had them at 4:52pm on Thursday 24 December 2026, the busiest moment in our Christmas Eve recording. Some were at a platform. The number of people is our own estimate: about 124 on an average train, worked out from Office of Rail and Road figures. The red wave is imaginary.
+
+The ending is real: no National Rail trains run on Christmas Day, and you can watch the map empty overnight.
+
+See the trains near your town right now on our live stream: type !show and your town in the chat.
+```
+
+Tags
+
+```
+what if train, what if every train stopped, rush hour, train, trains, uk trains, british trains, train map, live train map, london trains, commuter, railway, christmas day trains, live tracker, activity radar uk
+```
+
+Pinned comment
+
+```
+What's your nearest town? 🚆 I'll tell you how many trains would be stuck near you.
+```
+
+Facts: 67.7 billion passenger km over 544 million train km, April 2025 to March 2026, is 124 people a train (ORR passenger rail usage; Rail Trends 2026). In London 1 in 4 passengers stand in the peaks (DfT, autumn 2025). Wembley holds 90,000. The last trains leave the map at 2am on 25 December. Not a normal weekday: Christmas Eve is the only evening we have recorded, so never call it one.
+
+Replies: `node scripts/shorts/ten.js stop --town Leeds "Milton Keynes"`
