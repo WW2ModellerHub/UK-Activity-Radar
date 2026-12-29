@@ -25,10 +25,10 @@ The `hogwarts` film is parked.
 | Is this why British trains are so slow? (27 s) | 63.7% | 4.4% of 473 | 7 | 1,797 |
 | How many Starlinks are over the UK right now? (14 s) | 58.7% | 6.0% of 888 | 8 | 1,947 |
 | What if Harry Potter took a real train? (24 s, at 13 hours, 29 December; opens on a night drawing, not a UK map) | 38.2% | | 4 | 579 |
-| Is this the quickest flight in history? (27 s, at 25 hours, 29 December; opens close up on two Orkney islands) | 38.3% | | 8 | 1,055 |
+| Is this the quickest flight in history? (27 s, at 25 hours, 29 December; opens on the whole UK with a four-line table of miles over it) | 38.3% | | 8 | 1,055 |
 | Channel average | 45.8% | 4.5% | | |
 
-The two at 38% had a question, and the flight had a clean map too, but neither was about the viewer. The three best show the whole of Britain and ask something about the viewer's own town, trains or sky. So a question and a clean map are not enough: people must be able to find themselves in the first second.
+The two at 38% had a question, and the flight had the whole UK map too. What we think went wrong (two Shorts, so a guess, not proof): neither was about the viewer, and the flight put a table to read over the map in the first second. The three best ask about the viewer's own town, trains or sky. So: a question about *them*, and nothing to read in the first second but the question.
 
 ## What every Short has
 
