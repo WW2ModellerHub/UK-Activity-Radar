@@ -497,7 +497,7 @@ Description
 ```
 What if every train in Britain stopped at rush hour? We froze 2,418 real passenger trains on our live map, starting in London, to see how many people would be stuck and where.
 
-How we did it: the trains are where our map had them at 4:52pm on Thursday 24 December 2026, the busiest moment in our Christmas Eve recording. Some were at a platform. The number of people is our own estimate: about 124 on an average train, worked out from Office of Rail and Road figures. The red wave is imaginary.
+How we did it: the trains are where our map had them at 4:52pm on Thursday 24 December 2026, one of the busiest moments in our Christmas Eve recording. Some were at a platform. The number of people is our own estimate: about 124 on an average train, worked out from Office of Rail and Road figures. The red wave is imaginary.
 
 The ending is real: no National Rail trains run on Christmas Day, and you can watch the map empty overnight.
 
