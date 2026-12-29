@@ -199,3 +199,9 @@ Our scores are a judgement, not a forecast. Write the real views beside them, an
 | Is Starlink worth the money, version 3 | 65 | |
 | Last train on Christmas Eve | 65 | |
 | Why no trains at Paddington (idea) | 55 | |
+
+## A rival's proof: "What If Every Plane Had to Land Right Now?" (checked 29 December 2026)
+
+Across the Map, 45 seconds with a voice: 155,860 views in under five days. Their 12 other latest Shorts, made the same way, got about 1,200 to 3,100, so the question did the work, not the voice or the channel. Most of the views (over 105,000) came on day two.
+
+What to copy: a "what if" anyone understands in two seconds; a falling count; then "it has really happened". What to leave: only 10 comments from 155,860 views, because it asks nothing people can answer quickly. We ask for a town.

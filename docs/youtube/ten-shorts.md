@@ -442,7 +442,7 @@ What's the longest train ride you've ever sat through? 🚆
 
 ## land: post on the day it was made (29 December 2026)
 
-Score 82 (17, 17, 12, 13, 7, 8, 4, 4)
+Score 85 (17, 18, 13, 14, 7, 8, 4, 4)
 
 Related video: the **trains** live. It shows planes and takes `!show Leeds`; the satellites live has no planes.
 
@@ -459,6 +459,8 @@ What if every plane over the UK had to land right now? We took the 212 planes on
 
 How we did it: this is our own estimate, not an emergency plan. Each plane goes to whichever of 28 main airports can take it soonest, with one landing every 2 minutes on each runway (Heathrow and Manchester have two). 23 small, slow planes land at small airfields instead. Helicopters are left out. It counts planes over the UK and up to 12 miles off the coast.
 
+It has really happened: ash from the Icelandic volcano Eyjafjallajökull shut UK airspace from 15 to 20 April 2010.
+
 See what's flying above your town right now on our live stream: type !show and your town in the chat.
 ```
 
@@ -473,5 +475,7 @@ Pinned comment
 ```
 What's your nearest town? 🛬 I'll tell you how many planes landed near you.
 ```
+
+Facts: UK airspace shut 15 to 20 April 2010, about six days (UCL report on the ash cloud; NATS). Rescue and some other flights still flew, so never say the sky was completely empty.
 
 Replies: `node scripts/shorts/ten.js land --town Leeds "Milton Keynes"`
