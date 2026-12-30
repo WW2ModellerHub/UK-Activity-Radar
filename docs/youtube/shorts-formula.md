@@ -26,6 +26,7 @@ The `hogwarts` film is parked.
 | How many Starlinks are over the UK right now? (14 s) | 58.7% | 6.0% of 888 | 8 | 1,947 |
 | What if Harry Potter took a real train? (24 s, at 13 hours, 29 December; opens on a night drawing, not a UK map) | 38.2% | | 4 | 579 |
 | Is this the quickest flight in history? (27 s, at 25 hours, 29 December; opens on the whole UK with a four-line table of miles over it) | 38.3% | | 8 | 1,055 |
+| What if every plane had to land now? (28 s, at 29 hours, 30 December; average view 17 s, 61%) | 54% | | 6 | 1,621 |
 | Channel average | 45.8% | 4.5% | | |
 
 The two at 38% had a question, and the flight had the whole UK map too. What we think went wrong (two Shorts, so a guess, not proof): neither was about the viewer, and the flight put a table to read over the map in the first second. The three best ask about the viewer's own town, trains or sky. So: a question about *them*, and nothing to read in the first second but the question.
@@ -155,7 +156,8 @@ is the shock in the opening, not the story. The ghost train to Reddish South (`g
   At 29 hours it had 1,621 (second of the last ten at that age), 6 likes, 3 comments. YouTube tried it again in bursts at about 1pm, 5pm and 9:30pm, each time for 160 to 230 views, then stopped.
 - **Score out of 100: stop trusting it.** Films scored 84, 84 and 87 got 167, 1,334 and 1,621 views. Scores do not predict anything here.
 - What the better ones share (YouTube Analytics to 29 December, Shorts over 20 seconds): Santa, slow trains and Santa REVEALED were watched 78% to 83% of the way through; the ones that stopped at 1,300 to 1,600 (curve, sunrise, furthest station), 58% to 73%. Aim for 78%. They also drew comments: 49, 11 and 23, against 0 to 3.
-- The planes film's likely faults (a judgement; its own watch figures were not out yet): tiny planes on a crowded map, a count that starts falling before the question is read, about eight captions in 28 seconds, a safe ending (all down in 52 minutes), and nothing about the viewer until second 22.
+- Every plane lands: 54% stayed and the average view was 17 of 28 seconds (61%). So the opening was above our average and the middle or end lost them. Its answer comes at about 17 seconds and 10 more seconds follow. `stop` has the same fault, worse: its answer comes at 9.5 of 28. Put the answer last and stop.
+- The planes film's likely faults (a judgement): tiny planes on a crowded map, a count that starts falling before the question is read, about eight captions in 28 seconds, a safe ending (all down in 52 minutes), and nothing about the viewer until second 22.
 
 ## Ten films from one page (27 December 2026)
 
