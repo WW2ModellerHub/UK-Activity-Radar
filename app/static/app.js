@@ -1704,6 +1704,7 @@
     row.querySelectorAll('[data-sub-action="bus-stops"]').forEach(chip=>chip.setAttribute('aria-pressed',String(placeMode==='bus')));
     row.querySelectorAll('[data-sub-action="traffic"]').forEach(chip=>chip.setAttribute('aria-pressed',String(trafficMode!=='off')));
     row.querySelectorAll('[data-sub-action="military"]').forEach(chip=>chip.setAttribute('aria-pressed',String(aircraftFilter==='military')));
+    row.querySelectorAll('[data-sub-action="track-sections"]').forEach(chip=>chip.setAttribute('aria-pressed',String(trainSectionsWanted)));
     row.querySelectorAll('[data-sub-action="airports"]').forEach(chip=>chip.setAttribute('aria-pressed',String(airportsShown)));
     document.querySelectorAll('[data-sub-action="webcams"]').forEach(chip=>chip.setAttribute('aria-pressed',String(webcamsEnabled)));
     document.querySelectorAll('[data-sub-action="traffic"]').forEach(chip=>chip.setAttribute('aria-pressed',String(trafficMode!=='off')));
@@ -1943,7 +1944,7 @@
     else if (delay) pills.push(`<span class="tooltip-pill ${delayN > 5 ? 'warn' : 'good'}">${esc(delay)}</span>`);
     if (movement) pills.push(`<span class="tooltip-pill">${esc(movement)}</span>`);
     if (next) pills.push(`<span class="tooltip-pill">${esc(next)}</span>`);
-    if (a.type === 'train' && a.position_method === 'estimated') pills.push('<span class="tooltip-pill warn">Estimated between reports</span>');
+    if (a.type === 'train' && a.position_method === 'estimated') pills.push(`<span class="tooltip-pill ${a.track_section==='live'?'good':'warn'}">${a.track_section==='live'?'On the lit track':a.track_section?'By its timetable':'Estimated between reports'}</span>`);
     if (a.type === 'vessel' && a.vehicle_ref) pills.push(`<span class="tooltip-pill">MMSI ${esc(a.vehicle_ref)}</span>`);
     if (['sar','aircraft'].includes(a.type) && (a.aircraft_model || a.vehicle_ref)) pills.push(`<span class="tooltip-pill">${esc(a.aircraft_model || a.vehicle_ref)}</span>`);
     const badge = currentWorkspace === 'cool' ? coolBadgeHtml(a,true) : '';
@@ -3941,6 +3942,7 @@
       if(!rows.some(row=>row.id===routeTrain.id))rows=[...rows,routeTrain];
     }
     const now=Date.now();
+    syncTrainSections(rows,now);
     const presentations=rows.map(row=>activityMapPresentation(row,now));
     if(!liveObjectRenderer)ensureLiveRenderer();
     liveObjectRenderer?.setActivities(rows,selectedId);
@@ -3978,8 +3980,150 @@
     }
   }
 
+  // ---- Track sections: the stretch of track each train is on ----
+  // Signalling gives a section, not a spot, so close in the map lights the
+  // section and rests the train's icon inside it (the motion engine moves it
+  // on to the next). Zoomed out, the icons would cover the sections.
+  const TRAIN_SECTION_ZOOM=12;
+  let trainSectionsWanted=true;
+  try{trainSectionsWanted=localStorage.getItem('radar.trainSections')!=='off';}catch{}
+  const trainSections={casings:null,lines:null,casingRenderer:null,lineRenderer:null,drawn:new Map()};
+  const SECTION_COLOURS={'is-on-time':'#18b26f','is-late':'#f0a91b','is-very-late':'#e5484d'};
+  function trainSectionsOn(){
+    return Boolean(trainSectionsWanted&&window.UKActivityMotionEngine?.trainSection&&enabledActivityTypes.has('train')
+      &&currentWorkspace!=='cool'&&(map.getZoom?.()??0)>=TRAIN_SECTION_ZOOM);
+  }
+  // A section in screen terms at this zoom: its points about 3 px or more
+  // apart, a little to the left of the line (trains run on the left), so one
+  // each way on the same railway shows as two lines.
+  function sectionShape(section){
+    const raw=section.points.map(point=>map.project(L.latLng(point[0],point[1])));
+    const points=raw.filter((point,index)=>index===0||index===raw.length-1);
+    if(raw.length>2){
+      points.length=1;
+      for(let i=1;i<raw.length-1;i+=1){const last=points[points.length-1];if(Math.hypot(raw[i].x-last.x,raw[i].y-last.y)>=3)points.push(raw[i]);}
+      points.push(raw[raw.length-1]);
+    }
+    const left=points.map((point,index)=>{
+      const a=points[Math.max(0,index-1)],b=points[Math.min(points.length-1,index+1)];
+      const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy)||1;
+      return map.unproject(L.point(point.x+dy/length*3.5,point.y-dx/length*3.5));
+    });
+    let length=0;const along=points.map((point,index)=>length+=index?Math.hypot(point.x-points[index-1].x,point.y-points[index-1].y):0);
+    return {points,along,length,left,bounds:L.latLngBounds(left)};
+  }
+  function sectionPointAt(shape,share){
+    const want=share*shape.length;let index=1;
+    while(index<shape.points.length-1&&shape.along[index]<want)index+=1;
+    const a=shape.points[index-1],b=shape.points[index],part=(want-shape.along[index-1])/((shape.along[index]-shape.along[index-1])||1);
+    return {x:a.x+(b.x-a.x)*part,y:a.y+(b.y-a.y)*part};
+  }
+  // Where in its section a train's icon rests: the middle of the part on
+  // screen, clear of the other trains. It stays put while that still holds.
+  const SECTION_ICON_GAP=34;
+  function placeInSection(shape,kept,taken,view){
+    const clear=point=>taken.reduce((least,other)=>Math.min(least,Math.hypot(point.x-other.x,point.y-other.y)),Infinity);
+    const inView=point=>point.x>view.left&&point.x<view.right&&point.y>view.top&&point.y<view.bottom;
+    if(kept!=null){const point=sectionPointAt(shape,kept);if(inView(point)&&clear(point)>=SECTION_ICON_GAP)return {share:kept,point};}
+    const steps=Math.min(200,Math.max(8,Math.ceil(shape.length/24)));
+    let best=null,start=null;
+    for(let i=0;i<=steps+1;i+=1){
+      const share=i/steps,seen=i<=steps&&inView(sectionPointAt(shape,share));
+      if(seen){if(start===null)start=share;}
+      else if(start!==null){const end=(i-1)/steps;if(!best||end-start>best.end-best.start)best={start,end};start=null;}
+    }
+    if(!best)return null;
+    let choice=null;
+    for(const part of [.5,.35,.65,.2,.8,.05,.95]){
+      const share=best.start+(best.end-best.start)*part,point=sectionPointAt(shape,share),gap=clear(point);
+      if(!choice||gap>choice.gap+1)choice={share,point,gap};
+      if(gap>=SECTION_ICON_GAP)break;
+    }
+    if(kept!=null){const point=sectionPointAt(shape,kept);if(inView(point)&&clear(point)>=choice.gap-12)return {share:kept,point};}
+    return choice;
+  }
+  function clearTrainSections(){
+    trainSections.casings?.clearLayers();trainSections.lines?.clearLayers();trainSections.drawn.clear();
+    $('map').dataset.trainSections='0';
+  }
+  function syncTrainSections(rows,now=Date.now()){
+    const engine=window.UKActivityMotionEngine,on=trainSectionsOn();
+    engine?.setSectionMode?.(on);
+    if(!on){if(trainSections.drawn.size)clearTrainSections();return;}
+    if(typeof L.canvas!=='function'||typeof map.project!=='function')return;
+    if(!trainSections.lines){
+      map.createPane('trainSectionPane');
+      // Above the selected train's route, below stations and every icon.
+      map.getPane('trainSectionPane').style.zIndex='480';
+      map.getPane('trainSectionPane').style.pointerEvents='none';
+      trainSections.casingRenderer=L.canvas({pane:'trainSectionPane',padding:.3});
+      trainSections.lineRenderer=L.canvas({pane:'trainSectionPane',padding:.3});
+      trainSections.casings=L.layerGroup().addTo(map);trainSections.lines=L.layerGroup().addTo(map);
+    }
+    const zoom=map.getZoom(),bounds=map.getBounds().pad(.1),pixels=map.getPixelBounds(),taken=[],placing=[],kept=new Set();
+    const view={left:pixels.min.x+26,right:pixels.max.x-26,top:pixels.min.y+26,bottom:pixels.max.y-26};
+    for(const a of rows){
+      if(a?.type!=='train')continue;
+      const section=engine.trainSection(a,now);
+      if(!section){
+        if(Number.isFinite(Number(a.lat))&&bounds.contains([Number(a.lat),Number(a.lon)]))taken.push(map.project(L.latLng(Number(a.lat),Number(a.lon))));
+        continue;
+      }
+      let entry=trainSections.drawn.get(a.id);
+      const look=a.cancelled_at?'#8d99a6':SECTION_COLOURS[punctualityClass(a.delay_minutes)]||'#2f86f6';
+      const key=`${section.key}|${zoom}`,style=`${look}|${section.booked}|${a.id===selectedId}`;
+      const shape=entry?.key===key?entry.shape:sectionShape(section);
+      if(!bounds.intersects(shape.bounds))continue;
+      kept.add(a.id);
+      if(!entry){
+        const line=renderer=>L.polyline(shape.left,{pane:'trainSectionPane',renderer,interactive:false,lineCap:'round',lineJoin:'round',color:'#ffffff',weight:9});
+        entry={casing:line(trainSections.casingRenderer),line:line(trainSections.lineRenderer)};
+        trainSections.casings.addLayer(entry.casing);trainSections.lines.addLayer(entry.line);
+        trainSections.drawn.set(a.id,entry);
+      }else if(entry.key!==key){entry.casing.setLatLngs(shape.left);entry.line.setLatLngs(shape.left);}
+      if(entry.style!==style){
+        const wide=a.id===selectedId?3:0;
+        entry.casing.setStyle({weight:9+wide,opacity:section.booked?.75:.95});
+        // Solid: signalling or a report put it here. Dotted: only its timetable.
+        entry.line.setStyle({color:look,weight:5+wide,opacity:section.booked?.8:1,dashArray:section.booked?'1 9':null});
+        if(!section.booked)entry.line.bringToFront();
+      }
+      Object.assign(entry,{key,style,shape,section});
+      placing.push({a,shape,spot:engine.sectionSpot(a)});
+    }
+    for(const [id,entry] of trainSections.drawn)if(!kept.has(id)){
+      trainSections.casings.removeLayer(entry.casing);trainSections.lines.removeLayer(entry.line);trainSections.drawn.delete(id);
+    }
+    // The followed and the chosen train first, then trains already placed.
+    const rank=item=>item.a.id===trackedActivityId?0:item.a.id===selectedId?1:item.spot!=null?2:3;
+    for(const item of placing.sort((x,y)=>rank(x)-rank(y)||String(x.a.id).localeCompare(String(y.a.id)))){
+      // The map follows this train's icon, so its icon must not follow the map.
+      const place=item.a.id===trackedActivityId?{share:.5,point:sectionPointAt(item.shape,.5)}:placeInSection(item.shape,item.spot,taken,view);
+      if(!place)continue;
+      if(place.share!==item.spot)engine.setSectionSpot(item.a,place.share);
+      taken.push(place.point);
+    }
+    $('map').dataset.trainSections=String(trainSections.drawn.size);
+  }
+  // The train whose lit section is under a tap, if any.
+  function trainSectionAt(point){
+    if(!point||!trainSections.drawn.size||typeof map.containerPointToLatLng!=='function')return null;
+    const at=map.project(map.containerPointToLatLng(point));let best=null;
+    for(const [id,entry] of trainSections.drawn){
+      const points=entry.shape.points;
+      for(let i=1;i<points.length;i+=1){
+        const a=points[i-1],b=points[i],dx=b.x-a.x,dy=b.y-a.y,part=Math.max(0,Math.min(1,((at.x-a.x)*dx+(at.y-a.y)*dy)/((dx*dx+dy*dy)||1)));
+        const gap=Math.hypot(at.x-a.x-dx*part,at.y-a.y-dy*part);
+        if(gap<=10&&(!best||gap<best.gap))best={id,gap};
+      }
+    }
+    return best?.id||null;
+  }
+
   function refreshLiveMarkerPositions() {
-    if(document.hidden||reduceLiveMotion?.matches)return;
+    if(document.hidden)return;
+    syncTrainSections([...visibleActivityIds].map(activityById).filter(Boolean));
+    if(reduceLiveMotion?.matches)return;
     const now=Date.now();
     // The full feed can contain tens of thousands of buses nationally. Only
     // prepare motion for activities that survived the current map filters.
@@ -4509,6 +4653,9 @@
 
   // Where the train is now, as drawn: along its current leg, else its report.
   function selectedTrainHere(a, now=Date.now()) {
+    // With track sections on, everything behind its section has been covered.
+    const section=trainSectionsOn()?window.UKActivityMotionEngine.trainSection(a,now):null;
+    if(section)return section.points[0];
     const leg=trainEstimatePath(a);
     if(leg.length>=2){const sample=pathSample(leg,trainEstimateFraction(a,now));if(sample)return [sample.lat,sample.lon];}
     const lat=Number(a?.lat),lon=Number(a?.lon);
@@ -8778,7 +8925,7 @@
   }
 
   map.on('click', e => {
-    const liveId=liveObjectRenderer?.featureAt(e.containerPoint);
+    const liveId=liveObjectRenderer?.featureAt(e.containerPoint)||trainSectionAt(e.containerPoint);
     if(liveId){selectActivity(liveId,true);return;}
     // Defensive cleanup for any route retained by an older in-memory state.
     if(!selectedId&&!selectedPlaceId&&keptBusRoute)dropKeptBusRoute();
@@ -8806,6 +8953,8 @@
   const syncZoomClose=()=>$('map')?.classList.toggle('zoom-close',(map.getZoom?.()??0)>=10);
   map.on('zoomend',syncZoomClose); syncZoomClose();
   map.on('zoomend',()=>scheduleEventLines());
+  // Icons rest in the part of their section on screen: choose again on a move.
+  map.on('moveend zoomend',()=>{if(trainSectionsWanted&&enabledActivityTypes.has('train')){refreshLiveMarkerPositions();startLiveMotion();}});
   map.on('moveend',()=>scheduleEventBrief());
   map.on('moveend zoomend', () => {
     map.getContainer().classList.remove('map-zooming-fast');
@@ -9348,6 +9497,14 @@
       try{localStorage.setItem('radar.airports',airportsShown?'on':'off');}catch{}
       syncAirports();updateSubChips();
       showToast(airportsShown?'Airports shown on the map.':'Airports hidden.');
+    }
+    else if(action==='track-sections'){
+      trainSectionsWanted=!trainSectionsWanted;
+      try{localStorage.setItem('radar.trainSections',trainSectionsWanted?'on':'off');}catch{}
+      updateSubChips();renderMap();
+      showToast(!trainSectionsWanted?'Trains shown as moving dots, at our best guess of the spot.'
+        :map.getZoom()>=TRAIN_SECTION_ZOOM?'Each train lights the section of track it is on. Dotted: by its timetable, not yet reported.'
+        :'Zoom in to see the section of track each train is on.');
     }
     else if(action==='planes')jobPlanes();
     else if(action==='sky')startSkyPointer();

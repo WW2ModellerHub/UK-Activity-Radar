@@ -237,7 +237,117 @@
     state.from={lat:from.lat,lon:from.lon,bearing:from.bearing};state.correctionStarted=now;state.correctionMs=trainCatchUpMs(gap);
   }
 
+  // ---- Track sections ----
+  // Signalling says which stretch of track a train is on, not where on it.
+  // In this mode a train is that stretch: its icon rests inside it and only
+  // moves when the train goes on to the next one.
+  let sectionMode=false;
+  function setSectionMode(on){sectionMode=Boolean(on);}
+
+  // The stretch a train is on now: from the berth it last stepped into to the
+  // next one where both are known, else from its last report to its next.
+  // null when it stands at a place (not started yet, or in the platform).
+  function findSection(activity,serverNow){
+    const started=Date.parse(activity?.estimate_started_at||''),due=Date.parse(activity?.estimate_due_at||'');
+    if(!Number.isFinite(started)||!Number.isFinite(due)||due<=started||serverNow<started)return null;
+    if(serverNow>=due&&activity.rail_event_type==='Arrival')return null;
+    const path=usablePath(activity.estimate_path);
+    if(path.length<2)return null;
+    let from=0,to=1,signalled=false;
+    const cap=activity.estimate_cap,first=path[0],last=path[path.length-1];
+    if(Array.isArray(cap)&&cap.length>=6&&Math.abs(first[0]-cap[0])<1e-4&&Math.abs(first[1]-cap[1])<1e-4
+        &&Math.abs(last[0]-cap[2])<1e-4&&Math.abs(last[1]-cap[3])<1e-4){
+      if(Number.isFinite(cap[6])){from=clamp(cap[6]);signalled=true;}
+      if(serverNow<=cap[5])to=clamp(cap[4]);   // later it may have gone on unseen
+    }
+    if(to-from<.001){to=1;if(to-from<.001)return null;}
+    const points=pathSection(path,from,to);
+    if(points.length<2)return null;
+    // Moved on by its timetable, with no report for this stretch yet.
+    const booked=!signalled&&/^(timetable estimate|estimated )/i.test(String(activity.position_label||''));
+    return {path,from,to,points,signalled,booked,
+      key:`${path.length}|${first.join()}|${last.join()}|${from.toFixed(4)}|${to.toFixed(4)}`};
+  }
+
+  function sectionState(activity,now){
+    const key=stateKey(activity);
+    let state=motionStates.get(key);
+    if(!state||state.kind!=='train')state={kind:'train'};
+    // Asked for on every frame, changes with a report: look twice a second.
+    if(state.sectionFor!==activity||!(now-state.sectionAt<500&&now>=state.sectionAt)){
+      state.sectionFor=activity;state.sectionAt=now;
+      state.section=findSection(activity,now+clockOffsetMs);
+      state.resting=state.section?null:trainTarget(activity,now+clockOffsetMs)?.sample||null;
+    }
+    return remember(key,state,now);
+  }
+  function trainSection(activity,now=Date.now()){return activity?.type==='train'?sectionState(activity,now).section:null;}
+  // Where along its section a train's icon rests: 0 is the start, 1 the end.
+  function setSectionSpot(activity,share){
+    const state=motionStates.get(stateKey(activity));
+    if(state?.section)state.spot={key:state.section.key,share:clamp(share)};
+  }
+  function sectionSpot(activity){
+    const state=motionStates.get(stateKey(activity));
+    return state?.section&&state.spot?.key===state.section.key?state.spot.share:null;
+  }
+
+  // The railway from where the icon is to where it is going, so it slides
+  // along the track into the next section. `came` is the track it was on (or
+  // is still sliding along). null: no proven way, so place it.
+  function trackBetween(here,came,goal){
+    if(!here)return null;
+    const along=(from,to)=>{const track=pathSection(goal.path,Math.min(from,to),Math.max(from,to));return from>to?track.reverse():track;};
+    if(goal.path){
+      const on=nearestPathFraction(goal.path,here.lat,here.lon);
+      if(on&&on.distance<=TRAIN_ON_PATH_KM)return along(on.fraction,goal.fraction);
+    }
+    const on=came?nearestPathFraction(came,here.lat,here.lon):null;
+    if(on&&on.distance<=TRAIN_ON_PATH_KM){
+      const tail=pathSection(came,on.fraction,1),end=came[came.length-1];
+      const meets=goal.path?nearestPathFraction(goal.path,...end):{distance:distanceKm(...end,goal.lat,goal.lon)};
+      if(meets&&meets.distance<=TRAIN_ON_PATH_KM)return [...tail,...(goal.path?along(meets.fraction,goal.fraction):[[goal.lat,goal.lon]])];
+    }
+    // From one reporting point to another with no mapped way between them.
+    return !goal.path&&distanceKm(here.lat,here.lon,goal.lat,goal.lon)<=TRAIN_GLIDE_MAX_KM?[[here.lat,here.lon],[goal.lat,goal.lon]]:null;
+  }
+
+  function sectionPresentation(activity,now,reducedMotion){
+    const state=sectionState(activity,now),section=state.section;
+    let goal=null;
+    if(section){
+      const fraction=section.from+(section.to-section.from)*(state.spot?.key===section.key?state.spot.share:.5);
+      goal={path:section.path,fraction,key:`${section.key}|${fraction.toFixed(4)}`};
+    }else if(state.resting){
+      goal={lat:Number(state.resting.lat),lon:Number(state.resting.lon),bearing:state.resting.bearing};
+      goal.key=`${goal.lat.toFixed(6)}|${goal.lon.toFixed(6)}`;
+    }
+    if(!goal)return activity;
+    if(state.goalKey!==goal.key){
+      const track=reducedMotion?null:trackBetween(state.displayed,state.glide?.track||state.path,goal),km=track?.length>1?pathLegs(track).total:0;
+      state.glide=km>.001&&km<=TRAIN_PATH_GLIDE_MAX_KM?{track,started:now,ms:900+Math.min(1100,km*150)}:null;
+      state.goalKey=goal.key;state.path=goal.path||null;state.key='section';
+      state.rest=goal.path?samplePath(goal.path,goal.fraction):goal;
+      delete state.holdFraction;delete state.holdStarted;delete state.fromFraction;delete state.from;
+      delete state.bridgePrefix;delete state.correctionStarted;delete state.correctionMs;
+    }
+    let sample=state.rest;
+    if(state.glide){
+      const progress=clamp((now-state.glide.started)/state.glide.ms);
+      if(progress>=1)state.glide=null;
+      else sample=samplePath(state.glide.track,gentle(progress))||sample;
+    }
+    state.displayed={lat:sample.lat,lon:sample.lon,bearing:sample.bearing};
+    if(!section)return {...activity,lat:sample.lat,lon:sample.lon};
+    const where=section.booked?'Should be on the dotted stretch of track, by its timetable'
+      :section.signalled?'Somewhere on the lit section of track, from its last signal'
+      :'Somewhere on the lit stretch of track, between its last report and its next';
+    return {...activity,lat:sample.lat,lon:sample.lon,bearing:sample.bearing,position_method:'estimated',
+      track_section:section.booked?'booked':'live',position_label:`${where} • ${activity.position_label||''}`};
+  }
+
   function trainPresentation(activity,now,reducedMotion){
+    if(sectionMode)return sectionPresentation(activity,now,reducedMotion);
     if(reducedMotion)return activity;
     const target=trainTarget(activity,now+clockOffsetMs);
     if(!target)return activity;
@@ -246,6 +356,7 @@
     if(!state||state.kind!=='train'){
       state={kind:'train',key:target.key};
     }else if(state.key!==target.key){
+      delete state.goalKey;delete state.glide;   // coming back from track sections
       beginTrainCorrection(state,target,now);
     }
     let sample=target.sample;
@@ -530,7 +641,7 @@
     return activity;
   }
 
-  function reset(){motionStates.clear();busShapes.clear();lastPrune=0;clockOffsetMs=0;}
+  function reset(){motionStates.clear();busShapes.clear();lastPrune=0;clockOffsetMs=0;sectionMode=false;}
 
-  root.UKActivityMotionEngine={distanceKm,samplePath,legFraction,nearestPathFraction,projectPosition,present,reset,setServerTime,clockOffset,setBusShape,hasBusShape:id=>busShapes.has(`bus:${id}`)};
+  root.UKActivityMotionEngine={distanceKm,samplePath,legFraction,nearestPathFraction,projectPosition,present,setSectionMode,trainSection,setSectionSpot,sectionSpot,reset,setServerTime,clockOffset,setBusShape,hasBusShape:id=>busShapes.has(`bus:${id}`)};
 })(window);

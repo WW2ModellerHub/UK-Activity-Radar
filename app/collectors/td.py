@@ -611,14 +611,17 @@ class TDCollector(StompFeed):
         vehicle.estimate_started_at = at_time - timedelta(seconds=low)
         vehicle.estimate_due_at = vehicle.estimate_started_at + timedelta(seconds=total)
         # Not past the next signal berth until the train steps into it.
-        vehicle.estimate_cap = None
+        # The last value is where the section it stepped into starts: the map
+        # lights the track from there to the next berth (or the leg's end).
+        ends = [path[0][0], path[0][1], path[-1][0], path[-1][1]]
+        until = (at_time + timedelta(seconds=CAP_SECONDS)).timestamp() * 1000
+        vehicle.estimate_cap = [*ends, 1.0, until, round(fraction, 5)]
         following = self.berths.next_berth(key)
         ahead = self.berths.position(following) if following else None
         if ahead:
             spot = project(path, ahead[0], ahead[1])
             if spot and spot[1] <= 0.4 and spot[0] > fraction + 0.001:
-                until = (at_time + timedelta(seconds=CAP_SECONDS)).timestamp() * 1000
-                vehicle.estimate_cap = [path[0][0], path[0][1], path[-1][0], path[-1][1], round(spot[0], 5), until]
+                vehicle.estimate_cap[4] = round(spot[0], 5)
                 self.berths.capped += 1
         vehicle.position_method = "estimated"
         vehicle.position_label = f"TD step into learned berth {area} {berth} • placed on the track"

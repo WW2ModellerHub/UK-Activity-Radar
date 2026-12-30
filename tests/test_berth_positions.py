@@ -129,6 +129,8 @@ def test_a_train_is_not_drawn_past_the_next_signal_berth_until_it_steps_in():
                     estimate_path=path, estimate_started_at=T0, estimate_due_at=T0 + timedelta(minutes=4))
     assert collector._place_on_leg(train, berths.position(a), T0 + timedelta(minutes=1), "LR", "A")
     assert abs(cap_share(train, T0 + timedelta(minutes=2)) - 0.5) < 0.02
+    # Where the section it stepped into starts, for lighting that stretch of track.
+    assert abs(train.estimate_cap[6] - 0.25) < 0.02
     # At its pace it would be 3/4 of the way at +3 min; held at berth B (half way) instead.
     at = T0 + timedelta(minutes=3)
     lat, lon = _estimated_train_position(train.model_copy(update={"estimate_path": path}), at)
@@ -140,6 +142,9 @@ def test_a_train_is_not_drawn_past_the_next_signal_berth_until_it_steps_in():
     # Junction with no settled next berth: no cap.
     berths.note_next(b, berths.key("LR", "C")); berths.note_next(b, berths.key("LR", "D"))
     assert berths.next_berth(b) is None
+    assert collector._place_on_leg(train, berths.position(b), T0 + timedelta(minutes=2), "LR", "B")
+    # Its next section is not known: from this berth to the end of the leg, and nothing holds it back.
+    assert train.estimate_cap[4] == 1.0 and abs(train.estimate_cap[6] - 0.5) < 0.02
 
 
 def test_next_berths_survive_a_restart(tmp_path):
