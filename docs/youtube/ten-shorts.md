@@ -138,6 +138,50 @@ Pinned comment
 Be honest: which did you say? Tell me your town and I'll tell you which is closer 🚀
 ```
 
+## wrong: Thu 31 December 2026, 9am; out of date after New Year's Day
+
+25.8 seconds, with a voice, on the pattern of `twice`, plus the thing that made the Santa Short our biggest: it is about YOUR town. Question first; Glasgow "STILL 2026" by 2.5 seconds; midnight crosses the map, one town named at a time; the answer (trains) at 14.7 seconds; then the Bristol clock that still shows both times; then EARLY or LATE, comment your town. It uses the same facts as `clock`, so leave a couple of weeks before that one.
+
+Related video: the **trains** live.
+
+Title
+
+```
+Is YOUR town celebrating New Year at the WRONG time? 🕛🤯 #newyear #trains #facts
+```
+
+Description
+
+```
+Is your town EARLY or LATE? Comment it and I'll tell you 👇
+
+By the sun, midnight doesn't reach all of Britain at once. It gets to Lowestoft 7 minutes before London, Birmingham 8 minutes after, Glasgow 17 minutes after and Penzance 22 minutes after.
+
+Towns used to set their clocks that way. Then the trains came, and timetables couldn't work with a different time in every town. The railways moved to London time in the 1840s, and it became the law across Great Britain in 1880.
+
+One clock in Bristol still shows both: The Exchange on Corn Street has a black minute hand for Bristol time and a red one for London, 10 minutes apart.
+
+Times are average sun time, from each town's distance east or west of Greenwich. Voice: Kokoro (text-to-speech). Map: Natural Earth.
+
+See live trains across Britain on our live stream: type !show and your town in the chat.
+```
+
+Tags
+
+```
+new year 2027, new years eve, midnight, happy new year 2027, time zones, railway time, trains, uk trains, railway history, british history, bristol clock, gmt, glasgow, penzance, lowestoft, did you know, activity radar uk
+```
+
+Pinned comment
+
+```
+Is your town EARLY or LATE? 🕛 Tell me your town and I'll tell you its real midnight 👇
+```
+
+Replies: `node scripts/shorts/ten.js wrong --town Leeds`.
+
+Facts: longitude / 15 hours, so 4 minutes a degree (mean sun time). Great Western Railway on London time from November 1840, the Railway Clearing House's call for GMT at all stations 22 September 1847, law 2 August 1880; the Bristol clock's black hand is local time and the red one railway time (Wikipedia, "Railway time"). Ireland had its own legal time until 1916, so the film says Britain and names no town in Northern Ireland.
+
 ## twice: Wed 30 December 2026, instead of `newyear`; out of date after New Year's Eve
 
 22.6 seconds, rebuilt after watching the plane version of this ("takes off in 2027 and lands in 2026": 136,200 views in five days for a channel with 272 subscribers). The first cut had no voice and its year flipped at 7 seconds. Now:
