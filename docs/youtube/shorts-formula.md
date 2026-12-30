@@ -221,6 +221,18 @@ Its details: no description, no tags, never retitled, two hashtags (#maps #facts
 
 Similar breakouts on small channels (vidIQ, winners only): "What If Every Country Was a Boat?" 169,800 views with 183 subscribers; "What If a Plane Carried All 8 Billion People?" 78,800 with 317; "What If Everyone Ran to the Back of the Plane?" 30,000 with 188. The pattern: "What if EVERY..." and one thing anyone can picture.
 
+## The New Year plane: "This Plane Takes Off in 2027 and Lands in 2026" (watched 30 December 2026)
+
+Huhland, 272 subscribers, 36 seconds, 3D cartoon with a voice (Kokoro, free): 136,200 views in five days, 1,122 likes, 22 comments. Posted 25 December, 6:43pm UK time.
+
+- **It shows the impossible thing first.** Second 0: a plane takes off in front of a giant 2027. Second 3: it lands in front of a giant 2026. Then "That's not a glitch, it's a real flight." The explanation waits until second 12.
+- Two or three words on screen at a time, spoken as they appear. A new picture every 1 to 2.5 seconds. Faces, party hats, cheering.
+- After the answer it has a second surprise that beats the first (fly the other way and New Year's Day disappears), not more facts. So our rule is: end after the answer, unless what follows is better.
+- It ends on a choice between two words: TWICE or SKIP.
+- **People reacted early:** 32 likes from the first 1,070 views (3%). Our planes Short had 7 from 844 (0.8%). Views were alike for two hours; then theirs kept going. The rush came on day two: 17,000 views at 16 hours, 112,600 at 26.
+- **Tags did nothing here.** It has none, and neither has "What If Every Plane Had to Land Right Now?" (161,000 views), which has no description either. Versions of the same idea with 10 to 21 tags got anything from 2,900 to 116,200. The same title, word for word, got another channel 37,100, so the title alone did not do it.
+- Part luck, part timing: 13 of that channel's 19 latest Shorts have under 1,500 views, and both hits took off over Christmas, when people were at home.
+
 ## When is the sky's rush hour? (28 and 29 December 2026, our own counts)
 
 Planes in the air on our map, all of the area we cover: 316 at 7am, 418 at 9:09am, then over 600 between about 11am and 2pm (highest 630, at 1:29pm), and under 300 by 7pm. So a "how many planes" Short should use a snapshot from 11am to 2pm, not first thing. NATS's 6 to 8am peak is about flights being handled in summer, not planes up at once.
