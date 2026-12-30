@@ -138,7 +138,45 @@ Pinned comment
 Be honest: which did you say? Tell me your town and I'll tell you which is closer 🚀
 ```
 
-## newyear: Wed 30 Dec, 9am
+## twice: Wed 30 December 2026, instead of `newyear`; out of date after New Year's Eve
+
+18 seconds, one train, four short captions, the answer at 14.6 seconds and no question card. The plane version of this ("takes off in 2027 and lands in 2026") got 136,197 views in five days for a channel with 272 subscribers, 114,300 and 52,147 for two others, and 2,900 to 37,000 for most of the rest (vidIQ, 30 December). We found no train version.
+
+Related video: the **trains** live.
+
+Title
+
+```
+Can a train leave in 2027 and arrive in 2026? 🚆🤯 #newyear #trains #facts
+```
+
+Description
+
+```
+You get on a train in Calais just after midnight on New Year's Day 2027. 35 minutes later you're in Folkestone, England... in 2026. How?
+
+France is an hour ahead of the UK. So a train that leaves Calais at 12:05am on 1 January arrives at 11:40pm on 31 December, with 20 minutes to spare before you do New Year all over again.
+
+12:05am is our example, not a timetable. The Channel Tunnel crossing takes 35 minutes. Check times with LeShuttle before you try it!
+
+See live trains across Britain on our live stream: type !show and your town in the chat.
+```
+
+Tags
+
+```
+new year 2027, celebrate new year twice, new year twice, train, trains, channel tunnel, eurotunnel, leshuttle, calais, folkestone, time zones, time travel, takes off in 2027 lands in 2026, uk trains, activity radar uk
+```
+
+Pinned comment
+
+```
+Would you do New Year TWICE? 🎆 YES or NO 👇
+```
+
+Facts: France is UTC+1 and the UK UTC+0 in winter. The crossing is 35 minutes, terminal to terminal (LeShuttle). LeShuttle Freight says its trains run 24 hours a day, 365 days a year; no passenger departure just after midnight on 1 January 2027 could be confirmed, so never call it a real timetabled train. The border is about halfway through the tunnel. Coast: Natural Earth.
+
+## newyear: not posted, replaced by `twice`
 
 Score 83 (17, 17, 15, 13, 6, 8, 4, 3)
 
