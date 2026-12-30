@@ -47,7 +47,7 @@ if (process.argv.includes('--town')) {
     fs.mkdirSync(out, { recursive: true });
     const first = await open(), info = first[1], SECONDS = info.secs; console.log(JSON.stringify(info));
     if (arg('cover')) { await first[0].evaluate(() => window.cover()); await first[0].screenshot({ path: path.resolve(arg('cover')), type: 'jpeg', quality: 94 }); return; }
-    const times = stills ? stills.split(',').map(Number) : Array.from({ length: FPS * SECONDS }, (_, i) => i / FPS);
+    const times = stills ? stills.split(',').map(Number) : Array.from({ length: Math.round(FPS * SECONDS) }, (_, i) => i / FPS);
     await Promise.all(Array.from({ length: Math.min(PAGES, times.length) }, async (_, n) => {
       const [page] = n ? await open() : first;
       for (let i = n; i < times.length; i += PAGES) {
@@ -58,7 +58,8 @@ if (process.argv.includes('--town')) {
     if (stills) return;
     const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, info.bells.at(-1)[0]);
     const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
-    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: 1 }, ...info.bells.map(([at, gain]) => ({ ...bell, at, gain }))], SECONDS, sound));
+    const talk = info.voice ? [{ name: 'voice', src: path.join(__dirname, info.voice), at: 0, gain: 1.15 }, ...info.whoosh.map((at) => ({ name: 'swish', src: path.join(__dirname, 'sounds', 'swish.opus'), at, gain: 0.5 }))] : [], under = info.voice ? 0.32 : 1;     // the tune sits under a voice
+    execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: under }, ...info.bells.map(([at, gain]) => ({ ...bell, at, gain: gain * (info.voice ? 0.55 : 1) })), ...talk], SECONDS, sound));
     console.log(encode({ frames: work, sound, out: path.join(out, `${film}.mp4`), fps: FPS, seconds: SECONDS }));
   } finally { await browser.close(); server.close(); fs.rmSync(work, { recursive: true, force: true }); }
 })().catch((error) => { console.error(error); process.exit(1); });

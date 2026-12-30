@@ -5,7 +5,7 @@
 <style>
 html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#030a14;font-family:Inter,system-ui,sans-serif;color:#fff}canvas{position:absolute;inset:0}
 .shade{position:absolute;left:0;right:0;top:0;height:640px}
-.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}.brand div{text-shadow:0 2px 10px #000c}
 h1{position:absolute;left:64px;right:20px;top:128px;margin:0;font-size:96px;line-height:.98;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
 .say{position:absolute;left:64px;top:446px;font-size:54px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:13px 26px 17px;white-space:nowrap}.say.no{background:#c8102e;color:#fff}.say.yes{background:#0b8f4d;color:#fff}.say small{display:block;font-size:38px;font-weight:750;letter-spacing:-.02em;margin-top:2px}
 .card{position:absolute;left:56px;right:120px;background:#fff;color:#0c1a26;border-radius:30px;padding:30px 40px 36px;box-shadow:0 24px 80px #000b}.card small{font-size:38px;font-weight:900;color:#c8102e}.card h2{margin:4px 0 0;font-size:92px;line-height:1;font-weight:900;letter-spacing:-.05em}.card p{margin:14px 0 0;font-size:45px;line-height:1.22;font-weight:700;color:#33475a}.card p b{color:#0c1a26}#end{bottom:290px}#ask{bottom:330px}
@@ -30,13 +30,14 @@ window.render=t=>{
  if(back>0){const o=new OffscreenCanvas(1080,1920),x=o.getContext('2d');pen(x);F.draw(0);pen(main);main.globalAlpha=back;main.drawImage(o,0,0)}main.globalAlpha=1;
  for(const s of F.says)show(s.el,s[0]?inout(t,s[0],s[1]):Math.max(inout(t,0,s[1]),back));
  const c=F.clock&&(back>.5?F.clock(0):F.clock(t));if(c){$('clock').innerHTML=`<small>${c[0]}</small>${c[1]}`;show($('clock'),(c[2]??1)*(1-ease(span(t,A-.3,A)))+back)}else show($('clock'),0);
+ if(F.titleUntil){const v=Math.max(1-ease(span(t,F.titleUntil-.1,F.titleUntil+.1)),back);show(document.querySelector('h1'),v);show(document.querySelector('.shade'),v)}     // a film whose title is only its opening question
  const q=F.abc&&F.abc(back>.5?0:t);if(q){$('abc').innerHTML=q.o.map((o,i)=>`<div class="${q.hit==null?'':q.hit===i?'hit':'miss'}"><b>${'ABC'[i]}</b>${o}</div>`).join('');show($('abc'),q.v)}else show($('abc'),0);
  const e=F.end?inout(t,F.end[0],A,.35):0,a=inout(t,A+.05,E-.05,.35);show($('end'),e,(1-e)*70);show($('ask'),a,(1-a)*70);show($('src'),1-e)};
-window.cover=()=>{const c=F.cover;pen(main);main.globalAlpha=1;F.covering=true;F.draw(c.t??3);document.querySelectorAll('#says,#src,.card,#clock,#abc').forEach(e=>e.remove());
+window.cover=()=>{const c=F.cover;pen(main);main.globalAlpha=1;F.covering=true;F.draw(c.t??3);if(c.shade)document.querySelector('.shade').style.height=c.shade+'px';document.querySelectorAll('#says,#src,.card,#clock,#abc').forEach(e=>e.remove());
  const h=document.querySelector('h1');h.style.cssText=`left:56px;right:0;font-size:${c.size||138}px;line-height:.93;letter-spacing:-.06em`;h.innerHTML=c.h;
  document.body.insertAdjacentHTML('beforeend',`<div style="position:absolute;left:56px;right:56px;top:${c.top||1330}px;background:#ffd166;color:#0c1a26;border-radius:34px;padding:30px 20px 40px;font-size:${c.ask||112}px;line-height:1;font-weight:900;letter-spacing:-.05em;text-align:center">${c.strip}</div>`)};
 window.ready=(async()=>{await load();const info=F.setup?await F.setup():{};document.querySelector('h1').innerHTML=F.h1;document.querySelector('.shade').style.background=`linear-gradient(${F.top||'#030a14'} 80%,${F.top||'#030a14'}00)`;
  for(const s of F.says){s.el=document.createElement('div');s.el.className='say '+(s[3]||'');s.el.innerHTML=s[2];$('says').append(s.el)}
  if(F.end)$('end').innerHTML=`<h2>${F.end[1]}</h2><p>${F.end[2]}</p>`;$('ask').innerHTML=`<small>${F.q[0]}</small><h2>${F.q[1]}</h2><p>${F.q[2]}</p>`;$('src').innerHTML=F.src;$('clock').style.cssText+=F.clockAt||'';
- await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('850 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇🤯✈️⏱️🚆🚀🌅👀')]);render(0);return {film:F.name,info,secs:F.secs,bells:F.bells}})();
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('850 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇🤯✈️⏱️🚆🚀🌅👀')]);render(0);return {film:F.name,info,secs:F.secs,bells:F.bells,voice:F.voice,whoosh:F.whoosh}})();
 </script></body></html>

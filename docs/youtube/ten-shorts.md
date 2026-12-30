@@ -140,24 +140,34 @@ Be honest: which did you say? Tell me your town and I'll tell you which is close
 
 ## twice: Wed 30 December 2026, instead of `newyear`; out of date after New Year's Eve
 
-18 seconds, one train, four short captions, the answer at 14.6 seconds and no question card. The plane version of this ("takes off in 2027 and lands in 2026") got 136,197 views in five days for a channel with 272 subscribers, 114,300 and 52,147 for two others, and 2,900 to 37,000 for most of the rest (vidIQ, 30 December). We found no train version.
+22.6 seconds, rebuilt after watching the plane version of this ("takes off in 2027 and lands in 2026": 136,200 views in five days for a channel with 272 subscribers). The first cut had no voice and its year flipped at 7 seconds. Now:
+
+- a train leaves in front of a giant 2027 and arrives in front of a giant 2026 in the first 3.7 seconds;
+- a voice (Kokoro, free, `scripts/shorts/voice.py`) sets the cuts, a new picture about every two seconds, two to four words on screen at a time;
+- faces on the train, and YOU among them;
+- the answer ("YES! 20 minutes to spare") at 14.8 seconds, then a second surprise: go the other way and midnight never happens;
+- it ends on a choice of two words: TWICE or NEVER.
+
+The question band goes after the opening, so the pictures fill the screen. Captions keep clear of YouTube's buttons.
 
 Related video: the **trains** live.
 
 Title
 
 ```
-Can a train leave in 2027 and arrive in 2026? 🚆🤯 #newyear #trains #facts
+How can a train leave in 2027 and arrive in 2026? 🚆🤯 #newyear #trains #facts
 ```
 
 Description
 
 ```
-You get on a train in Calais just after midnight on New Year's Day 2027. 35 minutes later you're in Folkestone, England... in 2026. How?
+Would you do New Year TWICE, or NEVER? 👇
 
-France is an hour ahead of the UK. So a train that leaves Calais at 12:05am on 1 January arrives at 11:40pm on 31 December, with 20 minutes to spare before you do New Year all over again.
+Say you get on a train in Calais at 12:05am on New Year's Day 2027. 35 minutes later you're in Folkestone, England... and it's 11:40pm on 31 December 2026. France is an hour ahead of the UK, so you get New Year all over again.
 
-12:05am is our example, not a timetable. The Channel Tunnel crossing takes 35 minutes. Check times with LeShuttle before you try it!
+Go the other way and it gets stranger. Leave England just before 11pm on New Year's Eve, and halfway under the sea the clock jumps from 11:07pm to 12:07am. Midnight never happens.
+
+These times are examples, not a timetable. The Channel Tunnel crossing takes about 35 minutes. Check times with LeShuttle before you try it! The train in the film is a cartoon: on LeShuttle you travel in your own car. Voice: Kokoro (text-to-speech).
 
 See live trains across Britain on our live stream: type !show and your town in the chat.
 ```
@@ -171,10 +181,10 @@ new year 2027, celebrate new year twice, new year twice, train, trains, channel 
 Pinned comment
 
 ```
-Would you do New Year TWICE? 🎆 YES or NO 👇
+New Year TWICE or NEVER? 🎆 Pick one 👇
 ```
 
-Facts: France is UTC+1 and the UK UTC+0 in winter. The crossing is 35 minutes, terminal to terminal (LeShuttle). LeShuttle Freight says its trains run 24 hours a day, 365 days a year; no passenger departure just after midnight on 1 January 2027 could be confirmed, so never call it a real timetabled train. The border is about halfway through the tunnel. Coast: Natural Earth.
+Facts: France is UTC+1 and the UK UTC+0 in winter. The crossing is 35 minutes, terminal to terminal (LeShuttle). LeShuttle Freight says its trains run 24 hours a day, 365 days a year; no passenger departure just after midnight on 1 January 2027 could be confirmed, so never call it a real timetabled train. The border is about halfway through the tunnel. The way back skips midnight only if the train crosses the border between 11pm and midnight UK time. Coast: Natural Earth.
 
 ## newyear: not posted, replaced by `twice`
 

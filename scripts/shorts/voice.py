@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Read a Short's lines aloud with Kokoro (a free voice, Apache 2.0) and time them. For `twice` in ten-films.js.
+
+    python3 -m venv env && env/bin/pip install kokoro-onnx soundfile
+    # kokoro-v1.0.onnx and voices-v1.0.bin: github.com/thewh1teagle/kokoro-onnx, release model-files-v1.0
+    env/bin/python scripts/shorts/voice.py FOLDER_WITH_THE_MODEL [voice]
+
+Writes twice-voice.mp3 and twice-voice.json: [[start, end, "words shown|a few at a time"], ...]. The film takes its cuts from the times.
+"""
+import json
+import pathlib
+import subprocess
+import sys
+
+import numpy as np
+import soundfile as sf
+from kokoro_onnx import Kokoro
+
+HERE, MODEL = pathlib.Path(__file__).parent, pathlib.Path(sys.argv[1])
+VOICE = sys.argv[2] if len(sys.argv) > 2 else "bf_emma"
+# seconds to wait first, speed, what is said, what is shown
+LINES = [
+    (0.05, 1.25, "How can a train leave in twenty twenty-seven,", "How can a train|leave in 2027"),
+    (0.02, 1.25, "and arrive in twenty twenty-six?", "and arrive|in 2026?"),
+    (0.18, 1.18, "Say you get on in Calais, just after midnight. Happy New Year!", "Say you get on|in Calais|just after midnight|Happy New Year! 🥳"),
+    (0.12, 1.15, "Now you're under the sea,", "Now you’re|under the SEA 🌊"),
+    (0.05, 1.12, "and halfway across, the year goes backwards!", "and halfway across|the year goes|BACKWARDS! 🤯"),
+    (0.15, 1.15, "Because England is an hour behind.", "Because England|is an hour BEHIND"),
+    (0.12, 1.15, "But midnight is coming. Can you beat it?", "But midnight|is coming…|Can you BEAT it? ⏳"),
+    (0.35, 1.10, "Yes! Twenty minutes to spare.", "YES!|20 minutes to spare"),
+    (0.10, 1.15, "So you get New Year twice!", "So you get|New Year TWICE! 🎆"),
+    (0.20, 1.15, "But go the other way, and midnight never happens.", "But go the other way|and midnight|NEVER happens 😳"),
+    (0.15, 1.10, "So, twice? Or never?", "So, TWICE?|Or NEVER?"),
+]
+
+kokoro, parts, times, now = Kokoro(str(MODEL / "kokoro-v1.0.onnx"), str(MODEL / "voices-v1.0.bin")), [], [], 0.0
+for wait, speed, said, shown in LINES:
+    a, rate = kokoro.create(said, voice=VOICE, speed=speed, lang="en-gb")
+    loud = np.where(np.abs(a) > 0.01)[0]
+    a = a[max(0, loud[0] - 300): loud[-1] + 1500]
+    a[-600:] *= np.linspace(1, 0, 600)
+    now += wait
+    parts += [np.zeros(int(wait * rate)), a]
+    times.append([round(now, 2), round(now + len(a) / rate, 2), shown])
+    now += len(a) / rate
+    print(times[-1], kokoro.tokenizer.phonemize(said, "en-gb"))
+wav = MODEL / "out.wav"
+sf.write(wav, np.concatenate(parts), rate)
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", "highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=80:makeup=4dB,loudnorm=I=-15:TP=-1.5:LRA=7", "-ar", "44100", "-b:a", "160k", HERE / "twice-voice.mp3"], check=True)
+(HERE / "twice-voice.json").write_text(json.dumps(times, ensure_ascii=False))
