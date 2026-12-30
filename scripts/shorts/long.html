@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "I tracked every Starlink over Britain for 24 hours": the long, widescreen video, 1920 x 1080, drawn a frame
+     at a time by long.js: render(t). Everything is timed to the words of the recorded voice (window.FILM). -->
+<style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#020812;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}
+.brand{position:absolute;left:90px;top:56px;display:flex;align-items:center;gap:12px;font-size:28px;font-weight:800;letter-spacing:-.02em;z-index:5}
+.brand img{width:44px;height:44px;border-radius:10px}.brand span{color:#4dffb0}
+.t{position:absolute;visibility:hidden;text-shadow:0 0 26px #020812,0 0 10px #020812}
+.big{font-size:260px;line-height:.86;font-weight:900;letter-spacing:-.06em;color:#7fd0ff;font-variant-numeric:tabular-nums}
+h1{margin:0;font-size:92px;line-height:1.02;font-weight:900;letter-spacing:-.04em}em{font-style:normal;color:#ffd166}b.b{color:#7fd0ff}
+p{margin:14px 0 0;font-size:42px;line-height:1.22;font-weight:700;color:#d5e3ee}
+.k{font-size:30px;font-weight:900;letter-spacing:.05em;color:#04121d;background:#7fd0ff;border-radius:10px;padding:7px 16px 8px;display:inline-block;margin-bottom:20px;text-shadow:none}.y{background:#ffd166}
+.clock{font-size:120px;line-height:1;font-weight:900;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.tag{font-size:30px;font-weight:800}
+.end{border:5px solid #fff;border-radius:18px;overflow:hidden;box-shadow:0 30px 90px #000}
+.live{display:inline-flex;align-items:center;gap:14px;font-size:36px;font-weight:900;background:#e4002f;padding:12px 22px 14px;border-radius:14px;text-shadow:none}.live i{width:18px;height:18px;border-radius:50%;background:#fff}
+#src{position:absolute;left:90px;bottom:34px;font-size:22px;font-weight:600;color:#a9bccb;text-shadow:0 0 8px #020812}
+</style></head><body>
+<canvas id="a" width="1920" height="1080"></canvas><canvas id="b" width="1920" height="1080"></canvas>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div><div id="ts"></div><div id="src"></div>
+<script src="/prototypes/above-you/lib/d3.min.js"></script><script src="/prototypes/above-you/lib/satellite.min.js"></script>
+<script>
+const RAD=Math.PI/180,ER=6371,$=i=>document.getElementById(i),DAY0=Date.parse('2026-12-22T00:00:00Z');
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x<.5?4*x*x*x:1-(-2*x+2)**3/2},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,num=n=>Math.round(n).toLocaleString('en-GB');
+const hm=s=>{s=Math.floor(clamp(s,0,86399)/60);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},ms=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+let g,uk,world,zone,places,recs,day,film,view={},shots=[];
+const W=(part,word,n=1)=>{for(const [w,t] of film.words[part-1])if(w.replace(/[^\w]/g,'').toLowerCase()===word.replace(/[^\w]/g,'').toLowerCase()&&!--n)return t;throw new Error(`no "${word}" in part ${part}`)};
+function at(rec,ms,gm){const pv=satellite.propagate(rec,new Date(ms));if(!pv||!pv.position)return null;const f=satellite.eciToEcf(pv.position,gm),r=Math.hypot(f.x,f.y,f.z);const c=Math.asin(f.z/r);return {lat:c/RAD+.1924*Math.sin(2*c)*ER/r,lon:Math.atan2(f.y,f.x)/RAD,h:r-ER,f}}
+const inside=(lat,lon)=>{let hit=false;for(let i=0,j=zone.length-1;i<zone.length;j=i++){const [a,b]=zone[i],[c,d]=zone[j];if((b>lat)!==(d>lat)&&lon<(c-a)*(lat-b)/(d-b)+a)hit=!hit}return hit};
+// Every Starlink near Britain at `s` seconds after midnight, with a tail. `i` tells them apart.
+const nearAt=(s,reach=22,tail=14)=>{const T=DAY0+s*1000,gm=satellite.gstime(new Date(T)),g2=satellite.gstime(new Date(T-tail*1000)),out=[];
+ recs.forEach((r,i)=>{const p=at(r,T,gm);if(!p||Math.hypot(p.lat-54.5,(p.lon+3)*Math.cos(p.lat*RAD))>reach)return;const q=at(r,T-tail*1000,g2);out.push({i,p,q,in:inside(p.lat,p.lon)})});return out};
+// ---- the globe
+function look(lat,lon,R,x,y){view={lat,lon,R,x,y,sa:Math.sin(lat*RAD),ca:Math.cos(lat*RAD)}}
+function put(lat,lon,h=0){const a=lat*RAD,b=(lon-view.lon)*RAD,k=view.R*(1+h/ER),x=Math.cos(a)*Math.sin(b),y=view.ca*Math.sin(a)-view.sa*Math.cos(a)*Math.cos(b),z=view.sa*Math.sin(a)+view.ca*Math.cos(a)*Math.cos(b);return [view.x+x*k,view.y-y*k,z>0||Math.hypot(x,y)*k>view.R]}
+let seed=5;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,STARS=Array.from({length:420},()=>[rnd()*1920,rnd()*1080,rnd(),rnd()]);
+function space(){g.globalAlpha=1;g.fillStyle='#020812';g.fillRect(0,0,1920,1080);g.fillStyle='#fff';for(const [x,y,b,s] of STARS){g.globalAlpha=.12+b*.5;g.fillRect(x,y,1+s*2,1+s*2)}g.globalAlpha=1}
+const spots={};function spot(rgb){if(!spots[rgb]){const e=spots[rgb]=document.createElement('canvas');e.width=e.height=64;const c=e.getContext('2d'),q=c.createRadialGradient(32,32,0,32,32,32);q.addColorStop(0,`rgba(${rgb},.95)`);q.addColorStop(.25,`rgba(${rgb},.42)`);q.addColorStop(1,`rgba(${rgb},0)`);c.fillStyle=q;c.fillRect(0,0,64,64)}return spots[rgb]}
+const glow=(x,y,r,rgb='120,200,255',a=1)=>{g.globalAlpha=a;g.drawImage(spot(rgb),x-r,y-r,r*2,r*2);g.globalAlpha=1};
+function globe(lights=0){
+ const {R,x,y}=view;let q=g.createRadialGradient(x,y,R*.97,x,y,R*1.09);q.addColorStop(0,'#3aa9ff70');q.addColorStop(1,'#3aa9ff00');g.fillStyle=q;g.fillRect(0,0,1920,1080);
+ g.beginPath();g.arc(x,y,R,0,7);g.fillStyle='#07203a';g.fill();
+ const p=d3.geoOrthographic().rotate([-view.lon,-view.lat]).scale(R).translate([x,y]).clipAngle(90).clipExtent([[-40,-40],[1960,1120]]).precision(.5);
+ g.beginPath();d3.geoPath(p,g)(world);g.fillStyle='#1b4257';g.fill();
+ if(Math.sin(view.lat*RAD)*Math.sin(54*RAD)+Math.cos(view.lat*RAD)*Math.cos(54*RAD)*Math.cos((view.lon+3)*RAD)>.05){
+ g.beginPath();for(const ring of uk){ring.forEach(([lo,la],i)=>{const [X,Y]=put(la,lo);i?g.lineTo(X,Y):g.moveTo(X,Y)});g.closePath()}
+ g.shadowColor='#4dffb0';g.shadowBlur=26;g.fillStyle='#1c7f6c';g.fill('evenodd');g.shadowBlur=0;g.strokeStyle='#8dffd2';g.lineWidth=R>2000?2.4:1.4;g.stroke()}
+ if(lights){g.globalCompositeOperation='lighter';for(const c of places){const [X,Y]=put(c.lat,c.lon);glow(X,Y,24,'255,190,90',.75*lights)}g.globalCompositeOperation='source-over'}
+}
+function border(a=.5){g.beginPath();zone.forEach(([lo,la],i)=>{const n=zone[(i+1)%zone.length];for(let k=0;k<1;k+=.1){const [x,y]=put(mix(la,n[1],k),mix(lo,n[0],k));i+k?g.lineTo(x,y):g.moveTo(x,y)}});g.closePath();g.setLineDash([4,12]);g.lineWidth=3;g.strokeStyle='#bfe6ff';g.globalAlpha=a;g.stroke();g.setLineDash([]);g.globalAlpha=1}
+function dot(s,rgb='120,200,255',a=1,size=1){const [x,y]=put(s.p.lat,s.p.lon);if(x<-60||x>1980||y<-60||y>1140)return;
+ if(s.q){const [u,v]=put(s.q.lat,s.q.lon),q=g.createLinearGradient(x,y,u,v);q.addColorStop(0,`rgba(${rgb},${.9*a})`);q.addColorStop(1,`rgba(${rgb},0)`);g.strokeStyle=q;g.lineWidth=4*size;g.lineCap='round';g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()}
+ glow(x,y,26*size,rgb,a);g.globalAlpha=a;g.fillStyle='#fff';g.beginPath();g.arc(x,y,6*size,0,7);g.fill();g.globalAlpha=1}
+const label=(text,x,y,size=28,col='#fff',al='left')=>{g.font=`800 ${size}px Inter`;g.textAlign=al;g.lineWidth=8;g.lineJoin='round';g.strokeStyle='#020812d8';g.strokeText(text,x,y);g.fillStyle=col;g.fillText(text,x,y)};
+// Keeps the words on the left easy to read over busy lines.
+const shade=a=>{const q=g.createLinearGradient(0,0,1150,0);q.addColorStop(0,`rgba(2,8,18,${a})`);q.addColorStop(.7,`rgba(2,8,18,${a*.75})`);q.addColorStop(1,'rgba(2,8,18,0)');g.fillStyle=q;g.fillRect(0,0,1150,1080)};
+const MAP=()=>look(55.3,-3.7,4750,1360,540);
+const all=(s,size,a=1)=>{const T=DAY0+s*1000,gm=satellite.gstime(new Date(T));g.fillStyle='#7fd0ff';g.globalAlpha=a;g.beginPath();for(const r of recs){const p=at(r,T,gm);if(!p)continue;const [x,y,ok]=put(p.lat,p.lon,p.h);if(ok&&x>-9&&x<1930&&y>-9&&y<1090){g.moveTo(x+size,y);g.arc(x,y,size,0,7)}}g.fill();g.globalAlpha=1};
+// ---- words on the screen: from, to, place, html, and a function that keeps a number moving
+const texts=[];function T(from,to,css,html,live){const e=document.createElement('div');e.className='t';e.style.cssText=css;e.innerHTML=html;$('ts').append(e);texts.push({from,to,e,live})}
+const L='left:90px;width:820px;';
+const track=(k,a,w)=>{const p=k[1];g.globalAlpha=a;g.lineWidth=w;g.beginPath();p.forEach(([la,lo],i)=>{const [x,y]=put(la,lo);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();g.globalAlpha=1};
+const scene=(from,to,draw)=>shots.push({from,to,draw});
+const count=s=>day.count[clamp(Math.round(s/30),0,2879)];
+
+function setup(){
+ const P=film.parts; // [start, end] of each part
+ // 1. fifteen now, and gone in the time it takes to boil a kettle
+ {const boil=W(1,'boil'),done=W(1,'place'),over=q=>nearAt(q,14,1).filter(s=>s.in).map(s=>s.i),S0=day.count.findIndex((c,i)=>{if(i<240||c!==15)return false;const now=over(i*30),later=over(i*30+175);return now.length===15&&!now.some(n=>later.includes(n))})*30,sim=t=>t<boil?S0-(boil-t)*7:S0+180*span(t,boil,done)+Math.max(0,t-done)*20;
+  const first=new Set(nearAt(S0,14,1).filter(s=>s.in).map(s=>s.i));film.first=first.size;let left=0;
+  scene(0,W(1,'So'),t=>{look(mix(54.6,55.3,ease(t/2.2)),-3.7,mix(6200,4750,ease(t/2.2)),1360,540);space();globe();border(.5*span(t,1,2));const hot=span(t,boil-.4,boil);left=0;for(const s of nearAt(sim(t),22,18)){const old=first.has(s.i);if(old&&s.in)left++;dot(s,hot>.5&&old?'255,209,102':'120,200,255',s.in?1:.5,s.in?1.1:.75)}});
+  T(-1,W(1,'15')-.05,L+'top:330px','<h1>Over Britain<br><b class="b">right now</b></h1>');
+  T(W(1,'15'),boil-.3,L+'top:270px',`<div class="k">STARLINKS OVER BRITAIN</div><div class="big">15</div><p>on average, at any moment</p>`);
+  T(boil-.05,W(1,'So')-.1,L+'top:250px','<div class="k y">THE KETTLE TEST</div><div class="clock" id="ket"></div><p style="margin-top:44px">Still here from the start:</p><div class="big" style="color:#ffd166;margin-top:14px" id="lef"></div>',t=>{$('ket').textContent=ms(180*span(t,boil,done));$('lef').textContent=left})}
+ // the question
+ {const a=W(1,'So'),z=P[1][0]-.1;scene(a,z,t=>{look(mix(30,46,ease(span(t,a,z))),mix(-40,14,span(t,a,z)),430,1370,540);space();globe();all(3600+(t-a)*50,2.2,.85)});
+  T(a+.6,W(1,'I',2)-.1,L+'top:300px','<h1>How many pass over us in<br><em>a single day?</em></h1>');
+  T(W(1,'I',2),z-.1,L+'top:250px','<div class="k">24 HOURS. EVERY STARLINK.</div><div class="big" id="ros" style="font-size:230px"></div><p id="rop"></p>',t=>{const k=Math.floor(t*12),d=n=>(k*(7+n*4)+n*3+(k*k)%7)%10;$('ros').textContent=`${1+d(1)%9}${d(2)},${d(3)}${d(4)}${d(5)}`;$('ros').style.filter='blur(9px)';$('rop').textContent='trips over Britain'})}
+ // 2. midnight
+ const fast2=Math.max(18,110/(W(2,'London')-.7-W(2,'over')+.4)); // quick enough for one crossing to finish while it is talked about
+ const mid0=P[1][0]-.1,on=W(2,'On',2),half=W(2,'half')+.5,lon=W(2,'London'),mid1=P[2][0]-.15,simB=t=>late+(t<on?(t-mid0)*9:(on-mid0)*9+(t-on)*fast2);let late=0;
+ {const from=simB(W(2,'over')-.4),want=[];let was=new Map();for(let s=from-6;s<from+110;s+=2)for(const n of nearAt(s,14,1)){if(n.in&&was.get(n.i)===false&&!want.some(w=>w.i===n.i)){let e=s;while(nearAtOne(n.i,e))e+=1;want.push({i:n.i,s,e})}was.set(n.i,n.in)}
+  // A typical crossing (84 seconds is the average): the film starts a few seconds after midnight so that one begins on cue.
+  const pick=want.find(w=>w.s>=from&&w.e-w.s>=80&&w.e-w.s<=88);late=pick.s-from-2;film.late=late;film.pick=pick;
+  const A=[51.507,-.128],B=[55.953,-3.189];let names=null;
+  scene(mid0,mid1,t=>{MAP();space();globe(1);border(.35);const s0=simB(t),list=nearAt(s0,22,14),real=span(t,W(2,'real')-.2,W(2,'real')+.3)*(1-span(t,W(2,'Theyre')-.3,W(2,'Theyre')))
+   ;for(const s of list){const hot=pick&&s.i===pick.i&&s0>=pick.s-3&&t<lon;dot(s,hot?'255,209,102':'120,200,255',s.in?1:.5,hot?1.8:s.in?1.1:.75)}
+   if(!names)names=nearAt(simB(W(2,'real')),14,1).filter(s=>s.in&&inside(s.p.lat+1,s.p.lon)).slice(0,4).map(s=>s.i);if(real)for(const s of list)if(names.includes(s.i)){const [x,y]=put(s.p.lat,s.p.lon);g.globalAlpha=real;label(recs[s.i].name,x+20,y+10,26);g.globalAlpha=1}
+   const r=span(t,lon,lon+3.6);if(r>0){const a=put(...A),b=put(...B);g.strokeStyle='#ffd166';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(...a);g.lineTo(mix(a[0],b[0],r),mix(a[1],b[1],r));g.stroke();glow(mix(a[0],b[0],r),mix(a[1],b[1],r),50,'255,209,102');label('London',a[0]+18,a[1]+34,30);label('Edinburgh',b[0]+26,b[1]-14,30)}});
+  T(mid0+.3,W(2,'Theyre')-.2,L+'top:300px','<div class="k">TUESDAY 22 DECEMBER</div><div class="clock" id="mc" style="font-size:220px"></div><p>Every dot is a real Starlink,<br>in its real position.</p>',t=>{$('mc').textContent=hm(simB(t))});
+  T(W(2,'300')-.2,W(2,'over')-.5,L+'top:270px','<h1 style="font-size:130px">300 <b class="b">miles up</b></h1>');T(W(2,'17000')-.2,W(2,'over')-.5,L+'top:450px','<h1 style="font-size:130px">17,000 <b class="b">mph</b></h1>');
+  T(W(2,'over')-.4,lon-.25,L+'top:280px','<div class="k y">TIME OVER BRITAIN</div><div class="clock" id="sw" style="font-size:240px;color:#ffd166"></div><p id="swp"></p>',t=>{const s=simB(t);$('sw').textContent=pick?ms(clamp(s,pick.s,pick.e)-pick.s):'';$('swp').textContent=s>=pick.e?'And it’s gone.':'and counting…'});
+  T(lon,mid1-.1,L+'top:280px','<div class="k y">LONDON TO EDINBURGH</div><div class="clock" id="le" style="font-size:240px;color:#ffd166"></div><p>332 miles in a minute and a quarter</p>',t=>{$('le').textContent=ms(75*span(t,lon,lon+3.6))})}
+ // 3. the busiest and quietest moments
+ {const a=mid1,z=W(4,'A')-.3,hi=20790,lo=46260,t1=W(3,'25'),t2=W(3,'then')-.1,t3=W(3,'six',2)-.05,t0=W(3,'It')-.2;film.hi=count(hi);film.lo=count(lo);
+  const sim=t=>t<t0?(t-a)*6+150:t<t1?mix(150+(t0-a)*6,hi,ease(span(t,t0,t1))):t<t2?hi+(t-t1)*1.5:t<t3?mix(hi+(t2-t1)*1.5,lo,ease(span(t,t2,t3))):lo+(t-t3)*1.2;
+  scene(a,z,t=>{MAP();space();globe(1);border(.35);const s=sim(t),rate=Math.abs(sim(t+.03)-sim(t-.03))/.06,fast=clamp((rate-40)/200);
+   if(fast>0){g.strokeStyle='#7fd0ff';for(const k of day.tracks){if(k[0]>s)break;const age=s-k[0];if(age<900)track(k,fast*.75*(1-age/900),2.6)}shade(.75*fast)}
+   if(fast<1)for(const n of nearAt(s,22,14))dot(n,'120,200,255',(n.in?1:.4)*(1-fast),n.in?1.2:.7);
+   // the day so far
+   const X=90,Y=930,WW=780,H=230,x=q=>X+WW*q/86400,y=c=>Y-H*c/27;g.fillStyle='#04121de0';g.beginPath();g.roundRect(X-24,Y-H-26,WW+48,H+92,20);g.fill();g.strokeStyle='#ffffff30';g.lineWidth=2;g.beginPath();g.moveTo(X,Y);g.lineTo(X+WW,Y);g.stroke();
+   g.beginPath();g.moveTo(X,Y);const step=300;for(let q=0;q<=s;q+=step){let m=0;for(let j=0;j<10;j++)m+=count(q+j*30);g.lineTo(x(q),y(m/10))}g.lineTo(x(s),y(count(s)));g.lineTo(x(s),Y);g.closePath();g.fillStyle='#7fd0ff66';g.fill();
+   for(const h of [0,6,12,18,24])label(['midnight','6am','noon','6pm','midnight'][h/6],h===24?X+WW:x(h*3600),Y+42,24,'#a9bccb',h?h===24?'right':'center':'left');
+   for(const [q,when,txt,c] of [[hi,t1,film.hi+' at 5:46am','#ffd166'],[lo,t3,film.lo+' at 12:51pm','#ff9db4']])if(t>=when){g.fillStyle=c;g.beginPath();g.arc(x(q),y(count(q)),10,0,7);g.fill();if(q===lo)label(txt,x(q),y(count(q))-24,28,c,'center');else label(txt,x(q)+18,y(count(q))+8,28,c)}});
+  T(a+.1,z-.05,L+'top:190px','<div class="k">OVER BRITAIN</div><div style="display:flex;align-items:flex-end;gap:44px"><div class="big" id="cn" style="font-size:330px"></div><div class="clock" id="ct" style="font-size:96px;padding-bottom:22px"></div></div>',t=>{const s=sim(t),c=t>=t1&&t<t2?film.hi:t>=t3?film.lo:count(s);$('cn').textContent=c;$('cn').style.color=t>=t3?'#ff9db4':t>=t1&&t<t2?'#ffd166':'#7fd0ff';$('ct').textContent=hm(t>=t1&&t<t2?hi:t>=t3?lo:s)})}
+ // 4. what one dish can use
+ {const a=W(4,'A')-.3,z=W(4,'The',5)-.25,q=11460,b=30420,bz=W(4,'At',2)-.15,B=[52.48,-1.9],obs={latitude:B[0]*RAD,longitude:B[1]*RAD,height:.1},even=W(4,'even')-.2;
+  const EDGE=8.3;scene(a,z,t=>{const k=ease(span(t,a,a+2.4));look(mix(55.3,52.9,k),mix(-3.7,-1.9,k),mix(4750,3150,k),1360,540);space();globe();const busy=t>=bz,s=(busy?b+(t-bz)*2:q+(t-even)*2),on=span(t,a+1.6,a+2.6),lines=span(t,even,even+.6);
+   const c=put(...B);g.beginPath();for(let i=0;i<=90;i++){const w=i*4*RAD,la=Math.asin(Math.sin(B[0]*RAD)*Math.cos(EDGE*RAD)+Math.cos(B[0]*RAD)*Math.sin(EDGE*RAD)*Math.cos(w)),lo=B[1]*RAD+Math.atan2(Math.sin(w)*Math.sin(EDGE*RAD)*Math.cos(B[0]*RAD),Math.cos(EDGE*RAD)-Math.sin(B[0]*RAD)*Math.sin(la)),[x,y]=put(la/RAD,lo/RAD);i?g.lineTo(x,y):g.moveTo(x,y)}g.fillStyle=`rgba(255,209,102,${.1*on})`;g.fill();g.strokeStyle=`rgba(255,209,102,${.7*on})`;g.lineWidth=3;g.stroke();
+   let use=0;for(const n of nearAt(s,17,14)){const ok=satellite.ecfToLookAngles(obs,n.p.f).elevation/RAD>=25;if(ok){use++;if(lines){const [x,y]=put(n.p.lat,n.p.lon);g.globalAlpha=.55*lines;g.strokeStyle='#ffd166';g.lineWidth=2.4;g.beginPath();g.moveTo(...c);g.lineTo(x,y);g.stroke();g.globalAlpha=1}}dot(n,ok&&lines>.5?'255,209,102':'120,200,255',ok?1:.45,ok?1:.7)}
+   film.use=use;glow(c[0],c[1],60,'255,255,255',on);g.fillStyle='#fff';g.globalAlpha=on;g.beginPath();g.arc(c[0],c[1],9,0,7);g.fill();g.globalAlpha=1;if(on)label(t<W(4,'So')?'Your dish':'Birmingham',c[0]+20,c[1]+44,30);
+   for(const [n,la,lo,w,v] of [['FRANCE',48.9,.6,'France'],['IRELAND',53.2,-7.9,'Ireland'],['NORTH SEA',55.6,3.1,'North']]){const f=span(t,W(4,w)-.15,W(4,w)+.15)*(1-span(t,even-.3,even));if(f){g.globalAlpha=f;const [x,y]=put(la,lo);label(n,x,y,46,'#ffd166','center');g.globalAlpha=1}}});
+  T(a+.6,W(4,'So')-.15,L+'top:320px','<h1 style="font-size:84px;width:740px">It doesn’t have to be <em>right above you</em></h1>');T(W(4,'So'),W(4,'36')-.3,L+'top:320px','<div class="k y">CHECK 2</div><h1 style="font-size:84px;width:740px">What can one garden in Birmingham use?</h1>');
+  T(W(4,'36')-.15,bz-.05,L+'top:270px','<div class="k y">QUIETEST MOMENT: 03:11</div><div class="big" style="font-size:380px;color:#ffd166">36</div><p>Starlinks a dish could use</p>');
+  T(W(4,'70')-.15,z-.05,L+'top:270px','<div class="k y">BUSIEST MOMENT: 08:27</div><div class="big" style="font-size:380px;color:#ffd166">70</div><p>Starlinks a dish could use</p>');
+ }
+ // the dish: stays still while its signal moves from one to the next
+ {const a=W(4,'The',5)-.25,z=P[4][0]-.15,HOP=1.7,sky=(n,t)=>{const x=((n*333+(t-a)*125)%2664)-300;return [x,250+130*Math.sin(n*2.3)+((x-960)/960)**2*90]};let who=null;
+  const pick=k=>{let best=0,d=1e9;for(let n=0;n<8;n++){const e=Math.abs(sky(n,a+k*HOP+HOP/2)[0]-(k%2?1180:700));if(e<d&&n!==(k?pick(k-1):-1)){d=e;best=n}}return best};
+  scene(a,z,t=>{const q=g.createLinearGradient(0,0,0,1080);q.addColorStop(0,'#020a1c');q.addColorStop(1,'#17406b');g.globalAlpha=1;g.fillStyle=q;g.fillRect(0,0,1920,1080);g.fillStyle='#fff';for(const [x,y,b,s] of STARS)if(y<760){g.globalAlpha=(.2+b*.6)*(1-y/900);g.fillRect(x,y,1+s*2,1+s*2)}g.globalAlpha=1;
+   const k=Math.floor((t-a)/HOP),f=(t-a)/HOP-k,D=[960,752];const beam=(n,al)=>{if(al<=0)return;const [x,y]=sky(n,t);const q=g.createLinearGradient(...D,x,y);q.addColorStop(0,`rgba(255,209,102,${.75*al})`);q.addColorStop(1,`rgba(255,209,102,${.25*al})`);g.fillStyle=q;const w=Math.atan2(y-D[1],x-D[0])+Math.PI/2;g.beginPath();g.moveTo(...D);g.lineTo(x-26*Math.cos(w),y-26*Math.sin(w));g.lineTo(x+26*Math.cos(w),y+26*Math.sin(w));g.fill();for(let i=0;i<4;i++){const u=(t*1.4+i/4)%1;glow(mix(D[0],x,u),mix(D[1],y,u),16,'255,255,255',al)}};
+   beam(pick(k),clamp(f/.12));if(k)beam(pick(k-1),1-clamp(f/.12));
+   for(let n=0;n<8;n++){const [x,y]=sky(n,t),on=n===pick(k);glow(x,y,on?80:44,on?'255,209,102':'120,200,255');g.fillStyle='#fff';g.fillRect(x-17,y-7,34,14);g.fillStyle=on?'#ffd166':'#7fd0ff';g.fillRect(x-12,y-38,24,28)}
+   g.fillStyle='#04101c';g.fillRect(0,985,1920,95);g.fillStyle='#0b1f30';g.fillRect(620,850,680,150);g.beginPath();g.moveTo(580,858);g.lineTo(960,770);g.lineTo(1340,858);g.fill();g.fillStyle='#ffd98a';g.fillRect(700,895,120,80);g.fillRect(1100,895,120,80);g.fillStyle='#12324b';g.fillRect(920,890,80,110);
+   g.strokeStyle='#dfe9f1';g.lineWidth=9;g.beginPath();g.moveTo(960,780);g.lineTo(960,752);g.stroke();g.fillStyle='#fff';g.save();g.translate(960,748);g.rotate(-.12);g.beginPath();g.roundRect(-52,-9,104,18,8);g.fill();g.restore()});
+  T(a+.2,W(4,'and')-.2,'left:90px;width:560px;top:560px','<h1 style="font-size:60px;white-space:nowrap">The dish <em>stays still</em></h1><p>Its signal moves instead.</p>');
+  T(W(4,'and'),z-.05,'left:90px;width:560px;top:560px','<h1 style="font-size:70px">A new satellite as often as every <em>15 seconds</em></h1>');
+  T(W(4,'Youd')-.2,z-.05,'left:1390px;width:470px;top:600px','<h1 style="font-size:60px;color:#4dffb0">Still connected</h1>');
+  T(a+.3,z-.05,'left:1390px;top:1020px;width:470px;text-align:right;font-size:22px;font-weight:600;color:#a9bccb','Illustration, sped up')}
+ // 5. the old way, to scale
+ {const a=P[4][0]-.15,z=(W(5,'catch')-.25)-.1,E=[330,560],R=150,geo=R*22236/3959+R,star=W(5,'Starlink')-.2,far=W(5,'22000')-.3,vid=W(5,'video')-.2;
+  scene(a,z,t=>{space();look(30,-3+(t-a)*1.2,R,...E);globe();const S=[E[0]+geo,E[1]],home=[E[0]+R*Math.cos(.35),E[1]-R*Math.sin(.35)];
+   g.strokeStyle='#ff9db455';g.lineWidth=3;g.setLineDash([10,14]);g.beginPath();g.arc(...E,geo,-.62,.62);g.stroke();g.setLineDash([]);
+   const beam=span(t,W(5,'beam')-.3,W(5,'beam')+.5)*(1-.7*span(t,star,star+.4));g.fillStyle=`rgba(255,157,180,${.16*beam})`;g.beginPath();g.moveTo(...S);g.lineTo(E[0]+R*.4,E[1]-R*.92);g.lineTo(E[0]+R*.4,E[1]+R*.92);g.fill();
+   if(beam>.05)for(let i=0;i<14;i++){const u=((t-a)*.32+i/14)%1,v=((i*5)%7-3)/3.4;glow(mix(S[0],E[0]+R*Math.sqrt(1-v*v*.8),u),mix(S[1],E[1]+R*.85*v,u),20,'255,190,205',beam*Math.min(1,u*8,(1-u)*8))}
+   glow(...S,90+14*Math.sin(t*3),'255,157,180');g.fillStyle='#fff';g.fillRect(S[0]-20,S[1]-20,40,40);g.fillStyle='#ff9db4';g.fillRect(S[0]-13,S[1]-92,26,64);g.fillRect(S[0]-13,S[1]+28,26,64);label('TV satellite',S[0]+46,S[1]+12,36,'#ff9db4');
+   const d=span(t,far,far+1.6);if(d){const y=770;g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.moveTo(E[0]+R,y);g.lineTo(mix(E[0]+R,S[0],ease(d)),y);g.moveTo(E[0]+R,y-20);g.lineTo(E[0]+R,y+20);if(d===1){g.moveTo(S[0],y-20);g.lineTo(S[0],y+20)}g.stroke();label(num(22236*ease(d))+' miles',(E[0]+R+S[0])/2,y+76,64,'#fff','center')}
+   if(t>vid&&t<star){const k=((t-vid)/2.4)%1,u=k<.5?k*2:2-k*2;for(let i=0;i<5;i++)glow(mix(home[0],S[0],clamp(u-(k<.5?i:-i)*.012)),mix(home[1],S[1],clamp(u-(k<.5?i:-i)*.012)),34-i*5,'255,255,255',1-i*.18)}
+   const n=span(t,star,star+.5);if(n){g.strokeStyle=`rgba(127,208,255,${n})`;g.lineWidth=4;g.beginPath();g.arc(...E,R*1.083,0,7);g.stroke();for(let i=0;i<40;i++){const w=i*.157+t*.12;glow(E[0]+R*1.083*Math.cos(w),E[1]+R*1.083*Math.sin(w),11,'120,200,255',n)}label('Starlink: about 300 miles up',E[0]-150,E[1]-R-52,36,'#7fd0ff')}});
+  T(a+.2,far-.3,'left:560px;width:900px;top:150px','<h1>It sits <em>still</em> in the sky</h1><p>So a normal dish never has to move.</p>');
+  T(vid,star-.1,'left:560px;width:1200px;top:150px','<h1>There and back: <em id="dl"></em></h1><p>Every time you speak on a video call</p>',t=>{$('dl').textContent=(.6*span(t,vid,W(5,'half')+.2)).toFixed(1)+' s'});
+  T(W(5,'70')-.2,z,'left:700px;width:1100px;top:150px','<h1 style="font-size:130px"><b class="b">70 times</b> closer</h1>');
+  T(a+.4,z,'left:1290px;top:1020px;width:540px;text-align:right;font-size:22px;font-weight:600;color:#a9bccb','Distances and the Earth drawn to scale')}
+ // the catch, and part 6: thousands of them, and they fall
+ {const a=(W(5,'catch')-.25)-.1,z=P[6][0]-.15,few=W(5,'thousands')-.2,burn=W(6,'brought')-.3,fall=W(6,'atmosphere')+.7,eleven=W(6,'11000')-.2,two=W(6,'nearly')-.1;
+  scene(a,z,t=>{const k=ease(span(t,few,few+1.2));look(mix(30,36,span(t,a,z)),-10+(t-a)*1.7,mix(330,430,k),1370,540);space();globe();
+   if(k<1){const s=3600+(t-a)*40;for(let i=0;i<6;i++){const w=i*1.047+(t-a)*.25;const x=1370+view.R*1.083*Math.cos(w),y=540+view.R*.5*Math.sin(w);glow(x,y,34,'120,200,255',1-k)}}
+   if(k>0)all(3600+(t-a)*40,2.3,.85*k);
+   const f=span(t,burn,fall);if(f>0&&f<1){const way=u=>[1370-560+u*820,540-430+u*u*330-u*60];for(let i=70;i>=0;i--){const u=f*1.05-i*.006;if(u<0)continue;const h=clamp((u-.3)/.3),[x,y]=way(u);glow(x,y,(26+46*h)*(1-i/85)*(1-clamp((f-.88)/.12)),h>.15?(i<6?'255,240,200':'255,150,60'):'120,200,255',(1-i/75)*.9)}}});
+  T(a+.3,few-.15,L+'top:350px','<h1>The catch?<br><em>A few won’t do.</em></h1>');T(few,P[5][0]+.1,L+'top:350px','<h1>You need<br><b class="b" style="font-size:150px">thousands</b></h1>');
+  T(W(6,'last')-.4,burn-.15,L+'top:300px','<div class="k y">BUILT TO LAST ABOUT</div><h1 style="font-size:170px"><em>5 years</em></h1>');
+  T(burn,W(6,'one',2)-.35,L+'top:350px','<h1>Then it <em style="color:#ffaa50">burns up</em></h1><p>on the way back down</p>');
+  T(W(6,'one',2)-.2,W(6,'So')-.1,L+'top:300px','<div class="k y">THIS YEAR</div><h1 style="font-size:150px"><em>1 or 2</em></h1><p>fall every single day</p>');
+  T(W(6,'So'),eleven-.1,L+'top:350px','<h1>So they have to <b class="b">keep launching</b></h1>');
+  T(eleven,two-.05,L+'top:290px','<div class="k">STARLINKS WORKING NOW</div><div class="big" style="font-size:195px" id="el"></div>',t=>{$('el').textContent=num(11000*ease(span(t,eleven,eleven+.9)))+(t>eleven+.9?'+':'')});
+  const sat=(c)=>`<svg width="190" height="250" viewBox="0 0 190 250"><rect x="62" y="10" width="66" height="150" rx="8" fill="${c}"/><path d="M62 47h66M62 85h66M62 122h66M95 10v150" stroke="#04121d" stroke-width="4"/><rect x="35" y="176" width="120" height="44" rx="10" fill="#fff"/></svg>`;
+  T(two,z-.05,L+'top:210px','<h1 style="font-size:70px">Nearly <b class="b">2 out of every 3</b> working satellites</h1><div id="tri" style="display:flex;gap:36px;margin-top:44px">'+sat('#7fd0ff')+sat('#7fd0ff')+sat('#54697a')+'</div>',t=>{[...$('tri').children].forEach((e,i)=>{e.style.opacity=ease(span(t,two+.3+i*.4,two+.7+i*.4))})});
+  T(W(6,'And',3)-.1,z-.05,L+'top:720px','<p style="font-size:64px;color:#fff">One company: <b class="b">SpaceX</b></p>')}
+ // 7. the answer: the whole day at once
+ {const a=P[6][0]-.15,z=P[7][0]-.1,go=W(7,'how')-.3,end=W(7,'6700'),homes=W(7,'more',2)-.2,rest=W(7,'The',2)-.2,N=day.tracks.length,seen=[];const set=new Set();day.tracks.forEach(k=>{set.add(k[2]);seen.push(set.size)});film.different=set.size;
+  const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let done=0;const upto=t=>Math.floor(N*(.15*span(t,go,end)+.85*span(t,go,end)**2));
+  scene(a,z,t=>{g.save();const zoom=1+.09*span(t,a,z);g.translate(1360,600);g.scale(zoom,zoom);g.translate(-1360,-600);MAP();space();globe();const n=upto(t);if(n<done){cv.getContext('2d').clearRect(0,0,1920,1080);done=0}const keep=g;g=cv.getContext('2d');g.globalCompositeOperation='lighter';g.strokeStyle='#58b8ff';for(;done<n;done++)track(day.tracks[done],.016,1.6);g=keep;
+   const dim=1-ease(span(t,rest,rest+1.2));g.globalAlpha=mix(.0,1,dim)*mix(1,.55,span(t,homes,homes+.5));g.globalCompositeOperation='lighter';g.drawImage(cv,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+   shade(.9*dim);g.beginPath();for(const ring of uk){ring.forEach(([lo,la],i)=>{const [x,y]=put(la,lo);i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath()}g.strokeStyle='#d8fff0';g.lineWidth=3;g.stroke();
+   for(const q of nearAt(72000+(t-a)*14,22,14))if(dim>0)dot(q,'255,225,150',dim*(q.in?1:.5),q.in?1.1:.7);
+   if(dim<1){g.globalCompositeOperation='lighter';for(const c of places){const [X,Y]=put(c.lat,c.lon);glow(X,Y,26,'255,190,90',.8*(1-dim))}g.globalCompositeOperation='source-over';for(const s of nearAt(72000+(t-a)*14,22,14))dot(s,'120,200,255',(1-dim)*(s.in?1:.5),s.in?1.1:.75)}g.restore()});
+  T(a+.1,homes-.1,L+'top:170px','<div class="k">DIFFERENT STARLINKS</div><div class="big" style="font-size:250px" id="df"></div>',t=>{const n=upto(t);$('df').textContent=num(n>=N?6735:n?seen[n-1]:0)});
+  T(W(7,'many',2)-.2,homes-.1,L+'top:510px','<div class="k y">TRIPS OVER BRITAIN</div><div class="big" style="font-size:250px;color:#ffd166" id="tr"></div>',t=>{$('tr').textContent=num(14850*ease(span(t,W(7,'made')-.2,W(7,'15000')+.3)))});
+  T(W(7,'heads')+.55,homes-.1,L+'top:830px','<h1 style="font-size:110px">In one day.</h1>');
+  T(homes,rest-.1,L+'top:300px','<div class="k">UK HOMES ON STARLINK</div><div class="big" style="font-size:210px" id="hm"></div><p>and more than double the year before</p>',t=>{$('hm').textContent=num(235000*ease(span(t,homes+.2,W(7,'235000')+1.3)))+(t>W(7,'235000')+1.3?'+':'')});
+  T(rest,z-.05,L+'top:360px','<h1>The rest of us just live <em>underneath</em></h1>')}
+ // 8. the live map, then room for YouTube's end screen
+ {const a=P[7][0]-.1,z=film.seconds+1,box=W(8,"It's")-.1;
+  scene(a,z,t=>{space();const f=Math.min(film.screens.length-1,Math.floor((t-a)*film.screenRate)),im=film.screens[f],k=ease(span(t,box,box+.9)),x=mix(0,90,k),y=mix(0,190,k),w=mix(1920,1120,k),h=w*9/16;g.save();g.shadowColor='#7fd0ff';g.shadowBlur=60*k;g.fillStyle='#000';g.beginPath();g.roundRect(x,y,w,h,18*k);g.fill();g.shadowBlur=0;g.clip();g.drawImage(im,x,y,w,h);g.restore();if(k){g.strokeStyle='#fff';g.lineWidth=5*k;g.beginPath();g.roundRect(x,y,w,h,18*k);g.stroke()}});
+  T(box+.7,z,'left:1290px;top:200px;width:560px','<div class="live"><i></i>LIVE NOW</div><h1 style="font-size:76px;margin-top:30px">How many are over us <em>when you check?</em></h1><p>Tell me in the comments.</p>');
+  film.box=box}
+ T(.3,W(2,"It's")-.2,'left:90px;bottom:34px;font-size:22px;font-weight:600;color:#a9bccb','Real orbits from CelesTrak, 22 December 2026');
+}
+function nearAtOne(i,s){const T=DAY0+s*1000,p=at(recs[i],T,satellite.gstime(new Date(T)));return p&&inside(p.lat,p.lon)}
+const FADE=.45,ca=()=>$('a').getContext('2d'),cb=()=>$('b').getContext('2d');
+window.render=t=>{
+ const now=shots.findLastIndex(s=>t>=s.from),k=now?ease(span(t,shots[now].from,shots[now].from+FADE)):1;
+ g=ca();g.setTransform(1,0,0,1,0,0);if(k<1){shots[now-1].draw(t);g=cb();$('b').style.opacity=k}else $('b').style.opacity=0;shots[now].draw(t);
+ for(const x of texts){const on=ease(span(t,x.from,x.from+.3))*(1-ease(span(t,x.to-.05,x.to+.15)));x.e.style.opacity=on;x.e.style.visibility=on>.01?'visible':'hidden';if(on>.01){x.e.style.transform=`translateY(${(1-ease(span(t,x.from,x.from+.3)))*36}px)`;x.live&&x.live(t)}}
+ document.querySelector('.brand').style.opacity=t>film.parts[7][0]&&t<film.box+.5?0:1;
+};
+window.ready=(async()=>{
+ const text=u=>fetch(u).then(r=>r.text()),json=u=>fetch(u).then(r=>r.json()),D='/prototypes/above-you/';
+ const [csv,k,w,p,d,f]=await Promise.all([text(D+'cache/sats.csv'),json(D+'uk.json'),json(D+'world.json'),json(D+'places.json'),json('/work/day.json'),json('/work/film.json')]);
+ zone=[[-6.6,49.7],[1.7,50.6],[2.1,53],[-0.6,56],[-0.4,61],[-3.2,61],[-8.2,58.2],[-8.4,54],[-6.6,52]];world=w;day=d;film=f;places=p;
+ uk=k.uk;
+ const L=csv.trim().split(/\r?\n/),h=L[0].split(',');recs=L.slice(1).map(l=>{const v=l.split(','),o={};h.forEach((n,i)=>o[n]=/^(OBJECT_|EPOCH)/.test(n)?v[i]:+v[i]);return o}).filter(o=>/^STARLINK/.test(o.OBJECT_NAME)).map(o=>{const r=satellite.json2satrec(o);r.name=o.OBJECT_NAME.replace('STARLINK','Starlink');return r}).filter(r=>!r.error);
+ film.screens=await Promise.all(film.screenFiles.map(async u=>{const i=new Image();i.src='/work/'+u;await i.decode();return i}));
+ await document.fonts.ready;setup();return {pick:film.pick,first:film.first,hi:film.hi,lo:film.lo,different:film.different,recs:recs.length,shots:shots.map(s=>+s.from.toFixed(1))};
+})();
+</script></body></html>

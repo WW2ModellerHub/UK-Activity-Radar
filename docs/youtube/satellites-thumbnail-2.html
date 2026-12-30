@@ -1,0 +1,35 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Thumbnail: What's above you?</title>
+<!-- 1280 x 720. Serve the repository root and open this page; the map is prototypes/above-you/uk.json. -->
+<style>
+html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#020812;font-family:Inter,"Segoe UI",sans-serif}
+canvas,svg{position:absolute}
+.top{position:absolute;left:44px;top:32px;display:flex;align-items:center;gap:22px}
+.live{display:flex;align-items:center;gap:15px;background:#ff0033;color:#fff;font-weight:900;font-size:50px;line-height:1;padding:14px 26px;border-radius:14px}.live i{width:26px;height:26px;border-radius:50%;background:#fff}
+.brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:36px;letter-spacing:-.03em;color:#fff}.brand img{width:58px;height:58px;border-radius:13px}.brand span{color:#4dffb0}
+h1{position:absolute;left:38px;top:142px;margin:0;font-weight:900;font-size:150px;line-height:.9;letter-spacing:-.05em;color:#fff;text-shadow:0 6px 30px #020812}h1 span{display:block;color:#ffd166;font-size:246px;line-height:.92;letter-spacing:-.06em}
+.tag{position:absolute;font-weight:900;font-size:42px;line-height:1;letter-spacing:-.02em;padding:9px 16px 11px;border-radius:10px;white-space:nowrap}
+</style></head><body><canvas id="c" width="1280" height="720"></canvas>
+<svg id="iss" style="left:772px;top:318px;overflow:visible" width="480" height="290" viewBox="-240 -145 480 290"><g transform="rotate(-16) scale(.92)">
+<defs><g id="wing"><path d="M-23-104h20v92h-20zM3-104h20v92H3zM-23 12h20v92h-20zM3 12h20v92H3z" fill="#f0a63a" stroke="#ffe3a8" stroke-width="3"/><path d="M-23-81h46M-23-58h46M-23-35h46M-23 35h46M-23 58h46M-23 81h46" stroke="#a8641a" stroke-width="2.5"/></g></defs>
+<use href="#wing" x="-190"/><use href="#wing" x="-128"/><use href="#wing" x="128"/><use href="#wing" x="190"/>
+<path d="M-214 0h428" stroke="#fff" stroke-width="13"/><path d="M-214 0h428" stroke="#8fa3b3" stroke-width="4" stroke-dasharray="9 7"/>
+<path d="M-74 16h24v62h-24zM50 16h24v62H50z" fill="#fff" stroke="#9fb2c0" stroke-width="3"/>
+<rect x="-17" y="-70" width="34" height="146" rx="13" fill="#eef4f8" stroke="#8fa3b3" stroke-width="4"/><path d="M-17-34h34M-17 0h34M-17 34h34" stroke="#8fa3b3" stroke-width="4"/><rect x="-50" y="-60" width="100" height="25" rx="11" fill="#fff" stroke="#8fa3b3" stroke-width="4"/></g></svg>
+<div class="top"><div class="live"><i></i>LIVE</div><div class="brand"><img src="../../app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div></div>
+<h1>WHAT'S<br>ABOVE<span>YOU?</span></h1>
+<div class="tag" style="left:1026px;top:180px;background:#7fd0ff;color:#02101c">STARLINK</div>
+<div class="tag" style="left:712px;top:628px;background:#ffd166;color:#1c1300">SPACE STATION</div>
+<script>
+fetch('../../prototypes/above-you/uk.json').then(r=>r.json()).then(m=>{
+ const c=document.getElementById('c').getContext('2d'),merc=a=>Math.log(Math.tan(Math.PI/4+a*Math.PI/360))*180/Math.PI,k=45,q=([x,y])=>[985+(x+3.2)*k,372-(merc(y)-merc(54.6))*k];
+ const g=c.createRadialGradient(985,380,60,985,380,640);g.addColorStop(0,'#0e3a58');g.addColorStop(1,'#020812');c.fillStyle=g;c.fillRect(0,0,1280,720);
+ let n=11;const rnd=()=>(n=n*16807%2147483647)/2147483647;for(let i=0;i<230;i++){c.globalAlpha=.2+rnd()*.6;c.fillStyle='#fff';c.fillRect(rnd()*1280,rnd()*720,1+rnd()*2,1+rnd()*2)}c.globalAlpha=1;
+ const shape=set=>{c.beginPath();for(const r of set){r.forEach((p,i)=>{const [x,y]=q(p);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}};
+ shape(m.uk);c.shadowColor='#4dffb0';c.shadowBlur=40;c.fillStyle='#1f8071';c.fill('evenodd');c.fill('evenodd');c.shadowBlur=0;c.strokeStyle='#8dffd2';c.lineWidth=3;c.stroke();
+ // a line of Starlinks, launched together, crossing in single file
+ const at=t=>[(1-t)*(1-t)*700+2*t*(1-t)*930+t*t*1300,(1-t)*(1-t)*300+2*t*(1-t)*110+t*t*92];
+ c.beginPath();for(let t=0;t<=1.001;t+=.02)c.lineTo(...at(t));c.strokeStyle='#7fd0ff66';c.lineWidth=7;c.stroke();
+ for(let i=0;i<11;i++){const [x,y]=at(.06+i*.088);c.shadowColor='#7fd0ff';c.shadowBlur=26;c.fillStyle='#fff';c.beginPath();c.arc(x,y,12,0,7);c.fill();c.fill();c.shadowBlur=0}
+ document.title='ready';
+});
+</script></body></html>

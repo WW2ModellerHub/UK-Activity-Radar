@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "Which UK town does Santa visit last?", 1080 x 1920, drawn a frame at a time by santa.js: render(t).
+     The route is santa-route.json: the shortest path our computer found from Lerwick through every UK place
+     of 1,000 people or more (GeoNames, CC BY 4.0), flown at one steady speed from 8pm to 6am. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#04101f;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}.shade{position:absolute;left:0;right:0;top:0;height:680px;background:linear-gradient(#04101f 68%,#04101f00)}
+.brand{position:absolute;left:64px;top:64px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:40px;top:142px;margin:0;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-.045em}h1 em{font-style:normal;color:#ffd166}
+#hud{position:absolute;left:64px;top:352px;display:flex}#hud div{width:290px}#hud div+div{width:280px}#hud b{display:block;font-size:60px;font-weight:900;letter-spacing:-.03em;font-variant-numeric:tabular-nums}#hud small{font-size:28px;font-weight:700;color:#a9c4d8}
+#no{position:absolute;left:64px;top:556px;font-size:46px;font-weight:900;background:#c8102e;padding:12px 24px 15px;border-radius:16px;white-space:nowrap}
+#end{position:absolute;left:56px;right:150px;top:1090px;background:#fff;color:#0c1a26;border-radius:30px;padding:34px 40px 38px;box-shadow:0 30px 90px #000a}
+#end small{font-size:32px;font-weight:900;color:#c8102e;letter-spacing:.03em}#end h2{margin:6px 0 0;font-size:80px;line-height:1;font-weight:900;letter-spacing:-.04em}#end p{margin:14px 0 0;font-size:39px;line-height:1.24;font-weight:650;color:#33475a}#end p b{color:#0c1a26}
+#src{position:absolute;left:64px;right:150px;top:478px;font-size:24px;line-height:1.25;font-weight:600;color:#9db4c6;text-shadow:0 0 8px #04101f}
+</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>Which UK town does<br><em>Santa visit last?</em></h1>
+<div id="hud"><div><b id="clock"></b><small id="day"></small></div><div><b id="count"></b><small id="of"></small></div><div><b id="miles"></b><small>miles flown</small></div></div>
+<div id="no"></div>
+<div id="end"><small>LAST STOP · 6:00AM</small><h2>Hugh Town</h2><p id="sum"></p><p id="ask"><b>What time does he reach yours?<br>Ask below 👇</b></p></div>
+<div id="src"></div>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+const FLY=[0.2,24.6],END=25.2,RULED=['Edinburgh','Belfast','London','Cardiff'];
+let route,cum,total,uk,near,flakes=[],stops=[];
+const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2));
+const C0=[MX(-3.1),MY(55.35)],Z0=1020/(MY(60.9)-MY(49.75));let cam=[0,0,1];
+const S=(x,y)=>[540+(x-cam[0])*cam[2],1165-(y-cam[1])*cam[2]];
+const miles=(a,b)=>{const s=Math.sin((b[2]-a[2])*R/2)**2+Math.cos(a[2]*R)*Math.cos(b[2]*R)*Math.sin((b[1]-a[1])*R/2)**2;return 7917.6*Math.asin(Math.sqrt(s))};
+// How far round he is at a time: a gentle start and landing, one steady speed between.
+const prog=t=>{const a=FLY[0],b=FLY[1],u=2.4,v=2.2;t=clamp(t,a,b)-a;const T=b-a,k=1/(T-u/2-v/2);return t<u?k*t*t/(2*u):t<T-v?k*(t-u/2):1-k*(T-t)**2/(2*v)};
+function at(m){let lo=0,hi=cum.length-1;while(hi-lo>1){const q=(lo+hi)>>1;cum[q]<=m?lo=q:hi=q}const f=clamp((m-cum[lo])/(cum[hi]-cum[lo]||1));return {i:lo,x:mix(route[lo].x,route[hi].x,f),y:mix(route[lo].y,route[hi].y,f)}}
+function calm(t){let x=0,y=0,w=0;for(let k=-12;k<=12;k++){const q=at(prog(t+k*.14)*total),e=Math.exp(-(k*k)/50);x+=q.x*e;y+=q.y*e;w+=e}return [x/w,y/w]}
+const clockAt=m=>{const v=20*60+Math.floor(m/total*600+1e-6),h=Math.floor(v/60)%24;return `${h%12||12}:${String(v%60).padStart(2,'0')}${h>=12?'pm':'am'}`};
+function rings(list){g.beginPath();for(const r of list){r.forEach(([lo,la],i)=>{const [x,y]=S(MX(lo),MY(la));i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath()}}
+window.render=t=>{
+ const m=prog(t)*total,p=at(m),end=ease(span(t,23.4,25.2)),follow=ease(span(t,0,3))*(1-ease(span(t,17.5,20.5))),c=calm(t);
+ cam=[mix(C0[0],c[0],follow*.72),mix(C0[1],c[1],follow*.72),Z0*mix(1,1.95,follow)];
+ if(end>0){const l=route.at(-1);cam=[mix(cam[0],l.x+.014,end),mix(cam[1],l.y+.004,end),cam[2]*Math.exp(Math.log(3.4)*end)];cam[1]-=end*215/cam[2]}
+ g.globalAlpha=1;g.fillStyle='#04101f';g.fillRect(0,0,1080,1920);
+ g.fillStyle='#0c2136';rings(near);g.fill();g.shadowColor='#7fd0ff';g.shadowBlur=24;g.fillStyle='#16405c';rings(uk);g.fill('evenodd');g.shadowBlur=0;g.strokeStyle='#6fb4d8';g.lineWidth=1.8;g.stroke();
+ const big=Math.sqrt(cam[2]/Z0);g.fillStyle='#86a9c0';g.globalAlpha=.75;g.beginPath();for(let i=p.i+1;i<route.length;i++){const [x,y]=S(route[i].x,route[i].y);if(x<0||x>1080||y<400||y>1920)continue;g.rect(x-1.3*big,y-1.3*big,2.6*big,2.6*big)}g.fill();g.globalAlpha=1;
+ g.beginPath();for(let i=0;i<=p.i;i++){const [x,y]=S(route[i].x,route[i].y);i?g.lineTo(x,y):g.moveTo(x,y)}const [sx,sy]=S(p.x,p.y);g.lineTo(sx,sy);g.lineJoin='round';g.strokeStyle='#ffb22e';g.globalAlpha=.3;g.lineWidth=7*big;g.stroke();g.globalAlpha=1;g.strokeStyle='#ffd87a';g.lineWidth=2.1*big;g.stroke();
+ g.fillStyle='#fff6d6';g.beginPath();for(let i=0;i<=p.i;i++){const [x,y]=S(route[i].x,route[i].y);if(x<0||x>1080||y<0||y>1920)continue;g.rect(x-1.2*big,y-1.2*big,2.4*big,2.4*big)}g.fill();
+ g.fillStyle='#fff';for(const f of flakes){g.globalAlpha=f[3]*.5;g.beginPath();g.arc((f[0]+Math.sin(t*2*Math.PI/30*f[5]+f[1])*26+1080)%1080,(f[1]+t/30*1920*f[4])%1920,f[2],0,7);g.fill()}g.globalAlpha=1;
+ const q=g.createRadialGradient(sx,sy,0,sx,sy,110);q.addColorStop(0,'#ffe08aee');q.addColorStop(.35,'#ffb22e80');q.addColorStop(1,'#ffb22e00');g.fillStyle=q;g.beginPath();g.arc(sx,sy,110,0,7);g.fill();g.fillStyle='#c8102e';g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.arc(sx,sy,47,0,7);g.fill();g.stroke();g.font='62px "Noto Color Emoji"';g.textAlign='center';g.textBaseline='middle';g.fillText('🎅',sx,sy+4);
+ $('clock').textContent=clockAt(m);$('day').textContent=m/total*600<240?'Christmas Eve':'Christmas morning';$('count').textContent=(m>=total-.01?route.length:p.i+1).toLocaleString('en-GB');$('miles').textContent=Math.round(m).toLocaleString('en-GB');
+ let on=0;for(const s of stops){const o=ease(span(t,s.t,s.t+.25))*(1-ease(span(t,s.t+1.9,s.t+2.2)));if(o>on){on=o;$('no').textContent=`✕ Not ${s.n}: ${s.c}`}}$('no').style.opacity=on;$('no').style.visibility=on>.01?'visible':'hidden';$('no').style.transform=`translateY(${(1-on)*24}px)`;
+ const e=ease(span(t,END,END+.5));$('end').style.opacity=e;$('end').style.visibility=e>.01?'visible':'hidden';$('end').style.transform=`translateY(${(1-e)*140}px)`;[...$('end').children].forEach((el,i)=>{const k=ease(span(t,END+[.1,.35,1.1,2][i],END+[.35,.7,1.45,2.35][i]));el.style.opacity=k;el.style.transform=`translateY(${(1-k)*26}px)`});$('src').style.opacity=ease(span(t,2.4,2.9))*(1-ease(span(t,24.4,24.8)));
+};
+window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];
+ route=(await J('/scripts/shorts/santa-route.json')).map(r=>Object.assign(r,{x:MX(r[1]),y:MY(r[2])}));cum=[0];for(let i=1;i<route.length;i++)cum.push(cum[i-1]+miles(route[i-1],route[i]));total=cum.at(-1);
+ let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;flakes=Array.from({length:90},()=>[rnd()*1080,rnd()*1920,1.5+rnd()*3,.3+rnd()*.7,1+Math.floor(rnd()*3),1+Math.floor(rnd()*4)]);
+ for(const n of RULED){const i=route.findIndex(r=>r[0]===n);let a=0,b=30;for(let k=0;k<40;k++){const h=(a+b)/2;prog(h)*total<cum[i]?a=h:b=h}stops.push({n,t:a,c:clockAt(cum[i])})}
+ const N=route.length.toLocaleString('en-GB'),mph=Math.round(total/10);$('of').textContent=`of ${N} towns`;
+ $('sum').innerHTML=`<b>Isles of Scilly.</b> ${N} towns in one night, at <b>${mph.toLocaleString('en-GB')} mph</b>.`;
+ $('src').textContent='Shortest route our computer found, 8pm to 6am. Towns and villages of 1,000+ people: GeoNames.';
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','🎅')]);render(0);return {towns:route.length,miles:total,mph,last:route.at(-1)[0],stops}})();
+</script></body></html>

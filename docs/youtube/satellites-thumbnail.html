@@ -1,0 +1,31 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Thumbnail: Who's watching Britain?</title>
+<!-- 1280 x 720. Serve the repository root and open this page; the map is prototypes/above-you/uk.json. -->
+<style>
+html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#020812;font-family:Inter,"Segoe UI",sans-serif}
+canvas,svg.sat{position:absolute}
+.brand{position:absolute;left:50px;top:30px;display:flex;align-items:center;gap:12px;font-weight:800;font-size:40px;letter-spacing:-.03em;color:#fff}.brand img{width:64px;height:64px;border-radius:14px}.brand span{color:#4dffb0}
+.live{position:absolute;left:50px;top:120px;display:flex;align-items:center;gap:16px;background:#ff0033;color:#fff;font-weight:900;font-size:44px;line-height:1;padding:15px 26px;border-radius:14px}.live i{width:24px;height:24px;border-radius:50%;background:#fff}
+h1{position:absolute;left:46px;top:212px;margin:0;font-weight:900;font-size:128px;line-height:.94;letter-spacing:-.045em;color:#fff}h1 span{color:#ffd166}
+p{position:absolute;left:50px;top:600px;margin:0;font-weight:800;font-size:46px;letter-spacing:-.02em;color:#fff}
+</style></head><body><canvas id="c" width="1280" height="720"></canvas>
+<svg class="sat" style="left:868px;top:2px" width="330" height="190" viewBox="-165 -95 330 190"><g transform="rotate(-14)">
+<g fill="#2f6fd6" stroke="#cfe3ff" stroke-width="4"><path d="M-155-32h92v64h-92zM63-32h92v64H63z"/><path d="M-124-32v64M-94-32v64M94-32v64M124-32v64M-155 0h92M63 0h92"/></g>
+<path d="M-63 0h126" stroke="#dce6ee" stroke-width="9"/><rect x="-36" y="-44" width="72" height="82" rx="9" fill="#ffd166" stroke="#fff3cf" stroke-width="4"/><rect x="-36" y="-10" width="72" height="16" fill="#d99b2b"/>
+<circle cx="0" cy="48" r="25" fill="#0b1620" stroke="#fff" stroke-width="6"/><circle cx="0" cy="48" r="10" fill="#ff3b5c"/></g></svg>
+<div class="brand"><img src="../../app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<div class="live"><i></i>LIVE</div><h1>WHO'S<br>WATCHING<br><span>BRITAIN?</span></h1><p>Every satellite overhead</p>
+<script>
+fetch('../../prototypes/above-you/uk.json').then(r=>r.json()).then(m=>{
+ const c=document.getElementById('c').getContext('2d'),merc=a=>Math.log(Math.tan(Math.PI/4+a*Math.PI/360))*180/Math.PI,k=52,q=([x,y])=>[1010+(x+2.9)*k,420-(merc(y)-merc(54.2))*k];
+ const g=c.createRadialGradient(1000,420,60,1000,420,620);g.addColorStop(0,'#0d3047');g.addColorStop(1,'#020812');c.fillStyle=g;c.fillRect(0,0,1280,720);
+ let n=7;const rnd=()=>(n=n*16807%2147483647)/2147483647;for(let i=0;i<230;i++){c.globalAlpha=.2+rnd()*.6;c.fillStyle='#fff';c.fillRect(rnd()*1280,rnd()*720,1+rnd()*2,1+rnd()*2)}c.globalAlpha=1;
+ const shape=set=>{c.beginPath();for(const r of set){r.forEach((p,i)=>{const [x,y]=q(p);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}};
+ shape(m.near);c.fillStyle='#0f2938';c.fill('evenodd');shape(m.uk);c.shadowColor='#4dffb0';c.shadowBlur=34;c.fillStyle='#1e6b63';c.fill('evenodd');c.shadowBlur=0;c.strokeStyle='#7dffca';c.lineWidth=2.5;c.stroke();
+ // the beam, from the lens to the ground
+ const [x,y]=q([-1.7,52.6]),lens=[1045,146];let b=c.createLinearGradient(...lens,x,y);b.addColorStop(0,'#ffd166e6');b.addColorStop(1,'#ffd16640');c.fillStyle=b;c.beginPath();c.moveTo(lens[0]-8,lens[1]);c.lineTo(x-112,y);c.ellipse(x,y,112,42,0,Math.PI,0,true);c.lineTo(lens[0]+8,lens[1]);c.fill();
+ c.beginPath();c.ellipse(x,y,112,42,0,0,7);c.strokeStyle='#fff3cf';c.lineWidth=5;c.stroke();
+ const dot=(x,y,col,dx,dy)=>{const t=c.createLinearGradient(x,y,x-dx,y-dy);t.addColorStop(0,col);t.addColorStop(1,col+'00');c.strokeStyle=t;c.lineWidth=6;c.beginPath();c.moveTo(x,y);c.lineTo(x-dx,y-dy);c.stroke();c.shadowColor=col;c.shadowBlur=18;c.fillStyle=col;c.beginPath();c.arc(x,y,11,0,7);c.fill();c.shadowBlur=0;c.fillStyle='#fff';c.beginPath();c.arc(x,y,4.5,0,7);c.fill()};
+ dot(800,250,'#ff5c86',-20,-110);dot(1226,300,'#ff5c86',50,-100);dot(842,470,'#c4a1ff',-60,90);dot(1215,505,'#ff9a62',-10,-110);dot(905,640,'#8fb8ff',-90,-40);dot(1120,262,'#8fb8ff',70,60);
+ document.title='ready';
+});
+</script></body></html>

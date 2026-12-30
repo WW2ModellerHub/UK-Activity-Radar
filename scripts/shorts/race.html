@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "Why are British trains so slow?", 1080 x 1920, drawn a frame at a time by race.js: render(t).
+     Five trains race the real London to Edinburgh line (race-line.json) at their top speed, without stopping. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#04101f;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}.shade{position:absolute;left:0;right:0;top:0;height:560px;background:linear-gradient(#04101f 66%,#04101f00)}
+.brand{position:absolute;left:64px;top:64px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:40px;top:142px;margin:0;font-size:100px;line-height:.98;font-weight:900;letter-spacing:-.045em}h1 em{font-style:normal;color:#ff6b6b}
+#sub{position:absolute;left:64px;top:358px;font-size:38px;font-weight:700;color:#b9cddc}#sub b{color:#fff;font-variant-numeric:tabular-nums}
+#board{position:absolute;left:56px;top:960px;width:560px}.row{display:grid;grid-template-columns:62px 1fr auto;align-items:center;gap:12px;background:#0b2136ee;border-left:9px solid var(--c);border-radius:14px;padding:11px 18px 12px 12px;margin-bottom:11px}
+.row i{font:46px "Noto Color Emoji";font-style:normal;text-align:center}.row b{white-space:nowrap;font-size:33px;font-weight:850;letter-spacing:-.02em;display:block;line-height:1.1}.row small{font-size:26px;font-weight:700;color:#a9c4d8}.row span{font-size:33px;font-weight:900;font-variant-numeric:tabular-nums}.row.in span{color:#7dffb8}
+#pill{position:absolute;left:64px;top:430px;font-size:42px;font-weight:900;background:#c8102e;padding:12px 24px 15px;border-radius:16px;white-space:nowrap}
+#end{position:absolute;left:56px;right:150px;top:930px;background:#fff;color:#0c1a26;border-radius:30px;padding:34px 40px 38px;box-shadow:0 30px 90px #000c}
+#end small{display:block;font-size:32px;font-weight:900;color:#c8102e;letter-spacing:.03em}#end h2{margin:8px 0 0;font-size:70px;line-height:1.02;font-weight:900;letter-spacing:-.04em}#end p{margin:18px 0 0;font-size:40px;line-height:1.24;font-weight:650;color:#33475a}#end p b{color:#0c1a26}
+#src{position:absolute;left:64px;right:480px;top:1524px;font-size:23px;line-height:1.25;font-weight:600;color:#9db4c6;text-shadow:0 0 8px #04101f}
+</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>Why are British<br>trains so <em>slow?</em></h1><div id="sub">London to Edinburgh, flat out: <b id="clock"></b></div><div id="pill"></div>
+<div id="board"></div>
+<div id="end"><small>BRITAIN v 1938 STEAM</small><h2>It’s a dead heat</h2><p>Our main lines stop at <b>125 mph</b>. Mallard, a steam train, hit that in 1938.</p><p><b>Why?</b> Any faster and drivers need signals in the cab, not beside the track.</p><p><b>Fast enough, or embarrassing? 👇</b></p></div>
+<div id="src">Top speeds, no stops. Track: Raileasy and Network Rail, CC BY-SA 4.0.</div>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+const RACE=[{n:'China',s:'Fuxing',mph:217,e:'🇨🇳',c:'#ff5a5f',o:-17},{n:'Japan',s:'Shinkansen',mph:199,e:'🇯🇵',c:'#f4f7fa',o:0},{n:'Eurostar',s:'its line in Kent',mph:186,e:'🇪🇺',c:'#ffd166',o:17},{n:'Britain',s:'main lines today',mph:125,e:'🇬🇧',c:'#4da3ff',o:-38},{n:'Mallard',s:'steam, in 1938',mph:125,e:'🚂',c:'#4dffb0',o:38}];
+// It opens on a glimpse of the race as China arrives (not of the ending), winds back to London, then runs it.
+const GLIMPSE=1.25,START=1.95,FIRST=11.1,CARD=18.4;let L,stops,uk,near,pts,cum,total,rate;
+const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2));let cam;
+const S=(x,y)=>[cam[3]+(x-cam[0])*cam[2],cam[4]-(y-cam[1])*cam[2]];
+const time=m=>`${Math.floor(Math.round(m)/60)}h ${String(Math.round(m)%60).padStart(2,'0')}m`;
+const minutes=t=>t<GLIMPSE?109+7*t/GLIMPSE:t<START?116*(1-ease(span(t,GLIMPSE,START-.1))):(t-START)*rate;
+function at(m){m=clamp(m,0,total);let lo=0,hi=cum.length-1;while(hi-lo>1){const q=(lo+hi)>>1;cum[q]<=m?lo=q:hi=q}const f=(m-cum[lo])/(cum[hi]-cum[lo]||1),a=pts[lo],b=pts[hi];return {i:lo,x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),nx:mix(a.nx,b.nx,f),ny:mix(a.ny,b.ny,f)}}
+const put=(p,o)=>{const [x,y]=S(p.x,p.y);return [x+p.nx*o,y-p.ny*o]};
+function rings(list){g.beginPath();for(const r of list){r.forEach(([lo,la],i)=>{const [x,y]=S(MX(lo),MY(la));i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath()}}
+const inout=(t,a,b)=>ease(span(t,a,a+.3))*(1-ease(span(t,b-.3,b)));
+window.render=t=>{
+ const m=minutes(t),wide=885/(MY(55.955)-MY(51.53)),close=ease(span(t,GLIMPSE,START))*(1-ease(span(t,START+.5,START+4.2))),z=wide*mix(1+.05*span(t,0,GLIMPSE)*(t<START?1:0)+.035*span(t,START+4,CARD),1.95,close),lx=MX(-.1235),ly=MY(51.5325);cam=[lx,ly,z,mix(705+(lx-MX(-1.6))*wide,800,close),mix(1062-(ly-MY(53.8))*wide,1230,close)];
+ g.globalAlpha=1;g.fillStyle='#04101f';g.fillRect(0,0,1080,1920);g.fillStyle='#0c2136';rings(near);g.fill();g.shadowColor='#7fd0ff';g.shadowBlur=22;g.fillStyle='#143a55';rings(uk);g.fill('evenodd');g.shadowBlur=0;g.strokeStyle='#4f8fb3';g.lineWidth=1.8;g.stroke();
+ g.lineJoin='round';g.lineCap='round';
+ for(const r of RACE){g.beginPath();pts.forEach((p,i)=>{const [x,y]=put(p,r.o);i?g.lineTo(x,y):g.moveTo(x,y)});g.strokeStyle=r.c;g.globalAlpha=.17;g.lineWidth=5;g.stroke();const p=at(r.mph*m/60);g.beginPath();for(let i=0;i<=p.i;i++){const [x,y]=put(pts[i],r.o);i?g.lineTo(x,y):g.moveTo(x,y)}g.lineTo(...put(p,r.o));g.globalAlpha=1;g.lineWidth=8;g.stroke()}
+ g.textBaseline='middle';g.font='800 30px Inter';for(const [n,mi] of stops){if(!['London','York','Newcastle','Edinburgh'].includes(n))continue;let [x,y]=put(at(mi),n==='Edinburgh'?88:62);g.textAlign='left';if(n==='London'){[x,y]=put(at(0),0);x-=g.measureText(n).width/2+20;y+=62}g.fillStyle='#04101fcc';const w=g.measureText(n).width;g.beginPath();g.roundRect(x+8,y-24,w+24,46,11);g.fill();g.fillStyle='#e8f1f7';g.fillText(n,x+20,y)}
+ g.textAlign='center';for(const r of [...RACE].reverse()){let [x,y]=put(at(r.mph*m/60),r.o);const home=ease(span(m*r.mph/60,total,total+40)),slot=RACE.indexOf(r);if(slot<3){x-=home*(205-slot*70);y+=home*(r.o+3-slot*2)}g.fillStyle='#04101f';g.strokeStyle=r.c;g.lineWidth=6;g.beginPath();g.arc(x,y,34,0,7);g.fill();g.stroke();g.font='42px "Noto Color Emoji"';g.fillStyle='#fff';g.fillText(r.e,x,y+3)}
+ const slow=total/125*60;$('clock').textContent=time(Math.min(m,slow));
+ RACE.forEach((r,i)=>{const done=r.mph*m/60>=total,el=$('r'+i);el.classList.toggle('in',done);el.querySelector('span').textContent=done?time(total/r.mph*60):Math.round(r.mph*m/60)+' mi'});
+ const first=START+total/217*60/rate,mid=t<START?1-ease(span(t,GLIMPSE-.1,GLIMPSE+.15)):inout(t,first+.2,first+3.6);let words=`China’s there. We’re near ${stops.reduce((a,b)=>Math.abs(b[1]-125*m/60)<Math.abs(a[1]-125*m/60)?b:a)[0]}`;$('pill').textContent=words;$('pill').style.opacity=mid;$('pill').style.visibility=mid>.01?'visible':'hidden';
+ const e=ease(span(t,CARD,CARD+.45)),b=1-ease(span(t,CARD-.2,CARD+.1));$('board').style.opacity=b;$('end').style.opacity=e;$('end').style.visibility=e>.01?'visible':'hidden';$('end').style.transform=`translateY(${(1-e)*140}px)`;
+ [...$('end').children].forEach((el,i)=>{const a=CARD+[.1,.3,1,2.6,4.6][i],k=ease(span(t,a,a+.35));el.style.opacity=k;el.style.transform=`translateY(${(1-k)*26}px)`});
+};
+window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];const j=await J('/scripts/shorts/race-line.json');stops=j.stops;total=stops.at(-1)[1];
+ const miles=(a,b)=>{const s=Math.sin((b[1]-a[1])*R/2)**2+Math.cos(a[1]*R)*Math.cos(b[1]*R)*Math.sin((b[0]-a[0])*R/2)**2;return 7917.6*Math.asin(Math.sqrt(s))};
+ pts=j.line.map(p=>({x:MX(p[0]),y:MY(p[1])}));cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+miles(j.line[i-1],j.line[i]));const k=total/cum.at(-1);cum=cum.map(v=>v*k);
+ pts.forEach((p,i)=>{let x=0,y=0;for(let w=4;w<=26;w+=2){const a=pts[Math.max(0,i-w)],b=pts[Math.min(pts.length-1,i+w)],l=Math.hypot(b.x-a.x,b.y-a.y)||1;x+=(b.x-a.x)/l;y+=(b.y-a.y)/l}const l=Math.hypot(x,y);p.nx=y/l;p.ny=-x/l});
+ rate=total/217*60/(FIRST-START);RACE.forEach((r,i)=>{const e=document.createElement('div');e.className='row';e.id='r'+i;e.style.setProperty('--c',r.c);e.innerHTML=`<i>${r.e}</i><div><b>${r.n} ${r.mph} mph</b><small>${r.s}</small></div><span></span>`;$('board').append(e)});
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('42px "Noto Color Emoji"','🇬🇧🚂')]);render(0);return {total,arrive:RACE.map(r=>[r.n,time(total/r.mph*60),START+total/r.mph*60/rate])}})();
+</script></body></html>

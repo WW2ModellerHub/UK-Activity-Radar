@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "When does Britain's last train stop on Christmas Eve?", 1080 x 1920, drawn a frame at a time by last-train.js: render(t).
+     Every light is a real passenger train on 24 December 2026, recorded from the live map by trains-log.js. The messages are
+     what signallers typed into the signalling system that night, letter for letter, where and when they appeared. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#030a14;font-family:Inter,system-ui,sans-serif;color:#fff}
+canvas{position:absolute;inset:0}.shade{position:absolute;left:0;right:0;top:0;height:640px;background:linear-gradient(#030a14 78%,#030a1400)}
+.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:20px;top:124px;margin:0;font-size:92px;line-height:.96;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
+#hud{position:absolute;left:64px;top:412px;display:flex}#hud div{width:390px}#hud b{display:block;font-size:78px;line-height:1;font-weight:900;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#hud small{font-size:30px;font-weight:750;color:#a9c4d8}#clock{color:#7fd0ff}#count{color:#ffd166}
+.say{position:absolute;left:64px;top:560px;font-size:50px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:11px 24px 15px;white-space:nowrap}.say b{color:#c8102e;font-weight:900}.say.no{background:#c8102e;color:#fff}
+.card{position:absolute;left:56px;right:150px;top:1150px;background:#fff;color:#0c1a26;border-radius:30px;padding:32px 40px 38px;box-shadow:0 24px 80px #000b}.card small{font-size:36px;font-weight:900;color:#c8102e;letter-spacing:.02em}.card h2{margin:4px 0 0;font-size:88px;line-height:1;font-weight:900;letter-spacing:-.045em}.card p{margin:14px 0 0;font-size:42px;line-height:1.22;font-weight:700;color:#33475a}.card p b{color:#0c1a26}#ask p{color:#c8102e;font-weight:850;font-size:46px}
+.msg{position:absolute;left:0;top:0}.msg small{display:block;font-size:27px;font-weight:800;color:#a9c4d8;margin:0 0 6px;text-shadow:0 0 8px #030a14,0 0 8px #030a14;white-space:nowrap}.msg span{display:inline-block;background:#000;border:3px solid #4dffb0;color:#4dffb0;font:800 47px/1 "DejaVu Sans Mono",monospace;padding:9px 9px 10px;margin-right:7px;border-radius:6px}
+#src{position:absolute;left:64px;width:270px;top:1300px;font-size:24px;line-height:1.3;font-weight:600;color:#a4bacb;text-shadow:0 0 8px #030a14,0 0 8px #030a14}
+</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>When does Britain’s<br>last train stop on<br><em>Christmas Eve?</em></h1>
+<div id="hud"><div><b id="clock"></b><small id="day"></small></div><div><b id="count"></b><small id="of"></small></div></div>
+<div id="says"></div><div id="msgs"></div>
+<div class="card" id="end"><small>LAST TRAIN · 1:16AM</small><h2>Shenfield, Essex</h2><p id="sum"></p></div>
+<div class="card" id="ask"><small>LAST TRAIN: 1:16AM, SHENFIELD</small><h2>What’s your<br>station?</h2><p>Comment it 👇 I’ll tell you when<br>its last train ran.</p></div>
+<div id="src">Real passenger trains on our live map, 24–25 December 2026. Freight and empty trains not counted. Data: Network Rail.</div>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2));
+// Seconds of film, and minutes after 6pm. At the end the night runs backwards, so the film loops.
+const CLOCK=[[0,0],[10.6,360],[12.4,392],[13.8,421],[16.4,436.7],[26.9,436.7],[29.8,0],[30,0]],BACK=26.9,STOP=16.4,MSG=20.4,ASK=26.4,END=30;
+const minute=t=>{for(let i=1;i<CLOCK.length;i++)if(t<=CLOCK[i][0])return mix(CLOCK[i-1][1],CLOCK[i][1],span(t,CLOCK[i-1][0],CLOCK[i][0]));return CLOCK.at(-1)[1]};
+const WIDE=[MX(-3.0),MY(54.55),1130/(MY(58.7)-MY(49.9))],NEAR=[MX(.125),MY(51.565),WIDE[2]*17];let cam=WIDE,T=[],uk,near,dot,out;
+const S=(x,y)=>[540+(x-cam[0])*cam[2],1165-(y-cam[1])*cam[2]];
+const SAY=[[0,3.1,'Watch the lights <b>go out…</b>'],[13.9,16.2,'Only <b>one train</b> left…'],[MSG+.2,ASK-.1,'And signallers <b>typed these</b> 🎅']];
+// Where, when, what they typed, and where the boxes go on screen.
+const MSGS=[['Cambridge, 10:52pm',52.2,.14,['MERY','XMAS','-CBG','YARD'],370,800],['Stockport, 10:11pm',53.39,-2.17,['GOIN','HOME','-FOR','XMAS'],60,1040],['Plymouth, 12:27am',50.378,-4.143,['MERY','XMAS','FROM','PLY*'],60,1450],['Near Tring, 9:52pm',51.8,-.62,['SNTA','XPRS'],640,1600]];
+function rings(list){g.beginPath();for(const r of list){r.forEach(([lo,la],i)=>{const [x,y]=S(MX(lo),MY(la));i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath()}}
+const sprite=(a,b)=>{const c=document.createElement('canvas');c.width=c.height=64;const q=c.getContext('2d'),r=q.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.16,a);r.addColorStop(.4,b);r.addColorStop(1,'#0000');q.fillStyle=r;q.fillRect(0,0,64,64);return c};
+const place=(k,m)=>{const f=clamp((m-k.s)/2,0,k.x.length-1.001),i=Math.floor(f);return [mix(k.x[i],k.x[i+1],f-i),mix(k.y[i],k.y[i+1],f-i)]};
+const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'hidden';el.style.transform=`translateY(${y}px)`};
+window.render=t=>{
+ const m=minute(t),z=ease(span(t,10.9,13.6))*(1-ease(span(t,19.7,21.3))),drift=1+.035*span(t,0,11)-.035*span(t,21,30);
+ const k=Math.exp(mix(Math.log(WIDE[2]*drift),Math.log(NEAR[2]*(1+.05*span(t,13.6,20))),z)),u=z?(1/WIDE[2]-1/k)/(1/WIDE[2]-1/NEAR[2]):0;cam=[mix(WIDE[0],NEAR[0],clamp(u)),mix(WIDE[1],NEAR[1],clamp(u))-(z*0)/k,k];
+ g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920);g.fillStyle='#081526';rings(near);g.fill();g.shadowColor='#5aa6d8';g.shadowBlur=22;g.fillStyle='#0c2339';rings(uk);g.fill('evenodd');g.shadowBlur=0;g.strokeStyle='#3d7ea6';g.lineWidth=1.6;g.stroke();
+ // The railway itself: everywhere a train went that night.
+ g.strokeStyle='#5fa8d6';g.globalAlpha=mix(.055,.1,z);g.lineWidth=mix(1.1,3,z);for(const q of T){if(q.b-q.a<14)continue;g.beginPath();let on=0;for(let i=0;i<q.x.length;i+=1){const [x,y]=S(q.x[i],q.y[i]);if(i&&Math.hypot(q.x[i]-q.x[i-1],q.y[i]-q.y[i-1])<.0035&&on)g.lineTo(x,y);else g.moveTo(x,y);on=1}g.stroke()}
+ g.globalCompositeOperation='lighter';let n=0;const big=mix(1,2.6,z);
+ for(const q of T){if(m<q.a-3||m>q.b+7)continue;const live=m>=q.a&&m<=q.b+.001;if(live)n++;const [x,y]=S(...place(q,m));if(x<-60||x>1140||y<300||y>1980)continue;
+  if(q===T.last&&t>=STOP&&t<BACK){const e=span(t,STOP+.2,19.8);g.globalAlpha=1-e;const w=25*big;g.drawImage(out,x-w/2,y-w/2,w,w)}
+  else if(m<=q.b+.001){const o=span(m,q.a-3,q.a);if(live){g.globalAlpha=.55;g.strokeStyle='#ffb22e';g.lineWidth=2.2*big;g.beginPath();for(let i=0;i<=4;i++){const [px,py]=S(...place(q,Math.max(q.s,m-i*mix(3,1.6,z))));i?g.lineTo(px,py):g.moveTo(px,py)}g.stroke()}g.globalAlpha=o;const w=25*big;g.drawImage(dot,x-w/2,y-w/2,w,w)}
+  else{const e=span(m,q.b,q.b+7);g.globalAlpha=(1-e)*.8;const w=mix(25,40,e)*big;g.drawImage(out,x-w/2,y-w/2,w,w)}}
+ // The last one: a pulse where it stops.
+ const [lx,ly]=S(...place(T.last,m)),solo=ease(span(t,13.8,14.4))*(1-ease(span(t,19.6,20.4)));if(solo>0){g.globalAlpha=solo;const w=170+18*Math.sin(t*5);g.drawImage(t<STOP?dot:out,lx-w/2,ly-w/2,w,w)}
+ g.globalCompositeOperation='source-over';const e=span(t,STOP,STOP+1.2);if(e>0&&e<1){g.globalAlpha=1-e;g.strokeStyle='#ffd166';g.lineWidth=6;g.beginPath();g.arc(lx,ly,30+190*ease(e),0,7);g.stroke()}
+ const lab=(la,lo,name,dx,dy,al='center')=>{const [x,y]=S(MX(lo),MY(la));g.globalAlpha=ease(span(t,12.6,13.4))*(1-ease(span(t,19.6,20.2)));g.textAlign=al;g.font='850 40px Inter';g.lineJoin='round';g.strokeStyle='#030a14';g.lineWidth=11;g.fillStyle='#fff';g.beginPath();g.arc(x,y,9,0,7);g.fill();g.strokeText(name,x+dx,y+dy);g.fillText(name,x+dx,y+dy)};
+ lab(51.518,-.081,'London',0,62);lab(51.5749,.1838,'Romford',0,62);lab(51.6309,.3299,'Shenfield',-14,-44);
+ const M=1080+Math.floor(m+1e-6),h=Math.floor(M/60)%24;$('clock').textContent=`${h%12||12}:${String(M%60).padStart(2,'0')}${h>=12?'pm':'am'}`;$('day').textContent=M<1440?'Christmas Eve':'Christmas morning';const c=t>=STOP&&t<BACK?0:n;$('count').textContent=c.toLocaleString('en-GB');$('of').textContent=c===1?'train running':'trains running';window.n=c;
+ SAY.forEach((s,i)=>{const o=(s[0]?ease(span(t,s[0],s[0]+.25)):1)*(1-ease(span(t,s[1]-.25,s[1])));show(SAY[i].el,o)});
+ const c1=ease(span(t,STOP+.35,STOP+.8))*(1-ease(span(t,20,20.4)));show($('end'),c1,(1-c1)*70);
+ MSGS.forEach((x,i)=>{const a=MSG+.75+i*.85,o=ease(span(t,a,a+.2))*(1-ease(span(t,ASK-.1,ASK+.2)));show(x.el,o);if(o>0){const [px,py]=S(MX(x[2]),MY(x[1])),bx=clamp(px,x[4]+20,x[4]+x[3].length*139-20),by=py>x[5]+70?x[5]+104:x[5];g.globalAlpha=o*ease(span(t,a+.55,a+.8));g.strokeStyle='#4dffb0';g.lineWidth=4;g.beginPath();g.moveTo(px,py);g.lineTo(bx,by);g.stroke();g.fillStyle='#4dffb0';g.beginPath();g.arc(px,py,10,0,7);g.fill()}[...x.el.querySelectorAll('span')].forEach((s,j)=>s.style.visibility=o>.01&&t>a+.12+j*.14?'visible':'hidden')});
+ show($('src'),1-ease(span(t,10.8,11.3)));
+ const a=ease(span(t,ASK+.1,ASK+.6));show($('ask'),a,(1-a)*70);
+};
+window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];
+ T=(await J('/trains.json')).map(([code,a,b,s,p])=>{const x=[],y=[];for(let i=0;i<p.length;i+=2){y.push(MY(p[i]/1e4));x.push(MX(p[i+1]/1e4))}return {code,a,b,s,x,y}});T.last=T.reduce((a,b)=>b.b>a.b?b:a);
+ dot=sprite('#ffe3a0','#ffb22e55');out=sprite('#ff8a5c','#ff3b3055');
+ const at=m=>T.filter(q=>m>=q.a&&m<=q.b).length,N=m=>at(m).toLocaleString('en-GB');
+ for(const [m,name] of [[120,'8pm'],[240,'10pm'],[360,'midnight']]){const t=m/360*10.6;SAY.push([t,Math.min(t+2,t+(m===360?2.1:2)),`✕ Not ${name}: ${N(m)} still running`,1])}
+ for(const s of SAY){s.el=document.createElement('div');s.el.className=s[3]?'say no':'say';s.el.innerHTML=s[2];$('says').append(s.el)}
+ for(const x of MSGS){x.el=document.createElement('div');x.el.className='msg';x.el.style.left=x[4]+'px';x.el.style.top=x[5]+'px';x.el.innerHTML=`<small>${x[0]}</small>`+x[3].map(w=>`<span>${w}</span>`).join('');$('msgs').append(x.el)}
+ $('sum').innerHTML=`The last one out of London. At 6pm there were <b>${N(0)}</b> trains running.`;
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','🎅')]);render(0);return {trains:T.length,six:at(0),last:[T.last.code,T.last.b]}})();
+</script></body></html>

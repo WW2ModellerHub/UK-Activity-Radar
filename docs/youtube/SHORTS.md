@@ -92,6 +92,57 @@ from `scripts/shorts/stories.js` (tested in `e2e/shorts-stories.spec.js`); the
 look is `scripts/shorts/story.html`. Post them while they are true: the hook
 says the time.
 
+## Satellite Shorts (for the satellite stream)
+
+```
+node scripts/shorts/space.js --story iss        # the next Space Station pass to see from Britain: post it the evening before
+node scripts/shorts/space.js --story starlink   # how many Starlinks are over the UK, then all of them
+```
+
+13 seconds each, from the real orbits in `prototypes/above-you/sats.csv` (for
+the Space Station, use a list no more than a day or two old). Link the
+satellite stream as the related video.
+
+`--story umbrella` is China's radar satellite Taijing-6: its orbit is
+`scripts/shorts/taijing.json` and `--at` is midnight before the passes shown.
+CelesTrak has not yet said which of the two satellites launched together
+(2026-286A and B) it is. They fly the same path two minutes apart, so times are
+given to 5 minutes. Refresh the orbit if it is posted more than a few days later.
+
+`--story drive` drives straight up at 70 mph past every satellite in
+`prototypes/above-you/sats.csv` at its real height: space, the Space Station,
+Starlink, the end of low Earth orbit (2,000 km) and the TV satellites. `--at` is
+the date of the list. The times on the signs are worked out from it.
+
+`--story dish` is how Starlink internet works, over Birmingham. The satellites
+are real; which one a dish uses isn't public, so ours is a guess and the video
+says so. Studies found the choice is made again every 15 seconds (arXiv
+2601.13790): it *can* change then, so don't write that it always does.
+
+`--story signal` is "What if Santa loses his internet?", for Christmas Eve: the
+Starlinks above him from the North Pole to London (`--at` is that evening).
+"Above" means higher than 25 degrees in the sky. Satellites over the equator are
+below the horizon at the Pole, so ordinary satellite internet can't reach it.
+
+## The Santa Short (for the days before Christmas)
+
+```
+node scripts/shorts/santa.js                    # "Which UK town does Santa visit last?", 30 seconds
+```
+
+`santa-route.json` is the shortest path found from Lerwick through every UK
+place of 1,000 people or more (GeoNames, CC BY 4.0: credit it).
+
+## The train race
+
+```
+node scripts/shorts/race.js                     # "Why are British trains so slow?", 26 seconds
+```
+
+China, Japan, Eurostar, Britain and Mallard (1938) race London to Edinburgh at
+top speed. `race-line.json` is the line itself, traced from
+`app/assets/rail_track_geometry.geojson`: keep its credit (CC BY-SA 4.0).
+
 ## Every new Short: the opening second
 
 **First, from our own figures (YouTube Studio, 22 December 2026): ask the

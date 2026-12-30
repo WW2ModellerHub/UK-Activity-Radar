@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- "Which UK town sees the FIRST sunrise of 2027?", 1080 x 1920, drawn a frame at a time by sunrise.js: render(t).
+     The sunrise runs backwards: towns go dark one by one until the first to be lit is the only one left. -->
+<style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#030a14;font-family:Inter,system-ui,sans-serif;color:#fff}canvas{position:absolute;inset:0}
+.shade{position:absolute;left:0;right:0;top:0;height:640px;background:linear-gradient(#030a14 82%,#030a1400)}
+.brand{position:absolute;left:64px;top:56px;display:flex;align-items:center;gap:14px;font-size:34px;font-weight:800;letter-spacing:-.02em}.brand img{width:52px;height:52px;border-radius:12px}.brand span{color:#4dffb0}
+h1{position:absolute;left:64px;right:20px;top:128px;margin:0;font-size:96px;line-height:.98;font-weight:900;letter-spacing:-.05em}h1 em{font-style:normal;color:#ffd166}
+.say{position:absolute;left:64px;top:446px;font-size:54px;line-height:1.1;font-weight:850;letter-spacing:-.035em;background:#fff;color:#0c1a26;border-radius:18px;padding:13px 26px 17px;white-space:nowrap}.say.no{background:#c8102e;color:#fff}.say small{display:block;font-size:38px;font-weight:750;letter-spacing:-.02em;margin-top:2px}
+.card{position:absolute;left:56px;right:140px;background:#fff;color:#0c1a26;border-radius:30px;padding:32px 40px 38px;box-shadow:0 24px 80px #000b}.card small{font-size:38px;font-weight:900;color:#c8102e}.card h2{margin:4px 0 0;font-size:104px;line-height:1;font-weight:900;letter-spacing:-.05em}.card p{margin:14px 0 0;font-size:45px;line-height:1.22;font-weight:700;color:#33475a}.card p b{color:#0c1a26}#end{top:1200px}#ask{top:1130px}#ask h2{font-size:92px}
+#src{position:absolute;left:50px;right:170px;top:1590px;font-size:24px;line-height:1.25;font-weight:600;color:#a4bacb;background:#030a14d0;border-radius:14px;padding:10px 14px}
+#board{position:absolute;left:44px;top:1188px;width:430px;background:#06101fe8;border:3px solid #7a5a2a;border-radius:24px;overflow:hidden}#board div{display:flex;justify-content:space-between;align-items:baseline;padding:6px 20px 8px;font-size:43px;line-height:1.1;font-weight:850;letter-spacing:-.04em;border-top:2px solid #2b2a33}#board div b{color:#ffd166;font-weight:900}#board .top{background:#ffd166;color:#0c1a26;font-size:56px;border:0}#board .top b{color:#0c1a26}#board .out{color:#6d7f8f;text-decoration:line-through;text-decoration-color:#ff5c6e;text-decoration-thickness:5px}#board .out b{color:#6d7f8f}
+#clock{position:absolute;left:50px;top:590px;font-size:118px;line-height:1;font-weight:900;letter-spacing:-.06em;color:#ffd166;text-shadow:0 0 26px #030a14,0 0 26px #030a14;font-variant-numeric:tabular-nums}#clock small{font-size:54px;letter-spacing:-.03em}#mode{position:absolute;left:54px;top:712px;font-size:38px;font-weight:850;letter-spacing:-.02em;text-shadow:0 0 16px #030a14,0 0 16px #030a14}
+#end{top:1200px}#ask{top:1150px}#src{top:1622px}
+</style></head><body><canvas id="c" width="1080" height="1920"></canvas><div class="shade"></div>
+<div class="brand"><img src="/app/static/brand/logo.svg" alt=""><div>Activity<span>Radar</span></div></div>
+<h1>Which UK town sees<br>the <em>FIRST sunrise</em><br>of 2027?</h1><div id="says"></div>
+<div id="clock"></div><div id="mode"></div><div id="board"></div>
+<div class="card" id="end"><small>LAST LIGHT LEFT: 7:59am 🌅</small><h2>Dover</h2><p><b>Seconds before Deal.</b> Lowestoft is further east, but in winter the sun rises in the <b>south-east</b>.</p></div>
+<div class="card" id="ask"><small>HAPPY NEW YEAR 🎉</small><h2>When’s yours?</h2><p>Comment your town 👇<br>I’ll tell you your <b>exact time</b>.</p></div>
+<div id="src">Worked out for 3,555 towns and villages (GeoNames) with a flat horizon. Hills make it later.</div>
+<script src="/prototypes/above-you/lib/d3.min.js"></script>
+<script src="sunrise-times.js"></script>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k,R=Math.PI/180;
+const MX=lo=>lo*R,MY=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),{rise,clock}=Sunrise,END=26,ASK=21.4,WON=16.6;
+// The film runs the sunrise backwards: every light goes out until one is left. [seconds, minutes after midnight]
+const OUT=[['Stornoway',2.6,'that’s LAST'],['Glasgow',4.8],['Manchester',6.7],['London',8.6],['Lowestoft',10.5,'yet it’s the furthest east!']];
+let KEY,uk,near,P,cam,edge=[],dot,off;
+const WIDE=[MX(-3.75),MY(55.35),1080/(1010/(MY(60.9)-MY(49.8)))],KENT=[MX(1.24),MY(51.1),MX(1.35)];
+const S=(la,lo)=>[540+(MX(lo)-cam[0])*1080/cam[2],1070-(MY(la)-cam[1])*1080/cam[2]];
+const time=t=>{for(let i=1;i<KEY.length;i++)if(t<=KEY[i][0]){const [a,b]=KEY[i-1],[c,d]=KEY[i];return mix(b,d,KEY[i][2]?span(t,a,c):ease(span(t,a,c)))}return KEY.at(-1)[1]};
+function rings(list){g.beginPath();for(const r of list){r.forEach(([lo,la],i)=>{const [x,y]=S(la,lo);i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath()}}
+const sprite=(a,b)=>{const c=document.createElement('canvas');c.width=c.height=64;const q=c.getContext('2d'),r=q.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.18,a);r.addColorStop(.42,b);r.addColorStop(1,'#0000');q.fillStyle=r;q.fillRect(0,0,64,64);return c};
+const show=(el,o,y=0)=>{el.style.opacity=o;el.style.visibility=o>.01?'visible':'hidden';el.style.transform=`translateY(${y}px)`};
+const text=(s,x,y,font,fill,w=12,al='center')=>{g.font=font;g.textAlign=al;g.lineJoin='round';g.strokeStyle='#030a14';g.lineWidth=w;g.strokeText(s,x,y);g.fillStyle=fill;g.fillText(s,x,y)};
+// The line the sun has reached: everywhere to the east of it is lit.
+const line=T=>edge.map(([la,m])=>S(la,(m-T)/4));
+function day(T,shift=0){const l=line(T);g.beginPath();l.forEach(([x,y],i)=>i?g.lineTo(x+shift,y):g.moveTo(x+shift,y));g.lineTo(4000,l.at(-1)[1]);g.lineTo(4000,l[0][1]);g.closePath()}
+let into,home;
+const view=t=>t<11.9?[WIDE[0],WIDE[1],WIDE[2]*(1.03-.11*span(t,0,11.9))]:t<13.7?into(ease(span(t,11.9,13.7))):t<ASK?[KENT[0],KENT[1],KENT[2]*(1-.1*span(t,13.7,ASK))]:t<ASK+2.4?home(ease(span(t,ASK,ASK+2.4))):[WIDE[0],WIDE[1],WIDE[2]*(1+.03*ease(span(t,ASK+2.4,END)))];
+const FINAL=[['Margate',30,-20],['Ramsgate',32,14],['Folkestone',-30,52,'right'],['Deal',32,4]];
+window.render=t=>{
+ cam=view(t);const T=time(t),zoom=WIDE[2]/cam[2];
+ g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920);
+ // Sea, dark then dawn; the sun itself comes up beyond Kent.
+ const [sx,sy]=S(50.2,3.1),glow=(x,y,r,c)=>{const q=g.createRadialGradient(x,y,0,x,y,r);c.forEach((v,i)=>q.addColorStop(i/(c.length-1),v));g.fillStyle=q;g.fillRect(0,0,1080,1920)};
+ g.save();day(T,-30);g.clip();glow(sx,sy,1500,['#ff9a3c','#b8485499','#3a285a66','#0a162600']);g.restore();
+ g.fillStyle='#0a1626';rings(near);g.fill();g.save();rings(near);g.clip();day(T);g.fillStyle='#5c3436';g.fill();g.restore();g.fillStyle='#142b45';rings(uk);g.fill('evenodd');g.strokeStyle='#35658a';g.lineWidth=1.8;g.stroke();
+ // Land the sun has reached.
+ g.save();rings(uk);g.clip('evenodd');const [ax,ay]=S(51,1.5),[bx,by]=S(58.5,-6.5),q=g.createLinearGradient(ax,ay,bx,by);q.addColorStop(0,'#ffc857');q.addColorStop(.5,'#f08a3c');q.addColorStop(1,'#c4504e');day(T);g.fillStyle=q;g.fill();
+ g.shadowColor='#ffe9a8';g.shadowBlur=50;g.strokeStyle='#fff2c4';g.lineWidth=9;g.beginPath();line(T).forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.stroke();g.restore();
+ g.save();g.globalAlpha=.55;g.strokeStyle='#ffe9a8';g.lineWidth=3;g.setLineDash([14,12]);g.beginPath();line(T).forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.stroke();g.restore();
+ const big=clamp(zoom**.5,1,4);
+ for(const p of P){const [x,y]=S(p[2],p[1]);if(x<-40||x>1120||y<380||y>1960)continue;const lit=p.m<=T||(t>=WON-.4&&t<ASK&&p[0]==='Dover'),just=Math.exp(-(((p.m-T)/(zoom>4?.12:1.6))**2)),w=(lit?10+14*just:5+12*just)*big;g.globalAlpha=lit?.95:.45+.5*just;g.drawImage(lit?dot:just>.2?dot:off,x-w/2,y-w/2,w,w)}
+ g.globalAlpha=1;
+ // Each town as its light goes out.
+ for(const o of OUT){const a=ease(span(t,o[1]-.5,o[1]-.2))*(1-ease(span(t,o[1]+1.5,o[1]+1.8)));if(a<=0)continue;const [x,y]=S(o.p[2],o.p[1]),k=span(t,o[1],o[1]+.8);g.globalAlpha=a;g.strokeStyle='#fff';g.lineWidth=6;g.beginPath();g.arc(x,y,17,0,7);g.stroke();if(k>0&&k<1){g.globalAlpha=a*(1-k);g.beginPath();g.arc(x,y,17+60*k,0,7);g.stroke();g.globalAlpha=a}
+  text(o[0],o[0]==='Lowestoft'?x+20:o[0]==='London'?Math.min(x+120,930):o[0]==='Stornoway'?x+165:x,y-36,'900 54px Inter','#fff',14,o[0]==='Lowestoft'?'right':'center')}
+ g.globalAlpha=1;const near1=ease(span(t,13,13.6))*(1-ease(span(t,ASK-.1,ASK+.2)));
+ if(near1>0){for(const f of FINAL){const [x,y]=S(f.p[2],f.p[1]),out=f.p.m>T;g.globalAlpha=near1*(out?.5:1);text(f[0],x+f[1],y+f[2],'850 46px Inter',out?'#9fb4c6':'#fff',12,f[3]||'left')}
+  const [x,y]=S(DOVER[2],DOVER[1]),won=t>=WON;g.globalAlpha=near1;const k=span((t-WON+20)%1.2,0,1.2);if(won){glow(x,y,260,['#ffe08add','#ffb22e66','#ffb22e00']);g.strokeStyle='#ffd166';g.lineWidth=8;g.globalAlpha=near1*(1-k);g.beginPath();g.arc(x,y,20+110*k,0,7);g.stroke();g.globalAlpha=near1;g.drawImage(dot,x-55,y-55,110,110)}
+  text(won?'Dover':'???',x+44,y+(won?62:50),`900 ${won?96*(1+.25*(1-ease(span(t,WON,WON+.4)))):60}px Inter`,'#ffd166',18,'left')}
+ const dim=.45*ease(span(t,ASK-.1,ASK+.5))*(1-ease(span(t,END-.5,END-.05)));if(dim>0){g.globalAlpha=dim;g.fillStyle='#030a14';g.fillRect(0,0,1080,1920)}g.globalAlpha=1;
+ $('clock').innerHTML=`${clock(T)}<small>am</small>`;$('mode').textContent=t<2.3||t>ASK?'☀️ sunrise, 1 Jan':t<WON?'⏪ rewinding…':'☀️ sunrise, 1 Jan';
+ for(const s of SAY){const v=(s[0]?ease(span(t,s[0],s[0]+.2)):1)*(1-ease(span(t,s[1]-.18,s[1])));show(s.el,Math.max(v,s[0]?0:ease(span(t,END-.35,END-.04))))}
+ OUT.forEach(o=>o.row.className=t>=o[1]&&t<ASK?'out':'');const b=Math.max(1-ease(span(t,11.6,12)),ease(span(t,END-.5,END-.05)));show($('board'),b,(1-b)*50);
+ const e=ease(span(t,WON+.9,WON+1.3))*(1-ease(span(t,ASK-.35,ASK)));show($('end'),e,(1-e)*70);const a=ease(span(t,ASK+.1,ASK+.5))*(1-ease(span(t,END-.45,END-.1)));show($('ask'),a,(1-a)*70);show($('src'),1-Math.max(e,0))};
+const SAY=[[0,2.4,'Can you guess it?'],[12,14.3,'So it’s down here somewhere…'],[14.4,WON,'Last light left wins 👀']];let DOVER;
+window.ready=(async()=>{const J=f=>fetch(f).then(r=>r.json()),d=await J('/prototypes/above-you/uk.json');uk=d.uk;near=[...d.near,...d.far];
+ P=(await J('santa-route.json')).map(p=>Object.assign(p,{m:rise(p[2],p[1])}));const find=n=>P.filter(p=>p[0]===n).sort((a,b)=>b[3]-a[3])[0],order=[...P].sort((a,b)=>a.m-b.m);DOVER=find('Dover');
+ if(order[0]!==DOVER||order.at(-1)!==find('Stornoway'))throw new Error('the first or last town has changed');
+ for(let la=38;la<=63;la+=.1)edge.push([la,rise(la,0)]);
+ dot=sprite('#fff3c9','#ffb22e55');off=sprite('#7f9db5','#7f9db533');
+ for(const o of OUT)o.p=find(o[0]);for(const f of FINAL)f.p=find(f[0]);
+ const at=n=>OUT.find(o=>o[0]===n).p.m;KEY=[[0,508],[2.3,554.5],[2.6,at('Stornoway')-.04]];for(const [n,s] of OUT.slice(1)){const last=KEY.at(-1);KEY.push([s-1.1,last[1]-.4],[s,at(n)-.04])}KEY.push([11.9,at('Lowestoft')-.5],[13.7,480.1],[WON,DOVER.m+.02,1],[ASK+.3,DOVER.m+.02],[END,508]);
+ into=d3.interpolateZoom([WIDE[0],WIDE[1],WIDE[2]*.92],KENT);home=d3.interpolateZoom([KENT[0],KENT[1],KENT[2]*.9],WIDE);
+ for(const [i,o] of OUT.entries())SAY.push([o[1]-.25,OUT[i+1]?OUT[i+1][1]-.3:11.95,`✕ Not ${o[0]}: ${clock(o.p.m)}am${o[2]?`<small>${o[2]}</small>`:''}`,1]);
+ $('board').innerHTML=`<div class="top"><span>???</span><b>${clock(DOVER.m)}am</b></div>`;for(const o of [...OUT].reverse()){o.row=document.createElement('div');o.row.innerHTML=`<span>${o[0]}</span><b>${clock(o.p.m)}</b>`;$('board').append(o.row)}
+ for(const s of SAY){s.el=document.createElement('div');s.el.className='say '+(s[3]?'no':'');s.el.innerHTML=s[2];$('says').append(s.el)}
+ await Promise.all([document.fonts.load('900 40px Inter'),document.fonts.load('850 40px Inter'),document.fonts.load('62px "Noto Color Emoji"','👇🌅')]);render(0);return {towns:P.length,first:order.slice(0,4).map(p=>[p[0],p.m.toFixed(2)]),gap:Math.round((order[1].m-order[0].m)*60)+' s'}})();
+</script></body></html>

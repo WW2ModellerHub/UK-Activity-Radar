@@ -31,3 +31,4 @@ shorts-sounds/
 
 # Shorts renders and recordings (scripts/shorts --out out)
 out/
+live-server*.tar.gz

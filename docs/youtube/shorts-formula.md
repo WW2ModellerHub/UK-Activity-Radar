@@ -1,0 +1,166 @@
+# The Shorts formula
+
+The baseline is **"Which UK Town Does Santa Visit Last?"** (`scripts/shorts/santa.html`). Every new Short starts
+from it and changes one or two things, so the numbers show what helped.
+
+## The numbers to beat (23 December 2026)
+
+| Short | Stayed to watch | Thumbnail clicks | Likes | Views |
+|---|---|---|---|---|
+| Which UK town does Santa visit last? (31 s) | **72.3%** | **9.0%** of 2,656 | 22 | 1,911 |
+| Is this why British trains are so slow? (27 s) | 63.7% | 4.4% of 473 | 7 | 1,797 |
+| How many Starlinks are over the UK right now? (14 s) | 58.7% | 6.0% of 888 | 8 | 1,947 |
+| Channel average | 45.8% | 4.5% | | |
+
+## What every Short has
+
+This is the rule for every Short from 23 December 2026, search Shorts included.
+
+1. **One question about Britain** that anyone can guess at, on screen from the first frame to the last.
+2. **Movement from the first frame**: one thing to follow across a real map of the UK.
+   The camera stays steady or drifts slowly; it never copies every turn. If it looks shaky, it is not finished.
+3. **The answer held back to the end**, with wrong answers ruled out on the way ("Not London: 1:14am").
+   **A clear payoff for staying.** The opening says what is coming ("watch what time they land"), and the end pays it in full:
+   the answer plus the final numbers, big, held for at least 2 seconds before the question. Santa gave three at once: his last
+   town, his finish time and his total miles. If you can't say in one line what the viewer gets for staying, don't make it.
+4. **A number that keeps changing** (clock, count, miles).
+5. **Their town**: the end asks for it in the comments, and we can really answer.
+6. Real data only, with the source in small print. Soft music, no sharp sounds.
+7. **Check the last frame for accidental shapes.** The train race ended with its five circles in a rude one, and viewers noticed.
+
+## Covers
+
+Use a real frame from the film: the map, the question, the thing that moves. Make it the opening frame too, so it can be picked on
+YouTube. The winners share a look: the map, the question, and real place names with numbers beside them, the winner
+hidden as "???". Two were turned down for the station Short: a ring marked "???" with no names ("Doesn't make me want to
+click") and a cartoon road sign ("That's just bizarre"). No AI-made pictures (vidIQ's thumbnail
+maker or any other): they look fake, and the plain map has the best click rate on the channel.
+
+A thumbnail must make sense to someone who hasn't read the title: one plain sentence, one question, one picture. "Almost NOBODY
+gets on. Why stop?" over a table with "???" was turned down: "Thumbnail doesn't make sense".
+
+## Titles
+
+Always a question. Thumbnail clicks, 25 November to 23 December 2026: five question titles 6.3% of 4,681 (2.8% without
+the Santa Short), five statement titles 1.2% of 3,003. Questions that touch the viewer (their town, their train) did best.
+Clicks only count where a cover is shown; in the Shorts feed, stayed to watch matters more. No more than one Short a day.
+
+## What to leave out
+
+Facts nobody was wondering about, stories about one plane or one train, and ideas that need explaining first.
+
+## Two buckets
+
+**Feed Shorts** (Santa, slow trains): a guessing question about Britain. Judge them after two days on stayed to watch.
+
+**Search Shorts**: the title is a question people already type, word for word. The film still follows the Santa formula: the
+question on screen, the answer held to the end. The description answers it in its first line. Judge them
+at 30, 60 and 90 days on views from YouTube search, not after two days. Only a few will ever do well, so make several.
+Choose one only if a moving map can answer it in under 30 seconds and Shorts already show up for it.
+
+Ideas checked on 23 December 2026 (vidIQ's estimated monthly searches, worldwide; competition out of 100, lower is easier):
+
+| Question | Searches | Competition | Notes |
+|---|---|---|---|
+| Why planes fly curved routes | 18,066 | 44 ("why planes fly curved": 16,809, 28) | Channels with under 25 subscribers have reached 2,740 to 15,261 views this month |
+| What if satellites stopped working | 20,254 | 29 | Same kind of Short is mostly small numbers so far |
+| Why do planes fly across the Atlantic at night | 15,936 | 26 | Nine small channels, most under 2,000 views |
+| Why trains can't stop quickly | 10,251 | 37 | 1,000 to 40,000 views; all about American freight, no British one seen |
+| Why don't dead satellites fall on our heads | 4,656 | 24 | Not checked for Shorts yet |
+
+## Give people time to take it in
+
+From vidIQ's review of the million satellites Short, where the year, the stars and the satellites all counted up at once:
+
+- One changing number at a time. If there must be a second, it stays still.
+- When a number reaches a milestone, stop it there for about a second, with a soft bell. No whooshes or chops.
+- Before the question card, calm the picture behind it: dim it and stop the busy movement. The card is a solid, contrasting colour and the only bright thing on screen.
+- Leave a short beat between the answer and the question.
+
+## Two gates before scoring
+
+On 26 December 2026 two Shorts both scored 84 here. After 2 to 3 hours the furthest station had 474 views and the million
+satellites 53. The station one was still only mid-table for its age (past Shorts: 296 to 891 at 2 hours), with no comments.
+Two videos is a small sample, so keep checking these:
+
+1. **Is it about UK places people know?** If not, cap the score at 60, however big the story is.
+2. **Does the end offer something they can't work out themselves?** "What time does Santa reach your town?" drew 97 comments.
+   "How far are you from a station?" drew none in 2 hours: people already know. If they know the answer, find another question.
+
+## Length and reactions (YouTube figures, 10 to 26 December 2026)
+
+- Short films aren't the answer by themselves. Average share watched: 8-second films 138% (they loop), 25 to 31-second ones that ask a
+  UK question 75 to 83%, 25 to 35-second plain statistics 35 to 58%. The 31-second Santa film was watched for 24 seconds on average.
+- Aim for 20 to 25 seconds, and cut anything that isn't the question, a near miss, the answer or the ask.
+- Put an opinion on the answer ("Would you live there?") and the town question at the end.
+- Never put the answer in the title. The shocking number may show if the name stays hidden.
+
+## Story first, number second
+
+A count by itself ("most planes overhead") was turned down: "That's not going to bang". Start from a mystery about Britain that has
+a reason behind it, rule out the obvious reasons, give the real one, then let people argue ("Keep it or close it?"). The number
+is the shock in the opening, not the story. The ghost train to Reddish South (`ghost-train.js`) is the pattern.
+
+## Checked against results, 27 December 2026
+
+- Furthest station: 1,200 views at 10 hours, third of the last ten. Ghost train: 458 at 10 hours, ninth, with no likes or comments.
+- The ghost train went out at 10:23pm, the third Short in five hours. Santa REVEALED also went out at night, had about 597 at 10
+  hours and reached 2,200 later, so time of day may explain part of it. One Short a day, late afternoon, or we can't tell what worked.
+- A vidIQ title score of 97 did not mean views. Use it to compare wordings, not to predict.
+- A town or station question at the end has not brought comments by itself. Both Santa films had a date everyone was waiting for as well.
+- Next test: the season and the town together (first sunrise of 2027: Dover 7:59, Stornoway last at 9:13), made as `sunrise.js`. It runs
+  backwards, so the lights go out until one town is left and the winner stays hidden. Replies: `node scripts/shorts/sunrise.js --town Leeds`.
+
+- Sunrise went out on 27 December at 9:37am: 707 views in 1.5 hours, second of the last ten at that age. Season plus own town works.
+
+## Ten films from one page (27 December 2026)
+
+`ten.html` + `ten-films.js` + `ten.js`: a new Short is one object (question, wrong guesses, answer card, question card, a drawing).
+Listings and dates in `ten-shorts.md`. The picture always drifts slightly, because a map that stands still loses people.
+The two quizzes end on an unanswered round, so there is something to comment. Check which kind wins before making more.
+
+## UK records series
+
+Asked for on 27 December. One record per Short, never a list. Made: shortest flight (`hop.js`), Westray to Papa Westray, 1.7 miles,
+53 seconds at its fastest, with Heathrow's 2.4-mile runway beside it. It has a bright daytime map, unlike the dark ones: compare.
+Next: longest train. Aberdeen to Penzance ended in May 2025; news reports now name the London to Fort William sleeper as the longest
+by time (about 12 h 45). Made as `longest` in `ten-films.js`: Plymouth to Aberdeen, about 695 miles along the track (1,120 km) and
+11 h 17 in the Network Rail timetable for 28 December. `/api/rail/timetable/longest` lists 1,051 km for it, which joins the stops up
+too directly: use the drawn path's figure. Shortest train ride: no reliable source found yet.
+
+## Score the idea before building it
+
+The channel owner's test (26 December 2026). Score the idea, not the finished film; tell them the score honestly before building.
+
+Viral potential = mass appeal × scroll-stopping power × unresolved curiosity × satisfying payoff × rewatchability.
+It multiplies, so one weak part sinks the rest.
+
+| Question | Points |
+|---|---|
+| Would a stranger stop scrolling immediately? | 20 |
+| Is there a compelling reason to watch until the end? | 20 |
+| Would someone outside the niche care? | 15 |
+| Is there a genuinely satisfying payoff? | 15 |
+| Would someone watch it twice? | 10 |
+| Would someone send it to a mate? | 10 |
+| Does it provoke a natural comment? | 5 |
+| Does it work without sound? | 5 |
+
+Below 50: rethink the concept. Our own bar: 75 to build it.
+
+Every Short aims at one of these feelings, ideally two: disbelief (how is that possible?), fear (that's terrifying),
+curiosity (why does that happen?), nostalgia (I remember those!), satisfaction (that was beautiful),
+controversy (surely that shouldn't be allowed?), awe (look at the size of that!).
+
+Our scores are a judgement, not a forecast. Write the real views beside them, and see whether the scores hold up:
+
+| Short | Score | Views |
+|---|---|---|
+| Santa, what time does he visit | 86 | 12,175 by 26 December |
+| What will 1 million satellites do to your night sky? (`sky.js`) | 84 | |
+| Which UK town is furthest from a train station? (`far.js`) | 84 | |
+| Who gets New Year first (idea) | 79 | |
+| Most planes overhead (rebuilt: hidden winner board, 22 seconds, "How many fly over you?") | 80 | |
+| Is Starlink worth the money, version 3 | 65 | |
+| Last train on Christmas Eve | 65 | |
+| Why no trains at Paddington (idea) | 55 | |

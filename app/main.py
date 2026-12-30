@@ -91,6 +91,7 @@ from .rail_snapshot import RailPositionSnapshot
 from .rail_lines import RailLineLayer
 from .camera_check import CameraLooks
 from .flight_routes import FlightRouteLookup, facing, track_of
+from .kept_pages import KeptPages
 from .rail_sections import delay_hotspots, line_at
 from .rdm import RailDataMarketplace
 from .billing import (
@@ -2026,6 +2027,8 @@ _seo_build_locks_guard = threading.Lock()
 # one at a time, in their own slot.
 _seo_heavy_build_slots = threading.BoundedSemaphore(3)
 _planner_build_slots = threading.BoundedSemaphore(1)
+# Journey pages also live on disk: see kept_pages. Two weeks, as timetables change.
+_kept_journeys = KeptPages(DATA_DIR / "journey-pages", 14 * 86400)
 HEAVY_BUILD_WAIT_SECONDS = 8
 # A journey page waits longer: the one planner slot may be building a page
 # ahead (5 to 20 seconds), and two planners at once pushed the server past
@@ -2054,6 +2057,16 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
         hit = _seo_page_cache.get(key)
     if hit and now - hit[0] <= seconds:
         return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
+    if planner:
+        # The copy on disk, rather than minutes of planning or a refusal. The
+        # night's run replaces it; a day-old copy is built again when there is room.
+        kept_age = _kept_journeys.age(key)
+        kept = _kept_journeys.get(key) if kept_age is not None else None
+        if kept is not None:
+            if kept_age <= JOURNEY_KEPT_FRESH_SECONDS or (_runtime.get("memory_now_mb") or 0.0) > JOURNEY_PLAN_BELOW_MB:
+                return Response(kept, media_type="text/html", headers={"Cache-Control": "public, max-age=3600"})
+            if hit is None:
+                hit = (now - seconds - 1, kept)
     build_lock = _seo_lock_for(key)
     if not build_lock.acquire(timeout=0.5 if light is None else 0):
         if hit:
@@ -2067,7 +2080,7 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
         # calls and duplicate rendering work.
         now = time.monotonic()
         with _seo_cache_lock:
-            hit = _seo_page_cache.get(key)
+            hit = _seo_page_cache.get(key) or hit
         if hit and now - hit[0] <= seconds:
             return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
 
@@ -2089,8 +2102,16 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
                     return Response(light(), media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
                 raise _seo_busy()
         try:
-            hit = (time.monotonic(), build())
+            try:
+                hit = (time.monotonic(), build())
+            except HTTPException:
+                # Timetables still loading after a restart: the kept copy, if there is one.
+                if not (planner and hit):
+                    raise
+                return Response(hit[1], media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
             _store_page(key, hit)
+            if planner:
+                _kept_journeys.put(key, hit[1])
         finally:
             if heavy_slot:
                 slots.release()
@@ -2739,15 +2760,42 @@ def guide_page_route(name: str, request: Request):
 def aircraft_landing_page_route(request: Request):
     from .aircraft_seo_pages import aircraft_landing_page
     return Response(
-        aircraft_landing_page(_site_origin(request), request.url.path),
+        aircraft_landing_page(_site_origin(request), request.url.path, _aircraft_now()),
         media_type="text/html",
-        headers={"Cache-Control": "public, max-age=3600"},
+        headers={"Cache-Control": "public, max-age=60"},
     )
 
+
+_aircraft_now_cache: tuple[float, dict] = (-1e9, {})
+
+
+def _aircraft_now() -> dict | None:
+    """The live numbers on the aircraft pages, made at most once a minute."""
+    global _aircraft_now_cache
+    if time.monotonic() - _aircraft_now_cache[0] > 60:
+        from .aircraft_seo_pages import live_aircraft
+        try:
+            items = state.all(max_age_minutes=3, include_trains=False, include_buses=False, include_vessels=False)
+            _aircraft_now_cache = (time.monotonic(), live_aircraft(items))
+        except Exception:
+            return None
+    return _aircraft_now_cache[1]
+
+
 @app.get("/live-trains/birmingham-new-street", include_in_schema=False)
+def birmingham_trains_moved():
+    """A page of words about a station that has its own live page: one address for both."""
+    return RedirectResponse("/station/birmingham-new-street-bhm", status_code=301)
+
+
+@app.get("/uk-train-cancellations", include_in_schema=False)
+def train_cancellations_moved():
+    """The same question /rail-now answers with live numbers."""
+    return RedirectResponse("/rail-now", status_code=301)
+
+
 @app.get("/planes-over/birmingham", include_in_schema=False)
 @app.get("/live-buses/leicester", include_in_schema=False)
-@app.get("/uk-train-cancellations", include_in_schema=False)
 def marketing_landing_page_route(request: Request):
     from .marketing_pages import marketing_page
     return Response(marketing_page(_site_origin(request), request.url.path), media_type="text/html", headers={"Cache-Control": "public, max-age=3600"})
@@ -2758,12 +2806,6 @@ def _popular_route_paths(stations: list[dict]) -> list[str]:
     from .route_pages import route_path
     by_crs = {row["crs"]: row for row in stations}
     return [route_path(by_crs[a], by_crs[b]) for a, b, _ in popular_routes.pairs() if a in by_crs and b in by_crs]
-
-
-def _journey_paths() -> list[str]:
-    from .journey_pages import journey_path, town_pairs
-    pairs = town_pairs({row["crs"]: row for row in _stations()})
-    return (["/journeys"] + [journey_path(a[0], b[0]) for a, b in pairs]) if pairs else []
 
 
 @app.get("/journeys", include_in_schema=False)
@@ -2794,6 +2836,7 @@ def journey_page_route(pair: str, request: Request):
 
 
 JOURNEY_PAGE_SECONDS = 6 * 3600
+JOURNEY_KEPT_FRESH_SECONDS = 24 * 3600
 JOURNEY_PREBUILD_AFTER_SECONDS = 4 * 3600     # rebuilt in the background before visitors see it expire
 
 
@@ -2845,7 +2888,9 @@ def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
         key = _journey_key(a, b)
         with _seo_cache_lock:
             hit = _seo_page_cache.get(key)
-        if hit and time.monotonic() - hit[0] < JOURNEY_PREBUILD_AFTER_SECONDS:
+        kept_age = _kept_journeys.age(key)
+        if (hit and time.monotonic() - hit[0] < JOURNEY_PREBUILD_AFTER_SECONDS) or (
+                kept_age is not None and kept_age < JOURNEY_KEPT_FRESH_SECONDS / 2):
             done["fresh"] += 1
             continue
         if not _prebuild_hour():
@@ -2865,7 +2910,9 @@ def _prebuild_journey_pages_once(progress: dict | None = None) -> dict:
         if progress is not None:
             progress["current"] = f"{a[0]} to {b[0]}"
         try:
-            _store_page(key, (time.monotonic(), _journey_builder(origin, a, b, by_crs[a[1]], by_crs[b[1]])()))
+            page = _journey_builder(origin, a, b, by_crs[a[1]], by_crs[b[1]])()
+            _store_page(key, (time.monotonic(), page))
+            _kept_journeys.put(key, page)
             done["built"] += 1
         except Exception:
             done["failed"] += 1
@@ -2969,7 +3016,11 @@ def _sitemap_paths(kind: str) -> list[str]:
         return ["/buses", *dict.fromkeys(bus_operator_path(r["operator"]) for r in routes),
                 *(bus_route_path(r["operator"], r["route"]) for r in routes)]
     if kind == "journeys":
-        return list(_journey_paths())
+        # Only the pages there is a copy of: an address that answers "Busy"
+        # teaches a search engine to come back less often.
+        from .journey_pages import journey_path, town_pairs
+        return ["/journeys", *(journey_path(a[0], b[0]) for a, b in town_pairs({row["crs"]: row for row in stations})
+                               if _kept_journeys.age(_journey_key(a, b)) is not None)]
     if kind == "fleet":
         from .fleet_pages import named_operator
         names = history_store.operator_names() if history_store else {}
