@@ -151,7 +151,11 @@ is the shock in the opening, not the story. The ghost train to Reddish South (`g
   backwards, so the lights go out until one town is left and the winner stays hidden. Replies: `node scripts/shorts/sunrise.js --town Leeds`.
 
 - Sunrise went out on 27 December at 9:37am: 707 views in 1.5 hours, second of the last ten at that age. Season plus own town works.
-- Every plane lands (630, scored 87) went out on 29 December at 9:54am: 73 views at 8 minutes, 341 at 28, 601 at 49, 1,212 at 3 h 37, then it slowed. Furthest station needed 10 hours for 1,200. Judge on Thursday morning.
+- Every plane lands (630, scored 87) went out on 29 December at 9:54am: 73 views at 8 minutes, 341 at 28, 601 at 49, 1,212 at 3 h 37, then it slowed. Furthest station needed 10 hours for 1,200.
+  At 29 hours it had 1,621 (second of the last ten at that age), 6 likes, 3 comments. YouTube tried it again in bursts at about 1pm, 5pm and 9:30pm, each time for 160 to 230 views, then stopped.
+- **Score out of 100: stop trusting it.** Films scored 84, 84 and 87 got 167, 1,334 and 1,621 views. Scores do not predict anything here.
+- What the better ones share (YouTube Analytics to 29 December, Shorts over 20 seconds): Santa, slow trains and Santa REVEALED were watched 78% to 83% of the way through; the ones that stopped at 1,300 to 1,600 (curve, sunrise, furthest station), 58% to 73%. Aim for 78%. They also drew comments: 49, 11 and 23, against 0 to 3.
+- The planes film's likely faults (a judgement; its own watch figures were not out yet): tiny planes on a crowded map, a count that starts falling before the question is read, about eight captions in 28 seconds, a safe ending (all down in 52 minutes), and nothing about the viewer until second 22.
 
 ## Ten films from one page (27 December 2026)
 
