@@ -534,3 +534,70 @@ test('a bus with no reported speed moves steadily between its reports instead of
   expect(result.lons[2]).toBeGreaterThan(-1.004);
   expect(result.jump).toBeCloseTo(-1.2, 3);                         // kilometres away: not driven across
 });
+
+test('a train shown by its track section rests in it, then slides along the track to the next', async ({ page }) => {
+  await openEngine(page);
+  const r = await page.evaluate(() => {
+    const engine = window.UKActivityMotionEngine; engine.reset(); engine.setSectionMode(true);
+    const now = Date.now(), at = s => new Date(now + s * 1000).toISOString();
+    const path = [[52, -1], [52, -0.9], [52.05, -0.9]], next = [[52.05, -0.9], [52.05, -0.8]];
+    const ends = [...path[0], ...path[2]];
+    const train = { id: 't', type: 'train', lat: 52, lon: -1, estimate_path: path, estimate_started_at: at(-60), estimate_due_at: at(240),
+      estimate_cap: [...ends, 0.5, now + 120000, 0.2], position_label: 'TD step into learned berth LR 1' };
+    const share = p => +engine.nearestPathFraction(path, p.lat, p.lon).fraction.toFixed(3), off = (p, line) => engine.nearestPathFraction(line, p.lat, p.lon).distance;
+    const s = engine.trainSection(train, now);
+    const first = engine.present(train, now), later = engine.present(train, now + 60000);
+    // A next-berth limit that has lapsed: it may have gone on unseen, so the rest of the leg is lit.
+    const lapsed = engine.trainSection(train, now + 130000);
+    // Back in time to the step into the next berth, then the next leg; the spot is moved mid-slide.
+    engine.reset(); engine.setSectionMode(true); engine.present(train, now);
+    const stepped = { ...train, estimate_cap: [...ends, 1, now + 180000, 0.5] };
+    const slide = [];
+    for (let t = 0; t <= 2600; t += 50) slide.push(engine.present(stepped, now + t));
+    const onward = { ...train, estimate_path: next, estimate_cap: null, estimate_started_at: at(0), estimate_due_at: at(100), position_label: 'Confirmed report at B' };
+    const hop = [];
+    for (let t = 2650; t <= 6000; t += 50) { if (t === 3000) engine.setSectionSpot(onward, 0.8); hop.push(engine.present(onward, now + t)); }
+    const steps = rows => Math.max(...rows.slice(1).map((p, i) => engine.distanceKm(rows[i].lat, rows[i].lon, p.lat, p.lon)));
+    const onTrack = rows => Math.max(...rows.map(p => Math.min(off(p, path), off(p, next))));
+    return { from: s.from, to: s.to, signalled: s.signalled, first: share(first), later: share(later), lapsed: [lapsed.from, lapsed.to],
+      slideStart: share(slide[0]), slideEnd: share(slide[slide.length - 1]), slideStep: steps(slide), slideOff: onTrack(slide),
+      hopEnd: +engine.nearestPathFraction(next, hop[hop.length - 1].lat, hop[hop.length - 1].lon).fraction.toFixed(2), hopStep: steps(hop), hopOff: onTrack(hop), label: first.position_label };
+  });
+  expect([r.from, r.to, r.signalled]).toEqual([0.2, 0.5, true]);
+  expect(r.first).toBe(0.35); expect(r.later).toBe(0.35);            // the middle, and it stays there
+  expect(r.lapsed).toEqual([0.2, 1]);
+  expect(r.slideStart).toBe(0.35); expect(r.slideEnd).toBe(0.75);
+  expect(r.hopEnd).toBe(0.8);
+  // Always on the railway, never a hop (each leg is about 6 to 13 km).
+  expect(r.slideOff).toBeLessThan(0.02); expect(r.hopOff).toBeLessThan(0.02);
+  expect(r.slideStep).toBeLessThan(0.6); expect(r.hopStep).toBeLessThan(1);
+  expect(r.label).toContain('lit section of track');
+});
+
+test('track sections say what is known: reported, by timetable, or standing at a place', async ({ page }) => {
+  await openEngine(page);
+  const r = await page.evaluate(() => {
+    const engine = window.UKActivityMotionEngine; engine.reset(); engine.setSectionMode(true);
+    const now = Date.now(), at = s => new Date(now + s * 1000).toISOString();
+    const leg = { type: 'train', lat: 52, lon: -1, estimate_path: [[52, -1], [52, -0.9]], estimate_started_at: at(-60), estimate_due_at: at(60) };
+    const look = (id, more) => { const a = { ...leg, id, ...more }, s = engine.trainSection(a, now), p = engine.present(a, now); return [s ? (s.booked ? 'timetable' : 'reported') : 'at a place', p.track_section || null, +p.lon.toFixed(3)]; };
+    const out = {
+      reported: look('a', { position_label: 'TD departure report' }),
+      booked: look('b', { position_label: 'Timetable estimate from a live Network Rail activation' }),
+      waiting: look('c', { estimate_started_at: at(30) }),
+      arrived: look('d', { estimate_due_at: at(-5), rail_event_type: 'Arrival' }),
+      unmapped: look('e', { estimate_path: null }),
+      otherLeg: engine.trainSection({ ...leg, id: 'f', estimate_cap: [51, -2, 51, -3, .5, now + 9e4, .4] }, now).to,
+    };
+    engine.setSectionMode(false);
+    out.dot = +engine.present({ ...leg, id: 'g' }, now + 30000).lon.toFixed(3);
+    return out;
+  });
+  expect(r.reported).toEqual(['reported', 'live', -0.95]);
+  expect(r.booked).toEqual(['timetable', 'booked', -0.95]);
+  expect(r.waiting).toEqual(['at a place', null, -1]);
+  expect(r.arrived).toEqual(['at a place', null, -0.9]);
+  expect(r.unmapped).toEqual(['at a place', null, -1]);
+  expect(r.otherLeg).toBe(1);        // a limit set for another leg is ignored
+  expect(r.dot).toBe(-0.925);        // off: the moving dot, as before
+});

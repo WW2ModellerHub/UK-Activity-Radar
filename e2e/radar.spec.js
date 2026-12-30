@@ -326,6 +326,9 @@ test('trains sharing one station coordinate remain separately rendered', async (
 });
 
 test('trains move smoothly along mapped railway timing points between confirmed reports', async ({ page }) => {
+  // As moving dots: with Track sections on, a train is shown by its section.
+  await page.locator('[data-layer-chip="train"]').click();
+  await page.locator('[data-sub-action="track-sections"]').click();
   await page.locator('#station-boards').click();
   await page.locator('#detail-placeboard .board-clickable').first().click();
   await expect(page.locator('#map')).toHaveAttribute('data-map-zoom','12');
@@ -375,6 +378,74 @@ test('trains move smoothly along mapped railway timing points between confirmed 
   await expect(page.locator('.train-published-route-guide')).toHaveCount(0);
   await expect(page.locator('.train-route-done')).toHaveCount(0);
   await expect(page.locator('.train-route-arrow')).toHaveCount(0);
+});
+
+test('close in, each train lights the section of track it is on and its icon rests there', async ({ page }) => {
+  // The real map, not the test stand-in: the sections are drawn on it.
+  for(const [file,contentType] of [['leaflet.js','text/javascript'],['leaflet.css','text/css']]){
+    const body=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../app/static/vendor/leaflet',file));
+    await page.route(`**/static/vendor/leaflet/${file}*`, route => route.fulfill({ contentType, body }));
+  }
+  await page.goto('/?lat=52.06&lon=-0.73&zoom=13');
+  await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout:5000 });
+  await page.locator('[data-layer-chip="train"]').click();
+  const sendTrains=async()=>{await waitForViewportRequestsToSettle(page);await page.evaluate(() => {
+    const base=(window.__baseTrain=window.__baseTrain||window.__fixtureSnapshot.activities.find(row=>row.id==='train-live-1')),now=Date.now(),at=s=>new Date(now+s*1000).toISOString();
+    const path=[[52.04,-0.76],[52.055,-0.742],[52.08,-0.70]],ends=[...path[0],...path[2]];
+    const leg={...base,lat:52.04,lon:-0.76,delay_minutes:0,estimate_path:path,estimate_started_at:at(-60),estimate_due_at:at(240),rail_event_type:'Departure',position_label:'Confirmed report at A'};
+    window.__fixtureSnapshot={...window.__fixtureSnapshot,activities:[
+      {...leg,id:'lit',name:'1A01',estimate_cap:[...ends,.6,now+170000,.2]},
+      {...leg,id:'same-stretch',name:'1A02',delay_minutes:9},
+      {...leg,id:'by-timetable',name:'1A03',position_label:'Timetable estimate from a live Network Rail activation; awaiting the first confirmed movement',estimate_path:[...path].reverse()},
+      {...leg,id:'in-platform',name:'1A04',lat:52.05,lon:-0.70,estimate_path:null,estimate_started_at:null,estimate_due_at:null},
+    ]};
+    window.__fixtureSocket.onmessage({data:JSON.stringify(window.__fixtureSnapshot)});
+  });};
+  await sendTrains();
+  const map=page.locator('#map');
+  await expect(map).toHaveAttribute('data-train-sections','3');   // not the one standing in a platform
+  const icons=()=>page.evaluate(()=>[...document.querySelectorAll('.marker-wrap-train')].map(el=>{const b=el.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2];}));
+  await expect.poll(async()=>(await icons()).length).toBe(4);
+  await page.waitForTimeout(2300);                                // settled in their sections
+  const before=await icons();
+  for(const [i,a] of before.entries())for(const b of before.slice(i+1))expect(Math.hypot(a[0]-b[0],a[1]-b[1])).toBeGreaterThan(25);
+  await page.waitForTimeout(1500);
+  expect(await icons()).toEqual(before);                          // no creeping along: only the section is known
+  // The lit track itself can be tapped, as can the icon.
+  const lit=await page.evaluate(()=>{
+    const c=document.querySelectorAll('.leaflet-trainSection-pane canvas'),canvas=c[c.length-1],box=canvas.getBoundingClientRect(),mapBox=document.querySelector('#map').getBoundingClientRect();
+    const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,scale=canvas.width/box.width,icons=[...document.querySelectorAll('.marker-wrap-train')].map(el=>el.getBoundingClientRect());
+    for(let y=140;y<mapBox.height-140;y+=2)for(let x=60;x<mapBox.width-140;x+=2){
+      const px=mapBox.x+x,py=mapBox.y+y,i=(Math.round((py-box.y)*scale)*canvas.width+Math.round((px-box.x)*scale))*4;
+      if(data[i+3]>250&&document.elementFromPoint(px,py)?.closest('#map')&&!icons.some(b=>px>b.x-8&&px<b.right+8&&py>b.y-8&&py<b.bottom+8))return [px,py];
+    }
+    return null;
+  });
+  expect(lit).not.toBeNull();
+  await page.mouse.click(lit[0],lit[1]);
+  await expect(page.locator('#detail-title')).toHaveText('London Euston → Manchester Piccadilly');
+  await page.locator('#detail-close').click();
+  // Opening it moved the map, and the fixture answered with its own trains.
+  await page.goto('/?lat=52.06&lon=-0.73&zoom=13');
+  await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout:5000 });
+  if(await page.locator('[data-layer-chip="train"]').getAttribute('aria-pressed')!=='true')await page.locator('[data-layer-chip="train"]').click();
+  await sendTrains();
+  await expect(map).toHaveAttribute('data-train-sections','3');
+  // Off: moving dots again, and it is remembered.
+  const chip=page.locator('[data-sub-action="track-sections"]');
+  await expect(chip).toHaveAttribute('aria-pressed','true');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed','false');
+  await expect(map).toHaveAttribute('data-train-sections','0');
+  expect(await page.evaluate(()=>localStorage.getItem('radar.trainSections'))).toBe('off');
+  await chip.click();
+  await expect(map).toHaveAttribute('data-train-sections','3');
+  // Zoomed out the icons would cover the sections: dots.
+  await page.goto('/?lat=52.06&lon=-0.73&zoom=11');
+  await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout:5000 });
+  if(await page.locator('[data-layer-chip="train"]').getAttribute('aria-pressed')!=='true')await page.locator('[data-layer-chip="train"]').click();
+  await expect(page.locator('.marker-wrap-train').first()).toBeAttached();
+  await expect(map).not.toHaveAttribute('data-train-sections',/[1-9]/);
 });
 
 test('a 2,500-object streamed view refreshes incrementally', async ({ page }) => {
@@ -2049,7 +2120,7 @@ test('a second row under the chips offers options for the layer switched on last
   await expect(row).toBeHidden();
   await page.locator('[data-layer-chip="train"]').click();
   await expect(row).toBeVisible();
-  await expect(row.locator('.sub-chip:visible')).toHaveText(['Late only','Line status','Nearest station']);
+  await expect(row.locator('.sub-chip:visible')).toHaveText(['Late only','Track sections','Line status','Nearest station']);
   // Late only hides trains that are on time (the fixture trains have no delay).
   await expect(page.locator('.marker-wrap-train').first()).toBeAttached();
   await row.locator('[data-late-only]').click();
