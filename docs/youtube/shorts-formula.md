@@ -27,6 +27,7 @@ The `hogwarts` film is parked.
 | What if Harry Potter took a real train? (24 s, at 13 hours, 29 December; opens on a night drawing, not a UK map) | 38.2% | | 4 | 579 |
 | Is this the quickest flight in history? (27 s, at 25 hours, 29 December; opens on the whole UK with a four-line table of miles over it) | 38.3% | | 8 | 1,055 |
 | What if every plane had to land now? (28 s, at 29 hours, 30 December; average view 17 s, 61%) | 54% | | 6 | 1,621 |
+| How can a train leave in 2027 and arrive in 2026? (23 s, first with a voice, at 3 hours, 30 December) | 54% | | 14 at 1,087 views | 1,087 at 83 minutes, then almost flat from about 95 |
 | Channel average | 45.8% | 4.5% | | |
 
 The two at 38% had a question, and the flight had the whole UK map too. What we think went wrong (two Shorts, so a guess, not proof): neither was about the viewer, and the flight put a table to read over the map in the first second. The three best ask about the viewer's own town, trains or sky. So: a question about *them*, and nothing to read in the first second but the question.
@@ -232,6 +233,12 @@ Huhland, 272 subscribers, 36 seconds, 3D cartoon with a voice (Kokoro, free): 13
 - **People reacted early:** 32 likes from the first 1,070 views (3%). Our planes Short had 7 from 844 (0.8%). Views were alike for two hours; then theirs kept going. The rush came on day two: 17,000 views at 16 hours, 112,600 at 26.
 - **Tags did nothing here.** It has none, and neither has "What If Every Plane Had to Land Right Now?" (161,000 views), which has no description either. Versions of the same idea with 10 to 21 tags got anything from 2,900 to 116,200. The same title, word for word, got another channel 37,100, so the title alone did not do it.
 - Part luck, part timing: 13 of that channel's 19 latest Shorts have under 1,500 views, and both hits took off over Christmas, when people were at home.
+
+## First result with a voice (30 December 2026)
+
+`twice` reached 1,087 views in 83 minutes, nearly 50% ahead of the planes Short, with 1.3 likes per 100 views against 0.8. Then it went almost flat at about 95 minutes. 54% stayed, the same as the planes Short. So the voice, faces and quick cuts may have helped likes, but they did not stop more people swiping. That is decided by the first picture and the words on it.
+
+A guess to test, not proof: Santa's question was 7 words on 2 lines (72%); the planes and train questions were 10 to 11 words on 3 lines (54%). And the three that kept most people all opened on a clean map of the whole UK. `wrong` tests both: 5 words, and the UK map split between 2026 and 2027.
 
 ## When is the sky's rush hour? (28 and 29 December 2026, our own counts)
 

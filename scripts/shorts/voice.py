@@ -32,8 +32,8 @@ FILMS = {"twice": [
     (0.20, 1.15, "But go the other way, and midnight never happens.", "But go the other way|and midnight|NEVER happens 😳"),
     (0.15, 1.10, "So, twice? Or never?", "So, TWICE?|Or NEVER?"),
 ], "wrong": [
-    (0.05, 1.22, "Is your town celebrating New Year at the wrong time?", "Is your town celebrating New Year at the wrong time?"),
-    (0.12, 1.15, "By the sun, Glasgow's midnight is seventeen minutes late!", "By the SUN ☀️|Glasgow’s midnight|is 17 minutes LATE!"),
+    (0.03, 1.18, "Is your town's midnight wrong?", "Is YOUR town's midnight WRONG?"),
+    (0.12, 1.15, "By the sun, Glasgow's is seventeen minutes late!", "By the SUN ☀️|Glasgow’s is|17 minutes LATE!"),
     (0.15, 1.15, "Midnight sweeps across Britain, from east to west.", "Midnight sweeps|across Britain|EAST to WEST"),
     (0.12, 1.12, "Lowestoft first. Then London. Birmingham, eight minutes late. And Penzance? Twenty-two!", "Lowestoft first|Then London|Birmingham: 8 LATE|And Penzance?|22 minutes! 😳"),
     (0.20, 1.12, "So why do we all cheer together?", "So why do we all|cheer TOGETHER? 🤔"),

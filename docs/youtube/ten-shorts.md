@@ -140,14 +140,14 @@ Be honest: which did you say? Tell me your town and I'll tell you which is close
 
 ## wrong: Thu 31 December 2026, 9am; out of date after New Year's Day
 
-25.8 seconds, with a voice, on the pattern of `twice`, plus the thing that made the Santa Short our biggest: it is about YOUR town. Question first; Glasgow "STILL 2026" by 2.5 seconds; midnight crosses the map, one town named at a time; the answer (trains) at 14.7 seconds; then the Bristol clock that still shows both times; then EARLY or LATE, comment your town. It uses the same facts as `clock`, so leave a couple of weeks before that one.
+24.6 seconds, with a voice, on the pattern of `twice`, plus the thing that made the Santa Short our biggest: it is about YOUR town. The first picture is Britain in two years at once, under a five-word question (`twice` had ten words and kept 54%); Glasgow "STILL 2026" at 1.7 seconds; midnight crosses the map, one town named at a time; the answer (trains) at 13.5 seconds; then the Bristol clock that still shows both times; then EARLY or LATE, comment your town. It uses the same facts as `clock`, so leave a couple of weeks before that one.
 
 Related video: the **trains** live.
 
 Title
 
 ```
-Is YOUR town celebrating New Year at the WRONG time? 🕛🤯 #newyear #trains #facts
+Is YOUR town's midnight WRONG? 🕛🤯 #newyear #trains #facts
 ```
 
 Description
