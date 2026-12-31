@@ -17,6 +17,10 @@ import sqlite3
 import time
 import zlib
 
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait as wait_for_all
+from typing import Any
+
 import anyio
 import anyio.to_thread
 import requests
@@ -1979,6 +1983,27 @@ def _station_point_by_name(text: str):
 _station_names: tuple = (None, {})
 
 
+# What a page asks other services for is extra: it is asked for side by side
+# and gets three seconds in all. What comes later is kept for the next build.
+# One after another, a station page could wait 48 s for National Rail.
+PAGE_EXTRAS_SECONDS = 3.0
+_page_extras_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="page-extras")
+
+
+def _page_extras(**wanted: Callable[[], Any]) -> dict[str, Any]:
+    """The answers that came in time, by name."""
+    asked = {name: _page_extras_pool.submit(ask) for name, ask in wanted.items()}
+    wait_for_all(asked.values(), timeout=PAGE_EXTRAS_SECONDS)
+    found = {}
+    for name, answer in asked.items():
+        if answer.done():
+            if answer.exception() is None:
+                found[name] = answer.result()
+        else:
+            answer.cancel()
+    return found
+
+
 def _station_notices(crs: str) -> list[dict]:
     """National Rail's messages for a station, less those about somewhere far away."""
     from .station_knowledge import disruption_items
@@ -2007,6 +2032,9 @@ def _stations() -> list[dict]:
     if len(rows) >= _MIN_PUBLIC_STATION_DIRECTORY:
         return rows
     return candidate
+
+
+_operator_status_cache: tuple[float, list[dict]] = (-1e9, [])
 
 
 def _operator_rows() -> list[dict]:
@@ -2215,18 +2243,14 @@ def station_page_route(name: str, request: Request):
                                              after=datetime.now(timezone.utc))
         except Exception:
             pass
-        # National Rail Knowledgebase (Rail Data Marketplace): step-free access,
-        # staffing, ticket office, toilets... cached an hour; optional.
-        if rdm.status().get("stations"):
-            try:
-                facts["knowledge"] = rdm.station(crs)
-            except Exception:
-                pass
-        if rdm.status().get("disruptions"):
-            try:
-                facts["notices"] = _station_notices(crs)
-            except Exception:
-                pass
+        # From National Rail (Rail Data Marketplace): its Knowledgebase (step-free
+        # access, staffing, ticket office, toilets...), notices, each operator's status.
+        on = rdm.status()
+        extras = _page_extras(operators=_operator_rows,
+                              **({"knowledge": lambda: rdm.station(crs)} if on.get("stations") else {}),
+                              **({"notices": lambda: _station_notices(crs)} if on.get("disruptions") else {}))
+        operators = extras.pop("operators", None) or _operator_status_cache[1]
+        facts.update(extras)
         # Each direct destination links to its route page ("Hinckley to Leicester trains").
         from .route_pages import route_path
         paths = {row["crs"]: route_path(station, row) for row in _stations() if row["crs"] != crs}
@@ -2238,7 +2262,7 @@ def station_page_route(name: str, request: Request):
                 _board_fares(crs, board.get("departures") or [])
             except Exception:
                 pass
-        return station_page(origin, station, board, others, _operator_rows(), settings.trainline_affiliate_url, facts, paths, popular)
+        return station_page(origin, station, board, others, operators, settings.trainline_affiliate_url, facts, paths, popular)
     # A reduced station shell is not a safe crawl fallback: at scale it makes
     # thousands of distinct URLs look like thin duplicates. The cache helper
     # will serve an expired complete copy while this page is rebuilding, or a
@@ -2280,14 +2304,13 @@ def route_page_route(pair: str, request: Request):
         from .route_status import route_notices, with_cancellations
         from .timeutils import london_tz as _london_zone
         notices: list[dict] = []
-        try:
-            if rdm.status().get("disruptions"):
-                notices = route_notices(frm["name"], to["name"],
-                                        _station_notices(frm["crs"]),
-                                        _station_notices(to["crs"]),
+        if rdm.status().get("disruptions"):
+            told = _page_extras(frm=lambda: _station_notices(frm["crs"]), to=lambda: _station_notices(to["crs"]))
+            try:
+                notices = route_notices(frm["name"], to["name"], told.get("frm") or [], told.get("to") or [],
                                         today=datetime.now(_london_zone()).date())
-        except Exception:
-            notices = []
+            except Exception:
+                notices = []
         if data and data.get("trains"):
             try:
                 data = {**data, "trains": with_cancellations(data["trains"], state.rail_notes.get, data.get("day") or "")}
@@ -4464,7 +4487,6 @@ _journey_extras_pool = None
 def _journey_extras_later(result: dict, railcard: str | None) -> dict:
     import copy
     import secrets
-    from concurrent.futures import ThreadPoolExecutor
     from .journey_live import strip_private
     global _journey_extras_pool
     full = copy.deepcopy(result)
@@ -5190,7 +5212,6 @@ def _delay_hotspot_rows() -> list[dict]:
 
 
 # "Never computed" must be older than any clock reading, including just after boot.
-_operator_status_cache: tuple[float, list[dict]] = (-1e9, [])
 
 
 @app.get("/api/rail/fares")
@@ -5271,29 +5292,13 @@ def leave_estimate(request: Request, station: str, lat: float, lon: float, depar
 def rail_operator_status(request: Request):
     """Each passenger operator: good service, minor or severe delays."""
     _enforce_public_budget(request, lookup_request_budget)
-    return {"operators": _operator_status_rows()}
-
-
-def _operator_status_rows() -> list[dict]:
-    global _operator_status_cache
-    computed_at, rows = _operator_status_cache
-    if time.monotonic() - computed_at > 30:
-        from .line_status import official_status, operator_status, with_official
-        rows = operator_status(_live_trains())
-        # National Rail's own status per operator (Disruptions API), when connected.
-        if rdm.status().get("disruptions"):
-            try:
-                rows = with_official(rows, official_status(rdm.service_indicators()))
-            except Exception:
-                pass
-        _operator_status_cache = (time.monotonic(), rows)
-    return rows
+    return {"operators": _operator_rows()}
 
 
 def _rail_league() -> dict:
     """UK rail right now: worst and best operator, biggest delay, worst stretch."""
     from .rail_league import league, post_text
-    facts = league(_operator_status_rows(), _delay_hotspot_rows())
+    facts = league(_operator_rows(), _delay_hotspot_rows())
     from zoneinfo import ZoneInfo
     facts["clock"] = datetime.now(ZoneInfo("Europe/London")).strftime("%H:%M")
     facts["post"] = post_text(facts, facts["clock"])
@@ -5913,7 +5918,7 @@ def _tv_build(quick: bool = False) -> dict:
     except Exception:
         facts = []
     took("facts")
-    status_rows = _operator_status_rows()
+    status_rows = _operator_rows()
     operators = operator_bars(status_rows)
     _tv_counters.observe(now, trains)
     took("operators")
@@ -5980,7 +5985,6 @@ def _tv_route(item) -> dict | None:
     found. One not looked up yet is fetched in the background for the next
     build: the TV's feed never waits on the route services."""
     global _tv_route_pool
-    from concurrent.futures import ThreadPoolExecutor
 
     from .flight_routes import airline_callsign
     known, route = flight_route_lookup.peek(item.name)

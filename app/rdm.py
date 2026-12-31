@@ -8,7 +8,7 @@ reply during a short provider outage.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import copy
+import json
 import re
 import threading
 import time
@@ -63,6 +63,9 @@ class RailDataMarketplace:
         "rail_replacement": (r"/stops/download", r"/last-updated"),
     }
 
+    REST_SECONDS = 20.0     # after no answer, before that product is asked again
+    CACHE_ENTRIES = 1000
+
     def __init__(self, settings, *, session: requests.Session | None = None) -> None:
         self.timeout = float(settings.rdm_timeout_seconds)
         self.products = {}
@@ -71,8 +74,11 @@ class RailDataMarketplace:
             self.products[name] = Product(base, str(getattr(settings, attribute, "") or "").strip())
         self.session = session or requests.Session()
         self.session.headers.update({"User-Agent": "UK-Activity-Radar/1.5 (+https://activityradar.uk)"})
-        self._cache: dict[tuple, tuple[float, Any]] = {}
-        self._lock = threading.RLock()
+        # Replies as JSON text: a fifth of the memory of the parsed objects, and
+        # each caller parses a copy of its own. (asked at, kept until, text)
+        self._cache: dict[tuple, tuple[float, float, str]] = {}
+        self._resting: dict[str, float] = {}   # product: not asked again before
+        self._lock = threading.Lock()
 
     def status(self) -> dict[str, bool]:
         return {name: bool(product.api_key) for name, product in self.products.items()}
@@ -89,70 +95,56 @@ class RailDataMarketplace:
         self, product: str, path: str, *, params: Mapping[str, Any] | None = None,
         ttl: int = 60, stale_ttl: int = 900,
     ) -> Any:
-        definition = self.products.get(product)
-        if definition is None or not self._path_allowed(product, path):
-            raise ValueError("Unsupported Rail Data Marketplace operation")
-        if not definition.api_key:
-            raise RuntimeError(f"Rail Data Marketplace {product} subscription is not configured")
-        key = self._cache_key(product, path, params)
-        now = time.monotonic()
-        with self._lock:
-            cached = self._cache.get(key)
-            if cached and now - cached[0] <= ttl:
-                return copy.deepcopy(cached[1])
-        try:
-            response = self.session.get(
-                definition.base_url + path,
-                params=dict(params or {}),
-                headers={"x-apikey": definition.api_key, "Accept": "application/json"},
-                timeout=(min(4.0, self.timeout), self.timeout),
-            )
-            response.raise_for_status()
-            payload = response.json()
-        except (requests.RequestException, ValueError):
-            with self._lock:
-                cached = self._cache.get(key)
-                if cached and now - cached[0] <= stale_ttl:
-                    return copy.deepcopy(cached[1])
-            raise
-        with self._lock:
-            self._cache[key] = (now, copy.deepcopy(payload))
-        return payload
+        """GET one allow-listed product operation."""
+        asked = dict(params or {})
+        return self._ask("get", product, path, {"params": asked}, asked, ttl, stale_ttl)
 
     def post(
         self, product: str, path: str, payload: Mapping[str, Any], *,
         ttl: int = 60, stale_ttl: int = 900,
     ) -> Any:
         """POST to one allow-listed product operation without exposing its key."""
+        body = dict(payload or {})
+        return self._ask("post", product, path, {"json": body}, {"body": repr(sorted(body.items()))}, ttl, stale_ttl)
+
+    def _ask(self, method: str, product: str, path: str, sent: dict, asked: Mapping[str, Any], ttl: int, stale_ttl: int) -> Any:
         definition = self.products.get(product)
         if definition is None or not self._path_allowed(product, path):
             raise ValueError("Unsupported Rail Data Marketplace operation")
         if not definition.api_key:
             raise RuntimeError(f"Rail Data Marketplace {product} subscription is not configured")
-        body = copy.deepcopy(dict(payload or {}))
-        key = self._cache_key(product, path, {"body": repr(sorted(body.items()))})
+        key = self._cache_key(product, path, asked)
         now = time.monotonic()
         with self._lock:
             cached = self._cache.get(key)
-            if cached and now - cached[0] <= ttl:
-                return copy.deepcopy(cached[1])
+            resting = now < self._resting.get(product, 0.0)
+        if cached and now - cached[0] <= ttl:
+            return json.loads(cached[2])
         try:
-            response = self.session.post(
-                definition.base_url + path, json=body,
+            if resting:
+                raise requests.ConnectionError(f"Rail Data Marketplace {product} did not answer a moment ago")
+            response = getattr(self.session, method)(
+                definition.base_url + path, **sent,
                 headers={"x-apikey": definition.api_key, "Accept": "application/json"},
                 timeout=(min(4.0, self.timeout), self.timeout),
             )
             response.raise_for_status()
-            result = response.json()
-        except (requests.RequestException, ValueError):
-            with self._lock:
-                cached = self._cache.get(key)
-                if cached and now - cached[0] <= stale_ttl:
-                    return copy.deepcopy(cached[1])
+            payload = response.json()
+        except (requests.RequestException, ValueError) as error:
+            if not resting and isinstance(error, (requests.ConnectionError, requests.Timeout)):
+                # Every page asked again and waited up to 12 s, four times over.
+                self._resting[product] = time.monotonic() + self.REST_SECONDS
+            if cached and now - cached[0] <= stale_ttl:
+                return json.loads(cached[2])
             raise
         with self._lock:
-            self._cache[key] = (now, copy.deepcopy(result))
-        return result
+            self._cache.pop(key, None)
+            if len(self._cache) >= self.CACHE_ENTRIES:
+                self._cache = {k: row for k, row in self._cache.items() if row[1] > now}
+                for oldest in list(self._cache)[:max(0, len(self._cache) - self.CACHE_ENTRIES * 3 // 4)]:
+                    del self._cache[oldest]
+            self._cache[key] = (now, now + stale_ttl, json.dumps(payload, separators=(",", ":")))
+        return payload
 
     def query_services(self, service_id: str, service_date: str) -> Any:
         identifier = str(service_id or "").strip().upper()

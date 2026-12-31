@@ -101,6 +101,21 @@ def test_direct_trains_between_two_stations_with_journey_times(tmp_path):
     assert svc.direct_trains("HNK", "NUN")["trains"] == []      # only arrives from Nuneaton
 
 
+def test_a_route_unpacks_only_the_trains_that_go_there(tmp_path, monkeypatch):
+    # "Leicester to Nottingham trains" unpacked every train of the day at Leicester.
+    slow = [("S00001", "OO", [{"tiploc_code": "HINCKLY", "public_departure": "0908"}, {"tiploc_code": "LESTER ", "public_arrival": "0950"}]),
+            ("N00001", "OO", [{"tiploc_code": "HINCKLY", "public_departure": "0930"}, {"tiploc_code": "NUNEATN", "public_arrival": "0938"}])]
+    svc = SmartPlacesService(tmp_path, _store(tmp_path, extra=slow), FakeState())
+    unpacked = []
+    from app import smart_places
+    monkeypatch.setattr(smart_places.json, "loads", lambda text, real=json.loads: unpacked.append(text) or real(text))
+    route = svc.direct_trains("HNK", "LEI")
+    monkeypatch.undo()
+
+    assert [(t["depart"], t["minutes"]) for t in route["trains"]] == [("08:08", 20), ("09:08", 20), ("09:08", 42)]   # quickest first
+    assert not any("0930" in text for text in unpacked)
+
+
 STATIONS = [
     {"name": "Hinckley", "crs": "HNK", "lat": 52.535, "lon": -1.372, "path": "/station/hinckley-hnk"},
     {"name": "Leicester", "crs": "LEI", "lat": 52.632, "lon": -1.125, "path": "/station/leicester-lei"},

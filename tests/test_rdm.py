@@ -68,16 +68,58 @@ def test_station_request_keeps_key_server_side_and_caches():
     assert "private-station-key" not in url
 
 
+def at_times(monkeypatch, *times):
+    clock = {"now": 0.0}
+    monkeypatch.setattr("app.rdm.time.monotonic", lambda: clock["now"])
+    return clock
+
+
 def test_last_good_payload_is_used_during_short_outage(monkeypatch):
+    clock = at_times(monkeypatch)
     session = Session([Response({"ok": True}), requests.Timeout("slow")])
-    client = RailDataMarketplace(
-        settings(rdm_stations_api_key="secret"), session=session,
-    )
-    times = iter((10.0, 10.0, 12.0, 12.0))
-    monkeypatch.setattr("app.rdm.time.monotonic", lambda: next(times))
+    client = RailDataMarketplace(settings(rdm_stations_api_key="secret"), session=session)
 
     assert client.get("stations", "/stations/LEI", ttl=1, stale_ttl=30) == {"ok": True}
+    clock["now"] = 12.0
     assert client.get("stations", "/stations/LEI", ttl=1, stale_ttl=30) == {"ok": True}
+    assert len(session.calls) == 2
+
+
+def test_a_service_that_does_not_answer_is_left_alone_for_a_while(monkeypatch):
+    # Every page asked again and waited up to 12 s for each of four lookups.
+    clock = at_times(monkeypatch)
+    session = Session([requests.Timeout("slow"), Response({"tocs": []}), Response({"back": True})])
+    client = RailDataMarketplace(settings(rdm_stations_api_key="a", rdm_disruptions_api_key="b"), session=session)
+
+    for _ in range(3):
+        with pytest.raises(requests.RequestException):
+            client.station("LEI")
+    assert len(session.calls) == 1
+    assert client.service_indicators() == {"tocs": []}      # another product is still asked
+    clock["now"] = client.REST_SECONDS + 1
+    assert client.station("LEI") == {"back": True}
+
+
+def test_a_refusal_is_not_taken_for_a_service_that_is_down(monkeypatch):
+    at_times(monkeypatch)
+    session = Session([Response({}, status=404), Response({"name": "Hinckley"})])
+    client = RailDataMarketplace(settings(rdm_stations_api_key="a"), session=session)
+    with pytest.raises(requests.RequestException):
+        client.station("XXX")
+    assert client.station("HNK") == {"name": "Hinckley"}
+
+
+def test_kept_replies_are_limited(monkeypatch):
+    # Every station page ever asked for was kept for good: 11.7 MB on 31 Dec.
+    clock = at_times(monkeypatch)
+    monkeypatch.setattr(RailDataMarketplace, "CACHE_ENTRIES", 8)
+    client = RailDataMarketplace(settings(rdm_stations_api_key="a"), session=Session([Response({"n": n}) for n in range(40)]))
+    for n in range(20):
+        clock["now"] += 1
+        client.station(f"A{n:02d}")
+        assert len(client._cache) <= 8
+    assert client.station("A19") == {"n": 19}                # the newest are the ones kept
+    assert len(client.session.calls) == 20
 
 
 def test_unknown_paths_and_bad_station_codes_are_rejected_before_network():

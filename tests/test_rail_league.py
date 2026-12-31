@@ -66,7 +66,7 @@ def test_the_page_and_its_card_are_served(monkeypatch):
     from fastapi.testclient import TestClient
 
     import app.main as main
-    monkeypatch.setattr(main, "_operator_status_rows", lambda: OPERATORS)
+    monkeypatch.setattr(main, "_operator_rows", lambda: OPERATORS)
     monkeypatch.setattr(main, "_delay_hotspot_rows", lambda: HOTSPOTS)
     monkeypatch.setattr(main, "_league_card", (None, b""))
     monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))
@@ -88,7 +88,7 @@ def test_the_league_picture_for_a_post_is_16_by_9(monkeypatch):
     from PIL import Image
 
     import app.main as main
-    monkeypatch.setattr(main, "_operator_status_rows", lambda: OPERATORS)
+    monkeypatch.setattr(main, "_operator_rows", lambda: OPERATORS)
     monkeypatch.setattr(main, "_delay_hotspot_rows", lambda: HOTSPOTS)
     monkeypatch.setattr(main, "_league_card", (None, b""))
     monkeypatch.setattr(main, "_rail_cache", (-1e9, {}))

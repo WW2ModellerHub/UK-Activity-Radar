@@ -612,8 +612,9 @@ class SmartPlacesService:
             return next((p for p in self._ferries if p.get("id")==place_id),None)
         return None
 
-    def _direct_runs(self, crs: str, day: date) -> list[dict] | None:
+    def _direct_runs(self, crs: str, day: date, to: str | None = None) -> list[dict] | None:
         """Each passenger train leaving a station on a day, with its later public calls.
+        With `to`, trains that never go there may be left out: they are not unpacked.
 
         Not cached itself (a big station has hundreds); callers cache the small
         summaries they build from it.
@@ -627,7 +628,10 @@ class SmartPlacesService:
             text=str(value or '').strip().replace(':','')
             return text[:4] if len(text)>=4 and text[:4]!='0000' else None
         runs=[]
+        wanted=[f'"{code}' for code,(at,_) in names.items() if at==to] if to else None
         for row in self.schedules.each_effective_row(day,tiplocs=tiplocs):
+            if wanted is not None and not any(code in (row['locations_json'] or '') for code in wanted):
+                continue
             try:
                 locations=json.loads(row['locations_json'] or '[]')
             except (TypeError,json.JSONDecodeError):
@@ -696,7 +700,7 @@ class SmartPlacesService:
             cached=self._route_cache.get(key)
         if cached is not None:
             return cached
-        runs=self._direct_runs(from_crs,day)
+        runs=self._direct_runs(from_crs,day,to=to_crs)
         if runs is None:
             return None
         def minutes(clock: str) -> int:
@@ -711,7 +715,7 @@ class SmartPlacesService:
             trains.append({"depart":f"{run['depart'][:2]}:{run['depart'][2:]}","arrive":f"{arrival[:2]}:{arrival[2:]}",
                            "minutes":took,"stops_between":stops,"operator":run['operator'],"headcode":run['headcode'],"train_uid":run['train_uid'],
                            "bus":bool(run.get('bus'))})
-        trains.sort(key=lambda t:t['depart'])
+        trains.sort(key=lambda t:(t['depart'],t['minutes']))
         result={"day":day.isoformat(),"trains":trains}
         with self._lock:
             if len(self._route_cache)>=500:
