@@ -29,7 +29,6 @@ from html import escape as html_escape
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 
 from .db import connect
@@ -1191,6 +1190,12 @@ from .geo import km as _haversine_km
 net_meter.install()
 
 
+def _pack_static_files() -> None:
+    from .cpu_profile import lower_this_thread
+    lower_this_thread()
+    static_files.pack()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global trust_collector, td_collector, vstp_collector, rail_feed_hub, darwin_collector, allocation_collector, bods_collector, bods_sx_collector, roads_collector, vms_collector, speed_collector, features_collector, floods_collector, ais_collector, rnli_collector, adsb_sar_collector, london_fire_collector, met_office_collector, world_collectors, smart_places, street_manager_store, billing_store, billing_service, commute_alert_store
@@ -1204,6 +1209,7 @@ async def lifespan(app: FastAPI):
     # is CPU-heavy. Do it alongside startup work instead of making the first
     # person who turns on Trains wait for the lazy load.
     tasks.append(asyncio.create_task(asyncio.to_thread(rail_line_layer.national)))
+    threading.Thread(target=_pack_static_files, name="static-pack", daemon=True).start()
 
     # Remembers which platform each train uses, for "usually platform N".
     try:
@@ -1608,8 +1614,12 @@ class _HeadAndSlashes:
         return await self.app(scope, receive, without_body)
 
 
+from .static_files import PackedStaticFiles
+static_files = PackedStaticFiles(directory=STATIC_DIR, kept_in=DATA_DIR / "static_packed")
+
+
 app.add_middleware(_HeadAndSlashes)
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", static_files, name="static")
 
 
 VISITS_DB = DATA_DIR / "visits.sqlite"

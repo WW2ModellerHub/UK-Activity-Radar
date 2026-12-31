@@ -1,8 +1,7 @@
 const { test, expect } = require('@playwright/test');
-const fs = require('node:fs');
-const path = require('node:path');
+const { served } = require('./support/served');
 
-const engine = fs.readFileSync(path.resolve(__dirname, '../app/static/motion-engine.js'));
+const engine = served('motion-engine.js');
 
 async function openEngine(page) {
   await page.route('**/*', route => {

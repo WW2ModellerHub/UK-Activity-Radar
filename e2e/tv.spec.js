@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
+const { served } = require('./support/served');
 
 const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', 'app/static', file));
 
@@ -8,8 +9,8 @@ async function open(page, feed, query = 'test=1', youtube = null) {
   // A clock the test moves on, so each pick is "40 seconds later".
   await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
   await page.route(`**/tv?${query}`, (r) => r.fulfill({ contentType: 'text/html', body: read('tv.html') }));
-  await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: read('tv.js') }));
-  await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: read('tv.css') }));
+  await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: served('tv.js') }));
+  await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: served('tv.css') }));
   await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: read('vendor/leaflet/leaflet.js') }));
   await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: read('vendor/leaflet/leaflet.css') }));
   await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));
@@ -1399,8 +1400,8 @@ test('the channel\'s own pick from its chat line says it was spotted, not asked 
 async function openStamped(page, { query = 'test=1&refresh=on', build = 'aaaaaaaaaaaa', feed = () => ({ scenes: scenes(), build: 'aaaaaaaaaaaa' }), probe = () => 200 } = {}) {
   const html = () => String(read('tv.html')).replace('<meta name="tv-build" content="">', `<meta name="tv-build" content="${build}">`);
   await page.addInitScript(() => { window.__now = Date.parse('2026-12-14T12:00:00Z'); Date.now = () => window.__now; });
-  await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: read('tv.js') }));
-  await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: read('tv.css') }));
+  await page.route('**/static/tv.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: served('tv.js') }));
+  await page.route('**/static/tv.css*', (r) => r.fulfill({ contentType: 'text/css', body: served('tv.css') }));
   await page.route('**/static/vendor/leaflet/leaflet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: read('vendor/leaflet/leaflet.js') }));
   await page.route('**/static/vendor/leaflet/leaflet.css', (r) => r.fulfill({ contentType: 'text/css', body: read('vendor/leaflet/leaflet.css') }));
   await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scenes: [], lines: [], rows: [] }) }));

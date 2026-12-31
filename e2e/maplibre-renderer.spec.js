@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
+const { served } = require('./support/served');
 
 const root = path.resolve(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative));
@@ -10,8 +11,8 @@ test('MapLibre live layer renders trains; aircraft stay on the map markers with 
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*', route => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname === '/static/live-object-renderer.js') return route.fulfill({contentType:'text/javascript',body:read('app/static/live-object-renderer.js')});
-    if (pathname === '/static/motion-engine.js') return route.fulfill({contentType:'text/javascript',body:read('app/static/motion-engine.js')});
+    if (pathname === '/static/live-object-renderer.js') return route.fulfill({contentType:'text/javascript',body:served('live-object-renderer.js')});
+    if (pathname === '/static/motion-engine.js') return route.fulfill({contentType:'text/javascript',body:served('motion-engine.js')});
     if (pathname === '/static/vendor/maplibre/maplibre-gl.mjs') return route.fulfill({contentType:'text/javascript',body:read('app/static/vendor/maplibre/maplibre-gl.mjs')});
     return route.fulfill({contentType:'text/html',body:`<!doctype html><html><body><div class="map-panel"><div id="live" style="width:640px;height:420px"></div></div><script src="/static/motion-engine.js"></script><script type="module">
       import {LiveObjectRenderer,frameInterval} from '/static/live-object-renderer.js';
@@ -57,8 +58,8 @@ test('MapLibre live layer renders trains; aircraft stay on the map markers with 
 test('the live layer lines up with the base map at every zoom', async ({ page }) => {
   await page.route('**/*', route => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname === '/static/live-object-renderer.js') return route.fulfill({contentType:'text/javascript',body:read('app/static/live-object-renderer.js')});
-    if (pathname === '/static/motion-engine.js') return route.fulfill({contentType:'text/javascript',body:read('app/static/motion-engine.js')});
+    if (pathname === '/static/live-object-renderer.js') return route.fulfill({contentType:'text/javascript',body:served('live-object-renderer.js')});
+    if (pathname === '/static/motion-engine.js') return route.fulfill({contentType:'text/javascript',body:served('motion-engine.js')});
     if (pathname === '/static/vendor/maplibre/maplibre-gl.mjs') return route.fulfill({contentType:'text/javascript',body:read('app/static/vendor/maplibre/maplibre-gl.mjs')});
     if (pathname === '/static/vendor/leaflet/leaflet.js') return route.fulfill({contentType:'text/javascript',body:read('app/static/vendor/leaflet/leaflet.js')});
     if (pathname === '/static/vendor/leaflet/leaflet.css') return route.fulfill({contentType:'text/css',body:read('app/static/vendor/leaflet/leaflet.css')});
