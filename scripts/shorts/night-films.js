@@ -33,10 +33,17 @@ const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k
   const two = (a, b, y, size) => { Night.text(a, 60, y, size); Night.text(b, 60 + Night.wide(a, size), y, size, { c: GREEN }); };
   const name = (r) => r[0].replace(' upon Tyne', '');
   const every = () => Math.round(HOUR() / D.top[0][3].length);
+  // Every plane counted ticks, a little higher each time. At most one tick every 0.055 seconds, as 739 of them would be a buzz.
+  const noises = () => { const L = V.length, out = [['start', 0, 0.7]], best = D.top[0];
+    const count = (i, a, b, seen, gain, top) => { let n = 0, last = -1; for (let t = cuts[i]; t < cuts[i + 1]; t += 1 / 240) { const T = HOUR() * ease(span(span(t, cuts[i], cuts[i + 1]), a, b)), m = seen.filter((s) => s <= T).length; if (m > n && t - last >= 0.055) { out.push(['tick', +t.toFixed(3), gain, Math.round(top * m / seen.length)]); last = t; n = m; } } };
+    for (let i = 1; i < L; i += 1) out.push(['sweep', cuts[i] - 0.14, i === L - 2 ? 0.25 : 0.75]);
+    count(1, 0, 0.92, D.seen, 0.3, 12);
+    for (let i = 2; i < L - 3; i += 1) { const r = town(V[i][2].split('|')[0].replace(/\W+$/, '')); count(i, 0.02, 0.72, r[3], 0.6, Math.min(12, r[3].length / 5)); out.push(['ping', pieces(V[i]).at(-1)[0], 0.55]); }
+    out.push(['rise', cuts[L - 2] - 2.5, 0.65], ['hit', cuts[L - 2] - 0.06, 0.5]); count(L - 2, 0, 0.62, best[3], 0.3, 19); out.push(['ping', pieces(V[L - 2]).at(-1)[0], 0.8, 7], ['ask', V[L - 1][0], 0.7]); return out; };
   const film = { name: 'over', secs: 22, bells: [], whoosh: [], voice: 'over-voice.mp3',
     async setup() { [D, V] = await Promise.all([J('over-planes.json'), J('over-voice.json')]); start = Date.parse(D.from); paths = D.paths.map((q) => { const o = []; for (let i = 0; i < q.length; i += 4) o.push({ t: q[i], x: X(q[i + 1]), y: Y(q[i + 2]), ft: q[i + 3] }); return o; });
       glow = RAMP.map(([, c]) => { const o = new OffscreenCanvas(96, 96), x = o.getContext('2d'), q = x.createRadialGradient(48, 48, 0, 48, 48, 48); q.addColorStop(0, `${c}ee`); q.addColorStop(0.35, `${c}55`); q.addColorStop(1, `${c}00`); x.fillStyle = q; x.fillRect(0, 0, 96, 96); return o; });
-      cuts = V.map((l, i) => (i ? l[0] - 0.08 : 0)); film.secs = Math.ceil((V.at(-1)[1] + 1.3) * 30) / 30; cuts.push(film.secs); const L = V.length; film.whoosh = cuts.slice(1, L); film.bells = [[0, 0.6], ...V.slice(2, L - 3).map((v) => [pieces(v).at(-1)[0], 0.7]), [pieces(V[L - 2]).at(-1)[0], 1], [V[L - 1][0], 0.5]]; return { cuts: cuts.map((v) => +v.toFixed(2)), planes: D.planes, top: [D.top[0][0], D.top[0][3].length, every()] }; },
+      cuts = V.map((l, i) => (i ? l[0] - 0.08 : 0)); film.secs = Math.ceil((V.at(-1)[1] + 1.3) * 30) / 30; cuts.push(film.secs); const L = V.length; film.whoosh = cuts.slice(1, L); film.bells = [[0, 0.6], ...V.slice(2, L - 3).map((v) => [pieces(v).at(-1)[0], 0.7]), [pieces(V[L - 2]).at(-1)[0], 1], [V[L - 1][0], 0.5]]; film.fx = noises(); return { cuts: cuts.map((v) => +v.toFixed(2)), planes: D.planes, top: [D.top[0][0], D.top[0][3].length, every()] }; },
     draw(t) { const L = V.length; let i = 0; while (i < L - 1 && t >= cuts[i + 1]) i += 1; const k = span(t, cuts[i], cuts[i + 1]), v = V[i], best = D.top[0];
       if (i === 0) { wide(t, 700 + 420 * t, { tail: 560, w: 2.6, dots: 10, dim: 0.45, now: 110 }, 5 * k); Night.text('How many planes fly', 60, 244, 98); two('over ', 'YOUR town?', 352, 98); }
       else if (i === 1) { const T = HOUR() * ease(span(k, 0, 0.92)); wide(t, T, { w: 2, dots: 7, dim: 0.34, now: 90 }, 5 + 9 * k); Night.text(String(D.seen.filter((s) => s <= T).length), 52, 380, 270, { glow: 26 }); Night.text('real planes', 60, 470, 70, { w: 800, c: '#a9c9dd' }); caption(v, t); }

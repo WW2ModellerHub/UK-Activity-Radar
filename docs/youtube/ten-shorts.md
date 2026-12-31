@@ -185,6 +185,8 @@ Pinned comment
 How many planes fly over YOUR town? ✈️ Tell me your town and I'll count them 👇
 ```
 
+Sound: two versions were sent. The first has swishes and a sonar ping; the second has effects made with ZzFX (`zzfx.js`), where every plane counted ticks a little higher. To change sounds on a finished video in seconds: `node scripts/shorts/ten.js over --remix DONE.mp4 --out DIR`.
+
 Replies: `python3 scripts/shorts/over_plan.py scripts/shorts/recordings/new-years-eve-planes.ndjson.xz --town Leeds York` (planes within 5 miles in that hour).
 
 Facts: counted twice, the second time straight from the recording. Ashford is the one in Surrey (51.43, -0.46), not Kent. Within 5 miles of the town's centre, over 300 feet and faster than 50 knots; police, rescue and military flights are left out. The centre point matters a little: Birmingham is 24 or 25. Words with searches (vidIQ, 31 December): "flight radar" 70,000 a month and growing, "flight tracker" 42,000, "plane tracker" 23,000.
