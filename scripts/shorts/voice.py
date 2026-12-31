@@ -66,17 +66,20 @@ FILMS = {"twice": [
     (0.20, 1.12, "But one town gets a plane every thirty-six seconds.", "But ONE town|gets a plane|every 36 seconds"),
     (0.30, 1.05, "Ashford, in Surrey. Ninety-nine, in one hour!", "Ashford in Surrey|99 in one hour"),
     (0.25, 1.10, "So, how many over yours?", "So, how many|over YOURS?"),
-], "edinburgh": [      # the times behind it are in night-films.js: change both together
-    (0.03, 1.15, "Train, plane, or coach. Who gets to Edinburgh first?", "Train, plane or coach?"),
-    (0.15, 1.12, "The challenge. Leave London at half past seven. First to the city centre wins.", "THE CHALLENGE|Leave London at 7:30am|First to the city centre WINS"),
-    (0.15, 1.12, "Quarter past nine. The train's in York.", "The train’s in YORK"),
-    (0.15, 1.08, "The plane? Hasn't moved.", "The plane?|HASN’T MOVED"),
-    (0.20, 1.10, "Take off! But the train's already past Newcastle.", "TAKE-OFF!|But the train’s already|past NEWCASTLE"),
-    (0.20, 1.10, "And the plane... lands first!", "And the plane…|LANDS FIRST!"),
-    (0.30, 1.05, "Except, that's the airport. You still need a tram.", "Except…|that’s the AIRPORT|You still need a tram"),
-    (0.20, 1.05, "The train wins! By half an hour.", "TRAIN WINS!|By half an hour"),
-    (0.30, 1.05, "And the coach? Oh dear. Still five hours to go.", "And the coach?|Oh dear…|Still 5 HOURS to go"),
-    (0.25, 1.08, "So, which would you take?", "Which would YOU take?"),
+], "edinburgh": [      # the times and miles behind it are in night-films.js: change both together
+    (0.03, 1.15, "London to Edinburgh. Train, versus plane, versus coach!", "LONDON to EDINBURGH"),
+    (0.15, 1.10, "Three. Two. One. Go!", "3|2|1|GO!"),
+    (0.25, 1.15, "The train is flying. The plane... is on the Tube.", "The train is FLYING|The plane…|is on the TUBE"),
+    (0.25, 1.12, "Ten o'clock. Finally, take off!", "10 o’clock. Finally…|TAKE-OFF!"),
+    (0.15, 1.15, "It's two hundred miles behind. One hundred. Fifty!", "200 miles behind|100…|50!"),
+    (0.12, 1.18, "It's past the train! And it's landed! Surely, it's won?", "It’s PAST the train!|It’s LANDED!|Surely it’s WON?"),
+    (0.50, 1.05, "No. This is an airport. You need another tram.", "No.|This is an AIRPORT|You need a TRAM"),
+    (0.20, 1.18, "Two miles to go! The plane's going to do it!", "Two miles to go!|The PLANE’S going to do it!"),
+    (0.15, 1.15, "Unless... here comes the train!", "Unless…|here comes the TRAIN!"),
+    (0.30, 0.98, "And the winner... is...", "And the winner…|is…"),
+    (0.90, 1.05, "The train! By five minutes!", "TRAIN WINS!|By FIVE minutes"),
+    (0.45, 1.08, "And the coach? Oh dear. Five and a half more hours.", "And the coach?|Oh dear…|5½ MORE HOURS"),
+    (0.25, 1.10, "So, which would you take?", "Which would YOU take?"),
 ]}
 
 kokoro, parts, times, now = Kokoro(str(MODEL / "kokoro-v1.0.onnx"), str(MODEL / "voices-v1.0.bin")), [], [], 0.0
