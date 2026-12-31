@@ -380,6 +380,32 @@ test('trains move smoothly along mapped railway timing points between confirmed 
   await expect(page.locator('.train-route-arrow')).toHaveCount(0);
 });
 
+test('a followed train pulls the map along the railway, never back to where it was last reported', async ({ page }) => {
+  await page.locator('[data-layer-toggle="train"]').click();
+  await waitForViewportRequestsToSettle(page);
+  await page.evaluate(() => {
+    const now=Date.now()+window.UKActivityMotionEngine.clockOffset(),train=window.__fixtureSnapshot.activities.find(row=>row.id==='train-live-1');
+    window.__sendLeg=()=>window.__fixtureSocket.onmessage({data:JSON.stringify({...window.__fixtureSnapshot,
+      activities:window.__fixtureSnapshot.activities.map(row=>row.id==='train-live-1'?{...train,id:'train-under-way',lat:52.04,lon:-0.76,reported_lat:52.04,reported_lon:-0.76,next_lat:52.14,next_lon:-0.76,
+        delay_minutes:Math.round(Math.random()*9),estimate_path:[[52.04,-0.76],[52.14,-0.76]],estimate_started_at:new Date(now-180000).toISOString(),estimate_due_at:new Date(now+180000).toISOString()}:row)})});
+    window.__sendLeg();
+  });
+  await expect(page.locator('.marker-bubble.marker-train')).toHaveCount(2);   // and the one that has just left the feed
+  await page.locator('.marker-bubble.marker-train').last().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles:true })));
+  await page.locator('#track-activity').click();
+  await expect(page.locator('#track-activity')).toHaveAttribute('aria-pressed','true');
+  // It is drawn halfway along; the report it left behind is 5 km back.
+  const pans=await page.evaluate(async()=>{
+    const map=window.__stubMap,seen=[],pan=map.panTo.bind(map);
+    map.panTo=(to,...rest)=>{const at=Array.isArray(to)?to:[to.lat,to.lng];seen.push(Number(at[0]));return pan(at,...rest);};
+    for(let i=0;i<5;i+=1){window.__sendLeg();await new Promise(done=>setTimeout(done,700));}
+    return seen;
+  });
+  expect(pans.length).toBeGreaterThan(1);
+  expect(Math.min(...pans)).toBeGreaterThan(52.07);
+  expect(Math.max(...pans)-Math.min(...pans)).toBeLessThan(.01);
+});
+
 test('close in, each train lights the section of track it is on and glides along it', async ({ page }) => {
   // The real map, not the test stand-in: the sections are drawn on it.
   for(const [file,contentType] of [['leaflet.js','text/javascript'],['leaflet.css','text/css']]){
@@ -866,6 +892,54 @@ test('temporary map config failure retries without installing broken fallback ti
   await expect(page.locator('#map')).toHaveAttribute('data-map-provider','mapbox',{timeout:5000});
   expect(configRequests).toBeGreaterThanOrEqual(2);
   expect(fallbackTileRequests).toBe(0);
+});
+
+// The page with the live train layer allowed, and that layer's module as given.
+async function openWithLiveLayer(page, module, delay=0) {
+  await page.route(url=>url.hostname==='radar.test'&&url.pathname==='/', async route => {
+    const config=JSON.stringify({provider:'Mapbox',configured:false,tile_url:null,tile_size:512,zoom_offset:-1,max_zoom:20,attribution:'Fixture map',live_object_renderer:true});
+    const html=require('fs').readFileSync(require('path').join(__dirname,'..','app/static/index.html'),'utf8');
+    return route.fulfill({contentType:'text/html',body:html.replace('{{MAP_BROWSER_CONFIG}}',config.replace(/"/g,'&quot;'))});
+  });
+  await page.route('**/static/renderer-loader.js*', route => route.fulfill({contentType:'text/javascript',
+    body:`window.__loads=0;window.UKActivityLoadLiveRenderer=()=>{window.__loads+=1;return new Promise(done=>setTimeout(()=>done(${module}),${delay}));};`}));
+  await page.goto('/');
+  await expect(page.locator('#mode-pill')).toHaveText(/LIVE|FIXTURE/, { timeout: 5000 });
+  await page.locator('[data-layer-toggle="train"]').click();
+}
+
+test('a device that cannot run the live train layer shows markers, and is asked only once', async ({ page }) => {
+  await openWithLiveLayer(page,'{LiveObjectRenderer:class{constructor(){throw new Error("no WebGL");}}}');
+  await expect(page.locator('.marker-wrap-train').first()).toBeAttached();
+  await expect(page.locator('#map')).toHaveAttribute('data-live-renderer','leaflet-fallback');
+  for(let i=0;i<4;i+=1){
+    await page.evaluate(()=>window.__fixtureSocket.onmessage({data:JSON.stringify(window.__fixtureSnapshot)}));
+    await page.waitForTimeout(60);
+  }
+  expect(await page.evaluate(()=>window.__loads)).toBe(1);   // it was once per live update
+});
+
+test('trains wait for the live layer rather than being drawn twice, but not for ever', async ({ page }) => {
+  // Loads in 0.6 s: no train marker is ever made.
+  const ready='{LiveObjectRenderer:class{constructor(o){this.o=o;setTimeout(()=>{this.ready=true;o.onReady();},0);}setActivities(rows){window.__given=rows.length;}featureAt(){return null;}}}';
+  await page.addInitScript(()=>{window.__trainMarkers=0;new MutationObserver(()=>{window.__trainMarkers=Math.max(window.__trainMarkers,document.querySelectorAll('.marker-wrap-train').length);}).observe(document,{childList:true,subtree:true});});
+  await openWithLiveLayer(page,ready,600);
+  await expect(page.locator('#map')).toHaveAttribute('data-live-renderer','maplibre');
+  await expect.poll(()=>page.evaluate(()=>window.__given)).toBeGreaterThan(0);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(()=>window.__trainMarkers)).toBe(0);
+  // Still loading after 2.5 s (a slow connection): markers stand in until it comes.
+  await openWithLiveLayer(page,ready,4500);
+  await expect(page.locator('.marker-wrap-train').first()).toBeAttached({timeout:3800});
+  await expect(page.locator('.marker-wrap-train')).toHaveCount(0,{timeout:4000});
+});
+
+test('trains stay visible with Reduce Motion on', async ({ page }) => {
+  // The live layer was hidden for these visitors while their markers were
+  // still taken away: every train was missing (31 Dec).
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  await expect(page.locator('#live-object-map')).toHaveCount(1);
+  expect(await page.locator('#live-object-map').evaluate(el=>getComputedStyle(el).display)).not.toBe('none');
 });
 
 test('FlyItaly telemetry becomes a live aircraft story on desktop and mobile', async ({ page }) => {

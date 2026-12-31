@@ -187,34 +187,41 @@
     return speed*(t-a/2);
   }
 
+  // What a train's leg says, read once per update rather than on every frame.
+  const legsRead=new WeakMap();
+  function legOf(activity){
+    const {estimate_started_at:from,estimate_due_at:to,estimate_path:points}=activity,known=legsRead.get(activity);
+    if(known&&known.from===from&&known.to===to&&known.points===points)return known;
+    const started=Date.parse(from||''),due=Date.parse(to||''),{usable:path,total}=trackOf(points);
+    const runs=total>0&&Number.isFinite(started)&&Number.isFinite(due)&&due>started;
+    const leg={from,to,points,started,due,path,total,runs,key:runs?`path|${from}|${to}|${signature(points)}`:''};
+    legsRead.set(activity,leg);
+    return leg;
+  }
+
   function trainTarget(activity,serverNow){
-    const started=Date.parse(activity.estimate_started_at||''),due=Date.parse(activity.estimate_due_at||'');
-    const {usable:path,total}=trackOf(activity.estimate_path);
-    if(total>0&&Number.isFinite(started)&&Number.isFinite(due)&&due>started&&serverNow>=started){
+    const {started,due,path,total,runs,points,key}=legOf(activity);
+    if(runs&&serverNow>=started){
       let fraction=clamp(legFraction((serverNow-started)/1000,(due-started)/1000,activity.estimate_accel_s,activity.estimate_brake_s));
-      let sample=samplePath(activity.estimate_path,fraction);
-      // A train is not drawn at its next stop until a report says it got
-      // there: on time by the timetable is not arrived. It waits ~200 m out.
-      // (An arrival leg from a signalling step already knows when it arrives.)
       // Not past the next signal berth until the train steps into it (learned
       // on the server; only on the leg it was set for, and only for 3 minutes).
       const cap=activity.estimate_cap;
       if(Array.isArray(cap)&&cap.length>=6&&serverNow<=cap[5]&&fraction>cap[4]){
         const first=path[0],last=path[path.length-1];
-        if(Math.abs(first[0]-cap[0])<1e-4&&Math.abs(first[1]-cap[1])<1e-4&&Math.abs(last[0]-cap[2])<1e-4&&Math.abs(last[1]-cap[3])<1e-4){
-          fraction=cap[4];sample=samplePath(activity.estimate_path,fraction)||sample;
-        }
+        if(Math.abs(first[0]-cap[0])<1e-4&&Math.abs(first[1]-cap[1])<1e-4&&Math.abs(last[0]-cap[2])<1e-4&&Math.abs(last[1]-cap[3])<1e-4)fraction=clamp(cap[4]);
       }
-      if(sample&&Number(activity.estimate_brake_s)>0&&activity.rail_event_type!=='Arrival'){
-        const cap=Math.max(0,1-ARRIVAL_HOLD_KM/Math.max(sample.total,ARRIVAL_HOLD_KM*2));
-        if(fraction>cap){fraction=cap;sample=samplePath(activity.estimate_path,cap);}
+      // A train is not drawn at its next stop until a report says it got
+      // there: on time by the timetable is not arrived. It waits ~200 m out.
+      // (An arrival leg from a signalling step already knows when it arrives.)
+      if(Number(activity.estimate_brake_s)>0&&activity.rail_event_type!=='Arrival'){
+        fraction=Math.min(fraction,Math.max(0,1-ARRIVAL_HOLD_KM/Math.max(total,ARRIVAL_HOLD_KM*2)));
       }
-      if(sample)return {mode:'path',path:activity.estimate_path,fraction,km:fraction*total,sample,legMs:due-started,
-        key:`path|${activity.estimate_started_at||''}|${activity.estimate_due_at||''}|${signature(activity.estimate_path)}`};
+      const km=fraction*total,sample=placeAt(points,km);
+      if(sample)return {mode:'path',path:points,fraction,km,total,sample,legMs:due-started,key};
     }
     const lat=Number(activity.lat),lon=Number(activity.lon);
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return null;
-    return {mode:'point',next:activity.estimate_path,sample:{lat,lon,bearing:activity.bearing},key:`point|${lat.toFixed(6)}|${lon.toFixed(6)}`};
+    return {mode:'point',next:points,sample:{lat,lon,bearing:activity.bearing},key:`point|${lat.toFixed(6)}|${lon.toFixed(6)}`};
   }
 
   // The way along the railway from where a train is drawn (so many km along
@@ -366,7 +373,7 @@
     }else if(state.key!==target.key||(target.mode==='path'&&target.km>state.way?.limit)){
       beginTrainCorrection(state,target,now);
     }else if(target.mode==='path'&&Number.isFinite(state.targetFraction)&&now-state.targetAt<TRAIN_LEAP_WATCHED_MS
-        &&(Math.abs(target.fraction-state.targetFraction)-2*Math.max(0,now-state.targetAt)/target.legMs)*target.sample.total>TRAIN_LEAP_KM){
+        &&(Math.abs(target.fraction-state.targetFraction)-2*Math.max(0,now-state.targetAt)/target.legMs)*target.total>TRAIN_LEAP_KM){
       // The same leg, but its limit has just gone or changed: held at a signal
       // for 3 minutes, a train was put 3-10 km further on in a single frame.
       beginTrainCorrection(state,target,now);

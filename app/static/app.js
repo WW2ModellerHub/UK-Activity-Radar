@@ -115,27 +115,34 @@
     setTimeout(()=>{ syncBaseMap(); ensureLiveRenderer(); },0);
   }
 
-  // The WebGL renderer for moving trains and aircraft starts the first time
-  // one of those layers is on; until it is ready, Leaflet markers show them.
-  let liveRendererAllowed=false,liveRendererStarting=false;
+  // The WebGL renderer for moving trains starts the first time that layer is
+  // on. While it loads the trains wait for it, up to 2.5 s: on a phone it took
+  // a second to build hundreds of markers that were thrown away a moment
+  // later. If it is slower than that, or cannot run here, markers show them.
+  const LIVE_RENDERER_WAIT_MS=2500;
+  let liveRendererAllowed=false,liveRendererTried=false,liveRendererAwaited=false;
+  function trainsNeedMarkers(){return !liveObjectRenderer?.ready&&!liveRendererAwaited;}
+  function stopAwaitingLiveRenderer(){if(!liveRendererAwaited)return;liveRendererAwaited=false;renderMap();}
   async function ensureLiveRenderer(){
-    if(liveObjectRenderer||liveRendererStarting||!liveRendererAllowed)return;
-    if(!enabledActivityTypes.has('train'))return;
+    if(liveRendererTried||!liveRendererAllowed||!enabledActivityTypes.has('train'))return;
     const load=window.UKActivityLoadLiveRenderer||(()=>window.UKActivityLiveRendererModule);
     if(!window.UKActivityMotionEngine||typeof load!=='function')return;
-    liveRendererStarting=true;
+    liveRendererTried=liveRendererAwaited=true;   // once: a device that cannot run it was asked again on every update
+    setTimeout(stopAwaitingLiveRenderer,LIVE_RENDERER_WAIT_MS);
     try{
       const module=await load();
       if(!module)throw new Error('renderer not available');
       liveObjectRenderer=new module.LiveObjectRenderer({
         container:document.getElementById('live-object-map'),leafMap:map,motionEngine:window.UKActivityMotionEngine,
-        onReady:()=>renderMap(),
+        onReady:()=>{liveRendererAwaited=false;renderMap();},
       });
+      liveObjectRenderer.setActivities(filteredActivities(),selectedId);
       document.getElementById('map').dataset.liveRenderer='maplibre';
     }catch(error){
       document.getElementById('map').dataset.liveRenderer='leaflet-fallback';
       console.warn('MapLibre live renderer unavailable; retaining Leaflet markers.',error);
-    }finally{liveRendererStarting=false;}
+      stopAwaitingLiveRenderer();
+    }
   }
   configureBaseMap();
 
@@ -1954,6 +1961,26 @@
     return `<div class="activity-tooltip-card"><div class="tooltip-top"><strong>${icons[a.type] || '•'} ${esc(a.name)}</strong><span class="tooltip-live${staleTrain?' stale':''}">${liveLabel}</span></div>${badge}${route ? `<div class="tooltip-sub">${esc(route)}</div>` : ''}<div class="tooltip-pills">${pills.slice(0,4).join('')}</div><div class="tooltip-hint">${a.type==='train'?'Last railway report':'Updated'} ${esc(relativeAge(Math.max(0,(Date.now()-new Date(a.last_updated||0).getTime())/1000)))} • click for detail</div></div>`;
   }
 
+  const AIRLINE_THEMES=[
+    [/BRITISH AIRWAYS|\bBAW[A-Z0-9]*\b|SPEEDBIRD/, ['British Airways','#071b3d','#d71920','#f4f7fb']],
+    [/RYANAIR|\bRYR[A-Z0-9]*\b/, ['Ryanair','#073590','#f1c933','#ffffff']],
+    [/EASYJET|\bEZY[A-Z0-9]*\b/, ['easyJet','#ff6600','#242424','#ffffff']],
+    [/JET2|\bEXS[A-Z0-9]*\b|CHANNEX/, ['Jet2','#d71920','#283b62','#ffffff']],
+    [/TUI AIRWAYS|\bTOM[A-Z0-9]*\b/, ['TUI Airways','#70cbf4','#d40e14','#12243a']],
+    [/VIRGIN ATLANTIC|\bVIR[A-Z0-9]*\b/, ['Virgin Atlantic','#7b1230','#d71920','#ffffff']],
+    [/LOGANAIR|\bLOG[A-Z0-9]*\b/, ['Loganair','#203864','#e4477e','#ffffff']],
+    [/WIZZ|\bWUK[A-Z0-9]*\b|\bWZZ[A-Z0-9]*\b/, ['Wizz Air','#c6007e','#00aeef','#ffffff']],
+    [/EMIRATES|\bUAE[A-Z0-9]*\b/, ['Emirates','#c8102e','#d9b65d','#ffffff']],
+    [/LUFTHANSA|\bDLH[A-Z0-9]*\b/, ['Lufthansa','#05164d','#ffad00','#ffffff']],
+  ];
+  const BUS_THEMES=[
+    [/ARRIVA/, ['Arriva','#004c45','#72d6c9','#ffffff']],
+    [/STAGECOACH/, ['Stagecoach','#005daa','#ee7523','#ffffff']],
+    [/FIRST BUS|FIRSTGROUP|FIRST WEST|FIRST SOUTH|FIRST EAST/, ['First Bus','#542683','#c91f7c','#ffffff']],
+    [/NATIONAL EXPRESS/, ['National Express','#007e8a','#98d9d4','#ffffff']],
+    [/GO[- ]?AHEAD|GO NORTH EAST|BRIGHTON & HOVE|OXFORD BUS/, ['Go-Ahead','#003b70','#16a4a8','#ffffff']],
+    [/TRANSDEV|HARROGATE BUS|BURNLEY BUS|COASTLINER/, ['Transdev','#d71920','#262b32','#ffffff']],
+  ];
   function operatorTheme(a) {
     if (!a || !['aircraft','bus','train'].includes(a.type)) return null;
     if(a.type==='train'){
@@ -1963,37 +1990,22 @@
       return {name,primary:theme.primary,accent:theme.accent,ink:theme.ink,kind:'TRAIN OPERATOR'};
     }
     const text=[a.operator,a.name,a.subtitle,a.route,a.source_id].filter(Boolean).join(' ').toUpperCase();
-    const themes=a.type==='aircraft' ? [
-      [/BRITISH AIRWAYS|\bBAW[A-Z0-9]*\b|SPEEDBIRD/, ['British Airways','#071b3d','#d71920','#f4f7fb']],
-      [/RYANAIR|\bRYR[A-Z0-9]*\b/, ['Ryanair','#073590','#f1c933','#ffffff']],
-      [/EASYJET|\bEZY[A-Z0-9]*\b/, ['easyJet','#ff6600','#242424','#ffffff']],
-      [/JET2|\bEXS[A-Z0-9]*\b|CHANNEX/, ['Jet2','#d71920','#283b62','#ffffff']],
-      [/TUI AIRWAYS|\bTOM[A-Z0-9]*\b/, ['TUI Airways','#70cbf4','#d40e14','#12243a']],
-      [/VIRGIN ATLANTIC|\bVIR[A-Z0-9]*\b/, ['Virgin Atlantic','#7b1230','#d71920','#ffffff']],
-      [/LOGANAIR|\bLOG[A-Z0-9]*\b/, ['Loganair','#203864','#e4477e','#ffffff']],
-      [/WIZZ|\bWUK[A-Z0-9]*\b|\bWZZ[A-Z0-9]*\b/, ['Wizz Air','#c6007e','#00aeef','#ffffff']],
-      [/EMIRATES|\bUAE[A-Z0-9]*\b/, ['Emirates','#c8102e','#d9b65d','#ffffff']],
-      [/LUFTHANSA|\bDLH[A-Z0-9]*\b/, ['Lufthansa','#05164d','#ffad00','#ffffff']],
-    ] : [
-      [/ARRIVA/, ['Arriva','#004c45','#72d6c9','#ffffff']],
-      [/STAGECOACH/, ['Stagecoach','#005daa','#ee7523','#ffffff']],
-      [/FIRST BUS|FIRSTGROUP|FIRST WEST|FIRST SOUTH|FIRST EAST/, ['First Bus','#542683','#c91f7c','#ffffff']],
-      [/NATIONAL EXPRESS/, ['National Express','#007e8a','#98d9d4','#ffffff']],
-      [/GO[- ]?AHEAD|GO NORTH EAST|BRIGHTON & HOVE|OXFORD BUS/, ['Go-Ahead','#003b70','#16a4a8','#ffffff']],
-      [/TRANSDEV|HARROGATE BUS|BURNLEY BUS|COASTLINER/, ['Transdev','#d71920','#262b32','#ffffff']],
-    ];
+    const themes=a.type==='aircraft' ? AIRLINE_THEMES : BUS_THEMES;
     const matched=themes.find(([pattern])=>pattern.test(text));
     if(!matched)return null;
     const [name,primary,accent,ink]=matched[1];
     return {name,primary,accent,ink,kind:a.type==='aircraft'?'AIRLINE':'BUS OPERATOR'};
   }
 
+  const operatorNames=new WeakMap();   // a changed vehicle is a new object
   function activityOperatorName(a) {
-    const themed=operatorTheme(a);
-    if(themed?.name)return themed.name;
-    if(a?.type==='train')return providerName(a.operator || a.operator_name || a.toc || a.owner);
-    if(['aircraft','bus'].includes(a?.type))return providerName(a.operator || a.operator_name);
-    return '';
+    if(!a)return '';
+    let name=operatorNames.get(a);
+    if(name===undefined){
+      name=operatorTheme(a)?.name||(['aircraft','bus'].includes(a.type)?providerName(a.operator || a.operator_name):'');
+      operatorNames.set(a,name);
+    }
+    return name;
   }
 
   function operatorKey(value) {
@@ -3439,41 +3451,7 @@
   const reduceLiveMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
   function pathSample(points, fraction) {
-    if(window.UKActivityMotionEngine)return window.UKActivityMotionEngine.samplePath(points,fraction);
-    const usable=(Array.isArray(points)?points:[])
-      .map(point=>[Number(point?.[0]),Number(point?.[1])])
-      .filter(point=>Number.isFinite(point[0])&&Number.isFinite(point[1]));
-    if(usable.length<2)return null;
-    const legs=[];let total=0;
-    for(let i=1;i<usable.length;i++){
-      const length=distanceKm(usable[i-1][0],usable[i-1][1],usable[i][0],usable[i][1]);
-      if(!Number.isFinite(length)||length<=0)continue;
-      legs.push({from:usable[i-1],to:usable[i],length,start:total});total+=length;
-    }
-    if(!legs.length)return null;
-    const target=Math.max(0,Math.min(1,fraction))*total;
-    const leg=legs.find(row=>target<=row.start+row.length)||legs[legs.length-1];
-    const local=Math.max(0,Math.min(1,(target-leg.start)/leg.length));
-    const lat=leg.from[0]+(leg.to[0]-leg.from[0])*local;
-    const lon=leg.from[1]+(leg.to[1]-leg.from[1])*local;
-    const lat1=leg.from[0]*Math.PI/180,lat2=leg.to[0]*Math.PI/180;
-    const deltaLon=(leg.to[1]-leg.from[1])*Math.PI/180;
-    const y=Math.sin(deltaLon)*Math.cos(lat2);
-    const x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(deltaLon);
-    const bearing=(Math.atan2(y,x)*180/Math.PI+360)%360;
-    const progress=[usable[0]];
-    for(const row of legs){
-      if(row.start+row.length>=target)break;
-      progress.push(row.to);
-    }
-    const last=progress[progress.length-1];
-    if(!last||Math.abs(last[0]-lat)>1e-8||Math.abs(last[1]-lon)>1e-8)progress.push([lat,lon]);
-    return {lat,lon,bearing,total,progress,points:usable};
-  }
-
-  function pathPosition(points, fraction) {
-    const sample=pathSample(points,fraction);
-    return sample ? {lat:sample.lat,lon:sample.lon} : null;
+    return window.UKActivityMotionEngine?.samplePath(points,fraction)??null;
   }
 
   function trainEstimatePath(a) {
@@ -3493,36 +3471,8 @@
     return Math.max(0,Math.min(1,Number.isFinite(shaped)?shaped:(serverNow-started)/(due-started)));
   }
 
-  function projectPosition(lat,lon,bearing,distance) {
-    const radius=6371,angular=distance/radius,heading=bearing*Math.PI/180;
-    const p1=lat*Math.PI/180,l1=lon*Math.PI/180;
-    const p2=Math.asin(Math.sin(p1)*Math.cos(angular)+Math.cos(p1)*Math.sin(angular)*Math.cos(heading));
-    const l2=l1+Math.atan2(Math.sin(heading)*Math.sin(angular)*Math.cos(p1),Math.cos(angular)-Math.sin(p1)*Math.sin(p2));
-    return {lat:p2*180/Math.PI,lon:((l2*180/Math.PI+540)%360)-180};
-  }
-
   function activityMapPresentation(a, now=Date.now()) {
-    if(window.UKActivityMotionEngine)return window.UKActivityMotionEngine.present(a,now,Boolean(reduceLiveMotion?.matches));
-    if(!a)return a;
-    if(a.type==='train'&&a.reported_lat!=null&&a.reported_lon!=null&&a.next_lat!=null&&a.next_lon!=null){
-      const started=Date.parse(a.estimate_started_at||''),due=Date.parse(a.estimate_due_at||'');
-      if(Number.isFinite(started)&&Number.isFinite(due)&&due>started&&now>=started){
-        const fraction=Math.max(0,Math.min(1,(now-started)/(due-started)));
-        const path=Array.isArray(a.estimate_path)&&a.estimate_path.length>=2?a.estimate_path:[];
-        const point=path.length>=2?pathPosition(path,fraction):null;
-        if(point)return {...a,...point,position_method:'estimated',position_label:`Estimated along the published railway path between confirmed reports • ${a.position_label||''}`};
-      }
-    }
-    if(reduceLiveMotion?.matches)return a;
-    if(overheadActive&&['aircraft','sar'].includes(a.type)){
-      const updated=Date.parse(a.last_updated||''),speed=Number(a.speed),bearing=Number(a.bearing);
-      const age=(now-updated)/1000;
-      if(Number.isFinite(updated)&&Number.isFinite(speed)&&Number.isFinite(bearing)&&age>0&&age<=18&&speed>=10&&speed<=800){
-        const point=projectPosition(Number(a.lat),Number(a.lon),bearing,speed*1.852*age/3600);
-        return {...a,...point,position_method:'estimated',position_label:`Live estimate from the latest ADS-B report • ${a.position_label||''}`};
-      }
-    }
-    return a;
+    return window.UKActivityMotionEngine?.present(a,now,Boolean(reduceLiveMotion?.matches))??a;
   }
 
   function punctualityClass(delay) {
@@ -3767,7 +3717,6 @@
       marker.__visualSignature = visualSignature;
       marker.__tooltipSignature = tooltipSignature;
       intendedGroup.addLayer(marker);
-      if(a.type==='train')marker.getElement?.()?.classList.add('live-object-proxy');
       markers.set(a.id, marker);
       clusterDirty = intendedGroup === markerGroup;
       diagnostics.markersCreated += 1;
@@ -3793,7 +3742,6 @@
       diagnostics.markerTooltipUpdates += 1;
     }
     marker.__activityType = a.type;
-    if(a.type==='train')marker.getElement?.()?.classList.add('live-object-proxy');
     return clusterDirty;
   }
 
@@ -3943,11 +3891,13 @@
     }
     const now=Date.now();
     syncTrainSections(rows,now);
-    const presentations=rows.map(row=>activityMapPresentation(row,now));
-    if(!liveObjectRenderer)ensureLiveRenderer();
+    ensureLiveRenderer();
     liveObjectRenderer?.setActivities(rows,selectedId);
+    // Trains on the live layer have no marker to place.
+    const marked=trainsNeedMarkers()?rows:rows.filter(row=>row.type!=='train');
+    const presentations=marked.map(row=>activityMapPresentation(row,now));
     const coincidentLayouts=trainCoincidentLayouts(presentations);
-    const laidOutPresentations=presentations.map((row,index)=>withTrainCoincidentLayout(row,coincidentLayouts.get(rows[index]?.id)));
+    const laidOutPresentations=presentations.map((row,index)=>withTrainCoincidentLayout(row,coincidentLayouts.get(marked[index]?.id)));
     const shown = new Set(rows.map(a => a.id));
     visibleActivityIds = shown;
     let clusterDirty = false;
@@ -3958,10 +3908,9 @@
         markers.delete(id);
       }
     }
-    for (let index=0;index<rows.length;index+=1) {
-      const a=rows[index];
+    for (let index=0;index<marked.length;index+=1) {
+      const a=marked[index];
       const displayActivity=laidOutPresentations[index];
-      if(liveObjectRenderer?.ready&&a.type==='train')continue;
       // Discover is a curated, deliberately small set. Never cluster those
       // markers: each find must remain individually visible at every zoom.
       clusterDirty=syncLeafletActivityMarker(a,displayActivity)||clusterDirty;
@@ -4076,18 +4025,19 @@
 
   function refreshLiveMarkerPositions() {
     if(document.hidden)return;
-    syncTrainSections([...visibleActivityIds].map(activityById).filter(Boolean));
+    const visible=[...visibleActivityIds].map(activityById).filter(Boolean);
+    syncTrainSections(visible);
     if(reduceLiveMotion?.matches)return;
     const now=Date.now();
     // The full feed can contain tens of thousands of buses nationally. Only
     // prepare motion for activities that survived the current map filters.
-    const rows=[...visibleActivityIds].map(activityById).filter(Boolean);
+    // A train on the live layer has no marker: it matters here only when selected or followed.
+    const rows=visible.filter(a=>LIVE_MOTION_TYPES.has(a.type)&&(markers.has(a.id)||a.id===selectedId||a.id===trackedActivityId));
     const presentations=rows.map(row=>activityMapPresentation(row,now));
     const coincidentLayouts=trainCoincidentLayouts(presentations);
     liveMotionLayouts=coincidentLayouts;
     for(let index=0;index<rows.length;index+=1){
       const a=rows[index];
-      if(!LIVE_MOTION_TYPES.has(a.type))continue;
       const display=withTrainCoincidentLayout(presentations[index],coincidentLayouts.get(a.id));
       if(selectedId===a.id&&a.type==='train')updateSelectedTrainRouteProgress(a,now);
       // Follow with a one-second linear pan that matches the marker's glide,
@@ -5317,62 +5267,69 @@
     return `<article class="transport-run-card${operatorStyle?' operator-themed':''}" data-livery-theme="${esc(operatorTheme.key)}"${operatorStyle}>${cancelledBanner}${specialBox}${whyBox}${serviceLabel?`<small class="transport-service-label">${esc(serviceLabel)}</small>`:''}${facts.length?`<div class="transport-facts">${facts.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:''}${points}${unknown}${leaveBox||fareBox?`<div class="train-tools">${leaveBox}${fareBox}</div>`:''}</article>`;
   }
 
+  const TRAIN_LIVERIES=[
+    [/INTERCITY|INTER-CITY|SWALLOW/, ['#25272b','#f3ead7','#d7352a','#ffffff','intercity']],
+    [/GREAT WESTERN|\bGWR\b/, ['#0b3b2e','#d7c7a0','#b99b5e','#ffffff','gwr']],
+    [/LNER|EAST COAST/, ['#b5122b','#f4eee5','#121820','#ffffff','lner']],
+    [/AVANTI/, ['#17233f','#7ac943','#ef8354','#ffffff','avanti']],
+    [/LUMO/, ['#152b47','#4cbf5f','#f2f4f5','#ffffff','lumo']],
+    [/GATWICK EXPRESS/, ['#b7192e','#f1f1ef','#1e252c','#ffffff','gatwick-express']],
+    [/CALEDONIAN|SLEEPER/, ['#18253f','#c5a45a','#f5f0e4','#ffffff','caledonian']],
+    [/SCOTRAIL/, ['#163b73','#f3f7fb','#56a0d3','#ffffff','scotrail']],
+    [/NORTHERN/, ['#26205d','#00a7b5','#e85d9e','#ffffff','northern']],
+    [/TRANSPENNINE|TPE/, ['#273264','#68c5d1','#eb4b80','#ffffff','transpennine']],
+    [/CROSSCOUNTRY/, ['#5a214f','#e6a83e','#d5d8dc','#ffffff','crosscountry']],
+    [/SOUTHEASTERN/, ['#243b7b','#63b645','#f2c84b','#ffffff','southeastern']],
+    [/ISLAND LINE/, ['#1f2937','#5fb5a7','#f6f7f8','#ffffff','island-line']],
+    [/SOUTH WESTERN|\bSWR\b/, ['#1f2937','#e44c65','#f6f7f8','#ffffff','south-western']],
+    [/GREATER ANGLIA/, ['#cf202f','#ffffff','#1f4788','#ffffff','greater-anglia']],
+    [/EAST MIDLANDS|\bEMR\b/, ['#4b2142','#f0e7ef','#e9518d','#ffffff','east-midlands']],
+    [/WEST MIDLANDS (?:TRAINS|RAILWAY)/, ['#5a275f','#f1ecef','#ff8a3d','#ffffff','west-midlands']],
+    [/LONDON NORTHWESTERN|\bLNWR\b/, ['#183f37','#f1f3ef','#b9d532','#ffffff','london-northwestern']],
+    [/\bSOUTHERN\b/, ['#1c6b3a','#f3f5ef','#8cc63f','#ffffff','southern']],
+    [/THAMESLINK/, ['#273b8f','#f2f4f7','#e85b27','#ffffff','thameslink']],
+    [/GREAT NORTHERN/, ['#2b3f8f','#f2f4f7','#e6343b','#ffffff','great-northern']],
+    [/CHILTERN/, ['#183b70','#f5f3ea','#65a9dd','#ffffff','chiltern']],
+    [/HULL TRAINS/, ['#79245f','#f2ecef','#d3a340','#ffffff','hull-trains']],
+    [/GRAND CENTRAL/, ['#1d252c','#f1f1ed','#e0a823','#ffffff','grand-central']],
+    [/ELIZABETH LINE|CROSSRAIL/, ['#5b2d82','#f4f1f6','#b9a5ca','#ffffff','elizabeth-line']],
+    [/LONDON OVERGROUND|OVERGROUND/, ['#e86a10','#f4f2eb','#2857a5','#ffffff','london-overground']],
+    [/MERSEYRAIL/, ['#f1d431','#34383d','#ffffff','#15191d','merseyrail']],
+    [/\bC2C\b/, ['#84247b','#f1f2f3','#d9da31','#ffffff','c2c']],
+    [/HEATHROW EXPRESS/, ['#522b83','#f1eff5','#e8b82e','#ffffff','heathrow-express']],
+    [/TRANSPORT FOR WALES|TRAFNIDIAETH CYMRU|\bTFW\b/, ['#d71920','#20282e','#f1eee8','#ffffff','transport-for-wales']],
+    [/FREIGHTLINER/, ['#1c6333','#f2d447','#20282b','#ffffff','freightliner']],
+    [/GB RAILFREIGHT|GBRF/, ['#f0b323','#253b77','#eef0f2','#15191d','gbrf']],
+    [/DIRECT RAIL SERVICES|\bDRS\b/, ['#153d75','#f0f1e9','#65a9d8','#ffffff','drs']],
+    [/RAIL OPERATIONS GROUP|\bROG\b/, ['#244c76','#f0efea','#ef6b21','#ffffff','rail-operations-group']],
+    [/DC RAIL/, ['#25386b','#f0eee8','#d73d35','#ffffff','dc-rail']],
+    [/DB CARGO|EWS/, ['#a51d2d','#f1c84b','#3b3e42','#ffffff','db-cargo']],
+    [/COLAS/, ['#ed6b21','#f3cf35','#20262c','#ffffff','colas']],
+    [/WEST COAST RAILWAYS|WCRC/, ['#6d2138','#ead9b5','#c89b3c','#ffffff','west-coast-railways']],
+    [/LOCOMOTIVE SERVICES|LSL/, ['#1e3a62','#e8e3d5','#b39355','#ffffff','locomotive-services']],
+    [/NETWORK RAIL|YELLOW/, ['#e5c928','#202936','#ffffff','#15191d','network-rail']],
+    [/PULLMAN|CREAM.*BROWN|BROWN.*CREAM/, ['#4b241b','#ead9b4','#b08c55','#ffffff','pullman']],
+    [/BR BLUE|BLUE.*GREY|BLUE.*GRAY/, ['#24508a','#d8d8d2','#f0c735','#ffffff','br-blue']],
+    [/BR GREEN|DARK GREEN/, ['#174c38','#e7d8a8','#d5ad3d','#ffffff','br-green']],
+    [/MAROON|CRIMSON/, ['#711f31','#e7d6b5','#c89b3c','#ffffff','maroon']],
+    [/ORANGE/, ['#d86619','#202832','#f3c84b','#ffffff','orange']],
+    [/PURPLE/, ['#5a357c','#d6c6e8','#f1bc4a','#ffffff','purple']],
+    [/RED/, ['#9f2432','#e5e7e9','#f0c64a','#ffffff','red']],
+    [/GREEN/, ['#235f43','#d8e1d7','#e0bf4d','#ffffff','green']],
+    [/BLUE/, ['#285184','#d9e3ed','#e4bc46','#ffffff','blue']],
+  ];
+  // Asked for every train on every update: each name is matched once.
+  const trainLiveriesFound=new Map();
   function trainLiveryTheme(livery, operator) {
     const text=`${livery || ''} ${operator || ''}`.toUpperCase();
-    const themes=[
-      [/INTERCITY|INTER-CITY|SWALLOW/, ['#25272b','#f3ead7','#d7352a','#ffffff','intercity']],
-      [/GREAT WESTERN|\bGWR\b/, ['#0b3b2e','#d7c7a0','#b99b5e','#ffffff','gwr']],
-      [/LNER|EAST COAST/, ['#b5122b','#f4eee5','#121820','#ffffff','lner']],
-      [/AVANTI/, ['#17233f','#7ac943','#ef8354','#ffffff','avanti']],
-      [/LUMO/, ['#152b47','#4cbf5f','#f2f4f5','#ffffff','lumo']],
-      [/GATWICK EXPRESS/, ['#b7192e','#f1f1ef','#1e252c','#ffffff','gatwick-express']],
-      [/CALEDONIAN|SLEEPER/, ['#18253f','#c5a45a','#f5f0e4','#ffffff','caledonian']],
-      [/SCOTRAIL/, ['#163b73','#f3f7fb','#56a0d3','#ffffff','scotrail']],
-      [/NORTHERN/, ['#26205d','#00a7b5','#e85d9e','#ffffff','northern']],
-      [/TRANSPENNINE|TPE/, ['#273264','#68c5d1','#eb4b80','#ffffff','transpennine']],
-      [/CROSSCOUNTRY/, ['#5a214f','#e6a83e','#d5d8dc','#ffffff','crosscountry']],
-      [/SOUTHEASTERN/, ['#243b7b','#63b645','#f2c84b','#ffffff','southeastern']],
-      [/ISLAND LINE/, ['#1f2937','#5fb5a7','#f6f7f8','#ffffff','island-line']],
-      [/SOUTH WESTERN|\bSWR\b/, ['#1f2937','#e44c65','#f6f7f8','#ffffff','south-western']],
-      [/GREATER ANGLIA/, ['#cf202f','#ffffff','#1f4788','#ffffff','greater-anglia']],
-      [/EAST MIDLANDS|\bEMR\b/, ['#4b2142','#f0e7ef','#e9518d','#ffffff','east-midlands']],
-      [/WEST MIDLANDS (?:TRAINS|RAILWAY)/, ['#5a275f','#f1ecef','#ff8a3d','#ffffff','west-midlands']],
-      [/LONDON NORTHWESTERN|\bLNWR\b/, ['#183f37','#f1f3ef','#b9d532','#ffffff','london-northwestern']],
-      [/\bSOUTHERN\b/, ['#1c6b3a','#f3f5ef','#8cc63f','#ffffff','southern']],
-      [/THAMESLINK/, ['#273b8f','#f2f4f7','#e85b27','#ffffff','thameslink']],
-      [/GREAT NORTHERN/, ['#2b3f8f','#f2f4f7','#e6343b','#ffffff','great-northern']],
-      [/CHILTERN/, ['#183b70','#f5f3ea','#65a9dd','#ffffff','chiltern']],
-      [/HULL TRAINS/, ['#79245f','#f2ecef','#d3a340','#ffffff','hull-trains']],
-      [/GRAND CENTRAL/, ['#1d252c','#f1f1ed','#e0a823','#ffffff','grand-central']],
-      [/ELIZABETH LINE|CROSSRAIL/, ['#5b2d82','#f4f1f6','#b9a5ca','#ffffff','elizabeth-line']],
-      [/LONDON OVERGROUND|OVERGROUND/, ['#e86a10','#f4f2eb','#2857a5','#ffffff','london-overground']],
-      [/MERSEYRAIL/, ['#f1d431','#34383d','#ffffff','#15191d','merseyrail']],
-      [/\bC2C\b/, ['#84247b','#f1f2f3','#d9da31','#ffffff','c2c']],
-      [/HEATHROW EXPRESS/, ['#522b83','#f1eff5','#e8b82e','#ffffff','heathrow-express']],
-      [/TRANSPORT FOR WALES|TRAFNIDIAETH CYMRU|\bTFW\b/, ['#d71920','#20282e','#f1eee8','#ffffff','transport-for-wales']],
-      [/FREIGHTLINER/, ['#1c6333','#f2d447','#20282b','#ffffff','freightliner']],
-      [/GB RAILFREIGHT|GBRF/, ['#f0b323','#253b77','#eef0f2','#15191d','gbrf']],
-      [/DIRECT RAIL SERVICES|\bDRS\b/, ['#153d75','#f0f1e9','#65a9d8','#ffffff','drs']],
-      [/RAIL OPERATIONS GROUP|\bROG\b/, ['#244c76','#f0efea','#ef6b21','#ffffff','rail-operations-group']],
-      [/DC RAIL/, ['#25386b','#f0eee8','#d73d35','#ffffff','dc-rail']],
-      [/DB CARGO|EWS/, ['#a51d2d','#f1c84b','#3b3e42','#ffffff','db-cargo']],
-      [/COLAS/, ['#ed6b21','#f3cf35','#20262c','#ffffff','colas']],
-      [/WEST COAST RAILWAYS|WCRC/, ['#6d2138','#ead9b5','#c89b3c','#ffffff','west-coast-railways']],
-      [/LOCOMOTIVE SERVICES|LSL/, ['#1e3a62','#e8e3d5','#b39355','#ffffff','locomotive-services']],
-      [/NETWORK RAIL|YELLOW/, ['#e5c928','#202936','#ffffff','#15191d','network-rail']],
-      [/PULLMAN|CREAM.*BROWN|BROWN.*CREAM/, ['#4b241b','#ead9b4','#b08c55','#ffffff','pullman']],
-      [/BR BLUE|BLUE.*GREY|BLUE.*GRAY/, ['#24508a','#d8d8d2','#f0c735','#ffffff','br-blue']],
-      [/BR GREEN|DARK GREEN/, ['#174c38','#e7d8a8','#d5ad3d','#ffffff','br-green']],
-      [/MAROON|CRIMSON/, ['#711f31','#e7d6b5','#c89b3c','#ffffff','maroon']],
-      [/ORANGE/, ['#d86619','#202832','#f3c84b','#ffffff','orange']],
-      [/PURPLE/, ['#5a357c','#d6c6e8','#f1bc4a','#ffffff','purple']],
-      [/RED/, ['#9f2432','#e5e7e9','#f0c64a','#ffffff','red']],
-      [/GREEN/, ['#235f43','#d8e1d7','#e0bf4d','#ffffff','green']],
-      [/BLUE/, ['#285184','#d9e3ed','#e4bc46','#ffffff','blue']],
-    ];
-    const matched=themes.find(([pattern])=>pattern.test(text));
-    const [primary,secondary,accent,ink,key]=matched?.[1] || ['#293744','#c8d4dc','#efc573','#ffffff','reference'];
-    return {primary,secondary,accent,ink,key};
+    let theme=trainLiveriesFound.get(text);
+    if(!theme){
+      const [primary,secondary,accent,ink,key]=TRAIN_LIVERIES.find(([pattern])=>pattern.test(text))?.[1] || ['#293744','#c8d4dc','#efc573','#ffffff','reference'];
+      theme={primary,secondary,accent,ink,key};
+      if(trainLiveriesFound.size>500)trainLiveriesFound.clear();
+      trainLiveriesFound.set(text,theme);
+    }
+    return theme;
   }
 
   function trainLiveryStyle(stock) {
@@ -6209,7 +6166,7 @@
     renderTrackingControl(a);
     renderSelectedTrail(a);
     if (pan && focusZoom != null) { prefetchRailLinesAt(a.lat, a.lon, Math.max(map.getZoom(), focusZoom)); map.setView([a.lat, a.lon], Math.max(map.getZoom(), focusZoom), {animate:true}); }
-    else if (pan || trackedActivityId === id) { prefetchRailLinesAt(a.lat, a.lon); map.panTo([a.lat, a.lon], { animate: true }); }
+    else if (pan || trackedActivityId === id) { prefetchRailLinesAt(a.lat, a.lon); const drawn=activityMapPresentation(a); map.panTo([drawn.lat, drawn.lon], { animate: true }); }
     renderRanking();
   }
 
@@ -7777,7 +7734,8 @@
     if (diagnostics.appliedSnapshots <= 1) scheduleSecondaryRender(true);
     else scheduleSecondaryRender();
     const tracked = trackedActivityId ? activityById(trackedActivityId) : null;
-    if (tracked) map.panTo([tracked.lat,tracked.lon], {animate:true});
+    // refreshLiveMarkerPositions follows it every second; it does not run with reduced motion.
+    if (tracked && reduceLiveMotion?.matches) map.panTo([tracked.lat,tracked.lon], {animate:true});
   }
 
   function applySocketPayload(payload) {

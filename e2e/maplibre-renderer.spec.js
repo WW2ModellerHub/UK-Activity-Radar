@@ -16,7 +16,7 @@ test('MapLibre live layer renders trains; aircraft stay on the map markers with 
     if (pathname === '/static/vendor/maplibre/maplibre-gl.mjs') return route.fulfill({contentType:'text/javascript',body:read('app/static/vendor/maplibre/maplibre-gl.mjs')});
     return route.fulfill({contentType:'text/html',body:`<!doctype html><html><body><div class="map-panel"><div id="live" style="width:640px;height:420px"></div></div><script src="/static/motion-engine.js"></script><script type="module">
       import {LiveObjectRenderer,frameInterval} from '/static/live-object-renderer.js';
-      document.body.dataset.frameIntervals=[frameInterval(50),frameInterval(300),frameInterval(900),frameInterval(900,true)].join(',');
+      document.body.dataset.frameIntervals=[frameInterval(50),frameInterval(300),frameInterval(900),frameInterval(900,true),frameInterval(50,false,1),frameInterval(900,false,0),frameInterval(50,false,8)].join(',');
       class LeafMap { constructor(){this.events={};} getCenter(){return {lat:52.6,lng:-1.2};} getZoom(){return 9;} on(names,handler){for(const name of names.split(' '))this.events[name]=handler;} off(){} }
       const now=Date.now(),renderer=window.__renderer=new LiveObjectRenderer({container:document.querySelector('#live'),leafMap:new LeafMap(),motionEngine:window.UKActivityMotionEngine});
       renderer.setActivities([
@@ -37,8 +37,8 @@ test('MapLibre live layer renders trains; aircraft stay on the map markers with 
     return renderer.featureAt(renderer.map.project(feature.geometry.coordinates));
   })).toBe('train-2');
   // Train badges sit upright whatever their direction (aircraft are not on this layer).
-  expect(await page.evaluate(()=>Object.fromEntries(window.__renderer.lastFeatures.map(row=>[row.properties.id,row.properties.rotation])))).toEqual({'train-1':0,'train-2':0});
-  await expect(page.locator('body')).toHaveAttribute('data-frame-intervals','16,33,50,16');
+  expect(await page.evaluate(()=>window.__renderer.map.getLayoutProperty('live-object-symbol','icon-rotate')||0)).toBe(0);
+  await expect(page.locator('body')).toHaveAttribute('data-frame-intervals','16,33,50,16,400,400,62.5');
   await expect(page.locator('.map-panel')).toHaveClass(/maplibre-live-ready/);
   // When one train leaves a shared spot, the one left behind slides back to
   // its true place instead of jumping ~22 px in one frame (seen at stations).
@@ -97,4 +97,51 @@ test('the live layer lines up with the base map at every zoom', async ({ page })
   await expect.poll(onScreen).toBeLessThan(1.5);
   await page.evaluate(() => { document.querySelector('.map-panel').style.width='800px'; });
   await expect.poll(onScreen).toBeLessThan(1.5);
+});
+
+test('the live layer redraws only as something visibly moves, and trains at a station keep their places', async ({ page }) => {
+  await page.route('**/*', route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/static/live-object-renderer.js') return route.fulfill({contentType:'text/javascript',body:served('live-object-renderer.js')});
+    if (pathname === '/static/motion-engine.js') return route.fulfill({contentType:'text/javascript',body:served('motion-engine.js')});
+    if (pathname === '/static/vendor/maplibre/maplibre-gl.mjs') return route.fulfill({contentType:'text/javascript',body:read('app/static/vendor/maplibre/maplibre-gl.mjs')});
+    return route.fulfill({contentType:'text/html',body:`<!doctype html><div class="map-panel"><div id="live" style="width:640px;height:420px"></div></div><script src="/static/motion-engine.js"></script><script type="module">
+      import {LiveObjectRenderer} from '/static/live-object-renderer.js';
+      const map={zoom:11,centre:{lat:52.6,lng:-1.2},getCenter(){return this.centre;},getZoom(){return this.zoom;},on(){},off(){}};
+      window.__map=map;window.__renderer=new LiveObjectRenderer({container:document.querySelector('#live'),leafMap:map,motionEngine:window.UKActivityMotionEngine});
+    </script>`});
+  });
+  await page.goto('http://radar.test/pace-test');
+  await expect(page.locator('#live')).toHaveAttribute('data-renderer','ready',{timeout:10000});
+  const result = await page.evaluate(() => {
+    const r = window.__renderer, now = Date.now(); let clock = now, sent = 0; Date.now = () => clock;
+    cancelAnimationFrame(r.frame); r.frame = 1;                       // the test keeps time
+    const source = r.map.getSource('live-objects'), set = source.setData.bind(source); source.setData = data => { sent += 1; set(data); };
+    const train = (id, lat, minutes) => ({ id, type:'train', lat, lon:-1.2, estimate_path:minutes ? [[lat, -1.2], [lat + .09, -1.2]] : null,
+      estimate_started_at:minutes ? new Date(now - 60000).toISOString() : null, estimate_due_at:minutes ? new Date(now + (minutes - 1) * 60000).toISOString() : null });
+    const run = (rows, seconds = 4) => { r.setActivities(rows, null); sent = 0; const from = clock; for (; clock < from + seconds * 1000; clock += 16) r.draw(performance.timeOrigin + clock, false); return sent / seconds; };
+    const standing = run([train('stopped', 52.6, 0)]);
+    const city = run([train('stopped', 52.6, 0), train('moving', 52.55, 6)]);                  // 10 km in 6 minutes: 60 mph
+    const glasgow = run([train('stopped', 52.6, 0), train('far', 55.8, 6)]);
+    const drawn = r.lastFeatures.map(f => f.id);
+    r.map.jumpTo({ center:[-1.2, 52.6], zoom:14 });
+    const street = run([train('near', 52.59, 6)]);
+    r.map.jumpTo({ center:[-1.2, 52.6], zoom:10 });
+    // Five trains at a station: one leaves, one arrives, one runs through. Nobody else stirs.
+    const at = () => Object.fromEntries(r.lastFeatures.map(f => [f.id, f.geometry.coordinates.map(n => n.toFixed(6)).join()]));
+    const five = ['a', 'b', 'c', 'd', 'e'].map(id => train(id, 52.6, 0));
+    run(five); const before = at();
+    run([...five.filter(t => t.id !== 'b'), train('f', 52.6, 0), train('through', 52.596, 6)], 40); const after = at();
+    const stirred = ['a', 'c', 'd', 'e'].filter(id => before[id] !== after[id]);
+    return { standing, city, glasgow, street, drawn, stirred, apart: new Set(Object.values(after)).size, reused: after.f === before.b };
+  });
+  expect(result.standing).toBe(0);                          // nothing moved, nothing sent
+  expect(result.city).toBeGreaterThan(1.5);                 // half a pixel at a time
+  expect(result.city).toBeLessThan(5);                      // it was 12 a second
+  expect(result.stirred).toEqual([]);
+  expect(result.apart).toBe(6);                             // and each can still be tapped
+  expect(result.reused).toBe(true);
+  expect(result.glasgow).toBe(0);                           // moving, but hundreds of miles off screen
+  expect(result.drawn).toEqual(['stopped']);
+  expect(result.street).toBeGreaterThan(12);                // close in, still smooth
 });
