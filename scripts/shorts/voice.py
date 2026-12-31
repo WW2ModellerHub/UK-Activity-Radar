@@ -75,7 +75,7 @@ FILMS = {"twice": [
     (0.20, 1.10, "And the plane... lands first!", "And the plane…|LANDS FIRST!"),
     (0.30, 1.05, "Except, that's the airport. You still need a tram.", "Except…|that’s the AIRPORT|You still need a tram"),
     (0.20, 1.05, "The train wins! By half an hour.", "TRAIN WINS!|By half an hour"),
-    (0.30, 1.05, "And the coach? Oh dear. Not even halfway.", "And the coach?|Oh dear…|Not even HALFWAY"),
+    (0.30, 1.05, "And the coach? Oh dear. Still five hours to go.", "And the coach?|Oh dear…|Still 5 HOURS to go"),
     (0.25, 1.08, "So, which would you take?", "Which would YOU take?"),
 ]}
 

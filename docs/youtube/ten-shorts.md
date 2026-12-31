@@ -718,7 +718,7 @@ Replies: `node scripts/shorts/ten.js stop --town Leeds "Milton Keynes"`
 
 ## edinburgh
 
-**Train, plane or coach: who gets to Edinburgh first?** 26 seconds, live-map look, told as a challenge with dry commentary. Render: `node scripts/shorts/ten.js edinburgh`.
+**Train, plane or coach: who gets to Edinburgh first?** 26 seconds, live-map look, one fixed view of the whole route (the first cut had seven camera angles and "multiple views don't help the story"), told as a challenge with dry commentary. Render: `node scripts/shorts/ten.js edinburgh`.
 
 Topic proof (31 Dec 2026): "London to Edinburgh: train v plane v coach" got 35k views in about a day on a 71-subscriber channel.
 
