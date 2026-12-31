@@ -15,6 +15,7 @@ import shutil
 import threading
 import sqlite3
 import time
+import zlib
 
 import anyio
 import anyio.to_thread
@@ -1356,6 +1357,7 @@ async def lifespan(app: FastAPI):
         activity_search.bus_trip_ends = smart_places.bus_timetables.trip_ends
         from .bus_timetable import routes_serving as _routes_serving
         _timetables = smart_places.bus_timetables
+        _timetables.build_apart = True
         activity_search.bus_routes_serving = lambda route, place, near: _routes_serving(_timetables, route, place, near)
         # Routes with no published drawing follow the roads between their stops (our own router).
         from .road_shapes import RoadShapes
@@ -1916,16 +1918,24 @@ def robots(request: Request):
 
 # ---- Pages for search: stations and operators -----------------------------
 _station_directory: tuple[float, list[dict]] = (-1e9, [])
-_seo_page_cache: dict[str, tuple[float, str]] = {}
+_seo_page_cache: dict[str, tuple[float, bytes]] = {}          # key -> (when built, the page, zlib)
 _seo_page_cache_bytes = 0
-# Thousands of station, route and town pages at 30-60 KB each: bound the
-# cache by size, not count, so crawling cannot fill the server's memory.
-SEO_PAGE_CACHE_MAX_BYTES = 40 * 1024 * 1024
+# Thousands of station, route and town pages at 30-60 KB each, kept at about a
+# sixth of that: bound the cache by size, not count, so crawling cannot fill
+# the server's memory.
+SEO_PAGE_CACHE_MAX_BYTES = 12 * 1024 * 1024
 SEO_PAGE_CACHE_MAX_PAGES = 3000
 
 
-def _store_page(key: str, hit: tuple[float, str]) -> None:
+def _saved_page(key: str) -> tuple[float, str] | None:
+    with _seo_cache_lock:
+        hit = _seo_page_cache.get(key)
+    return (hit[0], zlib.decompress(hit[1]).decode()) if hit else None
+
+
+def _store_page(key: str, page: tuple[float, str]) -> None:
     global _seo_page_cache_bytes
+    hit = (page[0], zlib.compress(page[1].encode(), 3))
     with _seo_cache_lock:
         old = _seo_page_cache.pop(key, None)
         if old is not None:
@@ -2064,8 +2074,7 @@ def _seo_busy() -> HTTPException:
 
 def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = False, planner: bool = False) -> Response:
     now = time.monotonic()
-    with _seo_cache_lock:
-        hit = _seo_page_cache.get(key)
+    hit = _saved_page(key)
     if hit and now - hit[0] <= seconds:
         return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
     if planner:
@@ -2090,8 +2099,7 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
         # the same key. Recheck inside the lock to avoid duplicate live-board
         # calls and duplicate rendering work.
         now = time.monotonic()
-        with _seo_cache_lock:
-            hit = _seo_page_cache.get(key) or hit
+        hit = _saved_page(key) or hit
         if hit and now - hit[0] <= seconds:
             return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
 

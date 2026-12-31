@@ -96,7 +96,7 @@ def test_a_page_with_a_saved_copy_shows_it_rather_than_waiting(monkeypatch):
         async with _busy(monkeypatch, places) as client:
             first, *rest = [row["path"] for row in main._stations()]
             crs = first.rsplit("-", 1)[-1].upper()
-            main._seo_page_cache[f"station:{crs}"] = (time.monotonic() - 601, "<p>ten minutes ago</p>")
+            main._store_page(f"station:{crs}", (time.monotonic() - 601, "<p>ten minutes ago</p>"))
             crawler = [asyncio.create_task(client.get(path)) for path in rest[:20]]
             await asyncio.sleep(0.5)
             page = await client.get(first)

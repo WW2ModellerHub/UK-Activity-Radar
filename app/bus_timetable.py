@@ -24,6 +24,7 @@ import requests
 
 from .db import connect
 from . import memory as _memory
+from .bus_build import index_apart
 from .geo import km as _distance_km
 from .models import SourceStatus
 from .timeutils import london_tz
@@ -508,6 +509,19 @@ def build_plan_tables(con: sqlite3.Connection) -> None:
     con.commit()
 
 
+def _letters(name: str | None) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name or "").casefold())
+
+
+def _build_stop_letters(con: sqlite3.Connection) -> None:
+    """Stops by name in letters and digits only, for BusTimetableService._stops_named."""
+    con.execute("CREATE TABLE IF NOT EXISTS stop_letters(letters TEXT, stop_id TEXT, lat REAL, lon REAL, PRIMARY KEY(letters, stop_id)) WITHOUT ROWID")
+    con.executemany("INSERT OR IGNORE INTO stop_letters VALUES(?,?,?,?)", (
+        (letters, stop_id, lat, lon)
+        for stop_id, name, lat, lon in con.execute("SELECT stop_id, name, lat, lon FROM stops WHERE lat IS NOT NULL").fetchall()
+        if (letters := _letters(name))))
+
+
 def _thin_shape(points: list[list[float]], limit: int = 1200) -> list[list[float]]:
     """Bound GTFS shape payloads while retaining endpoints and road bends."""
     if len(points) <= limit:
@@ -526,12 +540,13 @@ class BusTimetableService:
     stop cards show the published times and match live GTFS-RT vehicles by trip_id.
     """
 
-    def __init__(self, data_dir: Path, state, fetch_all: bool = False) -> None:
+    def __init__(self, data_dir: Path, state, fetch_all: bool = False, background: bool = True) -> None:
         self.data_dir = data_dir / "bus_timetables"
         self.data_dir.mkdir(parents=True, exist_ok=True)
         # A download or build cut short by a restart never reaches its
         # clean-up: half a GB of South East sat on a full disk for days.
-        for pattern in ("*.download.zip", "*.building.sqlite", "*.building.sqlite-journal", "*.installing.sqlite"):
+        # (Not from a build's own process: its download is one of these.)
+        for pattern in ("*.download.zip", "*.building.sqlite", "*.building.sqlite-journal", "*.installing.sqlite") if background else ():
             for leftover in self.data_dir.glob(pattern):
                 leftover.unlink(missing_ok=True)
         self.state = state
@@ -549,7 +564,6 @@ class BusTimetableService:
         self._labels: dict[tuple, dict | None] = {}
         self._ready_cache: dict[str, tuple[float, bool]] = {}
         self._matched_refs: dict[tuple, str] = {}
-        self._stop_names: dict[str, dict[str, list[tuple[float, float, str]]]] = {}
         # Upgrade previously downloaded regional databases without making the
         # first user click pay the CREATE INDEX cost. Fresh downloads already
         # receive these indexes inside _index_zip.
@@ -563,7 +577,7 @@ class BusTimetableService:
         # which the larger ones after it can use.
         regions = [database.stem for database in sorted(self.data_dir.glob("*.sqlite"), key=lambda path: path.stat().st_size)
                    if database.stem in REGION_URLS]
-        if regions or fetch_all:
+        if background and (regions or fetch_all):
             def build_all():
                 time.sleep(60)
                 for region in regions:
@@ -757,6 +771,9 @@ class BusTimetableService:
     # Set by the app when Render Workflows is configured (remote_builds.RemoteBusBuilds):
     # region, status -> True once the region was built elsewhere and installed here.
     remote_build = None
+    # Set by the app: index new timetables in a process of their own (bus_build.py).
+    build_apart = False
+    _route_names: tuple[float, dict[str, str]] | None = None
 
     def install_built(self, region: str, built: Path) -> None:
         """Put a region file built elsewhere (bus_workflow.py) in place of the old one.
@@ -778,10 +795,14 @@ class BusTimetableService:
             self._ready_cache.pop(region, None)
             self._index_errors.pop(region, None)
             self._no_room.pop(region, None)
-        self._labels.clear()
-        if hasattr(self, "_route_names"):
-            del self._route_names
+        self._forget(region)
         self._status(region, f"BODS timetable ready • {region.replace('_', ' ')} • built off-server", mode="ready", connected=True)
+
+    def _forget(self, region: str) -> None:
+        """Let go of answers read from the timetable just replaced."""
+        self._ready_cache.pop(region, None)
+        self._labels.clear()
+        self._route_names = None
 
     def route_name(self, route_id) -> str | None:
         """The route number people know ("X6") for a GTFS route id ("46243"), from every region held.
@@ -789,7 +810,7 @@ class BusTimetableService:
         The live API gives only the route id; looking each bus's trip up
         filled names in slowly after a restart, so buses showed as "46243".
         """
-        held = getattr(self, "_route_names", None)
+        held = self._route_names
         if held is None or time.monotonic() - held[0] > self.ROUTE_NAMES_REFRESH_SECONDS:
             names: dict[str, str] = {}
             for region in FETCH_ORDER:
@@ -980,8 +1001,13 @@ class BusTimetableService:
                             else:
                                 self._status(region, f"BODS timetable • {region.replace('_',' ')} {got/1048576:.0f} MB")
             with self._index_slot:
-                self._index_zip(region, tmp_zip, tmp_db)
+                if self.build_apart:
+                    finished = index_apart(region, tmp_zip, tmp_db, lambda message: self._status(region, message))
+                    self._status(region, finished, mode="ready", connected=True)
+                else:
+                    self._index_zip(region, tmp_zip, tmp_db)
             self._index_errors.pop(region, None)
+            self._forget(region)
         except Exception as exc:
             self._status(region, f"BODS timetable error ({region.replace('_',' ')}): {type(exc).__name__}: {exc}", mode="error", connected=False)
             self._index_errors[region] = f"Build failed: {type(exc).__name__}: {exc}"[:200]
@@ -1090,6 +1116,7 @@ class BusTimetableService:
                 CREATE INDEX idx_calendar_dates ON calendar_dates(date,service_id);
             """)
             build_plan_tables(con)
+            _build_stop_letters(con)
             con.execute("INSERT OR REPLACE INTO meta VALUES('built_at',?)",(datetime.now(tz=london_tz()).isoformat(),))
             con.commit()
             con.execute("VACUUM")          # pack the pages left by building: its copy goes in the temp folder
@@ -1316,22 +1343,27 @@ class BusTimetableService:
             return None
         return label
 
-    def _stop_index(self, region: str) -> dict[str, list[tuple[float, float, str]]]:
-        """Every stop in a region by its name in letters and digits only."""
-        index = self._stop_names.get(region)
-        if index is not None:
-            return index
-        index = {}
+    def _stops_named(self, region: str, letters: str) -> list[tuple[float, float, str]]:
+        """The region's stops of this name (letters and digits only), or, with
+        none and a name long enough to go by, those whose names begin with it."""
+        read = "SELECT lat, lon, stop_id FROM stop_letters WHERE letters"
+        db = self._db(region)
         try:
-            with connect(self._db(region), timeout=10) as con:
-                for stop_id, name, lat, lon in con.execute("SELECT stop_id, name, lat, lon FROM stops WHERE lat IS NOT NULL"):
-                    key = re.sub(r"[^a-z0-9]", "", str(name or "").casefold())
-                    if key:
-                        index.setdefault(key, []).append((float(lat), float(lon), str(stop_id)))
-        except sqlite3.Error:
-            return {}
-        self._stop_names[region] = index
-        return index
+            with connect(db, timeout=5) as con:
+                if not con.execute("SELECT 1 FROM sqlite_master WHERE name='stop_letters'").fetchone():
+                    # A file built before this table was. Its date is how old
+                    # the timetable is taken to be, so it is put back.
+                    stamp = db.stat()
+                    con.execute("BEGIN IMMEDIATE")
+                    _build_stop_letters(con)
+                    con.commit()
+                    os.utime(db, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                found = con.execute(f"{read}=?", (letters,)).fetchall()
+                if not found and len(letters) >= 6:
+                    found = con.execute(f"{read}>=? AND letters<? LIMIT 40", (letters, letters + "\x7f")).fetchall()
+                return found
+        except (OSError, sqlite3.Error):
+            return []
 
     def stop_position(self, vehicle, stop_name: str | None) -> tuple[float, float] | None:
         """Where a stop named in a live feed is, on that bus's route ("Bus Station" on route 7).
@@ -1357,17 +1389,13 @@ class BusTimetableService:
         if not regions:
             return None
         # Feeds and timetables spell stops differently ("Co operative Store" and
-        # "Co-operative Store"): compare letters and digits only, from a per-
-        # region index of stop names (built once), nearest the bus within 40 km.
-        wanted = re.sub(r"[^a-z0-9]", "", name.casefold())
+        # "Co-operative Store"): compare letters and digits only (the
+        # timetable's stop_letters table), nearest the bus within 40 km.
+        wanted = _letters(name)
         bus_lat, bus_lon = float(vehicle.lat), float(vehicle.lon)
         found = None
         for where in regions:
-            index = self._stop_index(where)
-            places = index.get(wanted) or []
-            if not places and len(wanted) >= 6:
-                places = [p for key, rows in index.items() if key.startswith(wanted) for p in rows][:40]
-            near = sorted((p for p in places if _distance_km(bus_lat, bus_lon, p[0], p[1]) <= 40),
+            near = sorted((p for p in self._stops_named(where, wanted) if _distance_km(bus_lat, bus_lon, p[0], p[1]) <= 40),
                           key=lambda p: _distance_km(bus_lat, bus_lon, p[0], p[1]))[:6]
             if not near:
                 continue

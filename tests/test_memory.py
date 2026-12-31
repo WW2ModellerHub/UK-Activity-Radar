@@ -1,6 +1,8 @@
 """Memory limits: glibc arena cap, trimming, and a size-bounded page cache."""
 from __future__ import annotations
 
+import os
+
 from fastapi.testclient import TestClient
 
 import app.main as main
@@ -17,12 +19,16 @@ def test_page_cache_is_bounded_by_size_not_count(monkeypatch):
     monkeypatch.setattr(main, "_seo_page_cache_bytes", 0)
     monkeypatch.setattr(main, "SEO_PAGE_CACHE_MAX_BYTES", 10_000)
     for index in range(30):
-        main._store_page(f"page:{index}", (float(index), "x" * 1_000))
+        main._store_page(f"page:{index}", (float(index), os.urandom(800).hex()))
     assert main._seo_page_cache_bytes <= 10_000
     assert main._seo_page_cache_bytes == sum(len(v[1]) for v in main._seo_page_cache.values())
     assert "page:29" in main._seo_page_cache and "page:0" not in main._seo_page_cache   # oldest went first
     main._store_page("page:29", (99.0, "y" * 500))                                     # replacing keeps the count right
     assert main._seo_page_cache_bytes == sum(len(v[1]) for v in main._seo_page_cache.values())
+    page = "<li>08:15 to Llŷn — platform 2</li>" * 400
+    main._store_page("page:29", (99.0, page))
+    assert main._saved_page("page:29") == (99.0, page)
+    assert len(main._seo_page_cache["page:29"][1]) < len(page) / 20                    # kept compressed
 
 
 def test_runtime_health_reports_a_memory_breakdown_on_request():
