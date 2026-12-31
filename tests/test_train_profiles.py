@@ -87,11 +87,14 @@ def test_all_recognised_legacy_classes_now_have_raster_profiles_and_the_card_is_
     assert "Coach layout from the allocated unit. Facilities are normally provided" not in js
 
 
-def test_cut_points_are_taken_from_the_name_and_guided_where_the_bellows_match_the_body():
+def test_cut_points_are_taken_from_the_name_and_guided_where_the_bellows_match_the_body(tmp_path, monkeypatch):
     import importlib.util
     spec = importlib.util.spec_from_file_location("build", Path(__file__).parents[1] / "scripts" / "build_train_profiles.py")
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
+    for name in ("class-807-avanti-evero-7", "class-153-east-midlands-1", "class-745-greater-anglia", "class-43-gwr-castle"):
+        (tmp_path / f"{name}.png").touch()
+    monkeypatch.setattr(build, "SOURCE", tmp_path)
     counts = build.coach_counts()
     assert counts["class-807-avanti-evero-7"] == 7 and counts["class-153-east-midlands-1"] == 1
     assert "class-745-greater-anglia" not in counts and "class-43-gwr-castle" not in counts
