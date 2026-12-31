@@ -16,6 +16,7 @@ from urllib.parse import quote, urlparse, urlunparse
 
 import requests
 
+from .db import connect
 from . import memory as _memory
 from .models import SourceStatus
 from .rail_service_notes import call_is_cancelled
@@ -25,6 +26,7 @@ from .reference_data import NAPTAN_URL, ensure_naptan_cache
 from .train_identity import freight_profile, infer_train_family, tidy_freight_place, is_charter_operator, operator_name, power_type_name
 
 USER_AGENT = "UKActivityRadar/1.4.0 smart-places"
+BOARD_BACK, BOARD_AHEAD = 10, 360      # the minutes a station board covers
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 EA_ROOT = "https://environment.data.gov.uk/flood-monitoring"
 
@@ -305,10 +307,6 @@ class SmartPlacesService:
         self._rain: list[dict] = []
         self._rail: list[dict] = []
         self._rail_board_cache: dict[tuple[str, int], tuple[float, dict]] = {}
-        # Trains calling at a station on a day, kept until a schedule calling
-        # there is written (see ScheduleStore.calls_version). These queries
-        # ran on every board request and were the server's top CPU use.
-        self._station_candidates: dict[tuple[str, str], tuple[tuple, float, frozenset]] = {}
         self._direct_cache: dict[tuple[str, str], dict] = {}
         self._route_cache: dict[tuple[str, str, str], dict] = {}
         self._load_small_caches()
@@ -422,7 +420,7 @@ class SmartPlacesService:
                 count = self._sync_bus_stops()
                 notes.append(f"{count:,} NaPTAN bus stops")
             else:
-                with sqlite3.connect(self.stop_db) as con:
+                with connect(self.stop_db) as con:
                     count = int(con.execute("select count(*) from stops").fetchone()[0])
                 notes.append(f"{count:,} NaPTAN bus stops cached")
         except Exception as exc:
@@ -445,7 +443,7 @@ class SmartPlacesService:
                             f.write(chunk)
             tmp_db = self.stop_db.with_suffix(".building.sqlite")
             tmp_db.unlink(missing_ok=True)
-            con = sqlite3.connect(tmp_db)
+            con = connect(tmp_db)
             con.executescript("""
                 PRAGMA journal_mode=OFF;
                 PRAGMA synchronous=OFF;
@@ -527,7 +525,7 @@ class SmartPlacesService:
         rows_out: list[dict] = []
         if self.schedules.db_path.exists():
             try:
-                with sqlite3.connect(self.schedules.db_path) as con:
+                with connect(self.schedules.db_path) as con:
                     con.row_factory=sqlite3.Row
                     rows=con.execute("""SELECT tiploc,crs,description,lat,lon FROM tiplocs
                       WHERE crs IS NOT NULL AND crs<>'' AND lat IS NOT NULL AND lon IS NOT NULL
@@ -562,7 +560,7 @@ class SmartPlacesService:
             return []
         west,south,east,north=bbox
         try:
-            with sqlite3.connect(self.stop_db) as con:
+            with connect(self.stop_db) as con:
                 con.row_factory=sqlite3.Row
                 rows=con.execute("SELECT * FROM stops WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT ?",(south,north,west,east,limit)).fetchall()
             return [{"id":f"bus-stop:{r['atco_code']}","kind":"place","place_type":"bus_stop","name":r['name'],"subtitle":r['indicator'] or r['naptan_code'] or r['atco_code'],"lat":r['lat'],"lon":r['lon'],"atco_code":r['atco_code'],"naptan_code":r['naptan_code'],"source":"DfT NaPTAN"} for r in rows]
@@ -608,7 +606,7 @@ class SmartPlacesService:
         if self.schedules.db_path.exists():
             try:
                 like=f"%{q.upper()}%"
-                with sqlite3.connect(self.schedules.db_path) as con:
+                with connect(self.schedules.db_path) as con:
                     con.row_factory=sqlite3.Row
                     rows=con.execute("""SELECT tiploc,crs,description,lat,lon FROM tiplocs
                       WHERE lat IS NOT NULL AND lon IS NOT NULL AND crs IS NOT NULL AND crs<>''
@@ -625,7 +623,7 @@ class SmartPlacesService:
                     if len(out)>=limit: break
         if len(out)<limit and self.stop_db.exists() and len(q)>=3:
             try:
-                with sqlite3.connect(self.stop_db) as con:
+                with connect(self.stop_db) as con:
                     con.row_factory=sqlite3.Row
                     rows=con.execute("SELECT * FROM stops WHERE name LIKE ? OR naptan_code LIKE ? OR atco_code LIKE ? LIMIT ?",(f'%{q}%',f'%{q}%',f'%{q}%',max(0,limit-len(out)))).fetchall()
                 out.extend({"kind":"place","id":f"bus-stop:{r['atco_code']}","place_type":"bus_stop","type":"place","name":r['name'],"subtitle":f"Bus stop • {r['indicator'] or r['naptan_code'] or r['atco_code']}","lat":r['lat'],"lon":r['lon'],"source":"DfT NaPTAN"} for r in rows)
@@ -647,7 +645,7 @@ class SmartPlacesService:
             return next((p for p in rows if str(p.get("crs") or "").upper()==crs),None)
         if place_id.startswith("bus-stop:") and self.stop_db.exists():
             atco=place_id.split(":",1)[1]
-            with sqlite3.connect(self.stop_db) as con:
+            with connect(self.stop_db) as con:
                 con.row_factory=sqlite3.Row; r=con.execute("SELECT * FROM stops WHERE atco_code=?",(atco,)).fetchone()
             if r:
                 return {"id":place_id,"kind":"place","place_type":"bus_stop","name":r['name'],"subtitle":r['indicator'] or r['naptan_code'] or atco,"lat":r['lat'],"lon":r['lon'],"atco_code":atco,"naptan_code":r['naptan_code'],"source":"DfT NaPTAN"}
@@ -663,26 +661,16 @@ class SmartPlacesService:
         Not cached itself (a big station has hundreds); callers cache the small
         summaries they build from it.
         """
-        with sqlite3.connect(self.schedules.db_path) as con:
+        with connect(self.schedules.db_path) as con:
             tiplocs={str(r[0]).upper() for r in con.execute("SELECT tiploc FROM tiplocs WHERE crs=?",(crs,))}
-            if not tiplocs:
+            if not tiplocs or self.schedules.preparing_days():
                 return None
-            placeholders=','.join('?' for _ in tiplocs)
-            day_text=day.isoformat()
-            uids={str(r[0]).strip() for r in con.execute(
-                f"""SELECT DISTINCT s.train_uid FROM schedule_calls c JOIN schedules s ON s.id=c.schedule_id
-                    WHERE c.tiploc IN ({placeholders})
-                      AND (s.start_date IS NULL OR s.start_date='' OR s.start_date<=?)
-                      AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)""",
-                (*tiplocs,day_text,day_text)) if str(r[0] or '').strip()}
             names={str(r[0]).upper():(r[1],r[2]) for r in con.execute("SELECT tiploc,crs,description FROM tiplocs WHERE crs IS NOT NULL AND crs<>''")}
         def public(value) -> str | None:
             text=str(value or '').strip().replace(':','')
             return text[:4] if len(text)>=4 and text[:4]!='0000' else None
         runs=[]
-        for row in self.schedules.effective_rows(day,train_uids=uids):
-            if str(row['stp_indicator'] or '').strip().upper()=='C':
-                continue
+        for row in self.schedules.each_effective_row(day,tiplocs=tiplocs):
             try:
                 locations=json.loads(row['locations_json'] or '[]')
             except (TypeError,json.JSONDecodeError):
@@ -779,56 +767,23 @@ class SmartPlacesService:
         rows=self.bus_places((lon-pad_lon,lat-pad_lat,lon+pad_lon,lat+pad_lat),2000)
         return sum(1 for r in rows if _distance_km(lat,lon,float(r['lat']),float(r['lon']))*1000<=metres)
 
-    STATION_CANDIDATES_SECONDS = 1800.0
-
     def _scheduled_station_calls(self, crs: str, limit: int=12) -> dict:
         now=datetime.now(london_tz())
         service_dates=(now.date()-timedelta(days=1),now.date(),now.date()+timedelta(days=1))
-        with sqlite3.connect(self.schedules.db_path) as con:
+        with connect(self.schedules.db_path) as con:
             con.row_factory=sqlite3.Row
             # Every timing point of the station: a big terminal has many, some
             # without its code, and its trains may use any of them.
             tiplocs=self.schedules.tiplocs_for_crs_on(con,crs)
-            if not tiplocs:
-                return {"departures":[],"arrivals":[]}
-            indexed=self.schedules.call_index_ready()
-            candidates: dict[date,set[str]]={day:set() for day in service_dates}
-            version=self.schedules.calls_version(tiplocs) if hasattr(self.schedules,'calls_version') else None
-            if indexed:
-                placeholders=','.join('?' for _ in tiplocs)
-                for day in service_dates:
-                    day_text=day.isoformat()
-                    held=self._station_candidates.get((crs,day_text)) if version is not None else None
-                    if held is not None and held[0]==version and held[1]>time.monotonic():
-                        candidates[day]=set(held[2])
-                        continue
-                    candidates[day].update(str(row[0]).strip() for row in con.execute(
-                        f"""SELECT DISTINCT s.train_uid
-                            FROM schedule_calls c JOIN schedules s ON s.id=c.schedule_id
-                            WHERE c.tiploc IN ({placeholders})
-                              AND (s.start_date IS NULL OR s.start_date='' OR s.start_date<=?)
-                              AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)""",
-                        (*tiplocs,day_text,day_text),
-                    ) if str(row[0] or '').strip())
-                    if version is not None:
-                        if len(self._station_candidates)>6000:
-                            self._station_candidates.clear()
-                        self._station_candidates[(crs,day_text)]=(version,time.monotonic()+self.STATION_CANDIDATES_SECONDS,frozenset(candidates[day]))
-            else:
-                for day in service_dates:
-                    day_text=day.isoformat()
-                    for tip in tiplocs:
-                        candidates[day].update(str(row[0]).strip() for row in con.execute(
-                            """SELECT DISTINCT train_uid FROM schedules
-                               WHERE (start_date IS NULL OR start_date='' OR start_date<=?)
-                                 AND (end_date IS NULL OR end_date='' OR end_date>=?)
-                                 AND locations_json LIKE ? LIMIT 5000""",
-                            (day_text,day_text,f'%"tiploc_code"%"{tip}"%'),
-                        ) if str(row[0] or '').strip())
+        if not tiplocs or self.schedules.preparing_days():
+            return {"departures":[],"arrivals":[]}
         dep=[]; arr=[]; freight=[]; seen=set()
         notes=getattr(self.state,'rail_notes',None)
         for service_date in service_dates:
-            for row in self.schedules.effective_rows(service_date,train_uids=candidates[service_date]):
+            # Only trains here in the hours the board shows: unpacking every
+            # train of three days took a big station's board seven seconds.
+            passed=round((now.replace(tzinfo=None)-datetime.combine(service_date,datetime.min.time())).total_seconds()/60)
+            for row in self.schedules.each_effective_row(service_date,tiplocs=tiplocs,between=(passed-BOARD_BACK,passed+BOARD_AHEAD)):
               row_locations=self.schedules.timed_locations(row,service_date)
               row_codes=[str(item.get('tiploc_code') or '').strip().upper() for item in row_locations]
               note=notes.get(row['train_uid'],service_date.isoformat()) if notes is not None else None
@@ -883,7 +838,7 @@ class SmartPlacesService:
                     if event_at is None:
                         continue
                     delta=round((event_at-now).total_seconds()/60)
-                    if delta < -10 or delta > 360:
+                    if delta < -BOARD_BACK or delta > BOARD_AHEAD:
                         continue
                     key=(row['train_uid'],service_date.isoformat(),kind,event_at.isoformat())
                     if key in seen: continue
@@ -945,7 +900,7 @@ class SmartPlacesService:
         if not schedule_id or self.schedules is None:
             return []
         try:
-            with sqlite3.connect(self.schedules.db_path) as con:
+            with connect(self.schedules.db_path) as con:
                 here = {r[0] for r in con.execute("SELECT tiploc FROM tiplocs WHERE crs=?", (str(crs).upper(),))}
                 row = con.execute("SELECT locations_json FROM schedules WHERE id=?", (int(schedule_id),)).fetchone()
             locations = [x for x in json.loads((row or [None])[0] or "[]") if isinstance(x, dict)]
@@ -1042,7 +997,7 @@ class SmartPlacesService:
             try:
                 row = None
                 if schedule_id:
-                    with sqlite3.connect(self.schedules.db_path) as schedule_con:
+                    with connect(self.schedules.db_path) as schedule_con:
                         schedule_con.row_factory = sqlite3.Row
                         row = schedule_con.execute(
                             "SELECT * FROM schedules WHERE id=?", (int(schedule_id),)
@@ -1078,7 +1033,7 @@ class SmartPlacesService:
                         schedule_id = matched.schedule_id
                         uid = matched.train_uid or uid
                         run['train_uid'] = uid or run['train_uid']
-                        with sqlite3.connect(self.schedules.db_path) as schedule_con:
+                        with connect(self.schedules.db_path) as schedule_con:
                             schedule_con.row_factory = sqlite3.Row
                             row = schedule_con.execute(
                                 "SELECT * FROM schedules WHERE id=?", (int(schedule_id),)

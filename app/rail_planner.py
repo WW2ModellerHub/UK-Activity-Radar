@@ -213,50 +213,9 @@ class RailPlanner:
         return day
 
     def _day_rows(self, service_date: date):
-        """The schedule that applies to each train on the day, one row at a time.
-
-        Same choice as ScheduleStore.effective_rows (cancellation, then new,
-        overlay, permanent; VSTP first; latest start), but decided on the small
-        columns first and the long location lists read only for the chosen
-        trains, one by one, instead of every schedule's at once.
-        """
-        try:
-            conn = self.schedules._connect()
-            has_table = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schedules'").fetchone()
-        except Exception:
-            has_table = None
-        if not has_table:
-            yield from self.schedules.effective_rows(service_date)     # simpler stores (tests)
-            return
-        day = service_date.isoformat()
-        priorities = {"C": 0, "N": 1, "O": 2, "P": 3, "": 3}
-        chosen: dict[str, tuple] = {}
-        with conn:
-            for sid, uid, stp, source, start, days in conn.execute(
-                    """SELECT id, train_uid, stp_indicator, source, start_date, days_runs FROM schedules
-                       WHERE (start_date IS NULL OR start_date='' OR start_date<=?)
-                         AND (end_date IS NULL OR end_date='' OR end_date>=?)""", (day, day)):
-                days = str(days or "").strip()
-                if days and (len(days) != 7 or days[service_date.weekday()] != "1"):
-                    continue
-                rank = (priorities.get(str(stp or "").strip().upper(), 4), 0 if source == "VSTP" else 1, str(start or ""), int(sid))
-                uid = str(uid or "").strip()
-                held = chosen.get(uid)
-                if held is None or rank[:2] < held[:2] or (rank[:2] == held[:2] and rank[2:] > held[2:]):
-                    chosen[uid] = rank
-            keep = [(rank[3],) for rank in chosen.values() if rank[0] != 0]     # not cancelled
-            del chosen
-            conn.execute("CREATE TEMP TABLE IF NOT EXISTS planner_ids(id INTEGER PRIMARY KEY)")
-            conn.execute("DELETE FROM planner_ids")
-            conn.executemany("INSERT INTO planner_ids VALUES(?)", keep)
-            del keep
-            cursor = conn.execute(
-                """SELECT s.train_uid, s.signalling_id, s.atoc_code, s.train_category, s.locations_json
-                   FROM planner_ids p JOIN schedules s ON s.id=p.id""")
-            columns = [c[0] for c in cursor.description]
-            for values in cursor:
-                yield dict(zip(columns, values))
-            conn.execute("DELETE FROM planner_ids")
+        """The schedule that applies to each train on the day, one at a time."""
+        return self.schedules.each_effective_row(
+            service_date, columns="s.train_uid, s.signalling_id, s.atoc_code, s.train_category, s.locations_json")
 
     MAX_DAYS = 3
 

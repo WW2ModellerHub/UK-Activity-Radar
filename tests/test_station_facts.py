@@ -47,7 +47,7 @@ def _store(tmp_path: Path, extra=()) -> ScheduleStore:
             conn.execute(
                 """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,signalling_id,train_category,locations_json)
                    VALUES(?,?,?,?,?,?,?,?)""", (row[0], today, today, "1111111", "P", "0B00", row[1], json.dumps(row[2])))
-    store.ensure_call_index()
+    store.ensure_running_days()
     store.ready = lambda: True
     return store
 

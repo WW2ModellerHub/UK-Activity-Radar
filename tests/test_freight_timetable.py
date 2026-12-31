@@ -129,7 +129,7 @@ def test_station_board_lists_freight_passing_through_apart_from_passengers(tmp_p
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (uid, today, today, "1111111", "P", headcode, json.dumps(locations), category,
                  "D" if category else "DMU", "2400" if category else "170", "Origin", "Destination"))
-    store.ensure_call_index()
+    store.ensure_running_days()
     store.ready = lambda: True
 
     board = SmartPlacesService(tmp_path, store, FakeState())._scheduled_station_calls("HNK", 10)

@@ -22,6 +22,7 @@ import struct
 
 import requests
 
+from .db import connect
 from . import memory as _memory
 from .models import SourceStatus
 from .timeutils import london_tz
@@ -589,7 +590,7 @@ class BusTimetableService:
             if database.stem not in REGION_URLS:
                 continue
             try:
-                with sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=2) as con:
+                with connect(f"file:{database}?mode=ro", uri=True, timeout=2) as con:
                     names = {row[0] for row in con.execute("SELECT name FROM sqlite_master")}
                     out[database.stem] = "idx_stop_times_window" in names and "plan_calls" in names
             except sqlite3.Error:
@@ -610,7 +611,7 @@ class BusTimetableService:
             if self._needs_rebuild(region):
                 self._rebuild(region)
                 return
-            with sqlite3.connect(self._db(region), timeout=120) as con:
+            with connect(self._db(region), timeout=120) as con:
                 self._use_scratch(con)
                 if not is_slim(con):
                     self._progress[region] = f"Making the {region.replace('_', ' ')} timetable smaller…"
@@ -731,7 +732,7 @@ class BusTimetableService:
     def _needs_rebuild(self, region: str) -> bool:
         """An old-format region (route shapes a row per point), or one with a lot of dead space."""
         try:
-            with sqlite3.connect(self._db(region)) as con:
+            with connect(self._db(region)) as con:
                 tables = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if "shapes" in tables:
                     return True
@@ -804,7 +805,7 @@ class BusTimetableService:
                 if not db.exists():
                     continue
                 try:
-                    with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as con:
+                    with connect(f"file:{db}?mode=ro", uri=True, timeout=5) as con:
                         for route_id, short in con.execute("SELECT route_id, short_name FROM routes"):
                             if route_id and short:
                                 names[str(route_id)] = str(short).strip()
@@ -828,7 +829,7 @@ class BusTimetableService:
         if known and known[0] == stamp:
             return known[1]
         try:
-            with sqlite3.connect(db) as con:
+            with connect(db) as con:
                 ready = con.execute("SELECT 1 FROM stop_times LIMIT 1").fetchone() is not None
         except sqlite3.Error:
             return False
@@ -857,7 +858,7 @@ class BusTimetableService:
         if not db.exists():
             return True
         try:
-            with sqlite3.connect(db) as con:
+            with connect(db) as con:
                 tables = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if "trips" in tables:
                     trip_columns = {str(row[1]) for row in con.execute("PRAGMA table_info(trips)")}
@@ -1002,7 +1003,7 @@ class BusTimetableService:
         tmp_db = tmp_db or self.data_dir / f"{region}.building.sqlite"
         self._status(region, f"BODS timetable • indexing {region.replace('_',' ')}…")
         tmp_db.unlink(missing_ok=True)
-        con = sqlite3.connect(tmp_db)
+        con = connect(tmp_db)
         load_path = self.scratch_dir() / f"{region}.load.sqlite"
         try:
             # Indexes over millions of stop times are sorted on disk (in the
@@ -1120,7 +1121,7 @@ class BusTimetableService:
             return None
         now = now or datetime.now(tz=london_tz())
         try:
-            with sqlite3.connect(self._db(region)) as con:
+            with connect(self._db(region)) as con:
                 rows = con.execute(
                     """SELECT st.stop_sequence, st.departure_time, st.arrival_time, s.name, s.lat, s.lon
                        FROM stop_times st CROSS JOIN stops s ON s.stop_id=st.stop_id
@@ -1184,7 +1185,7 @@ class BusTimetableService:
         def lap(name):
             nonlocal clock0
             parts[name]=round((time.monotonic()-clock0)*1000); clock0=time.monotonic()
-        with sqlite3.connect(db) as con:
+        with connect(db) as con:
             con.row_factory=sqlite3.Row
             stop_ids=self._find_stop_ids(con,place)
             lap("stop_ms")
@@ -1249,7 +1250,7 @@ class BusTimetableService:
         # Where each bus finishes, with its position for the town: the
         # headsign when it says where (not this stop), else the last stop.
         here = str(place.get("name") or "").casefold()
-        with sqlite3.connect(db) as con:
+        with connect(db) as con:
             for row in rows[: limit * 3]:
                 last = con.execute(
                     """SELECT s.name, s.lat, s.lon FROM stop_times x JOIN stops s ON s.stop_id=x.stop_id
@@ -1307,7 +1308,7 @@ class BusTimetableService:
     def _trip_label_in(self, region: str, trip_id: str) -> dict | None:
         label = None
         try:
-            with sqlite3.connect(self._db(region), timeout=5) as con:
+            with connect(self._db(region), timeout=5) as con:
                 row = con.execute(
                     """SELECT r.short_name, r.long_name, t.headsign, a.name FROM trips t
                        LEFT JOIN routes r ON r.route_id=t.route_id LEFT JOIN agencies a ON a.agency_id=r.agency_id
@@ -1330,7 +1331,7 @@ class BusTimetableService:
             return index
         index = {}
         try:
-            with sqlite3.connect(self._db(region), timeout=10) as con:
+            with connect(self._db(region), timeout=10) as con:
                 for stop_id, name, lat, lon in con.execute("SELECT stop_id, name, lat, lon FROM stops WHERE lat IS NOT NULL"):
                     key = re.sub(r"[^a-z0-9]", "", str(name or "").casefold())
                     if key:
@@ -1380,7 +1381,7 @@ class BusTimetableService:
                 continue
             # The nearest one this route actually calls at (many towns have a "Bus Station").
             try:
-                with sqlite3.connect(self._db(where), timeout=5) as con:
+                with connect(self._db(where), timeout=5) as con:
                     for lat, lon, stop_id in near:
                         if con.execute(
                                 """SELECT 1 FROM stop_times st JOIN trips t ON t.trip_id=st.trip_id
@@ -1416,7 +1417,7 @@ class BusTimetableService:
                 return cached[1]
         ends = None
         try:
-            with sqlite3.connect(self._db(region)) as con:
+            with connect(self._db(region)) as con:
                 trip = con.execute("SELECT headsign FROM trips WHERE trip_id=? LIMIT 1", (trip_id,)).fetchone()
                 if trip is not None:
                     rows = con.execute(
@@ -1503,7 +1504,7 @@ class BusTimetableService:
         now = datetime.now(tz=london_tz())
         match_method = "exact_trip"
         route_shape: list[list[float]] = []
-        with sqlite3.connect(self._db(region)) as con:
+        with connect(self._db(region)) as con:
             con.row_factory = sqlite3.Row
             trip_columns = {str(row[1]) for row in con.execute("PRAGMA table_info(trips)")}
             tables = {str(row[0]) for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -1821,7 +1822,7 @@ def _build_route_index(service: "BusTimetableService", region: str) -> list[dict
         pass
     rows: dict[tuple[str, str], dict] = {}
     try:
-        with sqlite3.connect(db, timeout=30) as con:
+        with connect(db, timeout=30) as con:
             for agency, short, headsign in con.execute(
                     """SELECT COALESCE(a.name, r.agency_id), r.short_name, t.headsign
                        FROM routes r LEFT JOIN agencies a ON a.agency_id=r.agency_id
@@ -1910,7 +1911,7 @@ def routes_serving(service: "BusTimetableService", route: str, place: str,
     out: list[dict] = []
     for region in regions:
         try:
-            with sqlite3.connect(service._db(region), timeout=30) as con:
+            with connect(service._db(region), timeout=30) as con:
                 groups: dict[str, list[str]] = {}
                 for route_id, operator in con.execute(
                         """SELECT r.route_id, COALESCE(a.name, r.agency_id) FROM routes r
@@ -1968,7 +1969,7 @@ def route_profile(service: "BusTimetableService", region: str, operator: str, ro
     if not service.ready(region):
         return None
     today = datetime.now(tz=london_tz()).date()
-    with sqlite3.connect(service._db(region), timeout=30) as con:
+    with connect(service._db(region), timeout=30) as con:
         con.row_factory = sqlite3.Row
         route_ids = [r[0] for r in con.execute(
             """SELECT r.route_id FROM routes r LEFT JOIN agencies a ON a.agency_id=r.agency_id

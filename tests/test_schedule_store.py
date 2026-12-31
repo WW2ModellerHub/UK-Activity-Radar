@@ -406,17 +406,6 @@ def test_smart_arrival_offset_keeps_train_on_approach_leg(tmp_path):
     assert leg["next_name"] == "Narborough"
 
 
-def test_call_index_retains_overnight_and_next_day_rows(tmp_path):
-    store = ScheduleStore(tmp_path / "schedule.sqlite")
-    yesterday = _schedule(store, uid="YESTER", start="2026-11-04", end="2026-11-04")
-    tomorrow = _schedule(store, uid="TOMORR", start="2026-11-06", end="2026-11-06")
-    _schedule(store, uid="OLDROW", start="2026-11-03", end="2026-11-03")
-    with store._connect() as conn:
-        store._rebuild_call_index_on(conn, "2026-11-05")
-        ids = {row[0] for row in conn.execute("SELECT schedule_id FROM schedule_calls")}
-    assert ids == {yesterday, tomorrow}
-
-
 def test_headcode_lookup_uses_index_instead_of_scanning_national_timetable(tmp_path):
     store = ScheduleStore(tmp_path / "schedule.sqlite")
     with store._connect() as conn:
@@ -472,49 +461,3 @@ def test_a_train_waiting_to_start_says_so_instead_of_early():
     _not_started(train, datetime(2026, 11, 5, 9, 31, tzinfo=london_tz()), "Leicester")
     assert train.delay_minutes is None and train.status == "Not started"
     assert train.position_label == "Due to start from Leicester at 09:31"
-
-
-def test_a_headcode_is_looked_up_once_until_schedules_change(tmp_path, monkeypatch):
-    """An unmatched train asks again on every movement; the answer is kept until a VSTP write."""
-    store = ScheduleStore(tmp_path / "schedule.sqlite")
-    _schedule(store)
-    queries = []
-    real = store._effective_rows_uncached
-    monkeypatch.setattr(store, "_effective_rows_uncached", lambda *a, **k: queries.append(k) or real(*a, **k))
-    day = date(2026, 11, 5)
-    first = store.effective_rows(day, headcode="1F10")
-    again = store.effective_rows(day, headcode=" 1f10 ")
-    assert [r["train_uid"] for r in first] == [r["train_uid"] for r in again] == ["A12345"]
-    assert len(queries) == 1
-    # The cache keeps row ids, not whole rows with every calling point (it held 220 MB).
-    held = store._headcode_rows[("2026-11-05", "1F10")][0]
-    assert held == (first[0]["id"],) and all(type(i) is int for i in held)
-    assert [dict(r) for r in again] == [dict(r) for r in first]
-    # A train_uids lookup is never served from the headcode cache.
-    store.effective_rows(day, train_uids=["A12345"])
-    assert len(queries) == 2
-
-    store.upsert_vstp({
-        "CIF_train_uid": "V99999", "schedule_start_date": "2026-11-05", "schedule_end_date": "2026-11-05",
-        "schedule_days_runs": "1111111", "CIF_stp_indicator": "N",
-        "schedule_segment": [{"signalling_id": "1F10", "schedule_location": [{"tiploc_id": "LESTER", "scheduled_departure_time": "081000"}]}],
-    })
-    assert sorted(r["train_uid"] for r in store.effective_rows(day, headcode="1F10")) == ["A12345", "V99999"]
-
-
-def test_a_vstp_write_keeps_other_headcodes_cached(tmp_path, monkeypatch):
-    store = ScheduleStore(tmp_path / "schedule.sqlite")
-    _schedule(store)                                   # 1F10, A12345
-    _schedule(store, uid="B22222", headcode="2K44")
-    day = date(2026, 11, 5)
-    store.effective_rows(day, headcode="1F10")
-    store.effective_rows(day, headcode="2K44")
-    # A short-notice overlay moves A12345 from 1F10 to 1F99: both codes change.
-    store.upsert_vstp({
-        "CIF_train_uid": "A12345", "schedule_start_date": "2026-11-05", "schedule_end_date": "2026-11-05",
-        "schedule_days_runs": "1111111", "CIF_stp_indicator": "O",
-        "schedule_segment": [{"signalling_id": "1F99", "schedule_location": [{"tiploc_id": "LESTER", "scheduled_departure_time": "081000"}]}],
-    })
-    assert {k[1] for k in store._headcode_rows} == {"2K44"}
-    assert store.effective_rows(day, headcode="1F10") == []
-    assert [r["train_uid"] for r in store.effective_rows(day, headcode="1F99")] == ["A12345"]

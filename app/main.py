@@ -29,6 +29,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 
+from .db import connect
 from . import memory as _memory
 
 # Before any worker thread exists: one malloc arena per busy thread made
@@ -644,13 +645,10 @@ async def _sync_reference() -> None:
 def _keep_day_indexes() -> None:
     """Move the timetable's per-day indexes on to the new day.
 
-    The station-call index holds yesterday to tomorrow and is only good for
-    the day it was built. Nothing rebuilt it after midnight (the daily sync
-    finds the cached timetable fresh and stops there), so from midnight
-    until the next restart every station board fell back to scanning the
-    whole timetable: 53 seconds a board, two cores busy, and the TV feed
-    ten minutes behind."""
-    for ensure in (schedules.ensure_call_index, schedules.ensure_replacement_index):
+    Which trains run each day is held from yesterday to the day after
+    tomorrow, so a new day is there before it starts; the daily sync does not
+    do it, as it stops at a timetable it finds fresh."""
+    for ensure in (schedules.ensure_running_days, schedules.ensure_replacement_index):
         try:
             ensure()
         except Exception:
@@ -1316,8 +1314,7 @@ async def lifespan(app: FastAPI):
                 name="schedule", enabled=True, connected=True, mode="ready",
                 message=f"Local SCHEDULE index loaded • {schedules.count():,} schedules",
             ))
-            if not schedules.call_index_ready():
-                tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_call_index)))
+            tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_running_days)))
             # Replacement buses for engineering works, over the next week.
             tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_replacement_index)))
             # Today's train journey planner timetable, once start-up work has settled.
@@ -3120,7 +3117,7 @@ async def receive_bus_timetable(region: str, request: Request):
         def check_and_install() -> None:
             import sqlite3
             try:
-                with sqlite3.connect(f"file:{incoming}?mode=ro", uri=True) as con:
+                with connect(f"file:{incoming}?mode=ro", uri=True) as con:
                     tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             except sqlite3.DatabaseError:
                 tables = set()
@@ -5093,7 +5090,7 @@ def _passenger_stations() -> list[dict]:
         return rows
     found: dict[str, dict] = {}
     try:
-        with sqlite3.connect(schedules.db_path) as conn:
+        with connect(schedules.db_path) as conn:
             for crs, name, lat, lon in conn.execute(
                 "SELECT crs, description, lat, lon FROM tiplocs WHERE crs IS NOT NULL AND crs<>'' AND lat IS NOT NULL AND lon IS NOT NULL"
             ):

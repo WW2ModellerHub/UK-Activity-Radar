@@ -19,6 +19,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from .db import connect
+
 MAX_STOPS = 400                # a longer trip is thinned, keeping both ends
 DETOUR = 3.0                   # a leg this many times the straight gap (+1 km) is drawn straight
 
@@ -38,7 +40,7 @@ class RoadShapes:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        con = sqlite3.connect(self.db_path, timeout=5)
+        con = connect(self.db_path, timeout=5)
         con.execute("DROP TABLE IF EXISTS road_shapes")          # drawn by TomTom before: not ours to keep
         con.execute("CREATE TABLE IF NOT EXISTS osm_shapes(key TEXT PRIMARY KEY, points TEXT)")
         return con

@@ -20,6 +20,7 @@ import time
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from .db import connect
 from .bus_timetable import _service_ids, _unpack_shape, plan_cells, region_for
 from .track_graph import simplify_path
 from .timeutils import london_tz
@@ -175,7 +176,7 @@ def window(store, bbox: tuple[float, float, float, float], day: str | None, star
 
     def work() -> None:
         try:
-            with sqlite3.connect(f"file:{store._db(region)}?mode=ro", uri=True, timeout=30) as con:
+            with connect(f"file:{store._db(region)}?mode=ro", uri=True, timeout=30) as con:
                 result = build(con, (south, west, north, east), service_date, start_min, end_min)
         except TooManyBuses as error:
             result = {"ready": True, "error": str(error), "buses": [], "shapes": {}}

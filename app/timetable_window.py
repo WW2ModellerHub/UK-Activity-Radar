@@ -12,13 +12,13 @@ answer is kept for the day.
 """
 from __future__ import annotations
 
-import math
 import sqlite3
 import threading
 import time
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from .db import connect
 from .railway_graph import distance_km
 from .track_graph import simplify_path
 from .timeutils import london_tz
@@ -66,9 +66,9 @@ def build(store, stations: list[str], service_date: date, start: datetime, end: 
     ``LEAD_KM`` km, and ``path`` [[lat, lon], ...] along the track through them.
     """
     stations = [code.strip().upper() for code in stations if code.strip()][:MAX_STATIONS]
-    if not store.ready() or not store.call_index_ready():
+    if not store.ready() or store.preparing_days():
         return {"ready": False, "note": "The timetable is still loading."}
-    with sqlite3.connect(store.db_path) as con:
+    with connect(store.db_path) as con:
         terminal: dict[str, str] = {}
         names: dict[str, str] = {}
         for crs in stations:
@@ -79,14 +79,12 @@ def build(store, stations: list[str], service_date: date, start: datetime, end: 
                 names[crs] = str(row[0] or crs)
         if not terminal:
             return {"ready": True, "trains": [], "stations": {}}
-        tips = sorted(terminal)
-        day = service_date.isoformat()
-        uids = {str(r[0]).strip() for r in con.execute(
-            """SELECT DISTINCT s.train_uid FROM schedule_calls c JOIN schedules s ON s.id=c.schedule_id
-                WHERE c.tiploc IN ({marks}) AND s.destination_tiploc IN ({marks})
-                  AND (s.start_date IS NULL OR s.start_date='' OR s.start_date<=?)
-                  AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)""".format(marks=','.join('?' for _ in tips)),
-            (*tips, *tips, day, day)) if r[0]}
+    # Trains that end at the stations, there within the window.
+    midnight = datetime.combine(service_date, datetime.min.time(), tzinfo=start.tzinfo)
+    span = (int((start - midnight).total_seconds() // 60), int((end - midnight).total_seconds() // 60) + 1)
+    uids = [row["train_uid"] for row in store.each_effective_row(
+        service_date, tiplocs=terminal, between=span, columns="s.train_uid, s.destination_tiploc")
+        if str(row["destination_tiploc"] or "").strip().upper() in terminal]
     picked: list[tuple[Any, list[dict], int]] = []
     # Read in batches: the server runs close to its memory limit, and each
     # schedule carries its whole calling pattern.
@@ -261,22 +259,15 @@ def build_longest(store, service_date: date, top: int = 5) -> dict:
     if not store.ready():
         return {"ready": False, "note": "The timetable is still loading."}
     day = service_date.isoformat()
-    valid = """(start_date IS NULL OR start_date='' OR start_date<=?) AND (end_date IS NULL OR end_date='' OR end_date>=?)
-               AND substr(TRIM(COALESCE(signalling_id,'')),1,1) IN ({classes})""".format(classes=",".join("?" for _ in PASSENGER_CLASSES))
-    with sqlite3.connect(store.db_path) as con:
-        ends = {str(r[0]).strip().upper() for r in con.execute(
-            f"SELECT DISTINCT origin_tiploc FROM schedules WHERE {valid} UNION SELECT DISTINCT destination_tiploc FROM schedules WHERE {valid}",
-            (day, day, *PASSENGER_CLASSES, day, day, *PASSENGER_CLASSES)) if r[0]}
-        geo = store.location_geography(ends)
-        apart: dict[str, float] = {}
-        for uid, origin, destination in con.execute(
-                f"SELECT DISTINCT train_uid, origin_tiploc, destination_tiploc FROM schedules WHERE {valid}", (day, day, *PASSENGER_CLASSES)):
-            a, b = geo.get(str(origin or "").strip().upper()), geo.get(str(destination or "").strip().upper())
-            if not uid or not a or not b or a.get("lat") is None or b.get("lat") is None:
-                continue
-            gap = distance_km((float(a["lat"]), float(a["lon"])), (float(b["lat"]), float(b["lon"])))
-            if gap > apart.get(uid, -1.0):
-                apart[uid] = gap
+    ends = [(row["train_uid"], str(row["origin_tiploc"] or "").strip().upper(), str(row["destination_tiploc"] or "").strip().upper())
+            for row in store.each_effective_row(service_date, columns="s.train_uid, s.signalling_id, s.origin_tiploc, s.destination_tiploc")
+            if str(row["signalling_id"] or "").strip()[:1] in PASSENGER_CLASSES]
+    geo = store.location_geography({place for _uid, origin, destination in ends for place in (origin, destination)})
+    apart: dict[str, float] = {}
+    for uid, origin, destination in ends:
+        a, b = geo.get(origin), geo.get(destination)
+        if a and b and a.get("lat") is not None and b.get("lat") is not None:
+            apart[uid] = distance_km((float(a["lat"]), float(a["lon"])), (float(b["lat"]), float(b["lon"])))
     candidates = sorted(apart, key=lambda uid: -apart[uid])[:LONGEST_CANDIDATES]
     runs = []
     for row in store.effective_rows(service_date, train_uids=candidates):

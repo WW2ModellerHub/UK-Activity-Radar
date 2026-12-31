@@ -555,7 +555,7 @@ def test_a_stop_board_finds_live_buses_without_copying_the_whole_map(tmp_path: P
     assert set(payload['timing'])=={'timetable_ms','live_ms'}
 
 
-def test_a_station_board_keeps_its_trains_until_a_schedule_calling_there_is_written(tmp_path: Path, monkeypatch):
+def test_a_short_notice_train_is_on_the_station_board_at_once(tmp_path: Path, monkeypatch):
     import app.smart_places as smart_places
     from tests.noon import pin_noon
     now=pin_noon(monkeypatch,smart_places)
@@ -572,18 +572,11 @@ def test_a_station_board_keeps_its_trains_until_a_schedule_calling_there_is_writ
     with store._connect() as con:
         con.execute("INSERT INTO tiplocs(tiploc,stanox,crs,description,lat,lon) VALUES('HNK','12345','HNK','HINCKLEY',52.535,-1.371)")
     insert('C00001', 20)
-    store.ensure_call_index()
+    store.ensure_running_days()
     svc=SmartPlacesService(tmp_path,store,FakeState())
     uids=lambda: {row['train_uid'] for row in svc._scheduled_station_calls('HNK',10)['departures']}
     assert uids()=={'C00001'}
-    assert svc._station_candidates
-    # Written behind the store's back: the board still answers from what it held.
-    insert('C00002', 25)
-    with store._connect() as con:
-        sid=con.execute("SELECT id FROM schedules WHERE train_uid='C00002'").fetchone()[0]
-        con.execute("INSERT INTO schedule_calls(schedule_id,tiploc) VALUES(?, 'HNK')",(sid,))
-    assert uids()=={'C00001'}
-    # A short-notice schedule elsewhere does not clear Hinckley's...
+    # A short-notice schedule elsewhere is not on Hinckley's...
     store.upsert_vstp({"CIF_train_uid":"V00009","schedule_start_date":today,"schedule_end_date":today,"schedule_days_runs":"1111111","CIF_stp_indicator":"N",
         "schedule_segment":[{"signalling_id":"2X99","schedule_location":[{"location":{"tiploc":{"tiploc_id":"CREWE"}},"scheduled_departure_time":"120000"}]}]})
     assert uids()=={'C00001'}
@@ -591,7 +584,7 @@ def test_a_station_board_keeps_its_trains_until_a_schedule_calling_there_is_writ
     at=(now+timedelta(minutes=30)).strftime('%H%M%S')
     store.upsert_vstp({"CIF_train_uid":"V00001","schedule_start_date":today,"schedule_end_date":today,"schedule_days_runs":"1111111","CIF_stp_indicator":"N",
         "schedule_segment":[{"signalling_id":"1L99","schedule_location":[{"location":{"tiploc":{"tiploc_id":"NUNEAT"}},"scheduled_departure_time":at,"public_departure_time":at},{"location":{"tiploc":{"tiploc_id":"HNK"}},"scheduled_departure_time":at,"public_departure_time":at},{"location":{"tiploc":{"tiploc_id":"LESTER"}},"scheduled_arrival_time":at,"public_arrival_time":at}]}]})
-    assert {'C00001','C00002','V00001'} <= uids()
+    assert uids()=={'C00001','V00001'}
 
 
 def test_a_terminal_with_many_timing_points_still_has_a_board(tmp_path: Path, monkeypatch):
@@ -610,7 +603,7 @@ def test_a_terminal_with_many_timing_points_still_has_a_board(tmp_path: Path, mo
               {'tiploc_code':'WATRLMN','scheduled_arrival':(now+timedelta(minutes=20)).strftime('%H%M'),'public_arrival':(now+timedelta(minutes=20)).strftime('%H%M')}]
         con.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",('W00001',today,today,'1111111','P','SW','2U20','CLPHMJM','WATRLMN','Clapham Junction','London Waterloo',json.dumps(locs)))
-    store.ensure_call_index()
+    store.ensure_running_days()
     board=SmartPlacesService(tmp_path,store,FakeState())._scheduled_station_calls('WAT',10)
     assert [row['train_uid'] for row in board['arrivals']]==['W00001']
 
@@ -633,6 +626,6 @@ def test_victoria_board_finds_trains_at_timing_points_without_its_code(tmp_path:
         con.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",('V00001',today,today,'1111111','P','SN','1H19','CLPHMJM','VICTRIC','Clapham Junction','London Victoria',json.dumps(locs)))
         assert ScheduleStore.tiplocs_for_crs_on(con,'VIC')==['VICTRIA','VICTRIC','VICTRIE']   # not the Underground's ZVI
-    store.ensure_call_index()
+    store.ensure_running_days()
     board=SmartPlacesService(tmp_path,store,FakeState())._scheduled_station_calls('VIC',10)
     assert [row['train_uid'] for row in board['arrivals']]==['V00001']

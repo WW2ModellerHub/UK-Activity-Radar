@@ -7,6 +7,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .db import connect
+
 ALLOWED_EVENTS = {
     "app_open",
     "plus_checkout_started",
@@ -90,7 +92,7 @@ class ProductAnalytics:
             self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=10)
+        conn = connect(self.path, timeout=10)
         conn.row_factory = sqlite3.Row
         return conn
 

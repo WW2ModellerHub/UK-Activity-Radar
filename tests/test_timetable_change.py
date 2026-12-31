@@ -23,6 +23,9 @@ class _Store:
     def _connect(self):
         return sqlite3.connect(self.path)
 
+    def each_effective_row(self, running_date, columns=None):
+        return self.effective_rows(running_date)
+
     def effective_rows(self, running_date):
         out = []
         for n, (op, category, calls) in enumerate(self.days[running_date]):

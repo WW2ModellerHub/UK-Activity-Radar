@@ -24,6 +24,9 @@ class _Store:
     def _connect(self):
         return sqlite3.connect(self.path)
 
+    def each_effective_row(self, running_date, columns=None):
+        return self.effective_rows(running_date)
+
     def effective_rows(self, running_date):
         rows = []
         for uid, headcode, calls in self.trains:

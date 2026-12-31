@@ -23,6 +23,7 @@ import time
 from datetime import date, datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
+from .db import connect
 from .journey_options import tidy
 from .bus_timetable import REGION_URLS, _service_ids, clean_headsign, plan_cells, region_for, regions_near
 from .rail_planner import CHANGE_MINUTES as RAIL_CHANGE_MINUTES
@@ -158,7 +159,7 @@ class TransitPlanner:
             days.append((1, 0, end - 1440))
         for region in ready:
             try:
-                con = sqlite3.connect(self.buses._db(region), timeout=10)
+                con = connect(self.buses._db(region), timeout=10)
             except (sqlite3.Error, AttributeError):
                 continue
             with con:
@@ -279,7 +280,7 @@ class TransitPlanner:
                 by_region.setdefault(info["region"], set()).add(info["route_id"])
         for region, route_ids in by_region.items():
             try:
-                with sqlite3.connect(self.buses._db(region), timeout=10) as con:
+                with connect(self.buses._db(region), timeout=10) as con:
                     marks = ",".join("?" for _ in route_ids)
                     names = {str(r[0]): (r[1], r[2]) for r in con.execute(
                         f"""SELECT r.route_id, r.short_name, a.name FROM routes r LEFT JOIN agencies a ON a.agency_id=r.agency_id
@@ -540,7 +541,7 @@ class TransitPlanner:
                 by_region.setdefault(info["region"], []).append(key)
         for region, region_keys in by_region.items():
             try:
-                with sqlite3.connect(self.buses._db(region), timeout=10) as con:
+                with connect(self.buses._db(region), timeout=10) as con:
                     for key in region_keys:
                         calls = []
                         for sequence, name, lat, lon, arrival, departure in con.execute(
