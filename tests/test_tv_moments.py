@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from app import main
+from app import tv_server
 from app.tv_race import PAIRS, RaceBoard, race, race_scene, via_text
 from tests.test_seo_pages import _client
 from tests.test_tv import LEEDS, _build, _late_trains_at, _vehicle
@@ -167,8 +167,8 @@ def test_a_screen_never_waits_on_a_rebuild(monkeypatch):
         started.set()
         release.wait(5)
         return {"scenes": [{"key": "new"}]}
-    monkeypatch.setattr(main, "_tv_build", slow_build)
-    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
+    monkeypatch.setattr(tv_server, "_tv_build", slow_build)
+    monkeypatch.setattr(tv_server, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
     begun = time.monotonic()
     first = client.get("/api/tv").json()
     assert first["scenes"][0]["key"] == "old" and time.monotonic() - begun < 2   # answered from the last snapshot
@@ -176,7 +176,7 @@ def test_a_screen_never_waits_on_a_rebuild(monkeypatch):
     client.get("/api/tv")                                                       # a second screen starts no second build
     release.set()
     for _ in range(50):
-        if main._tv_cache[1]["scenes"][0]["key"] == "new":
+        if tv_server._tv_cache[1]["scenes"][0]["key"] == "new":
             break
         time.sleep(0.05)
     assert client.get("/api/tv").json()["scenes"][0]["key"] == "new" and len(builds) == 1
@@ -184,10 +184,10 @@ def test_a_screen_never_waits_on_a_rebuild(monkeypatch):
 
 def test_a_failed_rebuild_keeps_the_last_picture(monkeypatch):
     import time
-    monkeypatch.setattr(main, "_tv_build", lambda quick=False: 1 / 0)
-    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
-    main._tv_refresh()
-    assert main._tv_cache[1]["scenes"][0]["key"] == "old"
+    monkeypatch.setattr(tv_server, "_tv_build", lambda quick=False: 1 / 0)
+    monkeypatch.setattr(tv_server, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "old"}]}))
+    tv_server._tv_refresh()
+    assert tv_server._tv_cache[1]["scenes"][0]["key"] == "old"
 
 
 def test_a_road_card_without_a_delay_says_what_else_is_near():

@@ -19,26 +19,3 @@ def test_geometry_accepts_bng_wkt_and_geojson_lon_lat():
         (51.50740, -0.12780), abs=0.00015
     )
     assert street_manager_position({"type": "Point", "coordinates": [-2.58, 51.45]}) == (-2.58, 51.45)[::-1]
-
-
-class _Response:
-    def __init__(self, payload):
-        self.payload = payload
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return self.payload
-
-
-class _Session:
-    def __init__(self):
-        self.calls = []
-
-    def get(self, url, **kwargs):
-        self.calls.append((url, kwargs))
-        offset = kwargs["params"]["offset"]
-        if offset == 0:
-            return _Response({"pagination": {"has_next_page": True, "total_rows": 2}, "rows": [_permit("AAA-01")]})
-        return _Response({"pagination": {"has_next_page": False, "total_rows": 2}, "rows": [_permit("BBB-01")]})

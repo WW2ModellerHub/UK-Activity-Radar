@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from app import main, rain_radar
+from app import main, rain_radar, tv_server
 from app.tv import NEWS, PLACES, headlines, passenger, positions, scenes
 from tests.test_seo_pages import _client
 
@@ -225,17 +225,17 @@ def test_the_routes(monkeypatch):
     monkeypatch.setattr(main, "_sky_now", lambda: SKY)
     monkeypatch.setattr(main, "_now", lambda topic: UK)
     monkeypatch.setattr(main, "_live_trains", lambda: _late_trains_at(LEEDS, 4))
-    monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
+    monkeypatch.setattr(tv_server, "_tv_cache", (-1e9, {}))
     from app.city_weather import CityWeather
     from app.tv import AirportTraffic, DayHistory
-    monkeypatch.setattr(main, "_tv_history", DayHistory(None))
-    monkeypatch.setattr(main, "_tv_airports", AirportTraffic())
+    monkeypatch.setattr(tv_server, "_tv_history", DayHistory(None))
+    monkeypatch.setattr(tv_server, "_tv_airports", AirportTraffic())
     from app.tv_counters import DayCounters
-    monkeypatch.setattr(main, "_tv_counters", DayCounters(None))
+    monkeypatch.setattr(tv_server, "_tv_counters", DayCounters(None))
     weather = CityWeather(PLACES, fetch=lambda lat, lon: {})
     weather._at = 1e18                                                        # never fetches in a test
     weather.temps = {"Leeds": {"temp_c": 6, "km": 4}}
-    monkeypatch.setattr(main, "_tv_weather", weather)
+    monkeypatch.setattr(tv_server, "_tv_weather", weather)
     monkeypatch.setattr(main, "_specials_today", lambda: [])
     monkeypatch.setattr(main, "_did_you_know", lambda: [])
     monkeypatch.setattr(main.traffic_cameras, "for_bounds", lambda **_: {"cameras": []})
@@ -555,7 +555,7 @@ def test_the_map_leaves_out_planes_whose_last_report_is_old(monkeypatch):
     fresh = _vehicle(id="f", type="aircraft", lat=51.5, lon=-0.3, name="FRESH1", last_updated=now)
     stale = _vehicle(id="s", type="aircraft", lat=51.5, lon=-0.2, name="STALE1", last_updated=now - timedelta(minutes=10))
     monkeypatch.setattr(main.state, "all", lambda **kw: [fresh, stale])
-    monkeypatch.setattr(main, "_tv_positions", {})
+    monkeypatch.setattr(tv_server, "_tv_positions", {})
     rows = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "a"}).json()["rows"]
     assert [r[5] for r in rows] == ["FRESH1"]
 
@@ -970,7 +970,7 @@ def test_a_plane_read_a_few_minutes_ago_is_carried_on_to_where_it_is_now(monkeyp
                       last_updated=now - timedelta(minutes=4))
     gone = _vehicle(id="g", type="aircraft", lat=51.5, lon=-0.2, name="GONE1", last_updated=now - timedelta(minutes=10))
     monkeypatch.setattr(main.state, "all", lambda **kw: [east, parked, gone])
-    monkeypatch.setattr(main, "_tv_positions", {})
+    monkeypatch.setattr(tv_server, "_tv_positions", {})
     rows = client.get("/api/tv/positions", params={"w": -0.6, "s": 51.3, "e": 0.3, "n": 51.7, "kinds": "a"}).json()["rows"]
     assert sorted(r[5] for r in rows) == ["EAST1", "PARK1"]
     moved = next(r for r in rows if r[5] == "EAST1")
@@ -981,7 +981,7 @@ def test_a_plane_read_a_few_minutes_ago_is_carried_on_to_where_it_is_now(monkeyp
 
 def test_a_start_up_build_adds_no_sample_to_the_days_graph(monkeypatch):
     """At 06:45, a minute after a restart, 22 trains at 100% on time went into the day's graph."""
-    client = _client(monkeypatch)
+    _client(monkeypatch)
     monkeypatch.setattr(main, "_rail_now", lambda: RAIL)
     monkeypatch.setattr(main, "_sky_now", lambda: SKY)
     monkeypatch.setattr(main, "_now", lambda topic: UK)
@@ -989,13 +989,13 @@ def test_a_start_up_build_adds_no_sample_to_the_days_graph(monkeypatch):
     from app.city_weather import CityWeather
     from app.tv import AirportTraffic, DayHistory
     history = DayHistory(None)
-    monkeypatch.setattr(main, "_tv_history", history)
-    monkeypatch.setattr(main, "_tv_airports", AirportTraffic())
+    monkeypatch.setattr(tv_server, "_tv_history", history)
+    monkeypatch.setattr(tv_server, "_tv_airports", AirportTraffic())
     from app.tv_counters import DayCounters
-    monkeypatch.setattr(main, "_tv_counters", DayCounters(None))
+    monkeypatch.setattr(tv_server, "_tv_counters", DayCounters(None))
     weather = CityWeather(PLACES, fetch=lambda lat, lon: {})
     weather._at = 1e18
-    monkeypatch.setattr(main, "_tv_weather", weather)
+    monkeypatch.setattr(tv_server, "_tv_weather", weather)
     monkeypatch.setattr(main, "_specials_today", lambda: [])
     monkeypatch.setattr(main, "_did_you_know", lambda: [])
     monkeypatch.setattr(main.traffic_cameras, "for_bounds", lambda **_: {"cameras": []})
@@ -1003,13 +1003,13 @@ def test_a_start_up_build_adds_no_sample_to_the_days_graph(monkeypatch):
     monkeypatch.setattr(main.state, "all", lambda **kw: [])
     monkeypatch.setattr(main.state, "all_events", lambda **kw: [])
     import time as _time
-    with main._tv_building:              # not beside a build an earlier test's request left running
-        monkeypatch.setattr(main, "_tv_started", _time.monotonic())               # just restarted
-        main._tv_build(quick=False)
-        main._tv_build(quick=True)
+    with tv_server._tv_building:              # not beside a build an earlier test's request left running
+        monkeypatch.setattr(tv_server, "_tv_started", _time.monotonic())               # just restarted
+        tv_server._tv_build(quick=False)
+        tv_server._tv_build(quick=True)
         assert history.samples == []
-        monkeypatch.setattr(main, "_tv_started", _time.monotonic() - main.TV_HISTORY_AFTER_SECONDS - 1)
-        main._tv_build(quick=True)
+        monkeypatch.setattr(tv_server, "_tv_started", _time.monotonic() - tv_server.TV_HISTORY_AFTER_SECONDS - 1)
+        tv_server._tv_build(quick=True)
         assert history.samples == []                                               # a quick build never
-        main._tv_build(quick=False)
+        tv_server._tv_build(quick=False)
     assert len(history.samples) == 1 and history.samples[0]["trains"] == 2400

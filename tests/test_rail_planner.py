@@ -110,7 +110,6 @@ def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_pa
     """Same choice as effective_rows: a cancellation removes a train; an overlay replaces its times."""
     from app.schedule_store import ScheduleStore
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    day = date(2026, 12, 1)
 
     def calls(dep, arr):
         return json.dumps([{"tiploc_code": "LESTER", "public_departure": dep, "scheduled_departure": dep},

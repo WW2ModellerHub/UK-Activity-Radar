@@ -133,7 +133,7 @@ def test_the_airports_panel_has_every_big_airport_for_the_screen_to_fit():
 
 
 def test_the_days_graph_waits_for_the_trains_feed_to_fill():
-    from app.main import _tv_history_ready
+    from app.tv_server import _tv_history_ready
     assert not _tv_history_ready(22, 400)          # 06:45 after a restart: 22 trains "100% on time"
     assert _tv_history_ready(1500, 400)
     assert _tv_history_ready(150, 2000)            # a quiet night, long after a restart
@@ -177,20 +177,20 @@ def test_the_screen_is_stamped_with_its_version_and_never_cached_without_asking(
     import re
     import shutil
 
-    from app import main
+    from app import main, tv_server
     from tests.test_seo_pages import _client
     client = _client(monkeypatch)
-    monkeypatch.setattr(main, "_tv_build", lambda quick=False: {"scenes": [], "widgets": {}})
-    monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
+    monkeypatch.setattr(tv_server, "_tv_build", lambda quick=False: {"scenes": [], "widgets": {}})
+    monkeypatch.setattr(tv_server, "_tv_cache", (-1e9, {}))
     page = client.get("/tv")
     build = re.search(r'<meta name="tv-build" content="([0-9a-f]{12})">', page.text).group(1)
     assert page.headers["cache-control"] == "no-cache" and "noindex" in page.headers["x-robots-tag"]
     assert client.get("/api/tv").json()["build"] == build
     # A new tv.js is a new version; the same files are the same one.
-    for name in main.TV_PAGE_FILES:
+    for name in tv_server.TV_PAGE_FILES:
         shutil.copy(main.STATIC_DIR / name, tmp_path / name)
     monkeypatch.setattr(main, "STATIC_DIR", tmp_path)
-    assert main._tv_page_build() == build
+    assert tv_server._tv_page_build() == build
     (tmp_path / "tv.js").write_text((tmp_path / "tv.js").read_text() + "\n// changed\n")
-    assert main._tv_page_build() != build
-    assert re.search(r'content="([0-9a-f]{12})"', client.get("/tv").text).group(1) == main._tv_page_build()
+    assert tv_server._tv_page_build() != build
+    assert re.search(r'content="([0-9a-f]{12})"', client.get("/tv").text).group(1) == tv_server._tv_page_build()

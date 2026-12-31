@@ -4,7 +4,7 @@ screens at once, not after a minute and a half."""
 import threading
 import time
 
-from app import main
+from app import main, tv_server
 from app.tv_breaking import CONFIRM_SECONDS, FORGET_SECONDS, BreakingWatch
 from tests.test_seo_pages import _client
 
@@ -48,31 +48,31 @@ def test_the_first_screen_gets_a_quick_picture_and_the_full_one_follows(monkeypa
         if not quick:
             done.set()
         return {"scenes": [{"key": "quick" if quick else "full"}]}
-    monkeypatch.setattr(main, "_tv_build", build)
-    monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
+    monkeypatch.setattr(tv_server, "_tv_build", build)
+    monkeypatch.setattr(tv_server, "_tv_cache", (-1e9, {}))
     assert client.get("/api/tv").json()["scenes"][0]["key"] == "quick"
     assert done.wait(2)
     for _ in range(40):
-        if main._tv_cache[1]["scenes"][0]["key"] == "full":
+        if tv_server._tv_cache[1]["scenes"][0]["key"] == "full":
             break
         time.sleep(0.05)
-    assert calls == [True, False] and main._tv_cache[1]["scenes"][0]["key"] == "full"
+    assert calls == [True, False] and tv_server._tv_cache[1]["scenes"][0]["key"] == "full"
 
 
 def test_the_start_up_build_waits_for_the_first_trains_then_builds_quick_and_full(monkeypatch):
     calls, seen = [], iter([10, 50, 400])
     monkeypatch.setattr(main.state, "all", lambda **kw: [None] * next(seen))
-    monkeypatch.setattr(main, "_tv_cache", (-1e9, {}))
-    monkeypatch.setattr(main, "_tv_refresh", lambda quick=False: calls.append(quick))
+    monkeypatch.setattr(tv_server, "_tv_cache", (-1e9, {}))
+    monkeypatch.setattr(tv_server, "_tv_refresh", lambda quick=False: calls.append(quick))
     slept = []
     monkeypatch.setattr(main.time, "sleep", lambda s: slept.append(s))
-    main._tv_warm(wait=60, every=5)
+    tv_server._tv_warm(wait=60, every=5)
     assert slept == [5, 5] and calls == [True, False]
     # No trains at all: it gives up waiting and builds anyway.
     calls.clear()
     slept.clear()
     monkeypatch.setattr(main.state, "all", lambda **kw: [])
-    main._tv_warm(wait=20, every=5)
+    tv_server._tv_warm(wait=20, every=5)
     assert slept == [5, 5, 5, 5] and calls == [True, False]
 
 
@@ -81,10 +81,10 @@ def test_the_quick_build_leaves_out_the_slow_parts(monkeypatch):
     slow = []
     monkeypatch.setattr(main, "_specials_today", lambda: slow.append("specials") or [])
     monkeypatch.setattr(main, "_did_you_know", lambda: slow.append("facts") or [])
-    monkeypatch.setattr(main, "_tv_boards", lambda board, now: slow.append("boards") or [])
-    quick = main._tv_build(quick=True)
+    monkeypatch.setattr(tv_server, "_tv_boards", lambda board, now: slow.append("boards") or [])
+    quick = tv_server._tv_build(quick=True)
     assert slow == [] and quick["scenes"] and "news" in quick
-    main._tv_build()
+    tv_server._tv_build()
     assert slow == ["specials", "facts", "boards"]
     del client
 
@@ -228,13 +228,13 @@ def test_a_motorway_shut_by_an_incident_is_breaking_and_roadworks_are_not():
 
 def test_the_feed_runs_each_detector_on_its_own(monkeypatch):
     import app.tv_breaking as tb
-    monkeypatch.setattr(main, "_tv_airports", AirportTraffic())
-    monkeypatch.setattr(main, "_tv_history", SimpleNamespace(recent=lambda now, hours=24: []))
-    monkeypatch.setattr(main, "_tv_go_arounds", None)
+    monkeypatch.setattr(tv_server, "_tv_airports", AirportTraffic())
+    monkeypatch.setattr(tv_server, "_tv_history", SimpleNamespace(recent=lambda now, hours=24: []))
+    monkeypatch.setattr(tv_server, "_tv_go_arounds", None)
     monkeypatch.setattr(tb, "quiet_airports", lambda *a: 1 / 0)                  # one detector broken
     now = datetime(2026, 12, 19, 15, 0, tzinfo=LONDON)
     late = _vehicle(id="t1", headcode="1S66", lat=54.9, lon=-2.9, delay_minutes=137, last_updated=now - timedelta(minutes=3))
-    found = main._tv_breaking_now([late], [], now, 1000.0)
+    found = tv_server._tv_breaking_now([late], [], now, 1000.0)
     assert [s["breaking"] for s in found] == ["Very late train"]
     assert found[0]["news"] and found[0]["link"] and "sun" in found[0]
 
@@ -248,18 +248,18 @@ def test_a_snapshot_left_unasked_for_hours_is_never_shown(monkeypatch):
     def build(quick=False):
         calls.append(quick)
         return {"scenes": [{"key": "quick" if quick else "full"}]}
-    monkeypatch.setattr(main, "_tv_build", build)
-    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 5 * 3600, {"scenes": [{"key": "06:45"}]}))
+    monkeypatch.setattr(tv_server, "_tv_build", build)
+    monkeypatch.setattr(tv_server, "_tv_cache", (time.monotonic() - 5 * 3600, {"scenes": [{"key": "06:45"}]}))
     assert client.get("/api/tv").json()["scenes"][0]["key"] == "quick"
     for _ in range(40):
-        if main._tv_cache[1]["scenes"][0]["key"] == "full":
+        if tv_server._tv_cache[1]["scenes"][0]["key"] == "full":
             break
         time.sleep(0.05)
     assert calls[:2] == [True, False]
     # A snapshot a minute old is still answered at once, and rebuilt behind it.
     release = threading.Event()
-    monkeypatch.setattr(main, "_tv_build", lambda quick=False: release.wait(5) and {"scenes": [{"key": "rebuilt"}]})
-    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "minute"}]}))
+    monkeypatch.setattr(tv_server, "_tv_build", lambda quick=False: release.wait(5) and {"scenes": [{"key": "rebuilt"}]})
+    monkeypatch.setattr(tv_server, "_tv_cache", (time.monotonic() - 60, {"scenes": [{"key": "minute"}]}))
     assert client.get("/api/tv").json()["scenes"][0]["key"] == "minute"
     release.set()
 
@@ -272,22 +272,25 @@ def test_with_no_screen_open_a_snapshot_is_still_built_every_few_minutes(monkeyp
         naps.append(seconds)
         if len(naps) > 3:
             raise asyncio.CancelledError
-    monkeypatch.setattr(main.asyncio, "sleep", nap)
-    monkeypatch.setattr(main, "_tv_refresh", lambda quick=False: built.append(quick))
-    # Its own build lock: a background build left running by an earlier test held the shared one in CI.
+    # A build left running by an earlier test would save its fresh snapshot
+    # over the old one below, or hold the lock: let it finish.
     import threading
-    monkeypatch.setattr(main, "_tv_building", threading.Lock())
-    monkeypatch.setattr(main, "_tv_cache", (time.monotonic() - main.TV_KEEP_WARM_SECONDS - 1, {"scenes": []}))
+    with tv_server._tv_building:
+        pass
+    monkeypatch.setattr(main.asyncio, "sleep", nap)
+    monkeypatch.setattr(tv_server, "_tv_refresh", lambda quick=False: built.append(quick))
+    monkeypatch.setattr(tv_server, "_tv_building", threading.Lock())
+    monkeypatch.setattr(tv_server, "_tv_cache", (time.monotonic() - tv_server.TV_KEEP_WARM_SECONDS - 1, {"scenes": []}))
     try:
-        asyncio.run(main._tv_keep_warm_loop())
+        asyncio.run(tv_server._tv_keep_warm_loop())
     except asyncio.CancelledError:
         pass
     assert built                                         # an old snapshot is rebuilt with nobody asking
     built.clear()
     naps.clear()
-    monkeypatch.setattr(main, "_tv_cache", (time.monotonic(), {"scenes": []}))
+    monkeypatch.setattr(tv_server, "_tv_cache", (time.monotonic(), {"scenes": []}))
     try:
-        asyncio.run(main._tv_keep_warm_loop())
+        asyncio.run(tv_server._tv_keep_warm_loop())
     except asyncio.CancelledError:
         pass
     assert built == []                                   # a fresh one is left alone
@@ -299,12 +302,12 @@ def test_a_build_lets_go_of_the_lock_it_took_even_if_the_lock_was_changed_meanwh
     # could start a build again.
     import threading
     real = threading.Lock()
-    monkeypatch.setattr(main, "_tv_building", real)
+    monkeypatch.setattr(tv_server, "_tv_building", real)
 
     def build(quick=False):
-        monkeypatch.setattr(main, "_tv_building", threading.Lock())
+        monkeypatch.setattr(tv_server, "_tv_building", threading.Lock())
         return {"scenes": []}
-    monkeypatch.setattr(main, "_tv_build", build)
-    monkeypatch.setattr(main, "_tv_cache", (0, {"scenes": []}))
-    main._tv_refresh()
-    assert not real.locked() and not main._tv_building.locked()
+    monkeypatch.setattr(tv_server, "_tv_build", build)
+    monkeypatch.setattr(tv_server, "_tv_cache", (0, {"scenes": []}))
+    tv_server._tv_refresh()
+    assert not real.locked() and not tv_server._tv_building.locked()

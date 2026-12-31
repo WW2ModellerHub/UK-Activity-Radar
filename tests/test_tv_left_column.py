@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from app import main
+from app import main, tv_server
 from app.schedule_store import ScheduleStore
 from app.tv import operator_share
 from app.tv_counters import JOURNEYS_PER_TRAIN_KM, MILES_PER_KM, DayCounters
@@ -82,15 +82,15 @@ def test_freight_on_the_move_the_longest_journeys_first_with_how_far_along():
 
 def test_a_freight_trains_timetable_is_looked_up_once_and_only_a_few_each_build(monkeypatch):
     asked = []
-    monkeypatch.setattr(main, "_tv_freight_paths", {})
+    monkeypatch.setattr(tv_server, "_tv_freight_paths", {})
     monkeypatch.setattr(main.schedules, "timing_point_path", lambda sid: asked.append(sid) or [[52, -1], [53, -1]])
     trains = [SimpleNamespace(schedule_id=i) for i in range(1, 8)]
-    path_of = main._tv_freight_path([3])
+    path_of = tv_server._tv_freight_path([3])
     assert [len(path_of(t)) for t in trains] == [2, 2, 2, 0, 0, 0, 0]
-    path_of = main._tv_freight_path([3])                  # the next build: the next three, the first three kept
+    path_of = tv_server._tv_freight_path([3])                  # the next build: the next three, the first three kept
     assert [len(path_of(t)) for t in trains] == [2, 2, 2, 2, 2, 2, 0]
     assert asked == [1, 2, 3, 4, 5, 6]
-    assert main._tv_freight_path([3])(SimpleNamespace(schedule_id=None)) == []
+    assert tv_server._tv_freight_path([3])(SimpleNamespace(schedule_id=None)) == []
 
 
 def test_a_timetables_timing_points_in_order_as_a_way_to_measure_along(tmp_path):
@@ -202,15 +202,15 @@ def test_a_stale_file_from_yesterday_does_not_claim_since_five(tmp_path):
 
 def test_the_weather_where_the_map_is_says_rain_only_when_the_radar_shows_it(monkeypatch):
     weather = SimpleNamespace(get=lambda place: {"temp_c": 6} if place == "Leeds" else None)
-    monkeypatch.setattr(main, "_tv_weather", weather)
+    monkeypatch.setattr(tv_server, "_tv_weather", weather)
     monkeypatch.setattr(main.rain_radar, "rain_near", lambda lat, lon, km=15: {"max_mm_h": 3.1, "share": 0.6})
     scene = {"lat": 53.8, "lon": -1.55}
-    main._tv_scene_weather(scene)
+    tv_server._tv_scene_weather(scene)
     assert scene["temp"] == "Leeds 6°C" and scene["weather"] == {"place": "Leeds", "temp_c": 6, "rain": "Rain"}
     monkeypatch.setattr(main.rain_radar, "rain_near", lambda lat, lon, km=15: {"max_mm_h": 4.0, "share": 0.1})
     scene = {"lat": 53.8, "lon": -1.55}
-    main._tv_scene_weather(scene)                            # a shower nearby, not over the city
+    tv_server._tv_scene_weather(scene)                            # a shower nearby, not over the city
     assert scene["weather"] == {"place": "Leeds", "temp_c": 6}
     scene = {"lat": 57.5, "lon": -5.5}                       # far from any city: nothing said
-    main._tv_scene_weather(scene)
+    tv_server._tv_scene_weather(scene)
     assert "weather" not in scene and "temp" not in scene

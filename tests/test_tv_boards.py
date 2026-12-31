@@ -117,13 +117,13 @@ def test_buses_name_their_busiest_routes_when_the_feed_has_no_operators():
 
 
 def test_watch_live_goes_to_the_stream(monkeypatch):
-    from app import main
+    from app import main, tv_server
     from tests.test_seo_pages import _client
     client = _client(monkeypatch)
-    monkeypatch.setattr(main.tv_youtube, "video_id", "abcDEF12345")
+    monkeypatch.setattr(tv_server.tv_youtube, "video_id", "abcDEF12345")
     r = client.get("/live", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "https://www.youtube.com/watch?v=abcDEF12345"
-    monkeypatch.setattr(main.tv_youtube, "video_id", None)
+    monkeypatch.setattr(tv_server.tv_youtube, "video_id", None)
     from dataclasses import replace
     monkeypatch.setattr(main, "settings", replace(main.settings, youtube_video_id="", youtube_channel_id=""))
     assert client.get("/live", follow_redirects=False).headers["location"] == "/tv"

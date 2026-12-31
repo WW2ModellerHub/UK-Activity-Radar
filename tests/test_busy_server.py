@@ -10,7 +10,7 @@ import time
 import anyio.to_thread
 import httpx
 
-import app.main as main
+from app import main, tv_server
 from tests.test_seo_pages import FakePlaces, _client
 
 POSITIONS = "/api/tv/positions?w=-1&s=51&e=0&n=52&kinds=t"
@@ -39,8 +39,8 @@ def _busy(monkeypatch, places):
     monkeypatch.setattr(main, "_seo_heavy_build_slots", threading.BoundedSemaphore(3))
     monkeypatch.setattr(main, "_heavy_line", threading.BoundedSemaphore(main.PAGES_WAITING))
     monkeypatch.setattr(main, "HEAVY_BUILD_WAIT_SECONDS", 8)
-    monkeypatch.setattr(main, "_tv_cache", (time.monotonic(), {"at": "now", "scenes": []}))
-    monkeypatch.setattr(main, "_tv_positions", {})
+    monkeypatch.setattr(tv_server, "_tv_cache", (time.monotonic(), {"at": "now", "scenes": []}))
+    monkeypatch.setattr(tv_server, "_tv_positions", {})
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://testserver", timeout=30)
 
 
