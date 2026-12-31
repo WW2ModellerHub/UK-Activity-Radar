@@ -4,11 +4,11 @@
     "sha256": "5b23187dc59a6e6f4a7afc0180cfa8df1bfe689e8a0bca4fb6b067a1ac811c0d"
   },
   "app.css": {
-    "version": "16815",
-    "sha256": "c74dde48e7e817f012f2f1dc0abf2e150f7c02a9a613cb2ffa44108fdcfb7025"
+    "version": "16822",
+    "sha256": "a9d9ecb04d98ced05a029440f5116f1c877f91eb6ea5e55f8b9bcac05d507516"
   },
   "map-markers.css": {
     "version": "16822",
-    "sha256": "c3d2ce2ac7eefeec170adb7db17fef2dbdb1807eef4ce1b9eb017c6bbfa38397"
+    "sha256": "899100baec3c804f5846571cf4785300987cd49b4975aee2ac7cac8c28fb00a2"
   }
 }

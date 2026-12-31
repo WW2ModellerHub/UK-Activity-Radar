@@ -220,7 +220,7 @@ def test_long_lived_service_rechecks_schedule_and_reference_data():
 def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
     index = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (ROOT / "app" / "static" / "service-worker.js").read_text(encoding="utf-8")
-    assert "/static/app.css?v=16815" in index
+    assert "/static/app.css?v=16822" in index
     assert "/static/map-markers.css?v=16822" in index
     assert "/static/app.js?v=16822" in index
     assert "/static/motion-engine.js?v=16822" in index
@@ -234,7 +234,7 @@ def test_versioned_shell_assets_do_not_leave_mobile_clients_on_stale_css():
         assert f"/static/{retired}" not in worker
         assert not (ROOT / "app" / "static" / retired).exists()
     assert "NETWORK_FIRST_ASSETS" not in worker
-    assert "/static/app.css?v=16815" in worker
+    assert "/static/app.css?v=16822" in worker
     assert "/static/map-markers.css?v=16822" in worker
     assert "/static/app.js?v=16822" in worker
     assert "/static/motion-engine.js?v=16822" in worker

@@ -77,6 +77,9 @@ npm run check:js
 npm run test:e2e
 ```
 
+After changing a script or stylesheet in `app/static`, run `npm run build`: the
+site serves the minified copies in `app/static/min`, and a test checks they match.
+
 Playwright clicks the real UI, including blank-map startup, layer toggles,
 density, Discover, Field Guide, Best Live Find, station and bus boards, TomTom
 traffic, cameras, tracking, detail behaviour and mobile layout.
