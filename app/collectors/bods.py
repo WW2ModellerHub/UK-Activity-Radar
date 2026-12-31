@@ -7,6 +7,7 @@ import threading
 import time
 import zipfile
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Iterable, Iterator
 from xml.etree import ElementTree as ET
 
@@ -760,6 +761,21 @@ class RouteFill:
         return filled
 
 
+def _trip_key(vehicle: Vehicle) -> tuple:
+    return vehicle.journey_ref, round(vehicle.lat), round(vehicle.lon)
+
+
+@lru_cache(maxsize=20000)
+def _letters(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.casefold())
+
+
+def _town_key(vehicle: Vehicle, stop: str) -> tuple:
+    """One look-up per stop name and area (about 10 km), shared by every bus
+    going there: "Nuneaton Bus Station" is found once, not per route."""
+    return _letters(stop), round(vehicle.lat, 1), round(vehicle.lon, 1)
+
+
 class BODSCollector:
     def __init__(self, settings, state):
         self.settings = settings
@@ -933,7 +949,7 @@ class BODSCollector:
 
         def label_of(vehicle: Vehicle):
             nonlocal trip_budget
-            key = (vehicle.journey_ref, round(vehicle.lat), round(vehicle.lon))
+            key = _trip_key(vehicle)
             if key not in trips:
                 if not lookups or self.trip_label is None or trip_budget <= 0:
                     return None
@@ -951,9 +967,7 @@ class BODSCollector:
             nonlocal town_budget
             if not stop or not vehicle.route:
                 return None
-            # One look-up per stop name and area (about 10 km), shared by every
-            # bus going there: "Nuneaton Bus Station" is found once, not per route.
-            key = (re.sub(r"[^a-z0-9]", "", stop.casefold()), round(vehicle.lat, 1), round(vehicle.lon, 1))
+            key = _town_key(vehicle, stop)
             if key not in towns:
                 if not lookups or self.destination_town is None or town_budget <= 0:
                     return None
@@ -1100,11 +1114,22 @@ class BODSCollector:
             self._last_gtfs_ids = ids
         return len(gone)
 
+    def _something_to_learn(self, vehicle: Vehicle) -> bool:
+        if vehicle.journey_ref and not (vehicle.destination and vehicle.via) and _trip_key(vehicle) not in self._trip_labels:
+            return True
+        return bool(vehicle.route and any(stop and _town_key(vehicle, stop) not in self._towns_by_destination
+                                          for stop in (vehicle.destination, vehicle.origin)))
+
     def learn_in_background(self, vehicles: list[Vehicle]) -> None:
         """Look up labels and towns for buses not yet known, off the poll thread."""
         if (self.trip_label is None and self.destination_town is None) or (self._learner and self._learner.is_alive()):
             return
-        copies = [vehicle.model_copy() for vehicle in vehicles]
+        # Only the buses with something to learn, each copied as it is reached:
+        # a copy of the whole fleet was held for as long as the look-ups took.
+        unknown = [vehicle for vehicle in vehicles if self._something_to_learn(vehicle)]
+        if not unknown:
+            return
+        copies = (vehicle.model_copy() for vehicle in unknown)
         self._learner = threading.Thread(target=self.label_from_timetable, args=(copies,), name="bods-labels", daemon=True)
         self._learner.start()
 

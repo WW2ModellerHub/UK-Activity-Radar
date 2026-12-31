@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import time
 from collections import deque
+from collections.abc import Iterable
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from itertools import chain
 from threading import RLock
 
 from .cool_classifier import apply_cool_classification
@@ -22,6 +25,7 @@ TRAIN_ROLLOVER_GRACE_MINUTES = 10
 # reported again within ~3 minutes (TD replay), so one silent for 6 has
 # finished its run while the server was down.
 RESTORED_SNAPSHOT_MINUTES = 6
+EVENTS_SHOWN_SECONDS = 5.0
 # A finished service stays visible briefly so a viewer sees it arrive.
 TERMINATED_VISIBLE_MINUTES = 2
 # A cancelled train stays on the map, struck through, long enough to be seen.
@@ -130,6 +134,26 @@ def _inside(lat: float, lon: float, bbox: tuple[float, float, float, float] | No
 
 
 ARRIVAL_HOLD_KM = 0.2
+
+
+def _crosses(path: list | None, bbox: tuple[float, float, float, float]) -> bool:
+    """False when every point of the path is off the same side of the box: a
+    train drawn along it cannot be inside, whatever the time."""
+    if not path:
+        return False
+    west, south, east, north = bbox
+    first = path[0]
+    # Nearly every train off the screen starts beyond one side of it: check
+    # that side alone.
+    if first[1] < west:
+        return any(point[1] >= west for point in path)
+    if first[1] > east:
+        return any(point[1] <= east for point in path)
+    if first[0] < south:
+        return any(point[0] >= south for point in path)
+    if first[0] > north:
+        return any(point[0] <= north for point in path)
+    return True
 
 
 def _estimated_train_position(vehicle: Vehicle, now: datetime) -> tuple[float, float] | None:
@@ -243,13 +267,42 @@ def one_per_train(rows: list) -> list:
     return out
 
 
+class _VehicleRows(dict):
+    """The live vehicles by id, and by type: four in five are buses, and most
+    questions (a map of trains, the planes overhead) have no use for them."""
+
+    def __init__(self, rows: Iterable[Vehicle] = ()) -> None:
+        super().__init__()
+        self.by_type: dict[str, dict[str, Vehicle]] = {}
+        for row in rows:
+            self[row.id] = row
+
+    def __setitem__(self, key: str, vehicle: Vehicle) -> None:
+        before = self.get(key)
+        if before is not None and before.type != vehicle.type:
+            self.by_type[before.type].pop(key, None)
+        super().__setitem__(key, vehicle)
+        self.by_type.setdefault(vehicle.type, {})[key] = vehicle
+
+    def pop(self, key: str, default=None) -> Vehicle | None:
+        vehicle = super().pop(key, default)
+        if vehicle is not None:
+            self.by_type.get(vehicle.type, {}).pop(key, None)
+        return vehicle
+
+    def of(self, kind: str) -> Iterable[Vehicle]:
+        return self.by_type.get(kind, {}).values()
+
+
 class LiveState:
     def __init__(self) -> None:
         self._lock = RLock()
-        self._vehicles: dict[str, Vehicle] = {}
+        self._vehicles = _VehicleRows()
         self._train_uid_index: dict[str, set[str]] = {}
         self._train_headcode_index: dict[str, set[str]] = {}
         self._events: dict[str, Event] = {}
+        self._events_changed = 0
+        self._events_shown: tuple = (-1, 0.0, [])        # see events_on_map
         self._sources: dict[str, SourceStatus] = {}
         self._unmapped: deque[dict] = deque(maxlen=500)
         # Cancellations and actual platforms by timetable identity.
@@ -308,8 +361,9 @@ class LiveState:
         events = [Event.model_validate(row) for row in payload.get("events", [])]
         sources = [SourceStatus.model_validate(row) for row in payload.get("sources", [])]
         with self._lock:
-            self._vehicles = {row.id: row for row in vehicles}
+            self._vehicles = _VehicleRows(vehicles)
             self._events = {row.id: row for row in events}
+            self._events_changed += 1
             self._sources = {row.name: row for row in sources}
             self._train_uid_index = {}
             self._train_headcode_index = {}
@@ -482,12 +536,12 @@ class LiveState:
         overdue: list[dict] = []
         stalled: list[dict] = []
         with self._lock:
-            trains = list(self._vehicles.values())
+            trains = list(self._vehicles.of("train"))
             counts = dict(self._train_motion_counts)
             classes = dict(self._train_motion_classes)
             recent = list(self._train_motion_recent)
         for train in trains:
-            if train.type != "train" or _train_finished(train, at) or not train.estimate_due_at:
+            if _train_finished(train, at) or not train.estimate_due_at:
                 continue
             overdue_seconds = (at - train.estimate_due_at).total_seconds()
             if overdue_seconds <= 120:
@@ -547,6 +601,7 @@ class LiveState:
         with self._lock:
             self._first_seen_unlocked(stored)
             self._events[event.id] = stored
+            self._events_changed += 1
             self._touch_unlocked()
 
     def replace_events_for_source(self, source: str, events: list[Event]) -> None:
@@ -560,6 +615,7 @@ class LiveState:
             for event in classified:
                 self._first_seen_unlocked(event)
                 self._events[event.id] = event
+            self._events_changed += 1
             self._touch_unlocked()
 
     def live_buses(self) -> list[Vehicle]:
@@ -571,7 +627,7 @@ class LiveState:
         """
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=5)
         with self._lock:
-            return [v for v in self._vehicles.values() if v.type == "bus" and v.last_updated >= cutoff]
+            return [v for v in self._vehicles.of("bus") if v.last_updated >= cutoff]
 
     def get(self, activity_id: str) -> Vehicle | Event | None:
         with self._lock:
@@ -687,22 +743,30 @@ class LiveState:
         aircraft_cutoff = now - timedelta(minutes=AIRCRAFT_VISIBLE_MINUTES)
         cool_cutoff = now - timedelta(minutes=60)
         restored_cutoff = now - timedelta(minutes=RESTORED_SNAPSHOT_MINUTES)
+        train_box = train_bbox if train_bbox is not None else bbox
 
         with self._lock:
             regular_refs: list[Vehicle] = []
             train_refs: list[Vehicle] = []
             bus_refs: list[Vehicle] = []
             vessel_refs: list[Vehicle] = []
-            for stored in self._vehicles.values():
+            for stored in chain.from_iterable(
+                    rows.values() for kind, rows in self._vehicles.by_type.items()
+                    if (include_trains or kind != "train") and (include_buses or kind != "bus")):
                 if stored.type == "train":
+                    # A train is drawn part way to its next timing point, so
+                    # one reported off the screen can be on it, if its path is.
+                    if train_box and not (_inside(stored.lat, stored.lon, train_box)
+                                          or _crosses(stored.estimate_path, train_box)):
+                        continue
                     if (
-                        not include_trains
-                        or (stored.last_updated < cutoff and not _train_has_current_projection(stored, now))
+                        (stored.last_updated < cutoff and not _train_has_current_projection(stored, now))
                         or (cool_trains_only and not stored.cool_candidate)
                     ):
                         continue
-                    if stored.train_uid:
-                        current = self._train_for_uid_unlocked(str(stored.train_uid).strip(), stored.service_date)
+                    uid = str(stored.train_uid or "").strip()
+                    if uid and len(self._train_uid_index.get(uid, ())) > 1:
+                        current = self._train_for_uid_unlocked(uid, stored.service_date)
                         if current is not None and current.id != stored.id:
                             continue
                     if _train_finished(stored, now):
@@ -715,7 +779,7 @@ class LiveState:
                         # during the restart. Do not show it for 45-90 minutes.
                         continue
                 elif stored.type == "bus":
-                    if not include_buses or stored.last_updated < bus_cutoff:
+                    if stored.last_updated < bus_cutoff:
                         continue
                 elif stored.type in {"vessel", "sar"} and stored.source == "AISStream":
                     if not include_vessels or stored.last_updated < vessel_cutoff:
@@ -818,8 +882,7 @@ class LiveState:
         """
         with self._lock:
             return [
-                deepcopy(item) for item in self._vehicles.values()
-                if item.type == "train" and predicate(item)
+                deepcopy(item) for item in self._vehicles.of("train") if predicate(item)
             ]
 
     def all_events(
@@ -827,14 +890,28 @@ class LiveState:
         bbox: tuple[float, float, float, float] | None = None,
         exclude_types: set[str] | None = None,
     ) -> list[Event]:
-        now = datetime.now(timezone.utc)
-        cool_cutoff = now - timedelta(minutes=60)
         excluded = exclude_types or set()
         with self._lock:
             rows = [
                 deepcopy(e) for e in self._events.values()
                 if e.type not in excluded and _inside(e.lat, e.lon, bbox)
             ]
+        return self._worth_showing(rows)
+
+    def events_on_map(self, bbox=None, exclude_types: set[str] | frozenset[str] = frozenset()) -> list[Event]:
+        """As ``all_events``, for the live map: one set of rows, made afresh
+        every few seconds and shared by every viewer. Read them, never change them."""
+        with self._lock:
+            made_for, made_at, shown = self._events_shown
+            if self._events_changed != made_for or time.monotonic() - made_at > EVENTS_SHOWN_SECONDS:
+                shown = self._worth_showing([deepcopy(e) for e in self._events.values()])
+                self._events_shown = (self._events_changed, time.monotonic(), shown)
+        return [e for e in shown if e.type not in exclude_types and _inside(e.lat, e.lon, bbox)]
+
+    @staticmethod
+    def _worth_showing(rows: list[Event]) -> list[Event]:
+        now = datetime.now(timezone.utc)
+        cool_cutoff = now - timedelta(minutes=60)
         kept = []
         for row in rows:
             if row.cool_candidate and row.last_updated < cool_cutoff:
@@ -904,6 +981,7 @@ class LiveState:
                 new_count = max(0, int(count))
                 if item.tracking_count != new_count:
                     item.tracking_count = new_count
+                    self._events_changed += item.kind == "event"
                     self._touch_unlocked()
 
     def remove(self, vehicle_id: str) -> None:
@@ -977,7 +1055,7 @@ class LiveState:
     def count_type(self, type_name: str, max_age_minutes: int | None = None) -> int:
         now = datetime.now(timezone.utc)
         with self._lock:
-            vehicles = [v for v in self._vehicles.values() if v.type == type_name and not _train_finished(v, now)]
+            vehicles = [v for v in self._vehicles.of(type_name) if not _train_finished(v, now)]
             if max_age_minutes is not None:
                 cutoff = now - timedelta(minutes=max_age_minutes)
                 vehicles = [
@@ -994,17 +1072,15 @@ class LiveState:
         cutoffs = {type_name: now - timedelta(minutes=minutes) for type_name, minutes in ages.items()}
         counts: dict[str, int] = {}
         with self._lock:
-            for vehicle in self._vehicles.values():
-                if _train_finished(vehicle, now):
-                    continue
-                type_cutoff = cutoffs.get(vehicle.type)
-                if (
-                    type_cutoff is not None
-                    and vehicle.last_updated < type_cutoff
-                    and not (vehicle.type == "train" and _train_has_current_projection(vehicle, now))
-                ):
-                    continue
-                counts[vehicle.type] = counts.get(vehicle.type, 0) + 1
+            for kind, rows in self._vehicles.by_type.items():
+                cutoff = cutoffs.get(kind)
+                if kind == "train":
+                    count = sum(1 for train in rows.values() if not _train_finished(train, now) and (
+                        cutoff is None or train.last_updated >= cutoff or _train_has_current_projection(train, now)))
+                else:
+                    count = len(rows) if cutoff is None else sum(1 for row in rows.values() if row.last_updated >= cutoff)
+                if count:
+                    counts[kind] = count
             # Match count_type: event counts are snapshots and are not affected
             # by a vehicle freshness limit supplied for the same type.
             for event in self._events.values():

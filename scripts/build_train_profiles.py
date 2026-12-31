@@ -11,7 +11,6 @@ app/static/assets/train-profiles/<name>/<n>.webp and prints the coach counts.
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
 
 from PIL import Image

@@ -218,3 +218,35 @@ def test_a_feed_can_hand_over_a_vehicle_without_it_being_copied():
     fresh = _vehicle("bus:handed", "bus", "Handed bus")
     state.upsert(fresh, owned=True)
     assert state._vehicles["bus:handed"] is fresh            # a fresh one handed over is stored as it is
+
+
+def test_a_train_reported_off_the_screen_but_drawn_on_it_is_still_sent():
+    # Skipping trains nowhere near the screen must not lose one part way
+    # along a leg that crosses it, nor one whose leg only clips a corner.
+    now = datetime.now(timezone.utc)
+    state = LiveState()
+    box = (-1.2, 52.5, -1.0, 52.7)
+
+    def train(name, path, share):
+        start = now - timedelta(seconds=600 * share)
+        state.upsert(Vehicle(id=name, type="train", name=name, lat=path[0][0], lon=path[0][1], headcode=name,
+                             estimate_path=path, estimate_started_at=start, estimate_due_at=start + timedelta(seconds=600),
+                             last_updated=now))
+    train("1A01", [[52.6, -1.6], [52.6, -0.6]], 0.5)            # crossing, now in the middle of it
+    train("1A02", [[52.6, -1.6], [52.6, -0.6]], 0.05)           # the same leg, not there yet
+    train("1A03", [[52.6, -1.6], [53.4, -1.6]], 0.5)            # passes by to the west
+    train("1A04", [[51.0, -1.1], [54.2, -1.1]], 0.5)            # a long leg from 170 km south
+    shown = {row.id for row in state.all(bbox=box, train_bbox=box)}
+    assert shown == {"1A01", "1A04"}
+
+
+def test_one_vehicle_is_counted_and_listed_under_the_type_it_has_now():
+    state = LiveState()
+    now = datetime.now(timezone.utc)
+    plane = dict(id="air:1", name="G-ABCD", lat=52.0, lon=-1.0, last_updated=now)
+    state.upsert(Vehicle(type="aircraft", **plane))
+    state.upsert(Vehicle(type="sar", **plane))                  # found to be a rescue helicopter
+    assert state.type_counts() == {"sar": 1}
+    assert [row.type for row in state.all()] == ["sar"]
+    state.remove("air:1")
+    assert state.type_counts() == {} and state.all() == []

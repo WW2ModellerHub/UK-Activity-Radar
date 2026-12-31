@@ -793,63 +793,76 @@ async def _rain_radar_loop() -> None:
 async def _commute_alert_loop() -> None:
     while True:
         await asyncio.sleep(settings.push_poll_seconds)
-        store = commute_alert_store
-        if store is None:
-            continue
-        activities = state.all_activities()
-        cool_now = state.cool_candidates(limit=50)
-        try:
-            specials_today = await asyncio.to_thread(_specials_today)
-        except Exception:
-            specials_today = []
-        for saved in store.active():
-            # Saved trains alert whenever they change, not only in commute hours.
-            train_alerts = [
-                alert
-                for train_id in saved.preferences.get("saved_trains") or []
-                for alert in saved_train_alerts(_saved_train_status(train_id))
-            ]
-            place_alerts = saved.preferences.get("mode") != "trains-only" and within_alert_hours(saved.preferences)
-            spotter = saved.preferences.get("spotter")
-            spots = [spotter_alert(item, spotter) for item in cool_now] if spotter else []
-            if spotter:
-                spots.insert(0, specials_morning_alert(specials_today, spotter))
-            journey = saved.preferences.get("journey")
-            drive_alerts: list[dict] = []
-            if journey_due(journey):
-                drive_alerts = journey_alerts(state.all_events(), journey)
-            leave_alerts = [
-                leave_alert(plan, _saved_train_status(plan["train_id"]))
-                for plan in saved.preferences.get("leave_plans") or []
-            ]
-            if not place_alerts and not train_alerts and not any(spots) and not drive_alerts and not any(leave_alerts):
-                continue
-            nearby = []
-            if place_alerts:
-                road_cap_reached = store.delivered_count(saved.endpoint_hash, road_key_prefix()) >= MAX_PLACE_ROAD_ALERTS_PER_DAY
-                scored = []
-                for item in activities:
-                    row = alert_for_activity(item, saved.preferences)
-                    if row is None or (road_cap_reached and row["key"].startswith("road:")):
-                        continue
-                    scored.append((-((getattr(item, "impact", None) or {}).get("rank") or 0), row))
-                # Most serious first: closures and crashes before lane closures.
-                nearby = [row for _, row in sorted(scored, key=lambda pair: pair[0])]
-            candidates = leave_alerts + train_alerts + drive_alerts + spots + nearby
-            candidate = next((row for row in candidates if row and not store.already_delivered(saved.endpoint_hash, row["key"])), None)
-            if candidate is None:
-                continue
-            # Opens the app on the item itself, not the shared summary page.
-            candidate["url"] = (f"{settings.public_base_url}{candidate['url_path']}" if candidate.get("url_path")
-                                else f"{settings.public_base_url}/?open={quote(candidate['activity_id'], safe='')}")
-            candidate["tag"] = f"commute-{hashlib.sha256(candidate['key'].encode()).hexdigest()[:20]}"
+        if commute_alert_store is not None:
             try:
-                await asyncio.to_thread(_send_commute_push, saved.subscription, candidate)
-                store.mark_delivered(saved.endpoint_hash, candidate["key"])
-            except Exception as exc:
-                status_code = getattr(exc, "status_code", None)
-                if status_code in {404, 410}:
-                    store.deactivate(saved.endpoint_hash)
+                await asyncio.to_thread(_send_commute_alerts, commute_alert_store)
+            except Exception as exc:  # one bad row must not end alerts for everyone
+                print(f"Commute alerts: {type(exc).__name__}: {exc}", flush=True)
+
+
+def _send_commute_alerts(store) -> None:
+    """One look at every saved alert. On a worker thread: copying the whole
+    live map for it held up every request, and the copy was then kept until
+    the next look, a minute and a half later."""
+    subscriptions = store.active()
+    if not subscriptions:
+        return
+    activities = None                       # the whole live map: only for those with a place saved
+    cool_now = state.cool_candidates(limit=50)
+    try:
+        specials_today = _specials_today()
+    except Exception:
+        specials_today = []
+    for saved in subscriptions:
+        # Saved trains alert whenever they change, not only in commute hours.
+        train_alerts = [
+            alert
+            for train_id in saved.preferences.get("saved_trains") or []
+            for alert in saved_train_alerts(_saved_train_status(train_id))
+        ]
+        place_alerts = saved.preferences.get("mode") != "trains-only" and within_alert_hours(saved.preferences)
+        spotter = saved.preferences.get("spotter")
+        spots = [spotter_alert(item, spotter) for item in cool_now] if spotter else []
+        if spotter:
+            spots.insert(0, specials_morning_alert(specials_today, spotter))
+        journey = saved.preferences.get("journey")
+        drive_alerts: list[dict] = []
+        if journey_due(journey):
+            drive_alerts = journey_alerts(state.all_events(), journey)
+        leave_alerts = [
+            leave_alert(plan, _saved_train_status(plan["train_id"]))
+            for plan in saved.preferences.get("leave_plans") or []
+        ]
+        if not place_alerts and not train_alerts and not any(spots) and not drive_alerts and not any(leave_alerts):
+            continue
+        nearby = []
+        if place_alerts:
+            if activities is None:
+                activities = state.all_activities()
+            road_cap_reached = store.delivered_count(saved.endpoint_hash, road_key_prefix()) >= MAX_PLACE_ROAD_ALERTS_PER_DAY
+            scored = []
+            for item in activities:
+                row = alert_for_activity(item, saved.preferences)
+                if row is None or (road_cap_reached and row["key"].startswith("road:")):
+                    continue
+                scored.append((-((getattr(item, "impact", None) or {}).get("rank") or 0), row))
+            # Most serious first: closures and crashes before lane closures.
+            nearby = [row for _, row in sorted(scored, key=lambda pair: pair[0])]
+        candidates = leave_alerts + train_alerts + drive_alerts + spots + nearby
+        candidate = next((row for row in candidates if row and not store.already_delivered(saved.endpoint_hash, row["key"])), None)
+        if candidate is None:
+            continue
+        # Opens the app on the item itself, not the shared summary page.
+        candidate["url"] = (f"{settings.public_base_url}{candidate['url_path']}" if candidate.get("url_path")
+                            else f"{settings.public_base_url}/?open={quote(candidate['activity_id'], safe='')}")
+        candidate["tag"] = f"commute-{hashlib.sha256(candidate['key'].encode()).hexdigest()[:20]}"
+        try:
+            _send_commute_push(saved.subscription, candidate)
+            store.mark_delivered(saved.endpoint_hash, candidate["key"])
+        except Exception as exc:
+            status_code = getattr(exc, "status_code", None)
+            if status_code in {404, 410}:
+                store.deactivate(saved.endpoint_hash)
 
 
 def _recent_trains():
@@ -6913,6 +6926,35 @@ SOURCE_CLOCK_FIELDS = {"last_message_at", "age_seconds", "messages_seen", "movem
 _stream_stats = {"connections": 0, "compression_offered": 0, "messages": 0, "bytes": 0}
 
 
+_viewer_shared: dict[str, tuple[object, float, object]] = {}
+
+
+def _for_every_viewer(name: str, seconds: float, build):
+    """An answer that is the same for every open map, worked out once for all
+    of them: walking 24,000 vehicles for its totals took each viewer 25 ms of
+    every second, on the one thread that serves everybody."""
+    made_from, made_at, answer = _viewer_shared.get(name, (None, 0.0, None))
+    if made_from is not state or time.monotonic() - made_at > seconds:
+        answer = build()
+        _viewer_shared[name] = (state, time.monotonic(), answer)
+    return answer
+
+
+def _stream_sources() -> tuple[list[dict], list[dict]]:
+    """The feeds' status, and what of it a viewer sees change (each one's
+    last-message time and age change every second)."""
+    rows = [_source_payload(s) for s in state.sources()]
+    return rows, [{k: (_COUNTS.sub("#", v) if k == "message" and isinstance(v, str) else v)
+                   for k, v in row.items() if k not in SOURCE_CLOCK_FIELDS} for row in rows]
+
+
+def _row_mark(row) -> tuple:
+    """Equal for two copies of a live row that would be sent as the same JSON."""
+    if row.kind == "event":
+        return (row,)          # state.events_on_map gives the same object until it changes, compared first by identity
+    return (row._state_write, row.last_updated, row.lat, row.lon, row.tracking_count, row.cool_candidate, row.position_label)
+
+
 @app.websocket("/ws")
 async def websocket_updates(websocket: WebSocket):
     if not same_origin_websocket(websocket.headers.get("origin"), websocket.headers.get("host")):
@@ -7042,6 +7084,7 @@ async def websocket_updates(websocket: WebSocket):
     last_sources = None
     last_sources_at = 0.0
     streamed_train_ids: set[str] = set()
+    dumped: dict[str, tuple[tuple, dict]] = {}
     last_stream_meta: dict | None = None
     last_stream_meta_at = 0.0
     last_watched_id: str | None = None
@@ -7115,10 +7158,7 @@ async def websocket_updates(websocket: WebSocket):
                 dense_event_types.add("bike")
             if zoom < 8:
                 dense_event_types.update({"tide", "river", "wave", "airquality"})
-            streamed_events = state.all_events(
-                bbox=viewport["bbox"],
-                exclude_types=dense_event_types,
-            )
+            streamed_events = state.events_on_map(viewport["bbox"], dense_event_types)
             if not all_types:
                 streamed_events = [row for row in streamed_events if row.type in visible_types]
             streamed = [*streamed_vehicles, *streamed_events]
@@ -7155,16 +7195,27 @@ async def websocket_updates(websocket: WebSocket):
                 last_state_revision = current_state_revision
                 await wait_for_refresh()
                 continue
-            summary_payload = state.summary()
-            live_counts = state.type_counts({"train": 45, "bus": 5, "vessel": 10, "sar": 10})
+            live_counts = _for_every_viewer("counts", 2.0, lambda: state.type_counts({"train": 45, "bus": 5, "vessel": 10, "sar": 10}))
             activity_rows = []
+            dumped, dumped_before = {}, dumped
             for row in streamed:
+                # A row not written since this viewer's last message is the
+                # same JSON: most of a map does not change from one second to the next.
+                mark = _row_mark(row)
+                held = dumped_before.get(row.id)
+                if held is not None and held[0] == mark:
+                    dumped[row.id] = held
+                    activity_rows.append(held[1])
+                    continue
                 # One record that cannot be serialised is left out, never
                 # the whole stream: a failure here used to drop the socket.
                 try:
-                    activity_rows.append(row.model_dump(mode="json", exclude_none=True, exclude=STREAM_EXCLUDED_FIELDS))
+                    values = row.model_dump(mode="json", exclude_none=True, exclude=STREAM_EXCLUDED_FIELDS)
                 except Exception as error:  # noqa: BLE001 - reported, never raised
                     _note_stream_error(error, row)
+                    continue
+                dumped[row.id] = (mark, values)
+                activity_rows.append(values)
             activity_payload = {str(row["id"]): row for row in activity_rows}
             viewport_moved = current_viewport_revision != last_viewport_revision
             # A pan or a layer switched on resent everything in view, ~500 KB
@@ -7179,7 +7230,7 @@ async def websocket_updates(websocket: WebSocket):
                 sent_payload = dict(activity_payload)
                 for key, row in activity_payload.items():
                     old = last_activity_payload.get(key)
-                    if old == row:
+                    if old is row or old == row:
                         continue
                     if old is None or not client_patches:
                         upsert.append(row)
@@ -7219,7 +7270,7 @@ async def websocket_updates(websocket: WebSocket):
             # The summary and source list change far less often than
             # vehicles move: sent only when they change (they were 12 KB of
             # every message, every second), and the browser keeps the last.
-            sources_payload = [_source_payload(s) for s in state.sources()]
+            sources_payload, sources_signature = _for_every_viewer("sources", 0.4, _stream_sources)
             payload = {
                 **activity_transport,
                 # Rail estimates are timed on the server clock. The browser
@@ -7258,14 +7309,9 @@ async def websocket_updates(websocket: WebSocket):
                     or now_monotonic - last_stream_meta_at >= 30):
                 payload["stream"] = stream_meta
                 last_stream_meta, last_stream_meta_at = meta_signature, now_monotonic
-            # Each source carries its last-message time and age, which change
-            # every second: compare what a viewer sees, and refresh the times
-            # at most every 30 seconds.
-            sources_signature = [{k: (_COUNTS.sub("#", v) if k == "message" and isinstance(v, str) else v)
-                                  for k, v in row.items() if k not in SOURCE_CLOCK_FIELDS} for row in sources_payload]
             if sources_signature != last_sources or now_monotonic - last_sources_at >= 30:
                 payload["sources"] = sources_payload
-                payload["summary"] = summary_payload          # its counts tick every second; the map does not read it
+                payload["summary"] = _for_every_viewer("summary", 5.0, state.summary)   # the map does not read it
                 last_sources, last_sources_at = sources_signature, now_monotonic
             empty = (transport_mode == "delta" and not viewport_moved
                      and not any(activity_transport["activity_delta"].values())

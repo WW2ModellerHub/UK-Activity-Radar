@@ -162,6 +162,18 @@ class Vehicle(BaseModel):
 
     def model_post_init(self, _context) -> None:
         object.__setattr__(self, "__pydantic_fields_set__", FIELDS_NOT_TRACKED)
+        # Only what this vehicle has is kept: a bus fills about 30 of the 92
+        # fields, and room for the rest was 3.6 KB a copy, with a copy of every
+        # vehicle taken many times a minute. Reading an empty one gives the
+        # class's None (EMPTY_FIELDS below).
+        object.__setattr__(self, "__dict__", {name: value for name, value in self.__dict__.items() if value is not None})
+
+    def model_dump(self, *, exclude_none: bool = False, **options) -> dict:
+        """As pydantic's, with the empty fields as None unless they are left out."""
+        row = super().model_dump(exclude_none=exclude_none, **options)
+        if exclude_none or options.get("include") or options.get("exclude"):
+            return row
+        return {name: row.get(name) for name in Vehicle.model_fields}
 
     def __deepcopy__(self, _memo) -> "Vehicle":
         """A copy with lists of its own. What is in them (path points, delay
@@ -177,6 +189,9 @@ class Vehicle(BaseModel):
 
 
 VEHICLE_LISTS = tuple(name for name, field in Vehicle.model_fields.items() if "list" in str(field.annotation))
+EMPTY_FIELDS = tuple(name for name, field in Vehicle.model_fields.items() if not field.is_required() and field.default is None)
+for _name in EMPTY_FIELDS:
+    setattr(Vehicle, _name, None)
 
 
 class Event(BaseModel):
