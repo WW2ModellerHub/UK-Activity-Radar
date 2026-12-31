@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a Short's lines aloud with Kokoro (a free voice, Apache 2.0) and time them. For `twice` and `wrong` in ten-films.js.
+"""Read a Short's lines aloud with Kokoro (a free voice, Apache 2.0) and time them. For `twice`, `wrong` and `home` in ten-films.js.
 
     python3 -m venv env && env/bin/pip install kokoro-onnx soundfile
     # kokoro-v1.0.onnx and voices-v1.0.bin: github.com/thewh1teagle/kokoro-onnx, release model-files-v1.0
@@ -41,6 +41,19 @@ FILMS = {"twice": [
     (0.10, 1.12, "So the railways put everyone on London time.", "So the railways|put EVERYONE|on London time"),
     (0.20, 1.12, "But one clock in Bristol still shows both!", "But one clock|in Bristol|STILL shows both! 😮"),
     (0.20, 1.10, "So, is your town early? Or late?", "So is YOUR town|EARLY?|Or LATE?"),
+], "home": [
+    (0.03, 1.18, "When's your last train home tonight?", "When's YOUR last train home tonight?"),
+    (0.12, 1.15, "It's New Year's Eve, and you're in London.", "It’s New Year’s Eve 🎆|and you’re in LONDON"),
+    (0.15, 1.12, "Birmingham? Five past eleven. Easy!", "Birmingham?|11:05pm|Easy! 😎"),
+    (0.12, 1.12, "Cardiff, nine forty-two.", "Cardiff|9:42pm"),
+    (0.10, 1.12, "Leeds, eight-forty.", "Leeds|8:40pm"),
+    (0.08, 1.12, "Newcastle, half past eight.", "Newcastle|8:30pm"),
+    (0.12, 1.10, "Manchester? Seven thirteen!", "Manchester?|7:13pm! 😬"),
+    (0.10, 1.10, "Liverpool? Six forty-three!", "Liverpool?|6:43pm! 😱"),
+    (0.20, 1.12, "But one city's last train goes at teatime!", "But ONE city’s|last train goes|at TEATIME! ☕"),
+    (0.35, 1.05, "Glasgow! Five twenty-nine.", "GLASGOW!|5:29pm 🤯"),
+    (0.20, 1.12, "Miss it, and the next one's next year!", "Miss it|and the next one’s|NEXT YEAR! 😂"),
+    (0.20, 1.10, "So, where's home for you?", "So, where’s home|for YOU? 👇"),
 ]}
 
 kokoro, parts, times, now = Kokoro(str(MODEL / "kokoro-v1.0.onnx"), str(MODEL / "voices-v1.0.bin")), [], [], 0.0

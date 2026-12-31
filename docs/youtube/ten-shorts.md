@@ -138,7 +138,58 @@ Pinned comment
 Be honest: which did you say? Tell me your town and I'll tell you which is closer 🚀
 ```
 
-## wrong: Thu 31 December 2026, 9am; out of date after New Year's Day
+## home: Thu 31 December 2026, 9am, instead of `wrong`; out of date after New Year's Eve
+
+23.3 seconds, with a voice. The user's word for `wrong` was "Confusing": an idea that needs explaining is the wrong idea for a Short. This one is a question anyone understands, about their own town. You are in London on New Year's Eve; a departure board gives one city and one time after another, each earlier than the last, the face more worried each time; one city's goes at teatime (which?); Glasgow, 5:29pm; miss it and the next one is next year; every time on one map, comment your town.
+
+Related video: the **trains** live.
+
+Title
+
+```
+When's YOUR last train home on New Year's Eve? 🚆🎆 #newyearseve #trains #uk
+```
+
+Description
+
+```
+Where's home for you? Comment your town 👇
+
+Last direct trains from London tonight, New Year's Eve (Thursday 31 December 2026):
+
+Birmingham 11:05pm (Marylebone)
+Cardiff 9:42pm (Euston, as Paddington is closed)
+Leeds 8:40pm (King's Cross)
+Newcastle 8:30pm (King's Cross)
+Edinburgh 8:30pm (King's Cross)
+Manchester 7:13pm (Euston)
+Liverpool 6:43pm (Euston)
+Glasgow 5:29pm (Euston)
+
+These are booked times from Network Rail's timetable, checked this morning. Trains can change or be cancelled, so check National Rail before you travel.
+
+See live trains across Britain on our live stream: type !show and your town in the chat.
+
+Voice: Kokoro (text-to-speech).
+```
+
+Tags
+
+```
+last train home, new years eve trains, last train new years eve, new years eve 2026, train times, uk trains, trains, london euston, kings cross, last train from london, london to glasgow, london to manchester, london to liverpool, new year 2027, live trains uk, activity radar uk
+```
+
+Pinned comment
+
+```
+Where's home for you? 🏠 Tell me your town and I'll find your last train from London tonight 👇
+```
+
+Replies: the site's own page for the pair, for example activityradar.uk/trains/london-euston-to-crewe. Always "booked, check before you travel".
+
+Facts: booked direct trains on 31 December 2026 read at 8am that day from those pages, any London station, and cross-checked by arrival time in `/api/rail/timetable/arrivals` (nothing from London arrives later, and no sleeper reaches Glasgow on New Year's morning). Published lists agree for Glasgow, Liverpool, Manchester, Leeds and LNER's last to Newcastle (8:03pm; Lumo's 8:30pm is later). Glasgow is not the earliest place of all (Aberdeen's last direct train is 2:03pm), so the film never says it is.
+
+## wrong: made for Thu 31 December 2026, not posted ("Confusing")
 
 24.6 seconds, with a voice, on the pattern of `twice`, plus the thing that made the Santa Short our biggest: it is about YOUR town. The first picture is Britain in two years at once, under a five-word question (`twice` had ten words and kept 54%); Glasgow "STILL 2026" at 1.7 seconds; midnight crosses the map, one town named at a time; the answer (trains) at 13.5 seconds; then the Bristol clock that still shows both times; then EARLY or LATE, comment your town. It uses the same facts as `clock`, so leave a couple of weeks before that one.
 
