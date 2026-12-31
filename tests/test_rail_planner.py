@@ -273,7 +273,7 @@ def test_a_built_day_is_kept_on_disk_so_a_restart_does_not_build_it_again(tmp_pa
     assert calls == [thursday]
 
 
-def test_a_day_shares_repeated_stop_values_to_save_memory():
+def test_a_day_packs_its_stops_to_save_memory():
     from array import array
     from datetime import date
     from app.rail_planner import Day, Trip, _compact
@@ -281,10 +281,16 @@ def test_a_day_shares_repeated_stop_values_to_save_memory():
                   destination="London", stops=[("LEI", None, float(600), "".join(["1", ""])), ("STP", float(670), None, "3")])
              for i in range(3)]
     day = _compact(Day(date(2026, 12, 5), trips, *(array("f") for _ in range(7)), 0.0))
-    assert day.trips[0].stops[0][2] is day.trips[2].stops[0][2]
-    assert day.trips[0].stops[0][3] is day.trips[1].stops[0][3]
+    stops = day.trips[1].stops
+    assert len(stops.data) * stops.data.itemsize == 2 * 8           # eight bytes a stop
+    assert stops.names is day.trips[2].stops.names                  # codes and platforms once for the whole day
     assert day.trips[0].operator is day.trips[2].operator
-    assert day.trips[1].stops[1] == ("STP", 670.0, None, "3")
+    # Read like the list it was: by index, from the end, in part and in full.
+    assert list(stops) == [("LEI", None, 600.0, "1"), ("STP", 670.0, None, "3")]
+    assert stops[1] == stops[-1] == ("STP", 670.0, None, "3") and stops[1:] == [stops[1]] and len(stops) == 2
+    half = _compact(Day(date(2026, 12, 5), [Trip("U", "1A00", None, "A", "B", stops=[("LEI", 1439.5, 1441.0, None)])],
+                        *(array("f") for _ in range(7)), 0.0))
+    assert list(half.trips[0].stops) == [("LEI", 1439.5, 1441.0, None)]      # half minutes and past midnight kept
 
 
 def test_a_replacement_bus_is_offered_but_called_a_bus(tmp_path):

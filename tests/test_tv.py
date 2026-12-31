@@ -1003,12 +1003,13 @@ def test_a_start_up_build_adds_no_sample_to_the_days_graph(monkeypatch):
     monkeypatch.setattr(main.state, "all", lambda **kw: [])
     monkeypatch.setattr(main.state, "all_events", lambda **kw: [])
     import time as _time
-    monkeypatch.setattr(main, "_tv_started", _time.monotonic())               # just restarted
-    main._tv_build(quick=False)
-    main._tv_build(quick=True)
-    assert history.samples == []
-    monkeypatch.setattr(main, "_tv_started", _time.monotonic() - main.TV_HISTORY_AFTER_SECONDS - 1)
-    main._tv_build(quick=True)
-    assert history.samples == []                                               # a quick build never
-    main._tv_build(quick=False)
+    with main._tv_building:              # not beside a build an earlier test's request left running
+        monkeypatch.setattr(main, "_tv_started", _time.monotonic())               # just restarted
+        main._tv_build(quick=False)
+        main._tv_build(quick=True)
+        assert history.samples == []
+        monkeypatch.setattr(main, "_tv_started", _time.monotonic() - main.TV_HISTORY_AFTER_SECONDS - 1)
+        main._tv_build(quick=True)
+        assert history.samples == []                                               # a quick build never
+        main._tv_build(quick=False)
     assert len(history.samples) == 1 and history.samples[0]["trains"] == 2400

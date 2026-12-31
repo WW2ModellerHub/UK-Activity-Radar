@@ -20,6 +20,7 @@ from array import array
 import os
 import pickle
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -46,7 +47,7 @@ def _clock(value) -> float | None:
 BUS_CATEGORIES = {"BR", "BS"}
 
 
-@dataclass
+@dataclass(slots=True)
 class Trip:
     uid: str
     headcode: str
@@ -74,20 +75,50 @@ class Day:
     built_at: float
 
 
-def _compact(day: Day) -> Day:
-    """Share repeated values across a day's stops: one object per platform name and minute.
+class Calls(Sequence):
+    """A trip's stops, eight bytes each instead of a tuple of objects. Reads as
+    the list of (crs, arrival, departure, platform) it was made from."""
+    __slots__ = ("names", "data")
 
-    Each stop held its own platform string and two minute floats, ~43 MB a
-    day on live. There are only a few thousand distinct values, so sharing
-    them cuts the trips to well under half. Station codes and the operator,
-    origin and destination names are shared too.
-    """
+    def __init__(self, names: list, data: array) -> None:
+        self.names = names          # every station code and platform of the day, shared by its trips
+        self.data = data            # per stop: code, arrival, departure (half minutes, -1 for none), platform
+
+    def __len__(self) -> int:
+        return len(self.data) // 4
+
+    def __getitem__(self, at):
+        if isinstance(at, slice):
+            return [self[i] for i in range(*at.indices(len(self)))]
+        if at < 0:
+            at += len(self)
+        if not 0 <= at < len(self):
+            raise IndexError(at)
+        code, arrive, depart, platform = self.data[at * 4:at * 4 + 4]
+        return (self.names[code], arrive / 2 if arrive >= 0 else None, depart / 2 if depart >= 0 else None, self.names[platform])
+
+
+def _compact(day: Day) -> Day:
+    """Pack each trip's stops, and share the names trips have in common: 280,000
+    stops a day as tuples were 26 MB, and up to three days are held."""
     shared: dict = {}
+    names: list = []
+    number: dict = {}
+
+    def numbered(name) -> int:
+        found = number.get(name)
+        if found is None:
+            found = number[name] = len(names)
+            names.append(name)
+        return found
     for trip in day.trips:
         trip.operator = shared.setdefault(trip.operator, trip.operator)
         trip.origin = shared.setdefault(trip.origin, trip.origin)
         trip.destination = shared.setdefault(trip.destination, trip.destination)
-        trip.stops = [tuple(shared.setdefault(value, value) for value in stop) for stop in trip.stops]
+        if not isinstance(trip.stops, Calls):
+            trip.stops = Calls(names, array("h", [value for code, arrive, depart, platform in trip.stops for value in (
+                numbered(code), -1 if arrive is None else round(arrive * 2), -1 if depart is None else round(depart * 2),
+                numbered(platform))]))
     return day
 
 
@@ -95,7 +126,7 @@ NEXT_DAY_FROM_MINUTES = 17 * 60
 LATE_LOOKBACK_MINUTES = 60    # leaving now: late trains booked up to an hour ago may still be to come
 
 
-DAY_CACHE_FORMAT = "1"
+DAY_CACHE_FORMAT = "2"        # changes with the shape of Day and Trip
 
 
 class RailPlanner:

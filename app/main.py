@@ -926,13 +926,13 @@ def _memory_breakdown() -> dict:
     with _seo_cache_lock:
         out["page_cache"] = {"pages": len(_seo_page_cache), "mb": round(_seo_page_cache_bytes / 1048576, 1)}
     try:
-        # A plain count: state.all() copied all ~21,000 vehicles every 10 s just to count them.
-        out["live_rows"] = len(state._vehicles)
-        kinds: dict[str, int] = {}
-        for key, item in list(state._vehicles.items()):
-            kind = item.type + (" (signalling only)" if item.type == "train" and str(key).startswith("td:") and not item.train_uid else "")
-            kinds[kind] = kinds.get(kind, 0) + 1
-        out["live_rows_by_kind"] = dict(sorted(kinds.items(), key=lambda kv: -kv[1]))
+        rows = state._vehicles
+        out["live_rows"] = len(rows)
+        kinds = {kind: len(held) for kind, held in list(rows.by_type.items())}
+        kinds["train (signalling only)"] = sum(
+            1 for key, train in list(rows.by_type.get("train", {}).items()) if key.startswith("td:") and not train.train_uid)
+        kinds["train"] = kinds.get("train", 0) - kinds["train (signalling only)"]
+        out["live_rows_by_kind"] = dict(sorted(((k, n) for k, n in kinds.items() if n), key=lambda kv: -kv[1]))
     except Exception:
         pass
     try:
