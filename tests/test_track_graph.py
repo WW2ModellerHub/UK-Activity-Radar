@@ -105,3 +105,12 @@ def test_the_national_map_connects_places_either_side_of_a_junction():
         length = sum(distance_km(tuple(a), tuple(b)) for a, b in zip(route, route[1:]))
         assert abs(length - km) < km * 0.12, (name, length)
         assert distance_km(tuple(route[0]), tuple(start)) < 0.1 and distance_km(tuple(route[-1]), tuple(end)) < 0.1, name
+
+
+def test_the_track_between_two_places_is_worked_out_once(tmp_path, monkeypatch):
+    graph = _graph(tmp_path, [(52.0, -1.0), (52.01, -0.95), (52.0, -0.9), (52.02, -0.8)])
+    first = graph.route([[52.0, -1.0], [52.0, -0.9], [52.02, -0.8]])
+    monkeypatch.setattr(graph, "_route_pair", lambda *_places: 1 / 0)
+    first[1][0] = 0.0                                   # what a caller does to its path stays its own
+    again = graph.route([[52.0, -1.0], [52.0, -0.9], [52.02, -0.8]])
+    assert again == [[52.0, -1.0], [52.01, -0.95], [52.0, -0.9], [52.02, -0.8]]

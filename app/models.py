@@ -163,6 +163,21 @@ class Vehicle(BaseModel):
     def model_post_init(self, _context) -> None:
         object.__setattr__(self, "__pydantic_fields_set__", FIELDS_NOT_TRACKED)
 
+    def __deepcopy__(self, _memo) -> "Vehicle":
+        """A copy with lists of its own. What is in them (path points, delay
+        readings) is shared: writers replace those, never change them. Copying
+        every point of every path was a third of the rail feed's work."""
+        copied = self.__copy__()
+        values = copied.__dict__
+        for name in VEHICLE_LISTS:
+            held = values.get(name)
+            if held:
+                values[name] = held.copy()
+        return copied
+
+
+VEHICLE_LISTS = tuple(name for name, field in Vehicle.model_fields.items() if "list" in str(field.annotation))
+
 
 class Event(BaseModel):
     kind: Literal["event"] = "event"

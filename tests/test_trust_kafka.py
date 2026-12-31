@@ -3,7 +3,8 @@ import time
 
 import certifi
 
-from app.collectors.trust_kafka import FRESH_S, TrustKafkaFeed
+from app.collectors.kafka_feed import FRESH_S, MAX_BACKLOG, TDKafkaFeed, TrustKafkaFeed
+from app.collectors.stomp_client import MultiplexStompFeed
 from app.config import Settings
 
 
@@ -43,3 +44,21 @@ def test_record_reaches_existing_trust_parser_as_kafka():
     assert feed.live and feed.messages == 1
     feed.last_message_at = time.monotonic() - FRESH_S - 1
     assert not feed.live
+
+
+def test_a_full_queue_of_signal_steps_does_not_stop_train_movements_being_read():
+    # Seen live: 25 minutes after a restart the step queue was full, so the
+    # movements feed had paused at its first 200 messages and its reports
+    # were a quarter of an hour old.
+    trust, td = Trust(), Trust()
+    td.drop_stale_backlog = True
+    hub = MultiplexStompFeed(settings(), [trust, td])
+    movements = TrustKafkaFeed(settings(), None, trust, hub=hub)
+    steps = TDKafkaFeed(settings(), None, td, hub=hub)
+    for _ in range(MAX_BACKLOG + 200):
+        steps.handle(b"{}")
+    assert steps.held_back() and not movements.held_back()
+    for _ in range(MAX_BACKLOG + 1):
+        movements.handle(b"{}")
+    assert movements.held_back()                     # its own backlog still holds its replay back
+    assert movements.report()["worker_backlog"] == MAX_BACKLOG + 1 and hub.backlog() == 2 * MAX_BACKLOG + 201

@@ -30,6 +30,16 @@ OFF_TRACK_WEIGHT = 3.0       # a longer way on the station's own track beats a s
 MEETS_KM = 0.025             # a line's end this near another line is a junction
 LOOSE_END_KM = 0.1           # and this near, when it joins nothing else
 KM_PER_DEGREE = 111.195
+PAIRS_KEPT = 8192            # tracks between two places, remembered for every train that runs there
+
+
+def pack(points) -> array:
+    """A path as flat numbers: an eighth of the memory of lists of pairs."""
+    return array("d", [number for point in points for number in point])
+
+
+def unpack(packed: array) -> list[list[float]]:
+    return [[packed[at], packed[at + 1]] for at in range(0, len(packed), 2)]
 
 
 def _append_path(target: list[Coordinate], points) -> None:
@@ -198,6 +208,7 @@ class PhysicalRailwayGraph:
         self._edges_at: dict[int, list[int]] = defaultdict(list)
         self._place: dict[int, Coordinate] = {}
         self._segments: dict[tuple[int, int], array] = {}             # by cell: the first point of each segment
+        self._pairs: dict[tuple[Coordinate, Coordinate], array] = {}
 
     @property
     def available(self) -> bool:
@@ -337,6 +348,17 @@ class PhysicalRailwayGraph:
         _append_path(path, [spot])
         return path
 
+    def _between(self, start: Coordinate, end: Coordinate) -> list[Coordinate]:
+        """The track between two places, simplified; empty when there is none."""
+        held = self._pairs.get((start, end))
+        if held is None:
+            held = pack(simplify(self._route_pair(start, end), max_points=None))
+            with self._lock:
+                if len(self._pairs) >= PAIRS_KEPT:
+                    self._pairs.pop(next(iter(self._pairs)))
+                self._pairs[start, end] = held
+        return list(zip(held[::2], held[1::2]))
+
     def route(self, timing_points: list[list[float]], *, max_points: int = 96) -> list[list[float]]:
         """Follow the physical railway through every supplied timing point."""
         self._load()
@@ -354,7 +376,7 @@ class PhysicalRailwayGraph:
             return []
         result: list[Coordinate] = []
         for first, second in zip(points, points[1:]):
-            pair = self._route_pair(first, second)
+            pair = self._between(first, second)
             if len(pair) < 2:
                 return []
             _append_path(result, pair)

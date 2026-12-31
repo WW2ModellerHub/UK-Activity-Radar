@@ -870,7 +870,7 @@ class TDCollector(StompFeed):
         status.message = f"TD live • {status.messages_seen:,} messages • {status.movements_mapped:,} SMART-mapped steps • {status.movements_unmapped:,} unresolved"
         self.state.set_source(status)
 
-    # The Rail Data Marketplace Kafka copy of this feed (td_kafka.TDKafkaFeed).
+    # The Rail Data Marketplace Kafka copy of this feed (kafka_feed.TDKafkaFeed).
     kafka = None
     # Learned berth positions (berth_positions.BerthPositions), set by main.
     berths = None

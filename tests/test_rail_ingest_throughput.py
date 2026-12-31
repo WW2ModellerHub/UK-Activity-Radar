@@ -266,5 +266,5 @@ def test_frame_queue_drops_only_stale_positional_frames():
     drained = []
     while (item := frames.get(0)) is not None:
         drained.append(item[1])
-    # TRUST is complete and in order; TD kept its newest steps.
-    assert drained == [f"trust-{index}" for index in range(5)] + ["td-2", "td-3", "td-4"]
+    # TRUST is complete and in order; TD kept its newest steps; neither waits for the other.
+    assert drained == ["trust-0", "td-2", "trust-1", "td-3", "trust-2", "td-4", "trust-3", "trust-4"]

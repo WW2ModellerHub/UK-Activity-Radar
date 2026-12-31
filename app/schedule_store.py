@@ -17,7 +17,7 @@ from .db import connect
 from . import running_days
 from .reference_data import FeedDownloadError, ensure_naptan_cache, merge_station_file
 from .railway_graph import RailwayRoutingGraph, distance_km
-from .track_graph import PhysicalRailwayGraph, simplify_path
+from .track_graph import PhysicalRailwayGraph, pack, simplify_path, unpack
 from .timeutils import london_tz
 
 SCHEDULE_URLS = [
@@ -716,28 +716,27 @@ class ScheduleStore:
         with self._route_cache_lock:
             cached = self._route_cache.get(cache_key)
             if cached is not None:
-                return [list(point) for point in cached]
+                return unpack(cached)
             if self._route_miss.get(cache_key, 0.0) > time.monotonic():
                 return []
 
         def finish(value: list[list[float]]) -> list[list[float]]:
-            clean = [list(point) for point in value]
             # Geography reference data can finish syncing after startup. Do
             # not make an early unresolved result permanent; successful paths
             # are immutable until the next atomic schedule rebuild. A miss is
             # remembered briefly so an unroutable leg is not re-searched for
             # every report and every maintenance pass.
             with self._route_cache_lock:
-                if clean:
+                if value:
                     if len(self._route_cache) >= 8192:
                         self._route_cache.pop(next(iter(self._route_cache)))
-                    self._route_cache[cache_key] = clean
+                    self._route_cache[cache_key] = pack(value)
                     self._route_miss.pop(cache_key, None)
                 else:
                     if len(self._route_miss) >= 8192:
                         self._route_miss.clear()
                     self._route_miss[cache_key] = time.monotonic() + self.ROUTE_MISS_SECONDS
-            return [list(point) for point in clean]
+            return value
 
         try:
             with self._connect() as conn:

@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import certifi
 
-from app.collectors import td_kafka
+from app.collectors import kafka_feed
 from app.collectors.stomp_client import MultiplexStompFeed
-from app.collectors.td_kafka import TDKafkaFeed
+from app.collectors.kafka_feed import TDKafkaFeed
 from app.config import Settings
 
 
@@ -49,7 +49,7 @@ def test_stomp_td_frames_are_skipped_while_kafka_delivers_and_resume_when_it_sto
     td.kafka.handle(STEP.encode())
     hub.enqueue(td, STEP)
     assert hub.backlog() == 1          # Kafka live: the STOMP copy is not queued
-    td.kafka.last_message_at = time.monotonic() - td_kafka.FRESH_S - 1
+    td.kafka.last_message_at = time.monotonic() - kafka_feed.FRESH_S - 1
     hub.enqueue(td, STEP)
     assert hub.backlog() == 2          # Kafka quiet: STOMP takes over again
 
@@ -92,7 +92,7 @@ def test_feed_assigns_every_partition_from_a_few_minutes_back_without_a_consumer
     feed = TDKafkaFeed(Settings(), None, _TD(), consumer_factory=Consumer)
     assert feed._assign(Consumer()) == 2
     assert calls["assigned"] == [(0, -1), (1, 101)]
-    assert abs(calls["since"] / 1000 - (time.time() - td_kafka.WARM_START_S)) < 5
+    assert abs(calls["since"] / 1000 - (time.time() - TDKafkaFeed.warm_start_s)) < 5
 
 
 def test_kafka_is_only_used_when_every_setting_is_present(monkeypatch):

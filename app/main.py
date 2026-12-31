@@ -1292,7 +1292,7 @@ async def lifespan(app: FastAPI):
         rail_feed_hub = MultiplexStompFeed(settings, rail_feeds)
         rail_feed_hub.start()
         if settings.raildata_trust_kafka_ready:
-            from .collectors.trust_kafka import TrustKafkaFeed
+            from .collectors.kafka_feed import TrustKafkaFeed
             trust_collector.kafka = TrustKafkaFeed(settings, state, trust_collector, hub=rail_feed_hub)
             trust_collector.kafka.start()
         if settings.raildata_allocation_kafka_ready:
@@ -1300,7 +1300,7 @@ async def lifespan(app: FastAPI):
             allocation_collector = AllocationKafkaFeed(settings, state)
             allocation_collector.start()
         if td_collector is not None and settings.raildata_td_kafka_ready:
-            from .collectors.td_kafka import TDKafkaFeed
+            from .collectors.kafka_feed import TDKafkaFeed
             td_collector.kafka = TDKafkaFeed(settings, state, td_collector, hub=rail_feed_hub)
             td_collector.kafka.start()
         if settings.raildata_darwin_kafka_ready:
