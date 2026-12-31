@@ -134,6 +134,8 @@ class ScheduleStore:
         self._route_miss: dict[tuple[int, str, str, int], float] = {}
         self._ready_until = 0.0
         self._stanox_tiplocs: dict[str, tuple[frozenset[str], float]] = {}
+        self._places: dict[str, dict[str, Any]] = {}
+        self._places_from: tuple = ()
         self._schedule_calls: dict[tuple[int, str], tuple[frozenset[str], ScheduleInfo | None, float]] = {}
         # Trains written by VSTP while the running days are being worked out
         # (None when they are not): those are chosen again at the end.
@@ -397,8 +399,22 @@ class ScheduleStore:
         wanted = {str(code or "").strip().upper() for code in codes} - {""}
         if not wanted:
             return {}
+        fallback = self._fallback_tiploc_geography()
+        # Asked for every leg of every train: a place found is kept until the
+        # timetable or the reference file is replaced.
+        try:
+            source = self.db_path.stat().st_ino, self._rail_geo_mtime_ns
+        except OSError:
+            source = ()
+        if source != self._places_from:
+            self._places, self._places_from = {}, source
+        places = self._places
+        result: dict[str, dict[str, Any]] = {code: dict(places[code]) for code in wanted if code in places}
+        wanted -= result.keys()
+        if not wanted:
+            return result
         placeholders = ",".join("?" for _ in wanted)
-        result: dict[str, dict[str, Any]] = {}
+        found: dict[str, dict[str, Any]] = {}
         try:
             with self._connect() as conn:
                 for row in conn.execute(
@@ -406,26 +422,28 @@ class ScheduleStore:
                     tuple(wanted),
                 ):
                     code = str(row["tiploc"] or "").strip().upper()
-                    result[code] = {
+                    found[code] = {
                         "name": str(row["description"] or code),
                         "lat": row["lat"],
                         "lon": row["lon"],
                         "source": "Network Rail timetable geography",
                     }
         except (OSError, sqlite3.Error):
-            result = {}
+            found = {}
 
-        fallback = self._fallback_tiploc_geography()
         for code in wanted:
-            point = result.get(code)
+            point = found.get(code)
             missing_coordinate = (
                 point is None or point.get("lat") is None or point.get("lon") is None
             )
             if not missing_coordinate:
                 point["lat"], point["lon"] = float(point["lat"]), float(point["lon"])
+                result[code], places[code] = point, dict(point)
                 continue
             alternate = fallback.get(code)
             if alternate is None:
+                if point is not None:
+                    result[code] = point
                 continue
             result[code] = {
                 "name": (point or {}).get("name") or alternate["name"],
@@ -433,6 +451,7 @@ class ScheduleStore:
                 "lon": float(alternate["lon"]),
                 "source": alternate["source"],
             }
+            places[code] = dict(result[code])
         return result
 
     @staticmethod

@@ -3,6 +3,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from app.collectors.bods import parse_siri_stop_predictions
 from app.models import Vehicle
 from app.schedule_store import ScheduleStore
@@ -170,9 +172,9 @@ def test_live_train_exact_schedule_id_supplies_route_without_uid(tmp_path: Path)
     assert run['origin']=='Sheffield'
     assert run['destination']=='London St Pancras'
     assert [row['name'] for row in run['calling_points']]==['Sheffield','Leicester','London St Pancras']
-    assert run['route_path']==[]
-    assert run['route_resolution']['kind']=='unresolved_track_path'
-    assert 'calling points' in detail['note']
+    # Along the track the whole way (it had none: the lines through Derby were not joined).
+    assert run['route_path'][0]==pytest.approx([53.378,-1.463],abs=.005) and run['route_path'][-1]==pytest.approx([51.530,-.125],abs=.005)
+    assert run['route_resolution']['kind']=='physical_track_path'
 
 
 def test_live_train_recovers_uid_route_after_atomic_schedule_id_rebuild(tmp_path: Path):

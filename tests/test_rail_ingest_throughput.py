@@ -135,6 +135,8 @@ def test_empty_store_is_not_cached_as_ready(tmp_path):
 
 def test_unroutable_leg_is_not_searched_again_immediately(tmp_path, monkeypatch):
     store, schedule_id, _now = _store_with_schedule(tmp_path)
+    with store._connect() as conn:                      # somewhere with no track: the Isle of Man
+        conn.execute("UPDATE tiplocs SET lat=54.17, lon=-4.48 WHERE tiploc='LESTER'")
     assert store.route_points(schedule_id, "CHFD", "LESTER") == []
     monkeypatch.setattr(store, "_connect", lambda: (_ for _ in ()).throw(AssertionError("route searched again")))
     assert store.route_points(schedule_id, "CHFD", "LESTER") == []
