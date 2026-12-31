@@ -380,7 +380,7 @@ test('trains move smoothly along mapped railway timing points between confirmed 
   await expect(page.locator('.train-route-arrow')).toHaveCount(0);
 });
 
-test('close in, each train lights the section of track it is on and its icon rests there', async ({ page }) => {
+test('close in, each train lights the section of track it is on and glides along it', async ({ page }) => {
   // The real map, not the test stand-in: the sections are drawn on it.
   for(const [file,contentType] of [['leaflet.js','text/javascript'],['leaflet.css','text/css']]){
     const body=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../app/static/vendor/leaflet',file));
@@ -406,11 +406,10 @@ test('close in, each train lights the section of track it is on and its icon res
   await expect(map).toHaveAttribute('data-train-sections','3');   // not the one standing in a platform
   const icons=()=>page.evaluate(()=>[...document.querySelectorAll('.marker-wrap-train')].map(el=>{const b=el.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2];}));
   await expect.poll(async()=>(await icons()).length).toBe(4);
-  await page.waitForTimeout(2300);                                // settled in their sections
-  const before=await icons();
-  for(const [i,a] of before.entries())for(const b of before.slice(i+1))expect(Math.hypot(a[0]-b[0],a[1]-b[1])).toBeGreaterThan(25);
-  await page.waitForTimeout(1500);
-  expect(await icons()).toEqual(before);                          // no creeping along: only the section is known
+  // Sampled for two seconds: always on the move by a little, never by a hop.
+  const before=await icons(),steps=[];
+  for(let i=0,last=before;i<10;i+=1){await page.waitForTimeout(200);const here=await icons();steps.push(...here.map((p,k)=>Math.hypot(p[0]-last[k][0],p[1]-last[k][1])));last=here;}
+  expect(Math.max(...steps)).toBeLessThan(12);
   // The lit track itself can be tapped, as can the icon.
   const lit=await page.evaluate(()=>{
     const c=document.querySelectorAll('.leaflet-trainSection-pane canvas'),canvas=c[c.length-1],box=canvas.getBoundingClientRect(),mapBox=document.querySelector('#map').getBoundingClientRect();

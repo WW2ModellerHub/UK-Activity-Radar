@@ -3982,8 +3982,7 @@
 
   // ---- Track sections: the stretch of track each train is on ----
   // Signalling gives a section, not a spot, so close in the map lights the
-  // section and rests the train's icon inside it (the motion engine moves it
-  // on to the next). Zoomed out, the icons would cover the sections.
+  // section under each train. Zoomed out, the icons would cover the sections.
   const TRAIN_SECTION_ZOOM=12;
   let trainSectionsWanted=true;
   try{trainSectionsWanted=localStorage.getItem('radar.trainSections')!=='off';}catch{}
@@ -4009,38 +4008,7 @@
       const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy)||1;
       return map.unproject(L.point(point.x+dy/length*3.5,point.y-dx/length*3.5));
     });
-    let length=0;const along=points.map((point,index)=>length+=index?Math.hypot(point.x-points[index-1].x,point.y-points[index-1].y):0);
-    return {points,along,length,left,bounds:L.latLngBounds(left)};
-  }
-  function sectionPointAt(shape,share){
-    const want=share*shape.length;let index=1;
-    while(index<shape.points.length-1&&shape.along[index]<want)index+=1;
-    const a=shape.points[index-1],b=shape.points[index],part=(want-shape.along[index-1])/((shape.along[index]-shape.along[index-1])||1);
-    return {x:a.x+(b.x-a.x)*part,y:a.y+(b.y-a.y)*part};
-  }
-  // Where in its section a train's icon rests: the middle of the part on
-  // screen, clear of the other trains. It stays put while that still holds.
-  const SECTION_ICON_GAP=34;
-  function placeInSection(shape,kept,taken,view){
-    const clear=point=>taken.reduce((least,other)=>Math.min(least,Math.hypot(point.x-other.x,point.y-other.y)),Infinity);
-    const inView=point=>point.x>view.left&&point.x<view.right&&point.y>view.top&&point.y<view.bottom;
-    if(kept!=null){const point=sectionPointAt(shape,kept);if(inView(point)&&clear(point)>=SECTION_ICON_GAP)return {share:kept,point};}
-    const steps=Math.min(200,Math.max(8,Math.ceil(shape.length/24)));
-    let best=null,start=null;
-    for(let i=0;i<=steps+1;i+=1){
-      const share=i/steps,seen=i<=steps&&inView(sectionPointAt(shape,share));
-      if(seen){if(start===null)start=share;}
-      else if(start!==null){const end=(i-1)/steps;if(!best||end-start>best.end-best.start)best={start,end};start=null;}
-    }
-    if(!best)return null;
-    let choice=null;
-    for(const part of [.5,.35,.65,.2,.8,.05,.95]){
-      const share=best.start+(best.end-best.start)*part,point=sectionPointAt(shape,share),gap=clear(point);
-      if(!choice||gap>choice.gap+1)choice={share,point,gap};
-      if(gap>=SECTION_ICON_GAP)break;
-    }
-    if(kept!=null){const point=sectionPointAt(shape,kept);if(inView(point)&&clear(point)>=choice.gap-12)return {share:kept,point};}
-    return choice;
+    return {points,left,bounds:L.latLngBounds(left)};
   }
   function clearTrainSections(){
     trainSections.casings?.clearLayers();trainSections.lines?.clearLayers();trainSections.drawn.clear();
@@ -4060,15 +4028,11 @@
       trainSections.lineRenderer=L.canvas({pane:'trainSectionPane',padding:.3});
       trainSections.casings=L.layerGroup().addTo(map);trainSections.lines=L.layerGroup().addTo(map);
     }
-    const zoom=map.getZoom(),bounds=map.getBounds().pad(.1),pixels=map.getPixelBounds(),taken=[],placing=[],kept=new Set();
-    const view={left:pixels.min.x+26,right:pixels.max.x-26,top:pixels.min.y+26,bottom:pixels.max.y-26};
+    const zoom=map.getZoom(),bounds=map.getBounds().pad(.1),kept=new Set();
     for(const a of rows){
       if(a?.type!=='train')continue;
       const section=engine.trainSection(a,now);
-      if(!section){
-        if(Number.isFinite(Number(a.lat))&&bounds.contains([Number(a.lat),Number(a.lon)]))taken.push(map.project(L.latLng(Number(a.lat),Number(a.lon))));
-        continue;
-      }
+      if(!section)continue;
       let entry=trainSections.drawn.get(a.id);
       const look=a.cancelled_at?'#8d99a6':SECTION_COLOURS[punctualityClass(a.delay_minutes)]||'#2f86f6';
       const key=`${section.key}|${zoom}`,style=`${look}|${section.booked}|${a.id===selectedId}`;
@@ -4089,19 +4053,9 @@
         if(!section.booked)entry.line.bringToFront();
       }
       Object.assign(entry,{key,style,shape,section});
-      placing.push({a,shape,spot:engine.sectionSpot(a)});
     }
     for(const [id,entry] of trainSections.drawn)if(!kept.has(id)){
       trainSections.casings.removeLayer(entry.casing);trainSections.lines.removeLayer(entry.line);trainSections.drawn.delete(id);
-    }
-    // The followed and the chosen train first, then trains already placed.
-    const rank=item=>item.a.id===trackedActivityId?0:item.a.id===selectedId?1:item.spot!=null?2:3;
-    for(const item of placing.sort((x,y)=>rank(x)-rank(y)||String(x.a.id).localeCompare(String(y.a.id)))){
-      // The map follows this train's icon, so its icon must not follow the map.
-      const place=item.a.id===trackedActivityId?{share:.5,point:sectionPointAt(item.shape,.5)}:placeInSection(item.shape,item.spot,taken,view);
-      if(!place)continue;
-      if(place.share!==item.spot)engine.setSectionSpot(item.a,place.share);
-      taken.push(place.point);
     }
     $('map').dataset.trainSections=String(trainSections.drawn.size);
   }

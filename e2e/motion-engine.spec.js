@@ -535,7 +535,7 @@ test('a bus with no reported speed moves steadily between its reports instead of
   expect(result.jump).toBeCloseTo(-1.2, 3);                         // kilometres away: not driven across
 });
 
-test('a train shown by its track section rests in it, then slides along the track to the next', async ({ page }) => {
+test('on a lit track section the icon glides along it: it never hops to the next one', async ({ page }) => {
   await openEngine(page);
   const r = await page.evaluate(() => {
     const engine = window.UKActivityMotionEngine; engine.reset(); engine.setSectionMode(true);
@@ -544,34 +544,49 @@ test('a train shown by its track section rests in it, then slides along the trac
     const ends = [...path[0], ...path[2]];
     const train = { id: 't', type: 'train', lat: 52, lon: -1, estimate_path: path, estimate_started_at: at(-60), estimate_due_at: at(240),
       estimate_cap: [...ends, 0.5, now + 120000, 0.2], position_label: 'TD step into learned berth LR 1' };
-    const share = p => +engine.nearestPathFraction(path, p.lat, p.lon).fraction.toFixed(3), off = (p, line) => engine.nearestPathFraction(line, p.lat, p.lon).distance;
-    const s = engine.trainSection(train, now);
-    const first = engine.present(train, now), later = engine.present(train, now + 60000);
-    // A next-berth limit that has lapsed: it may have gone on unseen, so the rest of the leg is lit.
-    const lapsed = engine.trainSection(train, now + 130000);
-    // Back in time to the step into the next berth, then the next leg; the spot is moved mid-slide.
-    engine.reset(); engine.setSectionMode(true); engine.present(train, now);
-    const stepped = { ...train, estimate_cap: [...ends, 1, now + 180000, 0.5] };
-    const slide = [];
-    for (let t = 0; t <= 2600; t += 50) slide.push(engine.present(stepped, now + t));
-    const onward = { ...train, estimate_path: next, estimate_cap: null, estimate_started_at: at(0), estimate_due_at: at(100), position_label: 'Confirmed report at B' };
-    const hop = [];
-    for (let t = 2650; t <= 6000; t += 50) { if (t === 3000) engine.setSectionSpot(onward, 0.8); hop.push(engine.present(onward, now + t)); }
-    const steps = rows => Math.max(...rows.slice(1).map((p, i) => engine.distanceKm(rows[i].lat, rows[i].lon, p.lat, p.lon)));
-    const onTrack = rows => Math.max(...rows.map(p => Math.min(off(p, path), off(p, next))));
-    return { from: s.from, to: s.to, signalled: s.signalled, first: share(first), later: share(later), lapsed: [lapsed.from, lapsed.to],
-      slideStart: share(slide[0]), slideEnd: share(slide[slide.length - 1]), slideStep: steps(slide), slideOff: onTrack(slide),
-      hopEnd: +engine.nearestPathFraction(next, hop[hop.length - 1].lat, hop[hop.length - 1].lon).fraction.toFixed(2), hopStep: steps(hop), hopOff: onTrack(hop), label: first.position_label };
+    const s = engine.trainSection(train, now), lapsed = engine.trainSection(train, now + 130000);
+    // 90 s on the first berth, a step into the next one, then a report starting the next leg.
+    const stepped = { ...train, estimate_cap: [...ends, 1, now + 270000, 0.5] };
+    const onward = { ...train, estimate_path: next, estimate_cap: null, estimate_started_at: at(240), estimate_due_at: at(400), position_label: 'Confirmed report at B' };
+    const rows = [];
+    for (let t = 0; t <= 300000; t += 100) rows.push(engine.present(t < 90000 ? train : t < 240000 ? stepped : onward, now + t));
+    engine.setSectionMode(false); engine.reset();
+    const plain = [];
+    for (let t = 0; t <= 300000; t += 100) plain.push(engine.present(t < 90000 ? train : t < 240000 ? stepped : onward, now + t));
+    return { from: s.from, to: s.to, signalled: s.signalled, lapsed: [lapsed.from, lapsed.to], label: rows[0].position_label, section: rows[0].track_section,
+      fastest: Math.max(...rows.slice(1).map((p, i) => engine.distanceKm(rows[i].lat, rows[i].lon, p.lat, p.lon) * 10)),
+      off: Math.max(...rows.map(p => Math.min(engine.nearestPathFraction(path, p.lat, p.lon).distance, engine.nearestPathFraction(next, p.lat, p.lon).distance))),
+      sameAsDot: rows.every((p, i) => p.lat === plain[i].lat && p.lon === plain[i].lon) };
   });
   expect([r.from, r.to, r.signalled]).toEqual([0.2, 0.5, true]);
-  expect(r.first).toBe(0.35); expect(r.later).toBe(0.35);            // the middle, and it stays there
-  expect(r.lapsed).toEqual([0.2, 1]);
-  expect(r.slideStart).toBe(0.35); expect(r.slideEnd).toBe(0.75);
-  expect(r.hopEnd).toBe(0.8);
-  // Always on the railway, never a hop (each leg is about 6 to 13 km).
-  expect(r.slideOff).toBeLessThan(0.02); expect(r.hopOff).toBeLessThan(0.02);
-  expect(r.slideStep).toBeLessThan(0.6); expect(r.hopStep).toBeLessThan(1);
-  expect(r.label).toContain('lit section of track');
+  expect(r.lapsed).toEqual([0.2, 1]);                    // its limit has lapsed: it may have gone on unseen
+  expect([r.label.includes('lit section of track'), r.section]).toEqual([true, 'live']);
+  expect(r.sameAsDot).toBe(true);                        // lighting the track never moves the train
+  expect(r.fastest).toBeLessThan(0.12);                  // km a second: about 270 mph while catching up
+  expect(r.off).toBeLessThan(0.02);
+});
+
+test('a train held at a signal eases on when the limit lapses, never a leap to its timetable', async ({ page }) => {
+  await openEngine(page);
+  const r = await page.evaluate(() => {
+    const engine = window.UKActivityMotionEngine; engine.reset();
+    const now = Date.now(), at = s => new Date(now + s * 1000).toISOString();
+    // Live, 31 Dec, 1S10 near Huntingdon: held at the next signal for 3 minutes, then 9.7 km in one frame.
+    const path = [[52, -1], [52, -0.8]], ends = [...path[0], ...path[1]];   // 13.7 km
+    const train = { id: 'held', type: 'train', lat: 52, lon: -1, estimate_path: path, estimate_started_at: at(-120), estimate_due_at: at(300),
+      estimate_cap: [...ends, 0.3, now + 60000, 0.2] };
+    const rows = [];
+    for (let t = 0; t <= 150000; t += 100) rows.push(engine.present(train, now + t));
+    const share = p => engine.nearestPathFraction(path, p.lat, p.lon).fraction;
+    const steps = rows.slice(1).map((p, i) => engine.distanceKm(rows[i].lat, rows[i].lon, p.lat, p.lon));
+    // Nobody watching for a minute (another tab): straight to the right place.
+    engine.reset(); engine.present(train, now); const back = engine.present(train, now + 90000);
+    return { held: share(rows[590]), end: share(rows[rows.length - 1]), step: Math.max(...steps), back: share(back) };
+  });
+  expect(r.held).toBeCloseTo(0.3, 2);
+  expect(r.end).toBeCloseTo(270 / 420, 2);               // caught up with its timetable
+  expect(r.step).toBeLessThan(0.04);                     // each tenth of a second
+  expect(r.back).toBeCloseTo(210 / 420, 2);
 });
 
 test('track sections say what is known: reported, by timetable, or standing at a place', async ({ page }) => {
