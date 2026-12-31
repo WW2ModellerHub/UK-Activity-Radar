@@ -139,7 +139,7 @@ def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_pa
 
 
 def test_a_day_built_by_another_process_is_the_same_day(tmp_path, monkeypatch):
-    """Built in the server's own, its working memory stayed there: 100 MB a day."""
+    """Built in the server's own, its working memory stayed there."""
     from datetime import date
     store = _real_store(tmp_path)
     here = RailPlanner(store).day(date(2026, 12, 1))
@@ -150,6 +150,17 @@ def test_a_day_built_by_another_process_is_the_same_day(tmp_path, monkeypatch):
     assert [(t.uid, t.operator, t.origin, t.destination, list(t.stops)) for t in apart.trips] == [
         (t.uid, t.operator, t.origin, t.destination, list(t.stops)) for t in here.trips] != []
     assert (list(apart.dep), list(apart.arr)) == (list(here.dep), list(here.arr))
+
+
+def test_the_app_builds_its_days_apart_with_the_rail_feeds_on_or_off(monkeypatch):
+    # Set only beside the feeds, /tv's Train v Car race still built one in the server.
+    from fastapi.testclient import TestClient
+
+    from app import main
+    assert not main.settings.network_rail_enabled
+    monkeypatch.setattr(main.rail_planner, "build_apart", False)
+    with TestClient(main.app):
+        assert main.rail_planner.build_apart
 
 
 def test_a_day_is_built_here_when_the_other_process_fails(tmp_path, monkeypatch):

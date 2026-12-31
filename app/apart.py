@@ -2,7 +2,7 @@
 
 In the web server's process they took turns with every page and live feed, and
 their working memory ended up spread among live data, where it could not be
-handed back: one planner day kept 100 MB more than its own size.
+handed back: a planner day built there kept two to three times its own size.
 """
 from __future__ import annotations
 

@@ -1267,6 +1267,8 @@ async def lifespan(app: FastAPI):
     if settings.demo_mode:
         tasks.append(asyncio.create_task(run_demo(state)))
 
+    # Before anything asks for a day: /tv's Train v Car race does, with the rail feeds on or off.
+    rail_planner.build_apart = True
     if settings.network_rail_enabled:
         for restored_train in await asyncio.to_thread(rail_position_snapshot.load):
             state.upsert(restored_train)
@@ -1316,7 +1318,6 @@ async def lifespan(app: FastAPI):
             # Replacement buses for engineering works, over the next week.
             tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_replacement_index)))
             # Today's train journey planner timetable, once start-up work has settled.
-            rail_planner.build_apart = True
             rail_planner.warm(delay_seconds=180)
             # The busiest direct routes, for the sitemap, from that same timetable.
             from .timeutils import london_tz as _london
