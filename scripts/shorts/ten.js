@@ -6,7 +6,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { execFileSync } = require('node:child_process');
 
-const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2];
+const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over'];       // NIGHT: films in the live-map look (night.html, night-films.js)
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 
@@ -28,7 +28,7 @@ if (process.argv.includes('--town')) {
 }
 
 (async () => {
-  const { chromium } = require('playwright'), { soundArgs } = require('./sound.js'), { music } = require('./tune.js'), { encode } = require('./encode.js');
+  const { chromium } = require('playwright'), { soundArgs } = require('./sound.js'), { music, pulse } = require('./tune.js'), { encode } = require('./encode.js');
   const out = path.resolve(arg('out') || 'shorts-output'), stills = arg('stills');
   const server = http.createServer((q, a) => {
     const file = path.join(ROOT, path.normalize(decodeURIComponent(q.url.split('?')[0])));
@@ -40,7 +40,7 @@ if (process.argv.includes('--town')) {
   const open = async () => {
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     page.on('pageerror', (e) => console.error(e.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/ten.html?film=${film}`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/${NIGHT.includes(film) ? 'night' : 'ten'}.html?film=${film}`);
     return [page, await page.evaluate(() => window.ready)];
   };
   try {
@@ -56,8 +56,9 @@ if (process.argv.includes('--town')) {
       }
     }));
     if (stills) return;
-    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); music(tune, SECONDS, info.bells.at(-1)[0]);
-    const bell = { name: 'bell', src: "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
+    const sound = path.join(work, 'sound.wav'), tune = path.join(work, 'tune.wav'); if (info.tech) pulse(tune, SECONDS, info.bells.at(-2)[0]); else music(tune, SECONDS, info.bells.at(-1)[0]);
+    const ping = "aevalsrc='0.42*sin(2*PI*1174.7*t)*exp(-7*t)*min(1,t/0.004)+0.18*sin(2*PI*1174.7*t)*exp(-7*(t-0.21))*gte(t,0.21)+0.08*sin(2*PI*1174.7*t)*exp(-7*(t-0.42))*gte(t,0.42)':d=1.6:s=44100";
+    const bell = { name: 'bell', src: info.tech ? ping : "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
     const talk = info.voice ? [{ name: 'voice', src: path.join(__dirname, info.voice), at: 0, gain: 1.15 }, ...info.whoosh.map((at) => ({ name: 'swish', src: path.join(__dirname, 'sounds', 'swish.opus'), at, gain: 0.5 }))] : [], under = info.voice ? 0.32 : 1;     // the tune sits under a voice
     execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: under }, ...info.bells.map(([at, gain]) => ({ ...bell, at, gain: gain * (info.voice ? 0.55 : 1) })), ...talk], SECONDS, sound));
     console.log(encode({ frames: work, sound, out: path.join(out, `${film}.mp4`), fps: FPS, seconds: SECONDS }));

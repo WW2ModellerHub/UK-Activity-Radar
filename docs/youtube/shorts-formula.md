@@ -240,6 +240,12 @@ Huhland, 272 subscribers, 36 seconds, 3D cartoon with a voice (Kokoro, free): 13
 
 A guess to test, not proof: Santa's question was 7 words on 2 lines (72%); the planes and train questions were 10 to 11 words on 3 lines (54%). And the three that kept most people all opened on a clean map of the whole UK. `wrong` tests both: 5 words, and the UK map split between 2026 and 2027.
 
+## The look: the live map, not cartoons (from 31 December 2026)
+
+The user asked whether to move from the cartoon style to something real, cool and technical. Yes: a Short should look like the thing we want people to use. `night.html` draws Britain at night in 3D with real flights as lines of light at their true heights, city lights, a clock and big clean numbers. No emoji faces, cartoon houses or cartoon trains, and no AI-made "realistic" video.
+
+What stays: a short question about the viewer's own town, the voice, real numbers, the answer near the end. It still has to be bright and high in contrast. The style is a guess to test, not a proven winner: the three Shorts that kept most people (Santa 72%, slow trains 64%, Starlinks 59%) opened on a clean map, but they were also different subjects. Compare `over` with the 54% of `land` and `twice`.
+
 ## When is the sky's rush hour? (28 and 29 December 2026, our own counts)
 
 Planes in the air on our map, all of the area we cover: 316 at 7am, 418 at 9:09am, then over 600 between about 11am and 2pm (highest 630, at 1:29pm), and under 300 by 7pm. So a "how many planes" Short should use a snapshot from 11am to 2pm, not first thing. NATS's 6 to 8am peak is about flights being handled in summer, not planes up at once.

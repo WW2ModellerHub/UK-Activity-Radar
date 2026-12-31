@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<!-- Shorts in the live-map look, 1080 x 1920: Britain at night in 3D, real flights as lines of light, no cartoons. Drawn a frame at a time by ten.js, like ten.html:
+     window.ready, render(t) and cover(). `Night` is the map and camera; the films are in night-films.js. -->
+<style>html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#02060d}canvas{display:block}</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas><img id="logo" src="/app/static/brand/logo.svg" alt="" style="position:absolute;visibility:hidden">
+<script>
+const R=Math.PI/180,clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},span=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,k)=>a+(b-a)*k;
+const J=f=>fetch(f).then(r=>r.json()),canvas=document.getElementById('c');let g=canvas.getContext('2d');
+const GREEN='#4dffb0',BLUE='#58c7ff',AMBER='#ffb84d',INK='#02060d';
+// Kilometres on a flat map true to shape (Mercator, to scale at 54 north).
+const K=6371*Math.cos(54*R),merc=la=>Math.log(Math.tan(Math.PI/4+la*R/2)),M0=merc(54),X=lo=>(lo+3)*R*K,Y=la=>(merc(la)-M0)*K,kmAt=la=>Math.cos(54*R)/Math.cos(la*R);
+// Camera: looks at lo, la from `far` km, leaning back `tilt` degrees, turned `turn`; the point it looks at is at height `y` on the screen. `lift` stretches heights.
+let cam,C;const F=1500;
+const view=c=>{cam=c;C={x:X(c.lo),y:Y(c.la),s:Math.sin(c.turn*R),c:Math.cos(c.turn*R),ps:Math.sin(c.tilt*R),pc:Math.cos(c.tilt*R)}};
+const P=(x,y,z=0)=>{const a=x-C.x,b=y-C.y,u=a*C.c+b*C.s,v=b*C.c-a*C.s,d=cam.far+v*C.ps-z*C.pc;return d<cam.far*.12?null:[540+F*u/d,cam.y-F*(v*C.pc+z*C.ps)/d,d]};
+const at=(lo,la,z=0)=>P(X(lo),Y(la),z);
+const between=(a,b,k)=>{const o={};for(const n in a)o[n]=n==='far'?a[n]*(b[n]/a[n])**k:mix(a[n],b[n],k);return o};
+const Night={async load(){
+  const u=await J('/prototypes/above-you/uk.json'),n=await J('night-map.json'),t=await J('santa-route.json'),flat=r=>r.map(([lo,la])=>[X(lo),Y(la)]);
+  this.uk=u.uk.map(flat);this.land=[...u.near,...u.far].map(flat);
+  const pairs=a=>{const o=[];for(let i=0;i<a.length;i+=2)o.push([a[i],a[i+1]]);return o},home=r=>r.some(([lo,la])=>lo>-11&&lo<6&&la>48&&la<61.5);
+  this.urban=n.urban.map(pairs).filter(home).map(flat);
+  // Street lights: points scattered inside the built-up areas, the same every time.
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;this.streets=[];for(const q of this.urban){const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);for(let x=x0;x<x1;x+=.85)for(let y=y0;y<y1;y+=.85){const u=x+rnd()*.85,v=y+rnd()*.85,b=rnd();let on=0;for(let i=0,j=q.length-1;i<q.length;j=i,i+=1)if(q[i][1]>v!==q[j][1]>v&&u<(q[j][0]-q[i][0])*(v-q[i][1])/(q[j][1]-q[i][1])+q[i][0])on=!on;if(on)this.streets.push([u,v,b])}}
+  this.lights=[...t.map(r=>[X(r[1]),Y(r[2]),Math.sqrt((r[3]||2000)/1000)]),...n.towns.filter(([lo,la])=>lo>-1.6&&lo<8&&la>46&&la<51.2||lo<-5.3&&la<55.4&&la>51.3||lo>2.3&&lo<9&&la<54).map(([lo,la,k])=>[X(lo),Y(la),Math.sqrt(k)])];
+ },
+ ring(list){g.beginPath();for(const r of list){let on=0;for(const[x,y]of r){const p=P(x,y);if(!p){on=0;continue}on?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);on=1}}},
+ ground(){
+  const q=g.createLinearGradient(0,0,0,1920);q.addColorStop(0,'#030a16');q.addColorStop(.55,'#04101f');q.addColorStop(1,'#020710');g.fillStyle=q;g.fillRect(0,0,1080,1920);
+  g.strokeStyle='#2a6f9a';g.lineWidth=1.5;g.globalAlpha=.22;g.beginPath();const w=cam.far<250?.25:1,o=cam.far<250?2.5:11;for(let lo=Math.floor((cam.lo-o)/w)*w;lo<=cam.lo+o;lo+=w)for(let la=cam.la-o*.7,on=0;la<=cam.la+o*.7;la+=w){const p=at(lo,la);if(p){on?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);on=1}else on=0}for(let la=Math.floor((cam.la-o*.7)/w)*w;la<=cam.la+o*.7;la+=w)for(let lo=cam.lo-o,on=0;lo<=cam.lo+o;lo+=w){const p=at(lo,la);if(p){on?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);on=1}else on=0}g.stroke();g.globalAlpha=1;
+  this.ring(this.land);g.fillStyle='#081624';g.fill();g.strokeStyle='#1f4d6b';g.lineWidth=1.5;g.stroke();
+  this.ring(this.uk);g.fillStyle='#0c2438';g.fill('evenodd');g.lineJoin='round';g.strokeStyle='#2fb8ff';g.globalAlpha=.22;g.lineWidth=12;g.stroke();g.globalAlpha=1;g.strokeStyle='#8fdcff';g.lineWidth=3;g.stroke();
+  g.globalCompositeOperation='lighter';this.ring(this.urban);g.fillStyle='#ff9f3a';g.globalAlpha=cam.far>400?.2:.1;g.fill();
+  const some=cam.far>400?.12:1,dots=[new Path2D(),new Path2D(),new Path2D()];for(const[x,y,b]of this.streets){if(b>some&&some<1)continue;const p=P(x,y);if(!p||p[0]<-9||p[0]>1089||p[1]<-9||p[1]>1929||p[2]>cam.far*6)continue;const q=b/some,z=clamp((1.4+q*2.4)*cam.far/p[2]*(cam.far>400?.62:1),.7,5.5);dots[Math.min(2,Math.floor(q*3))].rect(p[0]-z/2,p[1]-z/2,z,z)}dots.forEach((q,i)=>{g.fillStyle=['#ff8a2a','#ffb45c','#ffe2b0'][i];g.globalAlpha=[.5,.62,.85][i]*(cam.far>400?.5:1);g.fill(q)});
+  for(const[x,y,s]of this.lights){const p=P(x,y);if(!p||p[0]<-20||p[0]>1100||p[1]<-20||p[1]>1940||p[2]>cam.far*6)continue;const r=clamp(s*820/p[2]*.34,1,9);g.globalAlpha=clamp(.28+s*.06,0,.9);g.fillStyle='#ffc27a';g.fillRect(p[0]-r/2,p[1]-r/2,r,r)}g.globalAlpha=1;g.globalCompositeOperation='source-over'},
+ // Light bleeding out of everything bright.
+ bloom(k=.75){const w=270,h=480,o=this.small||=new OffscreenCanvas(w,h),x=o.getContext('2d');x.filter='blur(5px)';x.drawImage(canvas,0,0,w,h);g.globalCompositeOperation='lighter';g.globalAlpha=k;g.drawImage(o,0,0,1080,1920);g.globalAlpha=1;g.globalCompositeOperation='source-over'},
+ edge(){let q=g.createLinearGradient(0,0,0,620);q.addColorStop(0,'#02060df0');q.addColorStop(.55,'#02060da0');q.addColorStop(1,'#02060d00');g.fillStyle=q;g.fillRect(0,0,1080,620);q=g.createLinearGradient(0,1300,0,1920);q.addColorStop(0,'#02060d00');q.addColorStop(1,'#02060de0');g.fillStyle=q;g.fillRect(0,1300,1080,620)},
+ spark(x,y,r,c=GREEN,a=1){const q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,c);q.addColorStop(.3,c+'88');q.addColorStop(1,c+'00');g.globalCompositeOperation='lighter';g.globalAlpha=a;g.fillStyle=q;g.fillRect(x-r,y-r,2*r,2*r);g.globalAlpha=1;g.globalCompositeOperation='source-over'},
+ // A circle on the ground, `miles` across the middle, with light standing up from it.
+ beam(lo,la,miles,k,high,c=GREEN){const r=miles*1.609*kmAt(la)*ease(k),x=X(lo),y=Y(la),B=[],T=[];for(let i=0;i<=72;i+=1){const a=i/72*2*Math.PI,b=P(x+r*Math.cos(a),y+r*Math.sin(a)),t=P(x+r*Math.cos(a),y+r*Math.sin(a),high*ease(k));if(!b||!t)return;B.push(b);T.push(t)}
+  const top=Math.min(...T.map(p=>p[1])),low=Math.max(...B.map(p=>p[1])),q=g.createLinearGradient(0,top,0,low);q.addColorStop(0,c+'00');q.addColorStop(1,c+'50');g.globalCompositeOperation='lighter';g.fillStyle=q;for(let i=0;i<72;i+=1){g.globalAlpha=.42;g.beginPath();g.moveTo(B[i][0],B[i][1]);g.lineTo(B[i+1][0],B[i+1][1]);g.lineTo(T[i+1][0],T[i+1][1]);g.lineTo(T[i][0],T[i][1]);g.fill()}
+  g.globalAlpha=.3;g.beginPath();B.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.fillStyle=c;g.globalAlpha=.1;g.fill();g.globalAlpha=1;g.strokeStyle=c;g.lineWidth=5;g.stroke();g.globalCompositeOperation='source-over'},
+ text(s,x,y,size,{c='#fff',al='left',w=900,font='Inter',glow=0,space=-.035,a=1}={}){if(a<=0)return;g.save();g.globalAlpha=a;g.font=`${w} ${size}px "${font}"`;g.letterSpacing=`${space*size}px`;g.textAlign=al;g.shadowColor='#000d';g.shadowBlur=size*.22;g.fillStyle=c;g.fillText(s,x,y);if(glow){g.shadowColor=c;g.shadowBlur=glow;g.fillText(s,x,y)}else g.fillText(s,x,y);g.restore()},
+ wide(s,size,w=900,space=-.035){g.save();g.font=`${w} ${size}px Inter`;g.letterSpacing=`${space*size}px`;const n=g.measureText(s).width;g.restore();return n},
+ brand(){g.drawImage(document.getElementById('logo'),64,60,52,52);this.text('Activity',130,98,34,{w:800,space:-.02});g.font='800 34px Inter';g.letterSpacing='-.68px';const n=g.measureText('Activity').width;g.letterSpacing='0px';this.text('Radar',130+n,98,34,{w:800,space:-.02,c:GREEN})}};
+</script><script src="night-films.js"></script><script>
+const FILM=NIGHT[new URLSearchParams(location.search).get('film')];
+window.ready=(async()=>{await Night.load();await document.getElementById('logo').decode();await Promise.all(['900 90px Inter','800 40px Inter','700 40px "JetBrains Mono"','800 40px "JetBrains Mono"'].map(f=>document.fonts.load(f)));const info=await FILM.setup();return{film:FILM.name,info,secs:FILM.secs,bells:FILM.bells,voice:FILM.voice,whoosh:FILM.whoosh,tech:true}})();
+window.render=t=>{const E=FILM.secs,back=ease(span(t,E-.4,E-.03));g.globalAlpha=1;FILM.draw(t);if(back>0){const o=new OffscreenCanvas(1080,1920);o.getContext('2d').drawImage(canvas,0,0);FILM.draw(0);g.globalAlpha=1-back;g.drawImage(o,0,0);g.globalAlpha=1}};
+window.cover=()=>FILM.cover();
+</script></body></html>
