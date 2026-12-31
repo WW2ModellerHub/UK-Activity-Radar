@@ -7,18 +7,20 @@ import pytest
 from app.models import Vehicle
 from app.state import LiveState, _VehicleRows
 
-NOW = datetime.now(timezone.utc)
+def now():
+    return datetime.now(timezone.utc)        # when the test runs: the whole suite takes minutes to reach it
 
 
 def bus(ident, lat, lon, **more):
-    return Vehicle(id=ident, type="bus", name="Bus", lat=lat, lon=lon, last_updated=NOW, **more)
+    return Vehicle(id=ident, type="bus", name="Bus", lat=lat, lon=lon, last_updated=now(), **more)
 
 
 def train(ident, path, started=-60, due=240):
+    at = now()
     (lat, lon), (to_lat, to_lon) = path[0], path[-1]
-    return Vehicle(id=ident, type="train", name="1A01", lat=lat, lon=lon, last_updated=NOW, estimate_path=[list(p) for p in path],
+    return Vehicle(id=ident, type="train", name="1A01", lat=lat, lon=lon, last_updated=at, estimate_path=[list(p) for p in path],
                    reported_lat=lat, reported_lon=lon, next_lat=to_lat, next_lon=to_lon,
-                   estimate_started_at=NOW + timedelta(seconds=started), estimate_due_at=NOW + timedelta(seconds=due))
+                   estimate_started_at=at + timedelta(seconds=started), estimate_due_at=at + timedelta(seconds=due))
 
 
 def ids(rows):
@@ -84,8 +86,9 @@ def test_a_vehicle_with_no_usable_position_is_on_no_map_and_breaks_none(where):
 
 def test_a_vessel_drawn_between_reports_is_still_stored_where_it_reported():
     state = LiveState()
-    moving = Vehicle(id="v", type="vessel", name="Ferry", lat=50.0, lon=-1.0, last_updated=NOW, reported_lat=50.0, reported_lon=-1.0,
-                     next_lat=50.2, next_lon=-1.0, estimate_started_at=NOW - timedelta(minutes=5), estimate_due_at=NOW + timedelta(minutes=5))
+    at = now()
+    moving = Vehicle(id="v", type="vessel", name="Ferry", lat=50.0, lon=-1.0, last_updated=at, reported_lat=50.0, reported_lon=-1.0,
+                     next_lat=50.2, next_lon=-1.0, estimate_started_at=at - timedelta(minutes=5), estimate_due_at=at + timedelta(minutes=5))
     state.upsert(moving)
     shown = state.all()[0]
     assert shown.lat == pytest.approx(50.1, abs=.01)              # drawn half way
