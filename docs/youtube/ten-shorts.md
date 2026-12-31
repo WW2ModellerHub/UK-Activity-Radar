@@ -726,6 +726,8 @@ What we learnt making it (the user's words):
 
 - Seven camera angles: "multiple views don't help the story". One still map: "dull". What works is one camera that never cuts and closes in as the gap closes.
 - "Like a Top Gear race. So much suspense": a countdown, one big number to watch, a false ending, a level finish, a pause before the winner, then a joke.
+- "First 2 seconds is nothingness": no countdown or still map. Everything is already moving on the first frame.
+- "PLANE on the Tube" made no sense. A label says what is really there: "Tube to the plane", "Tram to the city", and "PLANE" only in the air.
 
 What is real and what is ours:
 

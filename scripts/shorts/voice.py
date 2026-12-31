@@ -67,9 +67,9 @@ FILMS = {"twice": [
     (0.30, 1.05, "Ashford, in Surrey. Ninety-nine, in one hour!", "Ashford in Surrey|99 in one hour"),
     (0.25, 1.10, "So, how many over yours?", "So, how many|over YOURS?"),
 ], "edinburgh": [      # the times and miles behind it are in night-films.js: change both together
-    (0.03, 1.15, "London to Edinburgh. Train, versus plane, versus coach!", "LONDON to EDINBURGH"),
-    (0.15, 1.10, "Three. Two. One. Go!", "3|2|1|GO!"),
-    (0.25, 1.15, "The train is flying. The plane... is on the Tube.", "The train is FLYING|The plane…|is on the TUBE"),
+    (0.00, 1.18, "Train! Plane! Coach! Who's first to Edinburgh?", "TRAIN|PLANE|COACH|Who’s FIRST?"),
+    (0.10, 1.18, "Half past seven, and they're off!", "7:30am… and they’re OFF!"),
+    (0.25, 1.15, "The train's miles ahead. Taking the plane? You're still on the Tube!", "The train’s MILES ahead|Taking the plane?|You’re still on the TUBE"),
     (0.25, 1.12, "Ten o'clock. Finally, take off!", "10 o’clock. Finally…|TAKE-OFF!"),
     (0.15, 1.15, "It's two hundred miles behind. One hundred. Fifty!", "200 miles behind|100…|50!"),
     (0.12, 1.18, "It's past the train! And it's landed! Surely, it's won?", "It’s PAST the train!|It’s LANDED!|Surely it’s WON?"),
