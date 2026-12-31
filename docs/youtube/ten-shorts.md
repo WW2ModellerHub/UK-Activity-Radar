@@ -185,7 +185,7 @@ Pinned comment
 How many planes fly over YOUR town? ✈️ Tell me your town and I'll count them 👇
 ```
 
-Sound: effects made with ZzFX (`zzfx.js`), where every plane counted ticks a little higher. The user chose these over the first version's swishes and sonar ping, so post `planes-over-your-town-new-sounds.mp4`. Thumbnail: bright Britain covered in planes (`--cover`), not the first dark map. To change sounds on a finished video in seconds: `node scripts/shorts/ten.js over --remix DONE.mp4 --out DIR`.
+Sound: effects made with ZzFX (`zzfx.js`), where every plane counted ticks a little higher. The user chose these over the first version's swishes and sonar ping, so post `planes-over-your-town-new-sounds.mp4`. Thumbnail: the video's own night map with a few big, sharp planes (`--cover`), `planes-over-your-town-thumbnail-night.jpg`. To change sounds on a finished video in seconds: `node scripts/shorts/ten.js over --remix DONE.mp4 --out DIR`.
 
 Replies: `python3 scripts/shorts/over_plan.py scripts/shorts/recordings/new-years-eve-planes.ndjson.xz --town Leeds York` (planes within 5 miles in that hour).
 
