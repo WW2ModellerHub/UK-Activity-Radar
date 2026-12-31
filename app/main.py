@@ -1190,7 +1190,7 @@ async def _runtime_monitor_loop() -> None:
 
 
 from . import net_meter
-from .geo import km as _haversine_km
+from .geo import box_around, km as _haversine_km
 net_meter.install()
 
 
@@ -2651,7 +2651,7 @@ def towns_page(request: Request):
 def town_page_route(name: str, request: Request):
     from .airport_pages import AIRPORTS, airport_path
     from .named_lines import LINES, line_path, on_track, resolve, track_for
-    from .town_pages import BUS_KM, ROAD_KM, bbox, find, km, town_page
+    from .town_pages import BUS_KM, ROAD_KM, find, km, town_page
     town = find(name)
     if town is None:
         raise HTTPException(status_code=404, detail="Town not found")
@@ -2669,9 +2669,9 @@ def town_page_route(name: str, request: Request):
                 board = smart_places.rail_board(town[1], 12)
             except Exception:
                 board = None
-        buses = [row for row in state.all(bbox=bbox(lat, lon, BUS_KM), include_trains=False, include_vessels=False, bus_limit=3000)
+        buses = [row for row in state.all(bbox=box_around(lat, lon, BUS_KM), include_trains=False, include_vessels=False, bus_limit=3000)
                  if row.type == "bus" and km(lat, lon, row.lat, row.lon) <= BUS_KM]
-        roads = sorted((e for e in state.all_events(bbox=bbox(lat, lon, ROAD_KM))
+        roads = sorted((e for e in state.all_events(bbox=box_around(lat, lon, ROAD_KM))
                         if e.type in {"road", "incident"} and km(lat, lon, e.lat, e.lon) <= ROAD_KM),
                        key=lambda e: (e.type != "incident", km(lat, lon, e.lat, e.lon)))
         lines = []
@@ -6192,10 +6192,8 @@ def _tv_landing_now(place: str) -> dict | None:
         return None
     hit = _tv_landings_now.get(place)
     if hit is None or time.monotonic() - hit[0] > 5:
-        north = WITHIN_KM / 111 + 0.05
-        east = north / math.cos(math.radians(airport["lat"]))
         near = state.all(max_age_minutes=3, include_trains=False, include_buses=False, include_vessels=False,
-                         bbox=(airport["lon"] - east, airport["lat"] - north, airport["lon"] + east, airport["lat"] + north))
+                         bbox=box_around(airport["lat"], airport["lon"], WITHIN_KM + 6))
         planes = [v for v in near if v.type in {"aircraft", "sar"}]
         story = next((s for s in landing_scenes(planes, datetime.now(timezone.utc), least=1) if s["place"] == place), None)
         hit = _tv_landings_now[place] = (time.monotonic(), story)
@@ -6767,9 +6765,7 @@ def vehicles_around(request: Request, lat: float, lon: float):
                          "v_lat": round((ahead[0] - position[0]) / 10, 7) if moving else 0.0,
                          "v_lon": round((ahead[1] - position[1]) / 10, 7) if moving else 0.0,
                          "distance_km": round(distance, 2), "lat": round(position[0], 5), "lon": round(position[1], 5)})
-    span_lat, span_lon = 1.0 / 111.32, 1.0 / (111.32 * max(0.2, math.cos(math.radians(lat))))
-    for vehicle in state.all(bbox=(lon - span_lon, lat - span_lat, lon + span_lon, lat + span_lat),
-                             include_trains=False, include_vessels=False, max_age_minutes=5):
+    for vehicle in state.all(bbox=box_around(lat, lon, 1.0), include_trains=False, include_vessels=False, max_age_minutes=5):
         if vehicle.type != "bus":
             continue
         distance = _haversine_km(lat, lon, float(vehicle.lat), float(vehicle.lon))
@@ -7016,7 +7012,7 @@ def _stream_sources() -> tuple[list[dict], list[dict]]:
 def _row_mark(row) -> tuple:
     """Equal for two copies of a live row that would be sent as the same JSON."""
     if row.kind == "event":
-        return (row,)          # state.events_on_map gives the same object until it changes, compared first by identity
+        return (row,)          # state.all_events gives the same object until it changes, compared first by identity
     return (row._state_write, row.last_updated, row.lat, row.lon, row.tracking_count, row.cool_candidate, row.position_label)
 
 
@@ -7223,7 +7219,7 @@ async def websocket_updates(websocket: WebSocket):
                 dense_event_types.add("bike")
             if zoom < 8:
                 dense_event_types.update({"tide", "river", "wave", "airquality"})
-            streamed_events = state.events_on_map(viewport["bbox"], dense_event_types)
+            streamed_events = state.all_events(viewport["bbox"], dense_event_types)
             if not all_types:
                 streamed_events = [row for row in streamed_events if row.type in visible_types]
             streamed = [*streamed_vehicles, *streamed_events]

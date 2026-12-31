@@ -21,7 +21,7 @@ from . import memory as _memory
 from .models import SourceStatus
 from .rail_service_notes import call_is_cancelled
 from .bus_timetable import BusTimetableService
-from .geo import km as _distance_km
+from .geo import box_around, km as _distance_km
 from .timeutils import london_tz
 from .reference_data import NAPTAN_URL, ensure_naptan_cache
 from .train_identity import freight_profile, infer_train_family, tidy_freight_place, is_charter_operator, operator_name, power_type_name
@@ -724,8 +724,7 @@ class SmartPlacesService:
         return result
 
     def bus_stops_near(self, lat: float, lon: float, metres: int = 400) -> int:
-        pad_lat=metres/111_000; pad_lon=metres/(111_000*max(0.2,math.cos(math.radians(lat))))
-        rows=self.bus_places((lon-pad_lon,lat-pad_lat,lon+pad_lon,lat+pad_lat),2000)
+        rows=self.bus_places(box_around(lat,lon,metres/1000),2000)
         return sum(1 for r in rows if _distance_km(lat,lon,float(r['lat']),float(r['lon']))*1000<=metres)
 
     def _scheduled_station_calls(self, crs: str, limit: int=12) -> dict:
@@ -1340,7 +1339,7 @@ class SmartPlacesService:
     def ferry_board(self, place: dict, limit: int=12) -> dict:
         rows=[]
         plat,plon=float(place['lat']),float(place['lon'])
-        for v in self.state.all(include_vessels=True,vessel_limit=None):
+        for v in self.state.all(bbox=box_around(plat,plon,20),include_trains=False,include_buses=False):
             if v.type!='vessel': continue
             km=_distance_km(plat,plon,v.lat,v.lon)
             # A vessel tens of kilometres away is not useful terminal context.

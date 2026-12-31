@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 from collections.abc import Iterable
@@ -267,31 +268,83 @@ def one_per_train(rows: list) -> list:
     return out
 
 
+CELLS_PER_DEGREE = 4
+
+
+def _cells(vehicle: Vehicle) -> tuple[int, ...]:
+    """The quarter-degree squares a vehicle is in: for a train, all that its leg covers."""
+    lat, lon = vehicle.lat, vehicle.lon
+    path = vehicle.estimate_path if vehicle.type == "train" else None
+    try:
+        if not path:
+            return (math.floor(lat * CELLS_PER_DEGREE) * 10_000 + math.floor(lon * CELLS_PER_DEGREE),)
+        rows = [math.floor(point[0] * CELLS_PER_DEGREE) for point in path]
+        columns = [math.floor(point[1] * CELLS_PER_DEGREE) for point in path]
+        if lat is not None and lon is not None:
+            rows.append(math.floor(lat * CELLS_PER_DEGREE))
+            columns.append(math.floor(lon * CELLS_PER_DEGREE))
+    except (TypeError, ValueError, OverflowError):
+        return ()          # no usable position: on nobody's map
+    return tuple(row * 10_000 + column for row in range(min(rows), max(rows) + 1) for column in range(min(columns), max(columns) + 1))
+
+
 class _VehicleRows(dict):
-    """The live vehicles by id, and by type: four in five are buses, and most
-    questions (a map of trains, the planes overhead) have no use for them."""
+    """The live vehicles by id, by type and by place. Four in five are buses,
+    and a map shows a few hundred of 27,000: each open map walked them all,
+    every second (half the server's time with 20 maps open, 31 Dec).
+
+    A stored vehicle is replaced, never moved in place, so its squares hold."""
 
     def __init__(self, rows: Iterable[Vehicle] = ()) -> None:
         super().__init__()
         self.by_type: dict[str, dict[str, Vehicle]] = {}
+        self._squares: dict[str, dict[int, dict[str, Vehicle]]] = {}      # type: square: id: vehicle
         for row in rows:
             self[row.id] = row
 
     def __setitem__(self, key: str, vehicle: Vehicle) -> None:
-        before = self.get(key)
-        if before is not None and before.type != vehicle.type:
-            self.by_type[before.type].pop(key, None)
+        self._unfile(key)
         super().__setitem__(key, vehicle)
         self.by_type.setdefault(vehicle.type, {})[key] = vehicle
+        squares = self._squares.setdefault(vehicle.type, {})
+        for cell in _cells(vehicle):
+            squares.setdefault(cell, {})[key] = vehicle
 
     def pop(self, key: str, default=None) -> Vehicle | None:
-        vehicle = super().pop(key, default)
-        if vehicle is not None:
-            self.by_type.get(vehicle.type, {}).pop(key, None)
-        return vehicle
+        self._unfile(key)
+        return super().pop(key, default)
+
+    def _unfile(self, key: str) -> None:
+        before = self.get(key)
+        if before is None:
+            return
+        self.by_type[before.type].pop(key, None)
+        squares = self._squares[before.type]
+        held = [squares.get(cell, {}) for cell in _cells(before)]
+        if not all(key in square for square in held):
+            held = list(squares.values())      # it was moved in place after all: look everywhere
+        for square in held:
+            square.pop(key, None)
 
     def of(self, kind: str) -> Iterable[Vehicle]:
         return self.by_type.get(kind, {}).values()
+
+    def near(self, kind: str, bbox: tuple[float, float, float, float] | None) -> Iterable[Vehicle]:
+        """Every vehicle of a type that can be inside the box, and some just outside it."""
+        squares = self._squares.get(kind, {})
+        if bbox is None:
+            return self.of(kind)
+        try:
+            west, south, east, north = (math.floor(edge * CELLS_PER_DEGREE) for edge in bbox)
+        except (TypeError, ValueError, OverflowError):
+            return self.of(kind)
+        if (north - south + 1) * (east - west + 1) >= len(squares):
+            return self.of(kind)           # most of the country: quicker to walk them all
+        found: dict[str, Vehicle] = {}
+        for row in range(south, north + 1):
+            for column in range(west, east + 1):
+                found.update(squares.get(row * 10_000 + column, ()))
+        return found.values()
 
 
 class LiveState:
@@ -302,7 +355,7 @@ class LiveState:
         self._train_headcode_index: dict[str, set[str]] = {}
         self._events: dict[str, Event] = {}
         self._events_changed = 0
-        self._events_shown: tuple = (-1, 0.0, [])        # see events_on_map
+        self._events_shown: tuple = (-1, 0.0, [])        # see all_events
         self._sources: dict[str, SourceStatus] = {}
         self._unmapped: deque[dict] = deque(maxlen=500)
         # Cancellations and actual platforms by timetable identity.
@@ -734,6 +787,9 @@ class LiveState:
         vessel_limit: int | None = None,
         train_priority_ids: set[str] | frozenset[str] | None = None,
     ) -> list[Vehicle]:
+        """The live vehicles worth showing: the stored ones, to read and never
+        to change (the feeds replace a vehicle rather than change it, so one
+        in hand stays as it was). Copying them took 80 ms for the country."""
         now = datetime.now(timezone.utc)
         cutoff = now - timedelta(minutes=max_age_minutes)
         bus_cutoff = now - timedelta(minutes=5)
@@ -751,7 +807,7 @@ class LiveState:
             bus_refs: list[Vehicle] = []
             vessel_refs: list[Vehicle] = []
             for stored in chain.from_iterable(
-                    rows.values() for kind, rows in self._vehicles.by_type.items()
+                    self._vehicles.near(kind, train_box if kind == "train" else bbox) for kind in self._vehicles.by_type
                     if (include_trains or kind != "train") and (include_buses or kind != "bus")):
                 if stored.type == "train":
                     # A train is drawn part way to its next timing point, so
@@ -832,16 +888,9 @@ class LiveState:
                 bus_refs = bus_refs[:bus_limit]
             if vessel_limit is not None:
                 vessel_refs = vessel_refs[:vessel_limit]
-            # Shallow copies: every Vehicle field is an immutable scalar
-            # except ``estimate_path``, which writers replace rather than
-            # mutate. Deep-copying thousands of paths while holding the state
-            # lock (once a second per viewer) blocked the live rail feed.
-            result = [item.model_copy() for item in regular_refs]
-            trains = [item.model_copy() for item in train_refs]
-            buses = [item.model_copy() for item in bus_refs]
-            vessels = [item.model_copy() for item in vessel_refs]
+            result = [*regular_refs, *train_refs, *bus_refs, *vessel_refs]
 
-        for v in [*result, *trains, *buses, *vessels]:
+        for index, v in enumerate(result):
             # TRUST is a reporting-point feed, not GPS. Never draw a train on
             # a straight geometric chord between reports: that can cut across
             # fields/towns instead of following the railway. Rail stays at the
@@ -856,6 +905,7 @@ class LiveState:
                 total = (v.estimate_due_at - v.estimate_started_at).total_seconds()
                 elapsed = (now - v.estimate_started_at).total_seconds()
                 fraction = max(0.0, min(0.97, elapsed / total))
+                v = result[index] = v.model_copy()
                 v.lat = v.reported_lat + (v.next_lat - v.reported_lat) * fraction
                 v.lon = v.reported_lon + (v.next_lon - v.reported_lon) * fraction
                 if fraction > 0.02:
@@ -866,11 +916,8 @@ class LiveState:
             # candidate has just aged out; re-scoring thousands of unchanged
             # buses on every frame was pure overhead.
             if v.cool_candidate and v.last_updated < cool_cutoff:
+                v = result[index] = v.model_copy()
                 apply_cool_classification(v, now=now)
-
-        result.extend(trains)
-        result.extend(buses)
-        result.extend(vessels)
         return result
 
     def trains_where(self, predicate) -> list[Vehicle]:
@@ -885,22 +932,10 @@ class LiveState:
                 deepcopy(item) for item in self._vehicles.of("train") if predicate(item)
             ]
 
-    def all_events(
-        self,
-        bbox: tuple[float, float, float, float] | None = None,
-        exclude_types: set[str] | None = None,
-    ) -> list[Event]:
-        excluded = exclude_types or set()
-        with self._lock:
-            rows = [
-                deepcopy(e) for e in self._events.values()
-                if e.type not in excluded and _inside(e.lat, e.lon, bbox)
-            ]
-        return self._worth_showing(rows)
-
-    def events_on_map(self, bbox=None, exclude_types: set[str] | frozenset[str] = frozenset()) -> list[Event]:
-        """As ``all_events``, for the live map: one set of rows, made afresh
-        every few seconds and shared by every viewer. Read them, never change them."""
+    def all_events(self, bbox: tuple[float, float, float, float] | None = None,
+                   exclude_types: set[str] | frozenset[str] = frozenset()) -> list[Event]:
+        """The events worth showing, latest first: one set of rows, made afresh
+        every few seconds and shared by everyone. To read, never to change."""
         with self._lock:
             made_for, made_at, shown = self._events_shown
             if self._events_changed != made_for or time.monotonic() - made_at > EVENTS_SHOWN_SECONDS:
@@ -944,7 +979,7 @@ class LiveState:
             cool_trains_only=cool_trains_only,
             include_buses=include_buses, bus_limit=bus_limit,
             include_vessels=include_vessels, vessel_limit=vessel_limit,
-        ) + self.all_events(bbox=bbox)
+        ) + self.all_events(bbox)
 
     def cool_candidates(self, limit: int = 25, category: str | None = None) -> list[Vehicle | Event]:
         """Return a small national priority list without copying routine traffic."""

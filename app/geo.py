@@ -13,6 +13,12 @@ def km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * EARTH_KM * asin(sqrt(min(1.0, a)))
 
 
+def box_around(lat: float, lon: float, radius_km: float) -> tuple[float, float, float, float]:
+    """West, south, east, north of a box holding everything within the distance."""
+    dlat, dlon = radius_km / 111.0, radius_km / (111.0 * max(0.2, cos(radians(lat))))
+    return (lon - dlon, lat - dlat, lon + dlon, lat + dlat)
+
+
 def flat_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """As ``km`` to well under 1% within Britain, in half the time: for the busiest loops."""
     return EARTH_KM * hypot(radians(lon2 - lon1) * cos(radians((lat1 + lat2) / 2)), radians(lat2 - lat1))

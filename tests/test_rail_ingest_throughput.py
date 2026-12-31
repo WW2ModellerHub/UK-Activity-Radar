@@ -46,15 +46,48 @@ def test_headcode_index_follows_changes_removal_and_pruning():
     assert state._train_headcode_index == {"2B02": {"td:AA:1A01"}}
 
 
-def test_streamed_rows_are_copies_and_share_no_scalar_state():
+def test_a_row_in_hand_stays_as_it_was_when_the_feed_moves_the_train():
+    """Rows are the stored ones, not copies: a feed replaces a train, never changes one a reader holds."""
     state = LiveState()
     state.upsert(_train("td:AA:1A01", "1A01", estimate_path=[[52.0, -1.0], [52.1, -1.0]]))
     row = state.all(include_buses=False, include_vessels=False)[0]
-    row.lat = 10.0
-    row.estimate_path = None
-    stored = state.get("td:AA:1A01")
-    assert stored.lat == 52.0
-    assert stored.estimate_path == [[52.0, -1.0], [52.1, -1.0]]
+    state.upsert(_train("td:AA:1A01", "1A01", lat=52.1, last_updated=datetime.now(timezone.utc) + timedelta(seconds=1)))
+    state.patch_train("td:AA:1A01", platform="4")
+    assert (row.lat, row.platform, row.estimate_path) == (52.0, None, [[52.0, -1.0], [52.1, -1.0]])
+    assert (state.get("td:AA:1A01").lat, state.get("td:AA:1A01").platform) == (52.1, "4")
+
+
+def test_nothing_that_reads_the_live_rows_changes_them():
+    """They are shared by every map, page and TV scene: only the feeds and the
+    state itself may set a vehicle's or event's field, or an object of their own."""
+    import ast
+    from pathlib import Path
+
+    from app.models import Event
+    fields = set(Vehicle.model_fields) | set(Event.model_fields)
+    own_objects = {
+        ("cool_classifier.py", "activity"),      # called by the feeds and the state, on their own copy
+        ("rail_snapshot.py", "vehicle"),         # just read from the saved file
+        ("rail_planner.py", "trip"),             # not a live row
+        ("tv.py", "moved"),                      # copy.copy() two lines above
+        ("main.py", "bods_collector"),
+    }
+    app = Path(__file__).resolve().parents[1] / "app"
+    changed = []
+    for file in sorted(app.glob("*.py")):
+        if file.name == "state.py":
+            continue
+        for node in ast.walk(ast.parse(file.read_text())):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, (ast.AugAssign, ast.AnnAssign)) else []
+            for target in targets:
+                for part in target.elts if isinstance(target, ast.Tuple) else [target]:
+                    if isinstance(part, ast.Subscript):          # row.details["x"] = ...
+                        part = part.value
+                    if isinstance(part, ast.Attribute) and part.attr in fields:
+                        holder = ast.unparse(part.value)
+                        if holder != "self" and (file.name, holder) not in own_objects:
+                            changed.append(f"{file.name}:{node.lineno} {ast.unparse(node)[:80]}")
+    assert changed == []
 
 
 def test_restored_snapshot_train_is_hidden_once_no_live_report_replaces_it():
