@@ -616,3 +616,107 @@ test('track sections say what is known: reported, by timetable, or standing at a
   expect(r.otherLeg).toBe(1);        // a limit set for another leg is ignored
   expect(r.dot).toBe(-0.925);        // off: the moving dot, as before
 });
+
+// The furthest a train is drawn from one tenth of a second to the next, over `seconds`, starting from where it was `before`.
+const FOLLOW = `(engine, before, train, from, seconds) => {
+  let last = before, worst = 0; const shown = [];
+  for (let ms = 0; ms <= seconds * 1000; ms += 100) {
+    const place = engine.present(train, from + ms, false);
+    worst = Math.max(worst, engine.distanceKm(last.lat, last.lon, place.lat, place.lon));
+    last = place; shown.push(place);
+  }
+  return { worst, last, shown };
+}`;
+
+test('a late report that puts a train back on a stretch it is already beyond never makes it leap', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(follow => {
+    const engine = window.UKActivityMotionEngine; engine.reset(); const walk = eval(follow), now = Date.now();
+    // Loughborough to Syston junction (12 km), nearly there...
+    const line = [[52.78, -1.2], [52.74, -1.16], [52.70, -1.1]];
+    const train = { id:'t-late', type:'train', lat:52.78, lon:-1.2, estimate_path:line,
+      estimate_started_at:new Date(now - 80000).toISOString(), estimate_due_at:new Date(now + 10000).toISOString() };
+    const before = engine.present(train, now, false);
+    // ...then "left Loughborough 30 s ago", with a leg to a nearer place on the same line.
+    const report = { ...train, estimate_path:[[52.78, -1.2], [52.74, -1.16]],
+      estimate_started_at:new Date(now - 30000).toISOString(), estimate_due_at:new Date(now + 210000).toISOString() };
+    const after = walk(engine, before, report, now + 100, 90);
+    const offTrack = Math.max(...after.shown.map(p => engine.nearestPathFraction(line, p.lat, p.lon).distance));
+    return { first: engine.distanceKm(before.lat, before.lon, after.shown[0].lat, after.shown[0].lon), worst: after.worst,
+      settledOff: engine.nearestPathFraction(report.estimate_path, after.last.lat, after.last.lon).distance, offTrack };
+  }, FOLLOW);
+  expect(result.first).toBeLessThan(0.02);
+  expect(result.worst).toBeLessThan(0.06);        // a fast glide, never a leap
+  expect(result.offTrack).toBeLessThan(0.01);     // along the railway all the way
+  expect(result.settledOff).toBeLessThan(0.01);   // and it ends where the report says
+});
+
+test('a train goes on to a leg that branches off part-way along the last one', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(follow => {
+    const engine = window.UKActivityMotionEngine; engine.reset(); const walk = eval(follow), now = Date.now();
+    const main = [[51.5, 0], [51.5, 0.03], [51.5, 0.06]], branch = [[51.5, 0], [51.5, 0.03], [51.53, 0.04]];
+    const train = { id:'t-branch', type:'train', lat:51.5, lon:0, estimate_path:main,
+      estimate_started_at:new Date(now - 75000).toISOString(), estimate_due_at:new Date(now + 45000).toISOString() };
+    const before = engine.present(train, now, false);
+    // Its stop was somewhere else: it is already 2 km up the branch.
+    const after = walk(engine, before, { ...train, estimate_path:branch, estimate_started_at:new Date(now - 90000).toISOString(),
+      estimate_due_at:new Date(now + 60000).toISOString() }, now + 100, 60);
+    return { worst: after.worst, off: Math.max(...after.shown.map(p => Math.min(engine.nearestPathFraction(branch, p.lat, p.lon).distance, engine.nearestPathFraction(main, p.lat, p.lon).distance))),
+      settledOff: engine.nearestPathFraction(branch, after.last.lat, after.last.lon).distance };
+  }, FOLLOW);
+  expect(result.worst).toBeLessThan(0.06);
+  expect(result.off).toBeLessThan(0.01);          // back to the junction, then up the branch: never across country
+  expect(result.settledOff).toBeLessThan(0.01);
+});
+
+test('legs that overlap by a few metres at a platform still join', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(follow => {
+    const engine = window.UKActivityMotionEngine; engine.reset(); const walk = eval(follow), now = Date.now();
+    // Canary Wharf, 31 Dec: held 3 km out, then confirmed there. The last leg ran 30 m past the stop.
+    const train = { id:'t-overlap', type:'train', lat:51.51, lon:0.02, estimate_path:[[51.51, 0.02], [51.506, -0.02], [51.5059, -0.0204]],
+      estimate_cap:[51.51, 0.02, 51.5059, -0.0204, 0.1, now + 60000, 0], estimate_started_at:new Date(now - 200000).toISOString(),
+      estimate_due_at:new Date(now + 40000).toISOString() };
+    const before = engine.present(train, now, false);
+    const after = walk(engine, before, { ...train, estimate_cap:null, estimate_path:[[51.506, -0.02], [51.5059, -0.0204], [51.517, -0.0447]],
+      estimate_started_at:new Date(now).toISOString(), estimate_due_at:new Date(now + 150000).toISOString() }, now + 100, 60);
+    return after.worst;
+  }, FOLLOW);
+  expect(result).toBeLessThan(0.02);
+});
+
+test('a train confirmed past the start of a leg it had not begun moves there along the track', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(follow => {
+    const engine = window.UKActivityMotionEngine; engine.reset(); const walk = eval(follow), now = Date.now();
+    const line = [[51.5, 0], [51.52, 0.01], [51.52, 0.03]];
+    // Waiting at Stratford International: booked away in a minute...
+    const train = { id:'t-wait', type:'train', lat:51.5, lon:0, estimate_path:line,
+      estimate_started_at:new Date(now + 60000).toISOString(), estimate_due_at:new Date(now + 120000).toISOString() };
+    const before = engine.present(train, now, false);
+    // ...and confirmed at the far end of that leg.
+    const after = walk(engine, before, { ...train, lat:51.52, lon:0.03, estimate_path:[[51.52, 0.03], [51.52, 0.1]],
+      estimate_started_at:new Date(now - 5000).toISOString(), estimate_due_at:new Date(now + 300000).toISOString() }, now + 100, 60);
+    return after.worst;
+  }, FOLLOW);
+  expect(result).toBeLessThan(0.02);
+});
+
+test('a late report with no leg yet leaves the train where it is drawn until the leg follows', async ({ page }) => {
+  await openEngine(page);
+  const result = await page.evaluate(follow => {
+    const engine = window.UKActivityMotionEngine; engine.reset(); const walk = eval(follow), now = Date.now();
+    const line = [[51.5, 0], [51.5, 0.1]];
+    const train = { id:'t-place', type:'train', lat:51.5, lon:0, estimate_path:line,
+      estimate_started_at:new Date(now - 60000).toISOString(), estimate_due_at:new Date(now + 60000).toISOString() };
+    const before = engine.present(train, now, false);
+    const place = { ...train, lat:51.5, lon:0.03, estimate_path:null, estimate_started_at:null, estimate_due_at:null };   // passed there a minute ago
+    const waiting = walk(engine, before, place, now + 100, 3);
+    const settled = walk(engine, waiting.last, place, now + 3200, 60);
+    return { before: before.lon, waiting: waiting.last.lon, worst: Math.max(waiting.worst, settled.worst), settled: settled.last.lon };
+  }, FOLLOW);
+  expect(result.waiting).toBeCloseTo(result.before, 6);      // the leg usually comes within seconds
+  expect(result.settled).toBeCloseTo(0.03, 5);               // none came: it goes back to the place
+  expect(result.worst).toBeLessThan(0.02);
+});

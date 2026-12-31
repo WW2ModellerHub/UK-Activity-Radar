@@ -208,10 +208,34 @@ def test_elapsed_leg_without_an_onward_leg_is_retried_sparingly(tmp_path, monkey
         last_updated=now - timedelta(minutes=5),
     ))
     attempts = []
-    monkeypatch.setattr(collector, "_advance_schedule_estimate", lambda vehicle, at: attempts.append(vehicle.id) or False)
+    monkeypatch.setattr(collector, "_advance_schedule_estimate", lambda vehicle, at, legs=4: attempts.append(vehicle.id) or False)
     for _ in range(5):
         collector.advance_live_estimates(now)
     assert attempts == ["td:DY:9Z99"]
+
+
+def test_a_train_several_legs_behind_is_rolled_on_one_leg_a_pass(tmp_path, monkeypatch):
+    """The map follows the track of every leg: sent only the last of four, the train leapt to it."""
+    collector, state, _store, _now = _td_collector(tmp_path)
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(minutes=9)
+    state.upsert(_train(
+        "td:DY:9Z98", "9Z98", schedule_id=4242, service_date=now.date().isoformat(), train_uid="Z8",
+        next_tiploc="LEG0", rail_tiploc="CHFD", estimate_started_at=start - timedelta(minutes=2), estimate_due_at=start,
+        last_updated=start,
+    ))
+
+    def leg(schedule_id, service_date, tiploc, due_at, **_):
+        number = int(tiploc[3:]) + 1
+        return {"lat": 53.0, "lon": -1.5, "next_lat": 53.0, "next_lon": -1.4, "next_name": f"Leg {number}", "next_tiploc": f"LEG{number}",
+                "path": [[53.0, -1.5], [53.0, -1.4]], "started_at": due_at, "due_at": due_at + timedelta(minutes=4)}
+
+    monkeypatch.setattr(collector, "_schedule_leg", leg)
+    seen = []
+    for _ in range(5):
+        collector.advance_live_estimates(now)
+        seen.append(state.get("td:DY:9Z98").next_tiploc)
+    assert seen == ["LEG1", "LEG2", "LEG3", "LEG3", "LEG3"]      # the third covers now, so it stays there
 
 
 # --- broker session --------------------------------------------------------
