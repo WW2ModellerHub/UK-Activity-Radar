@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from . import apart
 from .geo import km as _km
 from .timeutils import london_tz
 
@@ -243,6 +244,8 @@ class RailPlanner:
             service_date, columns="s.train_uid, s.signalling_id, s.atoc_code, s.train_category, s.locations_json")
 
     MAX_DAYS = 3
+    # Set by the app: build days in a process of their own (rail_day_build.py).
+    build_apart = False
 
     # How long a search waits for a day another thread is building (today's,
     # straight after a restart) rather than answer "being prepared".
@@ -276,9 +279,10 @@ class RailPlanner:
                 if ready is None:
                     ready = self._load_day(service_date)
                     ready = _compact(ready) if ready is not None else None
+                if ready is None and self.build_apart:
+                    ready = self._built_apart(service_date)
                 if ready is None:
-                    ready = _compact(self._build(service_date))
-                    self._save_day(ready)
+                    ready = self.save_built(service_date)
                     try:
                         from .memory import trim
                         trim()                     # the build's working memory back to the system
@@ -295,6 +299,26 @@ class RailPlanner:
             self._built.notify_all()
         return ready
 
+    def save_built(self, service_date: date) -> Day:
+        """Build a day here, and keep it on disk."""
+        day = _compact(self._build(service_date))
+        self._save_day(day)
+        return day
+
+    def _built_apart(self, service_date: date) -> Day | None:
+        """A day built by another process; None when that did not work, and it is built here."""
+        path = self._day_path(service_date)
+        if path is None:
+            return None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            apart.run("app.rail_day_build", self.schedules.db_path, path.parent, service_date.isoformat())
+            # The timetable takes changes all day: one made meanwhile does not undo the build.
+            return self._load_day(service_date, just_built=True)
+        except (OSError, RuntimeError) as exc:
+            print(f"rail day {service_date} not built apart: {exc}", flush=True)
+            return None
+
     # ---- built days kept on disk --------------------------------------------
     def _timetable_stamp(self) -> str | None:
         path = getattr(self.schedules, "db_path", None)
@@ -308,7 +332,7 @@ class RailPlanner:
         from pathlib import Path
         return Path(self.cache_dir) / f"{service_date.isoformat()}.pickle" if self.cache_dir else None
 
-    def _load_day(self, service_date: date) -> Day | None:
+    def _load_day(self, service_date: date, just_built: bool = False) -> Day | None:
         path, stamp = self._day_path(service_date), self._timetable_stamp()
         if path is None or stamp is None or not path.exists():
             return None
@@ -318,7 +342,7 @@ class RailPlanner:
                 saved_stamp, stations, day = pickle.load(handle)
         except Exception:
             return None
-        if saved_stamp != stamp or stations != self.codes or not isinstance(day, Day):
+        if (saved_stamp != stamp and not just_built) or stations != self.codes or not isinstance(day, Day):
             return None                    # another timetable: built again
         return day
 
@@ -335,7 +359,7 @@ class RailPlanner:
             today = datetime.now(london_tz()).date()
             for old in path.parent.glob("*.pickle"):          # days gone by
                 try:
-                    if date.fromisoformat(old.stem) < today - timedelta(days=1):
+                    if old != path and date.fromisoformat(old.stem) < today - timedelta(days=1):
                         old.unlink()
                 except (ValueError, OSError):
                     continue

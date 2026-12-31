@@ -12,10 +12,10 @@ Each line printed is a progress message for the server's status panel.
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
-from collections import deque
 from pathlib import Path
+
+from . import apart
 
 
 class _Printed:
@@ -25,22 +25,8 @@ class _Printed:
 
 def index_apart(region: str, zip_path: Path, tmp_db: Path, say) -> str:
     """Run the build and wait for it, passing its progress to ``say``. Its last message."""
-    with subprocess.Popen([sys.executable, "-m", "app.bus_build", region, str(zip_path), str(tmp_db)],
-                          cwd=Path(__file__).resolve().parent.parent, text=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
-        last: deque[str] = deque(maxlen=1)
-        try:
-            for line in child.stdout:
-                if line.strip():
-                    last.append(line.strip())
-                    if line.startswith("BODS timetable"):
-                        say(line.strip())
-        except BaseException:
-            child.kill()
-            raise
-    if child.returncode:
-        raise RuntimeError(f"build ended with {child.returncode}: {''.join(last)}"[:200])
-    return "".join(last)
+    return apart.run("app.bus_build", region, zip_path, tmp_db,
+                     say=lambda line: say(line) if line.startswith("BODS timetable") else None)
 
 
 def main(region: str, zip_path: str, tmp_db: str) -> None:

@@ -106,8 +106,7 @@ def test_a_journey_can_be_planned_for_another_day(tmp_path):
     assert journey["departs"].startswith("2026-12-05T10:00") and journey["type"] == "1 change"
 
 
-def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_path):
-    """Same choice as effective_rows: a cancellation removes a train; an overlay replaces its times."""
+def _real_store(tmp_path):
     from app.schedule_store import ScheduleStore
     store = ScheduleStore(tmp_path / "schedule.sqlite")
 
@@ -128,10 +127,42 @@ def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_pa
             conn.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,
                             train_category,locations_json) VALUES(?,?,?,?,?,?,?,?,?)""",
                          (uid, start, end, days, stp, "EM", headcode, "OO", locations))
-    planner = RailPlanner(store)
+    return store
+
+
+def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_path):
+    """Same choice as effective_rows: a cancellation removes a train; an overlay replaces its times."""
+    planner = RailPlanner(_real_store(tmp_path))
     journeys = planner.plan({"LEI": 0}, {"NUN": 0}, datetime(2026, 12, 1, 9, 0, tzinfo=london_tz()))["journeys"]
     today = [j for j in journeys if j["departs"].startswith("2026-12-01")]
     assert [(j["legs"][0]["headcode"], j["departs"][11:16]) for j in today] == [("1A01", "10:05")]
+
+
+def test_a_day_built_by_another_process_is_the_same_day(tmp_path, monkeypatch):
+    """Built in the server's own, its working memory stayed there: 100 MB a day."""
+    from datetime import date
+    store = _real_store(tmp_path)
+    here = RailPlanner(store).day(date(2026, 12, 1))
+    planner = RailPlanner(store, cache_dir=tmp_path / "days")
+    planner.build_apart = True
+    monkeypatch.setattr(planner, "_build", lambda on: (_ for _ in ()).throw(AssertionError("built in the server's process")))
+    apart = planner.day(date(2026, 12, 1))
+    assert [(t.uid, t.operator, t.origin, t.destination, list(t.stops)) for t in apart.trips] == [
+        (t.uid, t.operator, t.origin, t.destination, list(t.stops)) for t in here.trips] != []
+    assert (list(apart.dep), list(apart.arr)) == (list(here.dep), list(here.arr))
+
+
+def test_a_day_is_built_here_when_the_other_process_fails(tmp_path, monkeypatch):
+    from datetime import date
+
+    import app.rail_planner as rp
+    planner = RailPlanner(_real_store(tmp_path), cache_dir=tmp_path / "days")
+    planner.build_apart = True
+
+    def fails(*_a, **_k):
+        raise RuntimeError("build ended with 1")
+    monkeypatch.setattr(rp.apart, "run", fails)
+    assert [t.uid for t in planner.day(date(2026, 12, 1)).trips] == ["P1"]
 
 
 def test_a_morning_search_builds_one_day_and_no_more_than_three_are_kept(tmp_path, monkeypatch):

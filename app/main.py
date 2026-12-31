@@ -1316,6 +1316,7 @@ async def lifespan(app: FastAPI):
             # Replacement buses for engineering works, over the next week.
             tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_replacement_index)))
             # Today's train journey planner timetable, once start-up work has settled.
+            rail_planner.build_apart = True
             rail_planner.warm(delay_seconds=180)
             # The busiest direct routes, for the sitemap, from that same timetable.
             from .timeutils import london_tz as _london
