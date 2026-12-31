@@ -392,7 +392,6 @@ def test_a_first_layout_region_is_made_slim_in_place_with_every_call_kept(tmp_pa
 
 def test_a_region_is_not_fetched_without_disk_space_for_it(tmp_path, monkeypatch):
     # Each attempt filled the server's disk to its last few MB then failed.
-    import shutil
     import app.bus_timetable as bt
     service = BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
     started = []

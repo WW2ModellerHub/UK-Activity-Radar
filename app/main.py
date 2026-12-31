@@ -62,7 +62,7 @@ from .collectors.live_world import (
 from .config import settings
 from .error_safety import public_error, same_origin_websocket
 from .network_environment import blocked_proxy_variables
-from .models import SourceStatus
+from .models import SourceStatus, Vehicle
 from .engagement import build_today_payload, safe_share_payload
 from .chat_announce import Announcer, ChatPoster
 from .youtube_live import YouTubeLive
@@ -102,7 +102,6 @@ from .billing import (
     BillingConfiguration,
     BillingError,
     BillingPaymentPending,
-    BillingStateError,
     BillingStore,
     BillingWebhookError,
     billing_configuration_errors,
@@ -296,29 +295,6 @@ class CommuteAlertIn(BaseModel):
 
 class CommuteAlertRemoveIn(BaseModel):
     device_token: str
-
-
-def _route_distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    radius = 6371.0088
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dlat, dlon = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
-    value = math.sin(dlat / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlon / 2) ** 2
-    return radius * 2 * math.atan2(math.sqrt(value), math.sqrt(max(0.0, 1 - value)))
-
-
-def _route_polyline_distance_km(lat: float, lon: float, points: list[tuple[float, float]]) -> float:
-    """Shortest local distance to a route segment, not merely a route vertex."""
-    lon_scale = 111.32 * math.cos(math.radians(lat))
-    lat_scale = 111.32
-    best = float("inf")
-    for (lat1, lon1), (lat2, lon2) in zip(points, points[1:]):
-        ax, ay = (lon1 - lon) * lon_scale, (lat1 - lat) * lat_scale
-        bx, by = (lon2 - lon) * lon_scale, (lat2 - lat) * lat_scale
-        dx, dy = bx - ax, by - ay
-        denominator = dx * dx + dy * dy
-        progress = 0.0 if denominator == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / denominator))
-        best = min(best, math.hypot(ax + progress * dx, ay + progress * dy))
-    return best
 
 
 ROUTE_ISSUE_KM = 0.15        # on the road the route uses, not a nearby one
@@ -743,7 +719,7 @@ async def _rail_replacement_loop() -> None:
 
 
 async def _orr_refresh_loop() -> None:
-    """Official ORR figures: punctuality weekly, station usage monthly."""
+    """Official ORR figures: punctuality, weekly."""
     from .orr import refresh
     await asyncio.sleep(600)
     while True:
@@ -1194,6 +1170,7 @@ async def _runtime_monitor_loop() -> None:
 
 
 from . import net_meter
+from .geo import km as _haversine_km
 net_meter.install()
 
 
@@ -2541,7 +2518,6 @@ def buses_page(request: Request):
 @app.get("/bus/{operator}", include_in_schema=False)
 def bus_operator_page(operator: str, request: Request):
     from .bus_route_pages import operator_routes_page
-    from .seo_pages import slug
     routes = _bus_route_slugs()[1].get(operator) or []
     if not routes:
         raise HTTPException(status_code=404, detail="Bus operator not found")
@@ -2568,7 +2544,6 @@ def _fleets_for(operator_name: str) -> list[tuple[str, str]]:
 def bus_route_page(operator: str, route: str, request: Request):
     from .bus_route_pages import live_on_route, route_page
     from .bus_timetable import route_profile
-    from .seo_pages import slug
     found = _bus_route_slugs()[0].get((operator, route))
     if found is None:
         raise HTTPException(status_code=404, detail="Bus route not found")
@@ -3316,7 +3291,7 @@ def shared_live_page(activity_id: str, request: Request):
         title, description, image = "UK Activity Radar", "Live UK trains, buses, aircraft and roads on one map.", f"{origin}/card.png"
     url = f"{origin}/live/{quote(activity_id, safe='')}"
     tags = "".join([
-        f'<meta property="og:type" content="website"><meta property="og:site_name" content="UK Activity Radar">',
+        '<meta property="og:type" content="website"><meta property="og:site_name" content="UK Activity Radar">',
         f'<meta property="og:title" content="{html_escape(title, quote=True)}">',
         f'<meta property="og:description" content="{html_escape(description, quote=True)}">',
         f'<meta property="og:url" content="{html_escape(url, quote=True)}">',
@@ -3675,7 +3650,6 @@ def health():
         "data_disk": _data_disk(),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
-        "open_trip_planner_configured": bool(settings.otp_graphql_url),
         "mapped_rail_locations": _mapped_location_count(),
         "schedule_count": schedules.count(),
         "td_enabled": settings.td_enabled,
@@ -3993,7 +3967,6 @@ def place_board(place_id: str, request: Request, limit: int = 10, railcard: str 
                         town = None
                     row["destination"] = with_town(row["destination"], town) or row["destination"]
     elif typ == "ferry_terminal": payload=smart_places.ferry_board(place, limit)
-    elif typ == "rain_gauge": payload=smart_places.rain_board(place)
     else: payload={"rows": []}
     return {"place": place, "board": payload}
 
@@ -4555,7 +4528,6 @@ def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
 
 def _plan_train_journey(plan: JourneyPlanIn) -> dict:
     """Our own planner over the Network Rail timetable: direct trains and changes."""
-    from .timeutils import london_tz
     origins = _rail_ends(plan.origin_name, plan.origin_lat, plan.origin_lon)
     targets = _rail_ends(plan.destination_name, plan.destination_lat, plan.destination_lon)
     if not origins or not targets:
@@ -5823,7 +5795,7 @@ def _tv_build(quick: bool = False) -> dict:
     from zoneinfo import ZoneInfo
 
     from .city_weather import CityWeather
-    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, news, operator_bars,
+    from .tv import (PLACES, AirportTraffic, DayHistory, delays_widget, headlines, is_night, news, operator_bars,
                      operator_share, scenes, sky_news, sky_widget, stations_widget, weather_widget)
     from .tv_breaking import BreakingWatch
     from .tv_counters import DayCounters
@@ -6298,7 +6270,6 @@ _area_boards: dict[tuple[str, str], tuple[object, dict]] = {}
 
 
 def _works_area(topic: str, key: str) -> dict:
-    from zoneinfo import ZoneInfo
 
     from .engineering_works import area_board
     national = _now(topic)
@@ -6682,12 +6653,6 @@ def bus_disruptions(
             "message": feed.message if feed else "Bus disruption feed is not configured",
         },
     }
-
-
-def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371 * math.asin(math.sqrt(h))
 
 
 AROUND_TRAIN_KM = 5.0

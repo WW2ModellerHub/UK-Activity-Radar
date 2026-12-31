@@ -12,7 +12,6 @@ answer is kept for the day.
 """
 from __future__ import annotations
 
-import sqlite3
 import threading
 import time
 from datetime import date, datetime, timedelta

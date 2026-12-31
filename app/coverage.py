@@ -2,36 +2,11 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
-from urllib.parse import quote_plus
 
 import requests
 
 from .config import settings
 from .models import Event
-
-
-def x_search_url(query: str) -> str:
-    return f"https://x.com/search?q={quote_plus(query)}&src=typed_query&f=live"
-
-
-def google_news_search_url(query: str) -> str:
-    # Direct Google News result page rather than a generic web-search tab.
-    return f"https://news.google.com/search?q={quote_plus(query)}&hl=en-GB&gl=GB&ceid=GB%3Aen"
-
-
-def bbc_search_url(query: str) -> str:
-    return f"https://www.bbc.co.uk/search?q={quote_plus(query)}"
-
-
-def google_maps_url(lat: float, lon: float) -> str:
-    return f"https://www.google.com/maps/search/?api=1&query={lat:.6f}%2C{lon:.6f}"
-
-
-def national_highways_alert_search_url(query: str) -> str:
-    # Some National Highways feed records do not have a public per-event URL.
-    # A domain-restricted user-click search is the most specific free fallback.
-    q = f"site:nationalhighways.co.uk/roads-and-travel/live-travel-updates/travel-alerts/ {query}"
-    return f"https://www.google.com/search?q={quote_plus(q)}"
 
 
 def gdelt_articles(event: Event, limit: int = 6) -> list[dict]:
@@ -120,7 +95,6 @@ def _rnli_article_matches(event: Event, row: dict) -> bool:
 
 def coverage_for_event(event: Event) -> dict:
     query = (event.social_query or event.news_query or event.name).strip()
-    live_query = event.news_query or query
     if event.source == "RNLI":
         # Do not imply that broad social/news searches or generic station
         # photographs document this launch.  Return only strongly matched

@@ -1,8 +1,7 @@
 """Safe ingestion primitives for DfT Street Manager public open data.
 
 Street Manager's *public* feed is an AWS SNS publisher/subscriber stream.  It
-is distinct from the organisation-scoped Reporting API implemented in
-``app.collectors.street_manager``.  The official production topics POST SNS
+is distinct from the organisation-scoped Reporting API.  The official production topics POST SNS
 envelopes to a subscriber-owned HTTPS endpoint.
 
 This module:
@@ -42,8 +41,10 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from .collectors.street_manager import STREET_MANAGER_GUIDANCE_URL, street_manager_position
+from .british_grid import street_manager_position
 from .models import Event
+
+STREET_MANAGER_GUIDANCE_URL = "https://www.gov.uk/guidance/find-and-use-roadworks-data"
 
 
 ACTIVITY_TOPIC_ARN = "arn:aws:sns:eu-west-2:287813576808:prod-activity-topic"

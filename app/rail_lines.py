@@ -21,10 +21,6 @@ LEVEL_TOLERANCE = {0: 0.003, 1: 0.0003, 2: 0.0001}
 CELL_DEGREES = 0.5
 
 
-def level_for_zoom(zoom: float) -> int:
-    return 0 if zoom < 9 else 1 if zoom < 12 else 2
-
-
 class RailLineLayer:
     def __init__(self, geojson_path: Path) -> None:
         self.geojson_path = geojson_path
@@ -213,7 +209,3 @@ def project(points, lat: float, lon: float) -> tuple[float, float]:
         ax, ay = _xy(points[0][0], points[0][1], lat)
         best = (math.hypot(px - ax, py - ay), 0.0)
     return best
-
-
-def cell_index(lon: float, lat: float) -> tuple[int, int]:
-    return math.floor(lon / CELL_DEGREES), math.floor(lat / CELL_DEGREES)

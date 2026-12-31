@@ -11,7 +11,9 @@ from __future__ import annotations
 import re
 import threading
 import time
-from math import asin, atan2, cos, degrees, radians, sin, sqrt
+from math import atan2, cos, degrees, radians, sin
+
+from .geo import km as _km
 
 _DESIGNATOR = re.compile(r"\b(\d{2})([LRC]?)\b")
 _WIND = re.compile(r"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b")
@@ -55,12 +57,6 @@ def wind_text(wind: dict | None) -> str | None:
 
 def _angle(a: float, b: float) -> float:
     return abs((a - b + 180) % 360 - 180)
-
-
-def _km(lat1, lon1, lat2, lon2) -> float:
-    p1, p2 = radians(lat1), radians(lat2)
-    h = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371.0 * asin(sqrt(h))
 
 
 def _bearing_from(lat1, lon1, lat2, lon2) -> float:

@@ -15,21 +15,16 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from math import asin, cos, radians, sin, sqrt
+from math import cos, radians
 from typing import Callable, Iterable
 
 from .bus_timetable import same_place
+from .geo import km as _km
 
 ON_ROUTE_KM = 0.35         # a bus this close to the line through its stops is on it
 LIVE_WITHIN_MINUTES = 90   # only buses leaving this soon are looked for
 MAX_OFF_MINUTES = 40       # further from its timetable than this, it is another trip
 NOTICE_NEAR_KM = 0.4       # a bus notice this close to the leg's stops concerns it
-
-
-def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = radians(lat1), radians(lat2)
-    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371.0 * asin(sqrt(min(1.0, a)))
 
 
 def _to_line_km(lat: float, lon: float, path: list) -> float:
@@ -202,10 +197,6 @@ def _names_company(text: str, operator: str | None) -> bool:
     names = {name.casefold(): name for name in set(PASSENGER_OPERATORS.values())} | _BRANDS
     return any(_canonical(canonical).casefold() == wanted and re.search(r"\b" + re.escape(key) + r"\b", lowered)
                for key, canonical in names.items())
-
-
-def _same_operator(a: str | None, b: str | None) -> bool:
-    return bool(a and b) and _canonical(a).casefold() == _canonical(b).casefold()
 
 
 def _incident_note(incident: dict, operator: str | None = None) -> dict:

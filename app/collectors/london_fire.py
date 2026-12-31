@@ -11,7 +11,6 @@ from bs4 import BeautifulSoup
 from ..models import Event, SourceStatus
 from ..timeutils import london_tz
 
-LFB_INCIDENTS = "https://www.london-fire.gov.uk/incidents/"
 MAX_PUBLIC_INCIDENT_AGE = timedelta(hours=18)
 
 # Borough-centre fallback coordinates. Incident cards are public but do not

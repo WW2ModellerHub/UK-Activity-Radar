@@ -21,11 +21,12 @@ import sqlite3
 import threading
 import time
 from datetime import date, datetime, timedelta
-from math import asin, cos, radians, sin, sqrt
+from math import cos, radians
 
 from .db import connect
 from .journey_options import tidy
-from .bus_timetable import REGION_URLS, _service_ids, clean_headsign, plan_cells, region_for, regions_near
+from .bus_timetable import _service_ids, clean_headsign, plan_cells, regions_near
+from .geo import km as _km
 from .rail_planner import CHANGE_MINUTES as RAIL_CHANGE_MINUTES
 from .timeutils import london_tz
 
@@ -56,12 +57,6 @@ def bus_window_hours(distance_km: float) -> float:
 
 def _walked(journey: dict) -> int:
     return sum(int(leg.get("minutes") or 0) for leg in journey.get("legs", []) if leg.get("mode") == "walk")
-
-
-def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = radians(lat1), radians(lat2)
-    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371.0 * asin(sqrt(min(1.0, a)))
 
 
 def _box(lat: float, lon: float, km: float) -> tuple[float, float, float, float]:

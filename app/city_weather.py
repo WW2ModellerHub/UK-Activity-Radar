@@ -15,16 +15,12 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
+from .geo import km as _km
+
 API = "https://api.meteogate.eu/eu-eumetnet-surface-observations/collections/observations/radius"
 EVERY_SECONDS = 900
 WITHIN_KM = 30
 MISSING = -32000           # the service's missing-value markers are about -32766
-
-
-def _km(lat1, lon1, lat2, lon2) -> float:
-    dlat, dlon = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
-    a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
-    return 6371 * 2 * math.asin(math.sqrt(a))
 
 
 def nearest_temperature(body: dict, lat: float, lon: float) -> dict | None:

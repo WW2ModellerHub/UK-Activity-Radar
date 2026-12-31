@@ -122,12 +122,6 @@ class CameraLooks:
     def _key(camera: dict) -> str:
         return str(camera.get("id") or camera.get("image_url") or "")
 
-    def faulty(self, camera: dict) -> bool:
-        """Its last picture was no good (never fetches)."""
-        with self._lock:
-            got = self._seen.get(self._key(camera))
-        return bool(got and got[1])
-
     def why(self, camera: dict) -> str | None:
         with self._lock:
             got = self._seen.get(self._key(camera))

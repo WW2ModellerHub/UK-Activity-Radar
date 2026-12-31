@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from math import asin, cos, radians, sin, sqrt
 import threading
 import time
 from dataclasses import dataclass
@@ -10,6 +9,7 @@ from urllib.parse import quote
 
 import requests
 
+from .geo import km as _distance_km
 from .models import Event, Vehicle
 
 
@@ -26,15 +26,6 @@ def _display_subtitle(row) -> str:
     if impact:
         return " · ".join(x for x in (impact.get("where"), impact.get("impact"), impact.get("when")) if x)
     return row.subtitle
-
-
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371.0
-    p1, p2 = radians(lat1), radians(lat2)
-    dp = radians(lat2 - lat1)
-    dl = radians(lon2 - lon1)
-    a = sin(dp / 2) ** 2 + cos(p1) * cos(p2) * sin(dl / 2) ** 2
-    return 2 * r * asin(sqrt(a))
 
 
 _INTENT_TYPES = {

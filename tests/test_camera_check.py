@@ -99,7 +99,6 @@ def test_a_camera_is_shown_only_once_its_picture_has_been_looked_at_and_is_fine(
     looks._look("a", good["image_url"])
     looks._look("b", wet["image_url"])
     assert looks(good) is True and looks(wet) is False and looks.why(wet) == "drops"
-    assert looks.faulty(wet) and not looks.faulty(good)
     assert fetched == [good["image_url"], wet["image_url"]]
     assert looks(good) is True and len(fetched) == 2                # fresh: not fetched again
     now[0] = 400                                                    # a new picture by now: looked at again,

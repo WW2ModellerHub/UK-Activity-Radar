@@ -1,5 +1,4 @@
 """Where rail replacement buses stop (Rail Data Marketplace)."""
-import json
 
 import pytest
 

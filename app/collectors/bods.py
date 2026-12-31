@@ -14,6 +14,7 @@ import requests
 
 from .. import bus_interest
 from ..error_safety import public_error
+from ..geo import flat_km as _km
 from ..models import SourceStatus, Vehicle
 
 
@@ -626,13 +627,6 @@ def vehicle_ref_keys(ref: str | None) -> set[str]:
     return {key for key in keys if key}
 
 
-def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    import math
-    dy = (lat2 - lat1) * 111.2
-    dx = (lon2 - lon1) * 111.2 * math.cos(math.radians((lat1 + lat2) / 2))
-    return math.hypot(dx, dy)
-
-
 class RouteFill:
     """Route, destination and origin from SIRI-VM for buses GTFS-RT left without one."""
 
@@ -1132,7 +1126,6 @@ class BODSCollector:
         return wait
 
     def _update_predictions(self, rows: list[dict]) -> None:
-        now = datetime.now(timezone.utc)
         grouped: dict[str, list[dict]] = {}
         for row in rows:
             ref = str(row.get("stop_ref") or "").strip()

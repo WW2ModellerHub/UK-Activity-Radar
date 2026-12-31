@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
@@ -18,9 +18,3 @@ def london_tz() -> tzinfo:
         # is being repaired; all timestamps are still clearly marked as source
         # times rather than silently crashing an entire live feed.
         return timezone(timedelta(hours=0), name="UK-fallback")
-
-
-def ensure_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=london_tz())
-    return value.astimezone(timezone.utc)

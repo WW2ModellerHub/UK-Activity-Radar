@@ -247,11 +247,6 @@ class Settings:
     bus_min_map_zoom: float = float(os.getenv("BUS_MIN_MAP_ZOOM", "7"))
     bus_max_stream: int = max(100, int(os.getenv("BUS_MAX_STREAM", "2500")))
 
-    # OpenTripPlanner runs as a separate service with its own OSM + public
-    # transport graph.  An empty URL keeps the app fully usable without OTP.
-    otp_graphql_url: str = os.getenv("OTP_GRAPHQL_URL", "").strip()
-    otp_timeout_seconds: float = max(2.0, min(float(os.getenv("OTP_TIMEOUT_SECONDS", "12")), 30.0))
-
     # National Highways Road & Lane Closures v2.0. Registration and an API
     # subscription key are free; never expose this key to browser JavaScript.
     national_highways_enabled: bool = _bool("NATIONAL_HIGHWAYS_ENABLED", True)
@@ -336,11 +331,6 @@ class Settings:
         # AISStream bounding boxes are [[north, west], [south, east]].
         # This covers UK/Ireland and surrounding coastal waters.
         return [[[61.5, -13.0], [48.5, 4.0]]]
-
-    @property
-    def aisstream_ready(self) -> bool:
-        return self.aisstream_enabled and bool(self.aisstream_api_key)
-
 
     # Open ADS-B feeds for relevant UK SAR / air-ambulance aircraft and the
     # explicit "what is above me?" lookup. FlyItalyADSB's free key permits
@@ -511,10 +501,5 @@ class Settings:
     @property
     def network_rail_enabled(self) -> bool:
         return self.network_rail_enabled_flag and self.credentials_present
-
-    @property
-    def national_highways_ready(self) -> bool:
-        return self.national_highways_enabled and bool(self.national_highways_api_key)
-
 
 settings = Settings()

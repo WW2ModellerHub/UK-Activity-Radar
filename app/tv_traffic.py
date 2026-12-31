@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
+from .geo import flat_km as _km
 from .road_impact import describe
 
 # Cities whose roads the screen visits in turn, at a zoom where the speed
@@ -39,11 +40,6 @@ FAMOUS = re.compile(r"hyde park c|marble arch|trafalgar|elephant ?(&|and) ?castl
                     r"blackfriars br", re.I)
 
 TFL_CREDIT = "Powered by TfL Open Data"
-
-
-def _km(lat1, lon1, lat2, lon2) -> float:
-    from .tv import _km as km
-    return km(lat1, lon1, lat2, lon2)
 
 
 def _place(lat, lon) -> str:

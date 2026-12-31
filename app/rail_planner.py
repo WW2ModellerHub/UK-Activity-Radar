@@ -22,20 +22,14 @@ import pickle
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from math import asin, cos, radians, sin, sqrt
 
+from .geo import km as _km
 from .timeutils import london_tz
 
 CHANGE_MINUTES = 5          # time allowed to change trains at a station
 WALK_KM_PER_MINUTE = 0.075  # 4.5 km/h, to and from a station
 MAX_WALK_KM = 3.0
 SEARCH_HOURS = 14           # how far ahead a journey may arrive
-
-
-def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = radians(lat1), radians(lat2)
-    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371.0 * asin(sqrt(min(1.0, a)))
 
 
 def _clock(value) -> float | None:

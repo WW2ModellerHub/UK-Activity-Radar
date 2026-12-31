@@ -184,7 +184,7 @@ def test_a_search_waits_for_a_day_already_being_built_instead_of_saying_try_agai
 
 
 def test_tomorrow_is_built_ahead_in_the_evening_once_with_room_to_spare(monkeypatch):
-    from datetime import date, datetime, timedelta, timezone
+    from datetime import date, datetime, timedelta
     import app.main as main
     from app.timeutils import london_tz
     asked = []
@@ -228,7 +228,6 @@ def test_a_time_just_past_midnight_never_takes_a_train_back_in_time(tmp_path):
     # Public 00:01 beside working 23:59½ was read as the start of the day: a
     # connection that arrived before it left, and journeys that went round in
     # loops (the same two trains eight times) arriving before they set off.
-    import app.rail_planner as rp
     from datetime import date
     late = [{"tiploc_code": "NUNEATN", "public_departure": "2350", "scheduled_departure": "2350"},
             {"tiploc_code": "CVNTRY", "public_arrival": "0001", "scheduled_arrival": "2359H"},
@@ -251,7 +250,7 @@ def test_a_built_day_is_kept_on_disk_so_a_restart_does_not_build_it_again(tmp_pa
     # Every deploy threw the built days away: the first search afterwards
     # waited three minutes while today and tomorrow were built again.
     import os
-    from datetime import date, timedelta
+    from datetime import timedelta
     store = _Store(tmp_path, TRAINS)
     store.db_path = store.path
     # Tomorrow: days gone by are cleared from disk as new ones are saved.

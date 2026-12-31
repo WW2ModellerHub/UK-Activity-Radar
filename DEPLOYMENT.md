@@ -124,12 +124,10 @@ requested. Never pre-prompt or enable alerts by default.
 
 ## Optional routing and Street Manager
 
-`OTP_GRAPHQL_URL` may point to a separately operated OpenTripPlanner 2 service.
 Driving uses our own router on an OpenStreetMap road graph, rebuilt weekly by
-the "Build road graph" GitHub workflow and downloaded by the server; public
-transport still requires the independently hosted OpenTripPlanner graph.
-That router needs its own suitably licensed OSM and GTFS/NeTEx graph and may need
-substantially more memory than this map service.
+the "Build road graph" GitHub workflow and downloaded by the server. Public
+transport journeys are planned by the server itself from the national rail and
+bus timetables; no separate routing service is needed.
 
 OpenStreetMap data may be used commercially under the ODbL with attribution,
 but the OpenStreetMap Foundation's community tile servers and public demo

@@ -3,10 +3,10 @@ from __future__ import annotations
 from collections import deque
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from math import asin, cos, radians, sin, sqrt
 from threading import RLock
 
 from .cool_classifier import apply_cool_classification
+from .geo import km as _distance_km
 from .running_profile import distance_fraction
 from .models import Event, SourceStatus, Vehicle
 from .rail_service_notes import RailServiceNotes
@@ -84,15 +84,6 @@ def _carry_delay_history(previous: Vehicle | None, stored: Vehicle) -> None:
         if last is None or last.get("delay") != delay or (tiploc and last.get("tiploc") != tiploc):
             history.append({"at": stored.last_updated.isoformat(), "tiploc": tiploc, "delay": int(delay)})
     stored.delay_history = history[-DELAY_HISTORY_LENGTH:] or None
-
-
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371.0
-    p1, p2 = radians(lat1), radians(lat2)
-    dp = radians(lat2 - lat1)
-    dl = radians(lon2 - lon1)
-    a = sin(dp / 2) ** 2 + cos(p1) * cos(p2) * sin(dl / 2) ** 2
-    return 2 * r * asin(sqrt(a))
 
 
 def _valid_train_path(raw_path) -> list[list[float]]:
@@ -568,18 +559,6 @@ class LiveState:
                 self._events.pop(old_id, None)
             for event in classified:
                 self._first_seen_unlocked(event)
-                self._events[event.id] = event
-            self._touch_unlocked()
-
-    def replace_events_with_prefix(self, prefix: str, events: list[Event]) -> None:
-        """Replace every event whose id starts with ``prefix`` (one map cell)."""
-        classified = [apply_cool_classification(deepcopy(event)) for event in events]
-        with self._lock:
-            seen = {key: self._events[key].first_seen for key in self._events if key.startswith(prefix)}
-            for old_id in list(seen):
-                self._events.pop(old_id, None)
-            for event in classified:
-                event.first_seen = seen.get(event.id) or event.first_seen or datetime.now(timezone.utc)
                 self._events[event.id] = event
             self._touch_unlocked()
 

@@ -7,7 +7,6 @@ from html import escape
 from .seo_pages import _breadcrumbs, _shell
 
 CATEGORY = {"rail": "On the railway", "air": "In the air", "rescue": "Rescue", "sea": "At sea"}
-MIN_FOR_SITEMAP = 3
 
 
 def _nice(day: str) -> str:

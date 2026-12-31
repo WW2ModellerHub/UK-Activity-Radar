@@ -9,8 +9,7 @@ import re
 import threading
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
-from typing import Callable
+from datetime import datetime, timezone
 from urllib.parse import urljoin
 
 import requests

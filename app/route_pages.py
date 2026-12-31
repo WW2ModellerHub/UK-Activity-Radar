@@ -209,7 +209,7 @@ def route_page(origin: str, frm: dict, to: dict, data: dict | None, trainline_af
     elif buses:
         upcoming = [t for t in buses if t["depart"] >= clock_now]
         nxt = upcoming[0] if upcoming else None
-        lede = (f"No direct trains today: <strong>rail replacement buses</strong> run instead. "
+        lede = ("No direct trains today: <strong>rail replacement buses</strong> run instead. "
                 + (f"The next bus leaves {escape(fname)} at <strong>{escape(nxt['depart'])}</strong> and is due at "
                    f"{escape(tname)} at {escape(nxt['arrive'])}." if nxt else "The last replacement bus today has left."))
         chips = "".join(f"<li>{escape(f)}</li>" for f in [

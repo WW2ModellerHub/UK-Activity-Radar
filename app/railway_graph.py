@@ -1,18 +1,14 @@
 from __future__ import annotations
 
 import heapq
-import math
 from collections import defaultdict
 from collections.abc import Iterable
 
+from .geo import km
+
 
 def distance_km(first: tuple[float, float], second: tuple[float, float]) -> float:
-    radius = 6371.0
-    lat1, lon1 = map(math.radians, first)
-    lat2, lon2 = map(math.radians, second)
-    d_lat, d_lon = lat2 - lat1, lon2 - lon1
-    value = math.sin(d_lat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(d_lon / 2) ** 2
-    return radius * 2 * math.atan2(math.sqrt(value), math.sqrt(1 - value))
+    return km(*first, *second)
 
 
 class RailwayRoutingGraph:

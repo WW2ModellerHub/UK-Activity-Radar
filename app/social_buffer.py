@@ -7,7 +7,6 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-import sqlite3
 
 import requests
 

@@ -1,8 +1,9 @@
 import json
+import math
 
 import pytest
 
-from app.rail_lines import CELL_DEGREES, RailLineLayer, cell_index, level_for_zoom
+from app.rail_lines import CELL_DEGREES, RailLineLayer
 
 
 @pytest.fixture()
@@ -17,16 +18,16 @@ def layer(tmp_path):
     return RailLineLayer(path)
 
 
-def test_zoom_levels():
-    assert [level_for_zoom(z) for z in (5, 8.9, 9, 11.9, 12, 16)] == [0, 0, 1, 1, 2, 2]
-
-
 def test_national_layer_is_simplified_lat_lon_lines(layer):
     lines = layer.national()["lines"]
     assert [line["id"] for line in lines] == [0, 1]
     first = lines[0]["points"]
     assert len(first) == 2  # a near-straight 200 point line collapses to its ends
     assert first[0] == [52.48, -1.9]
+
+
+def cell_index(lon, lat):
+    return math.floor(lon / CELL_DEGREES), math.floor(lat / CELL_DEGREES)
 
 
 def test_cells_return_only_lines_touching_them(layer):

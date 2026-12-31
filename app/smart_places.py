@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from urllib.parse import quote, urlparse, urlunparse
+from urllib.parse import urlparse, urlunparse
 
 import requests
 
@@ -21,6 +21,7 @@ from . import memory as _memory
 from .models import SourceStatus
 from .rail_service_notes import call_is_cancelled
 from .bus_timetable import BusTimetableService
+from .geo import km as _distance_km
 from .timeutils import london_tz
 from .reference_data import NAPTAN_URL, ensure_naptan_cache
 from .train_identity import freight_profile, infer_train_family, tidy_freight_place, is_charter_operator, operator_name, power_type_name
@@ -65,14 +66,6 @@ def _lat_lon(elem: ET.Element) -> tuple[float, float] | None:
         return float(_text(elem, "Latitude")), float(_text(elem, "Longitude"))
     except Exception:
         return None
-
-
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = math.radians(lat2-lat1), math.radians(lon2-lon1)
-    a = math.sin(dp/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
-    return 2*r*math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1-a)))
 
 
 def _bearing_to(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -246,16 +239,6 @@ def _clean_time(value: str | None) -> str | None:
     return f"{hh:02d}:{mm:02d}"
 
 
-def _day_runs(days: str | None, dt: datetime) -> bool:
-    if not days:
-        return True
-    s = str(days).strip()
-    if len(s) < 7:
-        return True
-    return s[dt.weekday()] not in {"0", "N", "n", "-"}
-
-
-
 def _forecast_at(scheduled_at, clock):
     """Darwin's 'HH:MM' on the right day next to a scheduled datetime (crossing midnight)."""
     if scheduled_at is None or not clock:
@@ -296,7 +279,6 @@ class SmartPlacesService:
         self.bus_timetables = BusTimetableService(self.data_dir, self.state, fetch_all=fetch_all_bus_regions)
         self.stop_db = self.data_dir / "naptan_stops.sqlite"
         self.ferry_cache = self.data_dir / "ferry_terminals.json"
-        self.rain_cache = self.data_dir / "ea_rain_stations.json"
         self.rail_cache = self.data_dir / "naptan_rail.json"
         self.station_cache = self.data_dir / "stations.json"
         self._session = requests.Session()
@@ -304,7 +286,6 @@ class SmartPlacesService:
         self._sync_thread: threading.Thread | None = None
         self._lock = threading.RLock()
         self._ferries: list[dict] = []
-        self._rain: list[dict] = []
         self._rail: list[dict] = []
         self._rail_board_cache: dict[tuple[str, int], tuple[float, dict]] = {}
         self._direct_cache: dict[tuple[str, str], dict] = {}
@@ -380,10 +361,6 @@ class SmartPlacesService:
             self._ferries = json.loads(self.ferry_cache.read_text(encoding="utf-8"))
         except Exception:
             self._ferries = []
-        try:
-            self._rain = json.loads(self.rain_cache.read_text(encoding="utf-8"))
-        except Exception:
-            self._rain = []
         self._rail = self._load_cached_rail_places()
 
     def start_background_sync(self) -> None:
@@ -504,22 +481,6 @@ class SmartPlacesService:
         self._ferries = out
         self.ferry_cache.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
 
-    def _sync_rain_if_needed(self) -> None:
-        if self.rain_cache.exists() and time.time()-self.rain_cache.stat().st_mtime < 2*86400 and self._rain:
-            return
-        r = self._session.get(f"{EA_ROOT}/id/stations", params={"parameter":"rainfall","_view":"full","_limit":10000}, timeout=(10, 45)); r.raise_for_status()
-        out = []
-        for s in r.json().get("items", []):
-            lat, lon = s.get("lat"), s.get("long")
-            if lat is None or lon is None:
-                continue
-            ref = str(s.get("stationReference") or s.get("notation") or "").strip()
-            if not ref:
-                continue
-            out.append({"id":f"rain:{ref}","kind":"place","place_type":"rain_gauge","name":s.get("label") or ref,"lat":float(lat),"lon":float(lon),"station_ref":ref,"river":s.get("riverName"),"town":s.get("town"),"source":"Environment Agency rainfall"})
-        self._rain = out
-        self.rain_cache.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
-
     def rail_places(self, bbox: tuple[float,float,float,float], limit: int=800) -> list[dict]:
         west,south,east,north=bbox
         rows_out: list[dict] = []
@@ -594,8 +555,6 @@ class SmartPlacesService:
             out.extend(self.bus_places(bbox, 1200))
         if mode in {"all","ferry"} and zoom >= 7:
             out.extend(p for p in self._ferries if inside(p))
-        if mode == "gauges" and zoom >= 10:
-            out.extend(p for p in self._rain if inside(p))
         return out[:2500]
 
 
@@ -630,7 +589,7 @@ class SmartPlacesService:
             except sqlite3.Error: pass
         if len(out)<limit:
             needle=q.casefold()
-            for p in [*self._ferries,*self._rain]:
+            for p in self._ferries:
                 if needle in str(p.get('name') or '').casefold():
                     row=dict(p); row['type']='place'; row['subtitle']=row.get('subtitle') or row.get('place_type','').replace('_',' '); out.append(row)
                     if len(out)>=limit: break
@@ -651,8 +610,6 @@ class SmartPlacesService:
                 return {"id":place_id,"kind":"place","place_type":"bus_stop","name":r['name'],"subtitle":r['indicator'] or r['naptan_code'] or atco,"lat":r['lat'],"lon":r['lon'],"atco_code":atco,"naptan_code":r['naptan_code'],"source":"DfT NaPTAN"}
         if place_id.startswith("ferry:"):
             return next((p for p in self._ferries if p.get("id")==place_id),None)
-        if place_id.startswith("rain:"):
-            return next((p for p in self._rain if p.get("id")==place_id),None)
         return None
 
     def _direct_runs(self, crs: str, day: date) -> list[dict] | None:
@@ -1275,14 +1232,6 @@ class SmartPlacesService:
             return self.state.live_buses()
         return [v for v in self.state.all(include_buses=True,include_vessels=False) if getattr(v,'type',None)=='bus']
 
-    def _match_live_bus_trip(self, trip_id: str | None, buses: list | None = None) -> str | None:
-        trip=str(trip_id or '').strip()
-        if not trip: return None
-        for item in (buses if buses is not None else self._live_buses()):
-            if str(getattr(item,'journey_ref',None) or '').strip()==trip:
-                return item.id
-        return None
-
     def bus_board(self, place: dict, limit: int=10) -> dict:
         from . import bus_interest
         bus_interest.note("board")
@@ -1413,16 +1362,6 @@ class SmartPlacesService:
         )
         return {"mode":mode,"source":"AISStream","rows":shown,"next_live_id":shown[0].get('live_vehicle_id') if shown else None,"website":place.get('website'),"operator":place.get('operator'),"note":note}
 
-    def rain_board(self, place: dict) -> dict:
-        ref=place.get('station_ref')
-        if not ref: return {"rows":[]}
-        r=self._session.get(f"{EA_ROOT}/id/stations/{quote(str(ref),safe='')}/readings",params={"latest":"","_view":"full"},timeout=(5,15)); r.raise_for_status()
-        rows=[]
-        for item in r.json().get('items',[]):
-            measure=item.get('measure') or {}
-            rows.append({"value":item.get('value'),"dateTime":item.get('dateTime'),"parameter":measure.get('parameterName') or measure.get('parameter'),"qualifier":measure.get('qualifier'),"unit":measure.get('unitName')})
-        return {"mode":"live_readings","source":"Environment Agency","rows":rows}
-
     def environment_measure(self, url: str) -> dict:
         readings_url = _ea_readings_url(url)
         r=self._session.get(readings_url,params={"_sorted":"","_limit":8},timeout=(5,15)); r.raise_for_status()
@@ -1433,12 +1372,3 @@ class SmartPlacesService:
             delta=float(vals[0]['value'])-float(vals[-1]['value'])
             trend='rising' if delta>0.01 else 'falling' if delta<-0.01 else 'steady'
         return {"source":"Environment Agency","trend":trend,"rows":items[:8]}
-
-
-def _iso_clock(value: Any) -> str | None:
-    if not value: return None
-    try:
-        dt=datetime.fromisoformat(str(value).replace('Z','+00:00'))
-        return dt.strftime('%H:%M')
-    except Exception:
-        return _clean_time(str(value))
