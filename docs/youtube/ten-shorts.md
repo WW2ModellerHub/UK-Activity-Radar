@@ -138,6 +138,57 @@ Pinned comment
 Be honest: which did you say? Tell me your town and I'll tell you which is closer 🚀
 ```
 
+## over: Fri 1 January 2027, 9am, instead of `barra`; the first in the live-map look
+
+21.2 seconds, with a voice and an electronic pulse. `night.html` and `night-films.js`: Britain at night in 3D, every plane real. An hour of the sky recorded by `planes-log.js` on New Year's Eve, 8:32 to 9:32am: 739 planes. Town by town the count climbs (Plymouth 1, Leeds 2, Glasgow 7, Manchester 11, Birmingham 25, London 61), then "one town gets a plane every 36 seconds", a dive from above Britain to Ashford in Surrey (99), and "How many over YOURS?".
+
+Related video: the **trains** live (it shows the planes too).
+
+Title
+
+```
+How many planes fly over YOUR town? ✈️ #flightradar #planes #uk
+```
+
+Description
+
+```
+How many over yours? Comment your town and I'll count them 👇
+
+This is one real hour over Britain: New Year's Eve, 8:32am to 9:32am. We recorded 739 planes, then counted how many came within 5 miles of each town.
+
+Plymouth: 1
+Leeds: 2
+Glasgow: 7
+Manchester: 11
+Birmingham: 25
+London: 61
+Ashford, Surrey (near Heathrow): 99. That's one every 36 seconds.
+
+Every line is a real flight, drawn at its real height (stretched so you can see it). It's one hour on one morning, so your town's number changes with the time of day and the wind.
+
+See what's above you right now on our live flight tracker map: activityradar.uk
+Or watch our live stream: type !show and your town in the chat.
+
+Voice: Kokoro (text-to-speech). Map: Natural Earth.
+```
+
+Tags
+
+```
+flight radar, flight tracker, plane tracker, flight tracker live, plane spotting live, planes overhead, planes over my house, live flight tracker uk, live air traffic map, heathrow, heathrow live, uk airspace, aviation, planes, flight radar uk, activity radar uk
+```
+
+Pinned comment
+
+```
+How many planes fly over YOUR town? ✈️ Tell me your town and I'll count them 👇
+```
+
+Replies: `python3 scripts/shorts/over_plan.py scripts/shorts/recordings/new-years-eve-planes.ndjson.xz --town Leeds York` (planes within 5 miles in that hour).
+
+Facts: counted twice, the second time straight from the recording. Ashford is the one in Surrey (51.43, -0.46), not Kent. Within 5 miles of the town's centre, over 300 feet and faster than 50 knots; police, rescue and military flights are left out. The centre point matters a little: Birmingham is 24 or 25. Words with searches (vidIQ, 31 December): "flight radar" 70,000 a month and growing, "flight tracker" 42,000, "plane tracker" 23,000.
+
 ## home: Thu 31 December 2026, 9am, instead of `wrong`; out of date after New Year's Eve
 
 23.3 seconds, with a voice. The user's word for `wrong` was "Confusing": an idea that needs explaining is the wrong idea for a Short. This one is a question anyone understands, about their own town. You are in London on New Year's Eve; a departure board gives one city and one time after another, each earlier than the last, the face more worried each time; one city's goes at teatime (which?); Glasgow, 5:29pm; miss it and the next one is next year; every time on one map, comment your town.
@@ -383,7 +434,7 @@ Pinned comment
 Comment your town and I'll tell you the first day it's still light at 5pm 🌅
 ```
 
-## barra: Fri 1 Jan, 9am
+## barra: spare (was Fri 1 Jan)
 
 Score 85 (18, 17, 13, 14, 7, 9, 4, 3)
 

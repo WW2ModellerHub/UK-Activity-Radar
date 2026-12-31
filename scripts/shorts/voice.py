@@ -54,16 +54,17 @@ FILMS = {"twice": [
     (0.35, 1.05, "Glasgow! Five twenty-nine.", "GLASGOW!|5:29pm 🤯"),
     (0.20, 1.12, "Miss it, and the next one's next year!", "Miss it|and the next one’s|NEXT YEAR! 😂"),
     (0.20, 1.10, "So, where's home for you?", "So, where’s home|for YOU? 👇"),
-], "over": [
+], "over": [      # the numbers are from over_plan.py: change both together
     (0.03, 1.18, "How many planes fly over your town?", "How many planes fly|over YOUR town?"),
     (0.12, 1.15, "This is one real hour over Britain, on New Year's Eve.", "One real hour|over Britain|on New Year’s Eve"),
-    (0.15, 1.12, "Plymouth? None.", "Plymouth?|None"),
-    (0.12, 1.12, "Glasgow, two.", "Glasgow|2"),
-    (0.12, 1.12, "Manchester, eight.", "Manchester|8"),
-    (0.12, 1.12, "Birmingham, nineteen.", "Birmingham|19"),
-    (0.12, 1.12, "London, forty-four.", "London|44"),
-    (0.20, 1.12, "But one town gets a plane every thirty-eight seconds.", "But ONE town|gets a plane|every 38 seconds"),
-    (0.30, 1.05, "Feltham. Ninety-five, in one hour.", "Feltham|95"),
+    (0.15, 1.12, "Plymouth? Just one.", "Plymouth?|1"),
+    (0.12, 1.12, "Leeds, two.", "Leeds|2"),
+    (0.12, 1.12, "Glasgow, seven.", "Glasgow|7"),
+    (0.12, 1.12, "Manchester, eleven.", "Manchester|11"),
+    (0.12, 1.12, "Birmingham, twenty-five.", "Birmingham|25"),
+    (0.12, 1.12, "London, sixty-one.", "London|61"),
+    (0.20, 1.12, "But one town gets a plane every thirty-six seconds.", "But ONE town|gets a plane|every 36 seconds"),
+    (0.30, 1.05, "Ashford, in Surrey. Ninety-nine, in one hour!", "Ashford in Surrey|99 in one hour"),
     (0.25, 1.10, "So, how many over yours?", "So, how many|over YOURS?"),
 ]}
 
