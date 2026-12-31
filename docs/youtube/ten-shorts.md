@@ -715,3 +715,16 @@ What's your nearest town? 🚆 I'll tell you how many trains would be stuck near
 Facts: 67.7 billion passenger km over 544 million train km, April 2025 to March 2026, is 124 people a train (ORR passenger rail usage; Rail Trends 2026). In London 1 in 4 passengers stand in the peaks (DfT, autumn 2025). Wembley holds 90,000. The last trains leave the map at 2am on 25 December. Not a normal weekday: Christmas Eve is the only evening we have recorded, so never call it one.
 
 Replies: `node scripts/shorts/ten.js stop --town Leeds "Milton Keynes"`
+
+## edinburgh
+
+**Train, plane or coach: who gets to Edinburgh first?** 26 seconds, live-map look, told as a challenge with dry commentary. Render: `node scripts/shorts/ten.js edinburgh`.
+
+Topic proof (31 Dec 2026): "London to Edinburgh: train v plane v coach" got 35k views in about a day on a 71-subscriber channel.
+
+What is real and what is ours:
+
+- **Train, 4h 08m:** LNER's 07:30 on 31 December 2026, booked York 09:16, Newcastle 10:08, Edinburgh 11:38. Booked times, not what happened on the day.
+- **Plane, 4h 40m:** the flight path is one we recorded (`edinburgh-flight.json`), but its real departure was a different time. Ours: an hour to Heathrow, about 1h 45m from there to take-off, 53 minutes in the air, 27 from landing to the tram and 35 for the tram with its wait. A quicker airport run could beat the train.
+- **Coach, 9h 40m:** National Express's fastest advertised time. Its road is a sketch at an even speed.
+- Fares are left out: air fares change too much to state one honestly.

@@ -66,6 +66,17 @@ FILMS = {"twice": [
     (0.20, 1.12, "But one town gets a plane every thirty-six seconds.", "But ONE town|gets a plane|every 36 seconds"),
     (0.30, 1.05, "Ashford, in Surrey. Ninety-nine, in one hour!", "Ashford in Surrey|99 in one hour"),
     (0.25, 1.10, "So, how many over yours?", "So, how many|over YOURS?"),
+], "edinburgh": [      # the times behind it are in night-films.js: change both together
+    (0.03, 1.15, "Train, plane, or coach. Who gets to Edinburgh first?", "Train, plane or coach?"),
+    (0.15, 1.12, "The challenge. Leave London at half past seven. First to the city centre wins.", "THE CHALLENGE|Leave London at 7:30am|First to the city centre WINS"),
+    (0.15, 1.12, "Quarter past nine. The train's in York.", "The train’s in YORK"),
+    (0.15, 1.08, "The plane? Hasn't moved.", "The plane?|HASN’T MOVED"),
+    (0.20, 1.10, "Take off! But the train's already past Newcastle.", "TAKE-OFF!|But the train’s already|past NEWCASTLE"),
+    (0.20, 1.10, "And the plane... lands first!", "And the plane…|LANDS FIRST!"),
+    (0.30, 1.05, "Except, that's the airport. You still need a tram.", "Except…|that’s the AIRPORT|You still need a tram"),
+    (0.20, 1.05, "The train wins! By half an hour.", "TRAIN WINS!|By half an hour"),
+    (0.30, 1.05, "And the coach? Oh dear. Not even halfway.", "And the coach?|Oh dear…|Not even HALFWAY"),
+    (0.25, 1.08, "So, which would you take?", "Which would YOU take?"),
 ]}
 
 kokoro, parts, times, now = Kokoro(str(MODEL / "kokoro-v1.0.onnx"), str(MODEL / "voices-v1.0.bin")), [], [], 0.0

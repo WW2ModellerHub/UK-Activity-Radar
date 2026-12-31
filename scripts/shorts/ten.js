@@ -7,7 +7,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { execFileSync } = require('node:child_process');
 
-const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over'];       // NIGHT: films in the live-map look (night.html, night-films.js)
+const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over', 'edinburgh'];       // NIGHT: films in the live-map look (night.html, night-films.js)
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 
