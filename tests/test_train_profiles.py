@@ -39,7 +39,7 @@ def test_every_train_and_bus_picture_the_page_uses_is_a_small_webp():
         payload = path.read_bytes()
         assert payload[:4] == b"RIFF" and payload[8:12] == b"WEBP", name
         assert len(payload) < 80_000, name
-    assert not list((STATIC / "assets").rglob("*.png")), "PNG sources belong in art/, not the served folder"
+    assert not list((STATIC / "assets").rglob("*.png")), "the large PNG sources do not belong in the served folder"
 
 
 def test_bus_pictures_only_claim_a_model_the_feed_names():

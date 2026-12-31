@@ -7,6 +7,10 @@ and put each coach's letter, first class and toilets under that coach.
     python scripts/build_train_profiles.py
 Reads art/train-profiles/*.png, writes
 app/static/assets/train-profiles/<name>/<n>.webp and prints the coach counts.
+
+The PNGs (147 MB) are no longer in the repository. To cut them again:
+
+    git checkout e560422 -- art
 """
 from __future__ import annotations
 
