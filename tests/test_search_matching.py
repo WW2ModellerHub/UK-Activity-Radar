@@ -5,12 +5,9 @@ from app.models import Vehicle
 from app.search import ActivitySearch
 from app.state import LiveState
 
-NOW = datetime.now(timezone.utc)
-
-
 def _bus(id_, route, lat, lon, destination, stop):
     return Vehicle(id=id_, type="bus", name=f"Bus {route}", route=route, destination=destination, subtitle=stop,
-                   lat=lat, lon=lon, source="BODS", operator="AMID", last_updated=NOW)
+                   lat=lat, lon=lon, source="BODS", operator="AMID", last_updated=datetime.now(timezone.utc))
 
 
 def _searcher(*rows, place=None):

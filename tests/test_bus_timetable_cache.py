@@ -441,9 +441,11 @@ def test_downloads_cut_short_by_a_restart_are_cleared_at_start(tmp_path):
     folder.mkdir()
     (folder / "south_east.download.zip").write_bytes(b"x")
     (folder / "south_east.building.sqlite").write_bytes(b"x")
+    (folder / ".sqlite-tmp").mkdir()
+    (folder / ".sqlite-tmp" / "london.load.sqlite").write_bytes(b"x")
     (folder / "wales.sqlite").write_bytes(b"x")
     BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
-    assert sorted(p.name for p in folder.iterdir()) == ["wales.sqlite"]
+    assert sorted(p.name for p in folder.rglob("*") if p.is_file()) == ["wales.sqlite"]
 
 
 def test_every_missing_region_is_fetched_one_after_another(tmp_path, monkeypatch):

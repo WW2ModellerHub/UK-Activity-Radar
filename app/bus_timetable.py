@@ -546,7 +546,8 @@ class BusTimetableService:
         # A download or build cut short by a restart never reaches its
         # clean-up: half a GB of South East sat on a full disk for days.
         # (Not from a build's own process: its download is one of these.)
-        for pattern in ("*.download.zip", "*.building.sqlite", "*.building.sqlite-journal", "*.installing.sqlite") if background else ():
+        for pattern in ("*.download.zip", "*.building.sqlite", "*.building.sqlite-journal", "*.installing.sqlite",
+                        ".sqlite-tmp/*.load.sqlite") if background else ():
             for leftover in self.data_dir.glob(pattern):
                 leftover.unlink(missing_ok=True)
         self.state = state
