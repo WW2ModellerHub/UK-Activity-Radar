@@ -132,15 +132,15 @@ def test_a_plane_high_in_the_stack_beside_the_airport_is_not_landing_in_a_minute
 def test_each_reading_brings_the_airports_queue_as_it_is_now(monkeypatch):
     # As seen: BAW2X was on the map five miles out, but had joined the queue
     # after the story was made, so the card had an empty side view and no BAW2X.
-    import app.main as main
+    from app import main, tv_server
     from fastapi.testclient import TestClient
     now = datetime.now(timezone.utc)
     late = [_heathrow("BAW2X", 14, 2400, 0, last_updated=now - timedelta(seconds=5)),
             _heathrow("EWG6K", 22, 4200, 0, last_updated=now - timedelta(seconds=5)),
             _ryanair("RYR16EW", 9, 1700, 0, last_updated=now, destination="London Stansted")]
     monkeypatch.setattr(main.state, "all", lambda **kw: late)
-    monkeypatch.setattr(main, "_tv_positions", {})
-    monkeypatch.setattr(main, "_tv_landings_now", {})
+    monkeypatch.setattr(tv_server, "_tv_positions", {})
+    monkeypatch.setattr(tv_server, "_tv_landings_now", {})
     client = TestClient(main.app)
     view = {"w": -0.9, "s": 51.2, "e": 0.4, "n": 51.75, "kinds": "a"}
     story = client.get("/api/tv/positions", params={**view, "landing": "Heathrow"}).json()["story"]

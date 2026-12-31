@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import re
 import threading
 import xml.etree.ElementTree as ET
@@ -14,7 +13,6 @@ import requests
 
 from ..models import Event, SourceStatus
 
-MET_OFFICE_WARNINGS_ITEM = "23e51204bd3348f1a37b50786b8abdea"
 MET_OFFICE_WARNINGS_PAGE = "https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings"
 MET_OFFICE_WARNINGS_RSS = "https://www.metoffice.gov.uk/public/data/PWSCache/WarningsRSS/Region/UK"
 

@@ -19,69 +19,80 @@
       .filter(point=>Number.isFinite(point[0])&&Number.isFinite(point[1]));
   }
 
-  function pathLegs(points){
+  // Everything measured once per line of points, however many frames draw it.
+  const tracks=new WeakMap();
+  function trackOf(points){
+    const known=Array.isArray(points)?tracks.get(points):null;
+    if(known&&known.count===points.length)return known;
     const usable=usablePath(points),legs=[];let total=0;
     for(let index=1;index<usable.length;index+=1){
       const length=distanceKm(...usable[index-1],...usable[index]);
       if(!Number.isFinite(length)||length<=0)continue;
       legs.push({from:usable[index-1],to:usable[index],length,start:total});total+=length;
     }
-    return {usable,legs,total};
+    const track={count:points?.length,usable,legs,total};
+    if(Array.isArray(points))tracks.set(points,track);
+    return track;
   }
+  // The same for two copies of the same line.
+  function signature(points){const track=trackOf(points);return track.text??=JSON.stringify(track.usable);}
 
-  function samplePath(points,fraction){
-    const {usable,legs,total}=pathLegs(points);
-    if(usable.length<2||!legs.length)return null;
-    const target=clamp(fraction)*total;
-    const leg=legs.find(item=>target<=item.start+item.length)||legs[legs.length-1];
-    const local=clamp((target-leg.start)/leg.length);
-    const lat=leg.from[0]+(leg.to[0]-leg.from[0])*local;
-    const lon=leg.from[1]+(leg.to[1]-leg.from[1])*local;
+  // The place so many km along a line.
+  function placeAt(points,km){
+    const {legs,total}=trackOf(points);
+    if(!legs.length)return null;
+    const at=Math.max(0,Math.min(total,Number(km)||0));
+    const leg=legs.find(item=>at<=item.start+item.length)||legs[legs.length-1];
+    const local=clamp((at-leg.start)/leg.length);
     const lat1=radians(leg.from[0]),lat2=radians(leg.to[0]),deltaLon=radians(leg.to[1]-leg.from[1]);
     const y=Math.sin(deltaLon)*Math.cos(lat2);
     const x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(deltaLon);
-    const bearing=(Math.atan2(y,x)*180/Math.PI+360)%360;
-    const progress=[usable[0]];
-    for(const item of legs){if(item.start+item.length>=target)break;progress.push(item.to);}
-    if(distanceKm(...progress[progress.length-1],lat,lon)>.001)progress.push([lat,lon]);
-    return {lat,lon,bearing,total,progress,points:usable,fraction:clamp(fraction)};
+    return {lat:leg.from[0]+(leg.to[0]-leg.from[0])*local,lon:leg.from[1]+(leg.to[1]-leg.from[1])*local,
+      bearing:(Math.atan2(y,x)*180/Math.PI+360)%360};
+  }
+  function samplePath(points,fraction){
+    const {total}=trackOf(points),place=placeAt(points,clamp(fraction)*total);
+    return place&&{...place,total,fraction:clamp(fraction)};
   }
 
-  function pathSection(points,fromFraction,toFraction){
-    const {usable,legs,total}=pathLegs(points);
-    if(usable.length<2||!legs.length)return [];
-    const from=clamp(fromFraction),to=Math.max(from,clamp(toFraction));
-    const start=samplePath(usable,from),end=samplePath(usable,to);
+  // The points of a line from one distance along it to another, either way round.
+  function stretch(points,fromKm,toKm){
+    const low=Math.min(fromKm,toKm),high=Math.max(fromKm,toKm),start=placeAt(points,low),end=placeAt(points,high);
     if(!start||!end)return [];
     const result=[[start.lat,start.lon]];
-    for(const leg of legs){
-      const at=(leg.start+leg.length)/total;
-      if(at>from&&at<to)result.push(leg.to);
+    for(const leg of trackOf(points).legs){
+      const at=leg.start+leg.length;
+      if(at>low&&at<high)result.push(leg.to);
     }
     if(distanceKm(...result[result.length-1],end.lat,end.lon)>.001)result.push([end.lat,end.lon]);
-    return result;
+    return fromKm>toKm?result.reverse():result;
+  }
+  function pathSection(points,fromFraction,toFraction){
+    const {total}=trackOf(points),from=clamp(fromFraction);
+    return stretch(points,from*total,Math.max(from,clamp(toFraction))*total);
   }
 
-  // Find the closest fraction on mapped railway geometry. Corrections then
+  // Find the closest place on mapped railway geometry. Corrections then
   // travel along that geometry instead of drawing a chord across the map.
-  function nearestPathFraction(points,lat,lon){
-    const {legs,total}=pathLegs(points);
-    if(!legs.length||!Number.isFinite(Number(lat))||!Number.isFinite(Number(lon)))return null;
-    const targetLat=Number(lat),targetLon=Number(lon),latScale=Math.cos(radians(targetLat));
-    let best=null;
+  function nearestOn(points,lat,lon){
+    const {legs}=trackOf(points),targetLat=Number(lat),targetLon=Number(lon);
+    if(!legs.length||!Number.isFinite(targetLat)||!Number.isFinite(targetLon))return null;
+    const latScale=Math.cos(radians(targetLat));
+    let best=null,bestSquare=Infinity;
     for(const leg of legs){
       const ax=(leg.from[1]-targetLon)*latScale,ay=leg.from[0]-targetLat;
-      const bx=(leg.to[1]-targetLon)*latScale,by=leg.to[0]-targetLat;
-      const dx=bx-ax,dy=by-ay,denominator=dx*dx+dy*dy;
+      const dx=(leg.to[1]-leg.from[1])*latScale,dy=leg.to[0]-leg.from[0],denominator=dx*dx+dy*dy;
       const local=denominator>0?clamp(-(ax*dx+ay*dy)/denominator):0;
-      const projectedLat=leg.from[0]+(leg.to[0]-leg.from[0])*local;
-      const projectedLon=leg.from[1]+(leg.to[1]-leg.from[1])*local;
-      const distance=distanceKm(targetLat,targetLon,projectedLat,projectedLon);
-      if(!best||distance<best.distance){
-        best={fraction:(leg.start+leg.length*local)/total,distance,lat:projectedLat,lon:projectedLon};
-      }
+      const px=ax+dx*local,py=ay+dy*local,square=px*px+py*py;
+      if(square<bestSquare){bestSquare=square;best={leg,local};}
     }
-    return best;
+    const {leg,local}=best;
+    const atLat=leg.from[0]+(leg.to[0]-leg.from[0])*local,atLon=leg.from[1]+(leg.to[1]-leg.from[1])*local;
+    return {km:leg.start+leg.length*local,distance:distanceKm(targetLat,targetLon,atLat,atLon),lat:atLat,lon:atLon};
+  }
+  function nearestPathFraction(points,lat,lon){
+    const near=nearestOn(points,lat,lon);
+    return near&&{fraction:near.km/trackOf(points).total,distance:near.distance,lat:near.lat,lon:near.lon};
   }
 
   function projectPosition(lat,lon,bearing,distance){
@@ -101,13 +112,13 @@
   }
   // A train catching up after a late report or a new timetable leg runs
   // visibly faster along the track - about 135 mph above its own pace - for
-  // up to 25 s, instead of covering a kilometre or more in one second (user
+  // up to a minute, instead of covering a kilometre or more in one second (user
   // screenshots, South Wigston: two smooth frames, then a 1.5 km leap).
   const TRAIN_CATCH_UP_KM_PER_S=.06;
   // Smoothstep: eases in and out with half the peak speed of ease() above.
   function gentle(value){const t=clamp(value);return t*t*(3-2*t);}
   function trainCatchUpMs(distance){
-    return Math.max(1200,Math.min(25000,Math.max(0,distance)/TRAIN_CATCH_UP_KM_PER_S*1000));
+    return Math.max(1200,Math.min(60000,Math.max(0,distance)/TRAIN_CATCH_UP_KM_PER_S*1000));
   }
 
   function stateKey(activity){return `${activity?.type||'object'}:${activity?.id||activity?.source_id||activity?.name||''}`;}
@@ -136,8 +147,8 @@
 
   // Point-to-point corrections may glide when no railway path is available.
   // A correction *to* proven railway geometry must never use that fallback:
-  // if the previous marker is not on the new path, place it on the path at
-  // once instead of visibly crossing fields to reach it.
+  // with no way to it along the railway, the train is placed there at once
+  // instead of visibly crossing fields to reach it.
   const TRAIN_GLIDE_MAX_KM=6;
   // Corrections along the railway itself never leave the track, so they may
   // cover more ground before a direct placement is preferable.
@@ -150,6 +161,13 @@
   // for that too, but not for ever: after TRAIN_HOLD_MAX_MS it eases back.
   const TRAIN_HOLD_MAX_KM=4;
   const TRAIN_HOLD_MAX_MS=150000;
+  // A report with no onward leg yet: the leg usually follows within seconds.
+  const TRAIN_HOLD_AT_PLACE_MS=10000;
+  // On one leg a train's place moves steadily, at most twice the leg's average
+  // speed. 150 m more than that between two frames is a change of mind to catch
+  // up with, not movement. After 10 s unwatched it is placed at once.
+  const TRAIN_LEAP_KM=.15;
+  const TRAIN_LEAP_WATCHED_MS=10000;
   // How far short of an unconfirmed stop a train waits (see trainTarget).
   const ARRIVAL_HOLD_KM=.2;
   // The drawn marker counts as "on" a new path within this distance.
@@ -169,78 +187,126 @@
     return speed*(t-a/2);
   }
 
+  // What a train's leg says, read once per update rather than on every frame.
+  const legsRead=new WeakMap();
+  function legOf(activity){
+    const {estimate_started_at:from,estimate_due_at:to,estimate_path:points}=activity,known=legsRead.get(activity);
+    if(known&&known.from===from&&known.to===to&&known.points===points)return known;
+    const started=Date.parse(from||''),due=Date.parse(to||''),{usable:path,total}=trackOf(points);
+    const runs=total>0&&Number.isFinite(started)&&Number.isFinite(due)&&due>started;
+    const leg={from,to,points,started,due,path,total,runs,key:runs?`path|${from}|${to}|${signature(points)}`:''};
+    legsRead.set(activity,leg);
+    return leg;
+  }
+
   function trainTarget(activity,serverNow){
-    const started=Date.parse(activity.estimate_started_at||''),due=Date.parse(activity.estimate_due_at||'');
-    const path=usablePath(activity.estimate_path);
-    if(path.length>=2&&Number.isFinite(started)&&Number.isFinite(due)&&due>started&&serverNow>=started){
+    const {started,due,path,total,runs,points,key}=legOf(activity);
+    if(runs&&serverNow>=started){
       let fraction=clamp(legFraction((serverNow-started)/1000,(due-started)/1000,activity.estimate_accel_s,activity.estimate_brake_s));
-      let sample=samplePath(path,fraction);
-      // A train is not drawn at its next stop until a report says it got
-      // there: on time by the timetable is not arrived. It waits ~200 m out.
-      // (An arrival leg from a signalling step already knows when it arrives.)
       // Not past the next signal berth until the train steps into it (learned
       // on the server; only on the leg it was set for, and only for 3 minutes).
       const cap=activity.estimate_cap;
       if(Array.isArray(cap)&&cap.length>=6&&serverNow<=cap[5]&&fraction>cap[4]){
         const first=path[0],last=path[path.length-1];
-        if(Math.abs(first[0]-cap[0])<1e-4&&Math.abs(first[1]-cap[1])<1e-4&&Math.abs(last[0]-cap[2])<1e-4&&Math.abs(last[1]-cap[3])<1e-4){
-          fraction=cap[4];sample=samplePath(path,fraction)||sample;
-        }
+        if(Math.abs(first[0]-cap[0])<1e-4&&Math.abs(first[1]-cap[1])<1e-4&&Math.abs(last[0]-cap[2])<1e-4&&Math.abs(last[1]-cap[3])<1e-4)fraction=clamp(cap[4]);
       }
-      if(sample&&Number(activity.estimate_brake_s)>0&&activity.rail_event_type!=='Arrival'){
-        const cap=Math.max(0,1-ARRIVAL_HOLD_KM/Math.max(sample.total,ARRIVAL_HOLD_KM*2));
-        if(fraction>cap){fraction=cap;sample=samplePath(path,cap);}
+      // A train is not drawn at its next stop until a report says it got
+      // there: on time by the timetable is not arrived. It waits ~200 m out.
+      // (An arrival leg from a signalling step already knows when it arrives.)
+      if(Number(activity.estimate_brake_s)>0&&activity.rail_event_type!=='Arrival'){
+        fraction=Math.min(fraction,Math.max(0,1-ARRIVAL_HOLD_KM/Math.max(total,ARRIVAL_HOLD_KM*2)));
       }
-      if(sample)return {mode:'path',path,fraction,sample,
-        key:`path|${activity.estimate_started_at||''}|${activity.estimate_due_at||''}|${JSON.stringify(path)}`};
+      const km=fraction*total,sample=placeAt(points,km);
+      if(sample)return {mode:'path',path:points,fraction,km,total,sample,legMs:due-started,key};
     }
     const lat=Number(activity.lat),lon=Number(activity.lon);
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return null;
-    return {mode:'point',sample:{lat,lon,bearing:activity.bearing},key:`point|${lat.toFixed(6)}|${lon.toFixed(6)}`};
+    return {mode:'point',next:points,sample:{lat,lon,bearing:activity.bearing},key:`point|${lat.toFixed(6)}|${lon.toFixed(6)}`};
+  }
+
+  // The way along the railway from where a train is drawn (so many km along
+  // one line) to where it should be (so many km along another), through the
+  // place where the two lines touch. A new leg need not begin where the last
+  // one ended: a report a minute late puts the train back on a stretch it was
+  // already drawn beyond, and at a junction the two only share the first part.
+  // Seen on 31 Dec at Loughborough: 8 km in one frame, on one and the same line.
+  // Returns one line through both places: the train is at `fromKm` along it,
+  // and `offset` turns a distance along the new line into one along this line.
+  function wayBetween(oldLine,drawnKm,newLine,targetKm){
+    let best=null;
+    const consider=(a,b,gap)=>{
+      if(gap>TRAIN_ON_PATH_KM)return;
+      if(a>drawnKm+.001&&b>targetKm+.001)return;    // both are short of it: the train would run on to there and back again
+      const km=Math.abs(a-drawnKm)+Math.abs(b-targetKm)+gap*3;
+      if(!best||km<best.km)best={a,b,km};
+    };
+    const vertices=points=>{const {legs,total}=trackOf(points);return [...legs.map(leg=>[leg.start,leg.from]),[total,legs[legs.length-1].to]];};
+    const target=placeAt(newLine,targetKm);
+    for(const [km,point] of [...vertices(newLine),[targetKm,[target.lat,target.lon]]]){const near=nearestOn(oldLine,...point);consider(near.km,km,near.distance);}
+    for(const [km,point] of vertices(oldLine)){const near=nearestOn(newLine,...point);consider(km,near.km,near.distance);}
+    if(!best)return null;
+    const {a,b}=best,ahead=targetKm>=b-.001;
+    if(ahead){
+      const first=stretch(oldLine,drawnKm,a),line=[...first,...stretch(newLine,b,trackOf(newLine).total)];
+      const joined=trackOf(line).total-(trackOf(newLine).total-b);
+      return {line,fromKm:0,offset:joined-b,limit:Infinity,backUntil:a<drawnKm?joined:0};
+    }
+    const line=[...stretch(newLine,0,b),...stretch(oldLine,a,drawnKm)];
+    return {line,fromKm:trackOf(line).total,offset:0,limit:b,backUntil:0};
+  }
+
+  // The line a train has been drawn along: its last leg, and up to 30 km before it.
+  function followedTrack(before,path){
+    const start=trackOf(path).usable[0],near=before&&nearestOn(before,...start);
+    if(!near||near.distance>TRAIN_ON_PATH_KM||near.km<.01)return path;
+    return [...stretch(before,Math.max(0,near.km-30),near.km),...trackOf(path).usable];
   }
 
   function beginTrainCorrection(state,target,now){
-    const from=state.displayed;
-    state.key=target.key;
-    delete state.fromFraction;delete state.holdFraction;delete state.holdStarted;delete state.from;
-    delete state.correctionStarted;delete state.correctionMs;
+    const from=state.displayed,lines=[state.way?.line,state.track].filter(line=>line&&trackOf(line).total>0);
+    state.key=target.key;delete state.way;delete state.chord;delete state.holdStarted;delete state.correctionStarted;delete state.correctionMs;
+    const leg=target.path||(trackOf(target.next).total>0?target.next:null);
+    if(leg)state.track=followedTrack(state.track,leg);
     if(!from)return;
+    const drawnOn=line=>{const near=nearestOn(line,from.lat,from.lon);return near&&near.distance<=TRAIN_ON_PATH_KM?near.km:null;};
+    let way=null;
     if(target.mode==='path'){
-      const projected=nearestPathFraction(target.path,from.lat,from.lon);
-      if(projected&&projected.distance<=TRAIN_ON_PATH_KM){
-        const along=Math.abs(projected.fraction-target.fraction)*target.sample.total;
-        if(projected.fraction>target.fraction&&along<=TRAIN_HOLD_MAX_KM){state.holdFraction=projected.fraction;state.holdStarted=now;return;}
-        if(along>TRAIN_PATH_GLIDE_MAX_KM)return;
-        state.fromFraction=projected.fraction;state.correctionStarted=now;state.correctionMs=trainCatchUpMs(along);
-        return;
+      const km=drawnOn(target.path);
+      if(km!==null)way={line:target.path,fromKm:km,offset:0,limit:Infinity,backUntil:0};
+      else for(const line of lines){
+        const drawn=drawnOn(line);
+        if(drawn!==null)way=wayBetween(line,drawn,target.path,target.km);
+        if(way)break;
       }
-      // A delayed feed can roll through several elapsed timetable legs before
-      // the next websocket frame.  The marker is then on the preceding proven
-      // railway path, not the new one.  Join the tail of that old path to the
-      // new leg when their ends genuinely meet, and catch up along rail rather
-      // than teleporting to the new leg (or drawing a chord across fields).
-      const previous=usablePath(state.path);
-      const oldProjection=previous.length>=2?nearestPathFraction(previous,from.lat,from.lon):null;
-      const oldEnd=previous[previous.length-1],newStart=target.path[0];
-      if(oldProjection&&oldProjection.distance<=TRAIN_ON_PATH_KM&&oldEnd&&newStart
-          &&distanceKm(...oldEnd,...newStart)<=TRAIN_ON_PATH_KM){
-        const tail=pathSection(previous,oldProjection.fraction,1);
-        const distance=pathLegs(tail).total+target.sample.total*target.fraction;
-        if(distance<=TRAIN_PATH_GLIDE_MAX_KM){
-          state.bridgePrefix=tail;state.correctionStarted=now;state.correctionMs=trainCatchUpMs(distance);
-        }
-      }
+    }else for(const line of lines){
+      const drawn=drawnOn(line),near=nearestOn(line,target.sample.lat,target.sample.lon);
+      if(drawn!==null&&near.distance<=TRAIN_ON_PATH_KM){way={line,fromKm:drawn,toKm:near.km,limit:Infinity,backUntil:0};break;}
+    }
+    if(way){
+      const gap=placeOn(way,target)-way.fromKm;
+      if(Math.abs(gap)<.001&&target.mode!=='path')return;
+      if(Math.abs(gap)>TRAIN_PATH_GLIDE_MAX_KM)return;
+      state.way=way;
+      if(gap<0&&-gap<=TRAIN_HOLD_MAX_KM)state.holdStarted=now;
+      else{state.correctionStarted=now;state.correctionMs=trainCatchUpMs(Math.abs(gap));}
       return;
     }
+    // Between two reported places with no track known between them: a short glide.
+    // Never onto a railway path, which would cross fields to reach it.
+    if(target.mode==='path')return;
     const gap=distanceKm(from.lat,from.lon,target.sample.lat,target.sample.lon);
     if(gap<.001||gap>TRAIN_GLIDE_MAX_KM)return;
-    state.from={lat:from.lat,lon:from.lon,bearing:from.bearing};state.correctionStarted=now;state.correctionMs=trainCatchUpMs(gap);
+    state.chord={lat:from.lat,lon:from.lon,bearing:from.bearing};state.correctionStarted=now;state.correctionMs=trainCatchUpMs(gap);
   }
+  // Where on that way the train should be now, in km along it.
+  function placeOn(way,target){return target.mode==='path'?way.offset+target.km:way.toKm;}
 
   // ---- Track sections ----
   // Signalling says which stretch of track a train is on, not where on it.
-  // In this mode a train is that stretch: its icon rests inside it and only
-  // moves when the train goes on to the next one.
+  // In this mode that stretch is lit under the train. The icon still glides
+  // along it: when it rested in the middle and slid to the next stretch, every
+  // step was a hop of 1-10 km in under two seconds (31 Dec: five times as many
+  // jumps as the moving dots, on the same ten minutes of live data).
   let sectionMode=false;
   function setSectionMode(on){sectionMode=Boolean(on);}
 
@@ -251,7 +317,7 @@
     const started=Date.parse(activity?.estimate_started_at||''),due=Date.parse(activity?.estimate_due_at||'');
     if(!Number.isFinite(started)||!Number.isFinite(due)||due<=started||serverNow<started)return null;
     if(serverNow>=due&&activity.rail_event_type==='Arrival')return null;
-    const path=usablePath(activity.estimate_path);
+    const path=trackOf(activity.estimate_path).usable;
     if(path.length<2)return null;
     let from=0,to=1,signalled=false;
     const cap=activity.estimate_cap,first=path[0],last=path[path.length-1];
@@ -261,7 +327,7 @@
       if(serverNow<=cap[5])to=clamp(cap[4]);   // later it may have gone on unseen
     }
     if(to-from<.001){to=1;if(to-from<.001)return null;}
-    const points=pathSection(path,from,to);
+    const points=pathSection(activity.estimate_path,from,to);
     if(points.length<2)return null;
     // Moved on by its timetable, with no report for this stretch yet.
     const booked=!signalled&&/^(timetable estimate|estimated )/i.test(String(activity.position_label||''));
@@ -277,77 +343,26 @@
     if(state.sectionFor!==activity||!(now-state.sectionAt<500&&now>=state.sectionAt)){
       state.sectionFor=activity;state.sectionAt=now;
       state.section=findSection(activity,now+clockOffsetMs);
-      state.resting=state.section?null:trainTarget(activity,now+clockOffsetMs)?.sample||null;
     }
     return remember(key,state,now);
   }
   function trainSection(activity,now=Date.now()){return activity?.type==='train'?sectionState(activity,now).section:null;}
-  // Where along its section a train's icon rests: 0 is the start, 1 the end.
-  function setSectionSpot(activity,share){
-    const state=motionStates.get(stateKey(activity));
-    if(state?.section)state.spot={key:state.section.key,share:clamp(share)};
-  }
-  function sectionSpot(activity){
-    const state=motionStates.get(stateKey(activity));
-    return state?.section&&state.spot?.key===state.section.key?state.spot.share:null;
-  }
-
-  // The railway from where the icon is to where it is going, so it slides
-  // along the track into the next section. `came` is the track it was on (or
-  // is still sliding along). null: no proven way, so place it.
-  function trackBetween(here,came,goal){
-    if(!here)return null;
-    const along=(from,to)=>{const track=pathSection(goal.path,Math.min(from,to),Math.max(from,to));return from>to?track.reverse():track;};
-    if(goal.path){
-      const on=nearestPathFraction(goal.path,here.lat,here.lon);
-      if(on&&on.distance<=TRAIN_ON_PATH_KM)return along(on.fraction,goal.fraction);
-    }
-    const on=came?nearestPathFraction(came,here.lat,here.lon):null;
-    if(on&&on.distance<=TRAIN_ON_PATH_KM){
-      const tail=pathSection(came,on.fraction,1),end=came[came.length-1];
-      const meets=goal.path?nearestPathFraction(goal.path,...end):{distance:distanceKm(...end,goal.lat,goal.lon)};
-      if(meets&&meets.distance<=TRAIN_ON_PATH_KM)return [...tail,...(goal.path?along(meets.fraction,goal.fraction):[[goal.lat,goal.lon]])];
-    }
-    // From one reporting point to another with no mapped way between them.
-    return !goal.path&&distanceKm(here.lat,here.lon,goal.lat,goal.lon)<=TRAIN_GLIDE_MAX_KM?[[here.lat,here.lon],[goal.lat,goal.lon]]:null;
-  }
-
-  function sectionPresentation(activity,now,reducedMotion){
-    const state=sectionState(activity,now),section=state.section;
-    let goal=null;
-    if(section){
-      const fraction=section.from+(section.to-section.from)*(state.spot?.key===section.key?state.spot.share:.5);
-      goal={path:section.path,fraction,key:`${section.key}|${fraction.toFixed(4)}`};
-    }else if(state.resting){
-      goal={lat:Number(state.resting.lat),lon:Number(state.resting.lon),bearing:state.resting.bearing};
-      goal.key=`${goal.lat.toFixed(6)}|${goal.lon.toFixed(6)}`;
-    }
-    if(!goal)return activity;
-    if(state.goalKey!==goal.key){
-      const track=reducedMotion?null:trackBetween(state.displayed,state.glide?.track||state.path,goal),km=track?.length>1?pathLegs(track).total:0;
-      state.glide=km>.001&&km<=TRAIN_PATH_GLIDE_MAX_KM?{track,started:now,ms:900+Math.min(1100,km*150)}:null;
-      state.goalKey=goal.key;state.path=goal.path||null;state.key='section';
-      state.rest=goal.path?samplePath(goal.path,goal.fraction):goal;
-      delete state.holdFraction;delete state.holdStarted;delete state.fromFraction;delete state.from;
-      delete state.bridgePrefix;delete state.correctionStarted;delete state.correctionMs;
-    }
-    let sample=state.rest;
-    if(state.glide){
-      const progress=clamp((now-state.glide.started)/state.glide.ms);
-      if(progress>=1)state.glide=null;
-      else sample=samplePath(state.glide.track,gentle(progress))||sample;
-    }
-    state.displayed={lat:sample.lat,lon:sample.lon,bearing:sample.bearing};
-    if(!section)return {...activity,lat:sample.lat,lon:sample.lon};
+  // What the lit stretch means, in words, on the train that is on it.
+  function onSection(shown,activity,section){
     const where=section.booked?'Should be on the dotted stretch of track, by its timetable'
       :section.signalled?'Somewhere on the lit section of track, from its last signal'
       :'Somewhere on the lit stretch of track, between its last report and its next';
-    return {...activity,lat:sample.lat,lon:sample.lon,bearing:sample.bearing,position_method:'estimated',
-      track_section:section.booked?'booked':'live',position_label:`${where} • ${activity.position_label||''}`};
+    return {...shown,position_method:'estimated',track_section:section.booked?'booked':'live',
+      position_label:`${where} • ${activity.position_label||''}`};
   }
 
   function trainPresentation(activity,now,reducedMotion){
-    if(sectionMode)return sectionPresentation(activity,now,reducedMotion);
+    const shown=trainMotion(activity,now,reducedMotion);
+    const section=sectionMode?sectionState(activity,now).section:null;
+    return section?onSection(shown,activity,section):shown;
+  }
+
+  function trainMotion(activity,now,reducedMotion){
     if(reducedMotion)return activity;
     const target=trainTarget(activity,now+clockOffsetMs);
     if(!target)return activity;
@@ -355,40 +370,39 @@
     let state=motionStates.get(key);
     if(!state||state.kind!=='train'){
       state={kind:'train',key:target.key};
-    }else if(state.key!==target.key){
-      delete state.goalKey;delete state.glide;   // coming back from track sections
+    }else if(state.key!==target.key||(target.mode==='path'&&target.km>state.way?.limit)){
+      beginTrainCorrection(state,target,now);
+    }else if(target.mode==='path'&&Number.isFinite(state.targetFraction)&&now-state.targetAt<TRAIN_LEAP_WATCHED_MS
+        &&(Math.abs(target.fraction-state.targetFraction)-2*Math.max(0,now-state.targetAt)/target.legMs)*target.total>TRAIN_LEAP_KM){
+      // The same leg, but its limit has just gone or changed: held at a signal
+      // for 3 minutes, a train was put 3-10 km further on in a single frame.
       beginTrainCorrection(state,target,now);
     }
+    if(target.mode==='path')state.targetFraction=target.fraction;else delete state.targetFraction;
+    if(trackOf(target.path||target.next).total>0)state.track??=target.path||target.next;
+    state.targetAt=now;
     let sample=target.sample;
-    if(target.mode==='path'&&Number.isFinite(state.holdFraction)&&now-(state.holdStarted||now)>TRAIN_HOLD_MAX_MS){
-      // Still behind after the wait: the report was right. Ease back along the track.
-      state.fromFraction=state.holdFraction;state.correctionStarted=now;
-      state.correctionMs=trainCatchUpMs((state.holdFraction-target.fraction)*target.sample.total);
-      delete state.holdFraction;delete state.holdStarted;
-    }
-    if(target.mode==='path'&&Number.isFinite(state.holdFraction)){
-      if(target.fraction>=state.holdFraction){delete state.holdFraction;delete state.holdStarted;}
-      else sample=samplePath(target.path,state.holdFraction)||sample;
-    }else if(Number.isFinite(state.correctionStarted)){
-      const progress=clamp((now-state.correctionStarted)/state.correctionMs),amount=gentle(progress);
-      if(target.mode==='path'&&Number.isFinite(state.fromFraction)){
-        sample=samplePath(target.path,state.fromFraction+(target.fraction-state.fromFraction)*amount)||sample;
-      }else if(target.mode==='path'&&state.bridgePrefix){
-        const onward=pathSection(target.path,0,target.fraction);
-        const bridge=[...state.bridgePrefix,...onward.slice(1)];
-        sample=samplePath(bridge,amount)||sample;
-      }else if(state.from){
-        sample={...sample,lat:state.from.lat+(sample.lat-state.from.lat)*amount,lon:state.from.lon+(sample.lon-state.from.lon)*amount,
-          bearing:Number.isFinite(Number(state.from.bearing))?state.from.bearing:sample.bearing};
+    const way=state.way,due=way?placeOn(way,target):0;
+    if(way&&Number.isFinite(state.holdStarted)){
+      if(due>=way.fromKm){delete state.way;delete state.holdStarted;}
+      else if(now-state.holdStarted>(target.mode==='path'?TRAIN_HOLD_MAX_MS:TRAIN_HOLD_AT_PLACE_MS)){
+        // Still behind after the wait: the report was right. Ease back along the track.
+        delete state.holdStarted;state.correctionStarted=now;state.correctionMs=trainCatchUpMs(way.fromKm-due);
       }
-      if(progress>=1){delete state.correctionStarted;delete state.correctionMs;delete state.fromFraction;delete state.from;delete state.bridgePrefix;}
     }
-    state.path=target.mode==='path'?target.path:null;
+    const progress=Number.isFinite(state.correctionStarted)?clamp((now-state.correctionStarted)/state.correctionMs):0;
+    if(progress>=1){delete state.way;delete state.chord;delete state.correctionStarted;delete state.correctionMs;}
+    else if(state.way){
+      const km=way.fromKm+(due-way.fromKm)*gentle(progress),place=placeAt(way.line,km);
+      if(km<way.backUntil)place.bearing=(place.bearing+180)%360;   // easing back, not turned round
+      sample=place;
+    }else if(state.chord){
+      const from=state.chord,amount=gentle(progress);
+      sample={lat:from.lat+(sample.lat-from.lat)*amount,lon:from.lon+(sample.lon-from.lon)*amount,
+        bearing:Number.isFinite(Number(from.bearing))?from.bearing:sample.bearing};
+    }
     state.displayed={lat:sample.lat,lon:sample.lon,bearing:sample.bearing};remember(key,state,now);
-    if(target.mode!=='path'){
-      if(!Number.isFinite(state.correctionStarted))return activity;
-      return {...activity,lat:sample.lat,lon:sample.lon};
-    }
+    if(target.mode!=='path')return state.way||state.chord?{...activity,lat:sample.lat,lon:sample.lon}:activity;
     return {...activity,lat:sample.lat,lon:sample.lon,bearing:sample.bearing,
       position_method:'estimated',position_label:`Estimated along the published railway path between confirmed reports • ${activity.position_label||''}`};
   }
@@ -643,5 +657,5 @@
 
   function reset(){motionStates.clear();busShapes.clear();lastPrune=0;clockOffsetMs=0;sectionMode=false;}
 
-  root.UKActivityMotionEngine={distanceKm,samplePath,legFraction,nearestPathFraction,projectPosition,present,setSectionMode,trainSection,setSectionSpot,sectionSpot,reset,setServerTime,clockOffset,setBusShape,hasBusShape:id=>busShapes.has(`bus:${id}`)};
+  root.UKActivityMotionEngine={distanceKm,samplePath,legFraction,nearestPathFraction,projectPosition,present,setSectionMode,trainSection,reset,setServerTime,clockOffset,setBusShape,hasBusShape:id=>busShapes.has(`bus:${id}`)};
 })(window);

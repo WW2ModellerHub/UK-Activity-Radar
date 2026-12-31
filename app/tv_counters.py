@@ -21,9 +21,10 @@ The totals are kept in a small file, so a restart carries on from them.
 from __future__ import annotations
 
 import json
-import math
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from .geo import flat_km as _km
 
 JOURNEYS_PER_TRAIN_KM = 473 / 140.9
 MILES_PER_KM = 0.621371
@@ -35,12 +36,6 @@ DAY_STARTS = 5              # the railway's day, from five in the morning
 RATE_SECONDS = 300          # the ticking speed follows the last five minutes or so
 SAVE_EVERY = 60
 _LONDON = ZoneInfo("Europe/London")
-
-
-def _km(lat1, lon1, lat2, lon2) -> float:
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
-    return 6371.0 * math.hypot(dlat, dlon)
 
 
 def railway_day(now: datetime) -> tuple[str, datetime]:

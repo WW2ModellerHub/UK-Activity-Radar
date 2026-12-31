@@ -47,7 +47,7 @@ def _store(tmp_path: Path, extra=()) -> ScheduleStore:
             conn.execute(
                 """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,signalling_id,train_category,locations_json)
                    VALUES(?,?,?,?,?,?,?,?)""", (row[0], today, today, "1111111", "P", "0B00", row[1], json.dumps(row[2])))
-    store.ensure_call_index()
+    store.ensure_running_days()
     store.ready = lambda: True
     return store
 
@@ -99,6 +99,21 @@ def test_direct_trains_between_two_stations_with_journey_times(tmp_path):
     assert [(t["depart"], t["arrive"], t["minutes"], t["stops_between"]) for t in route["trains"]] == [
         ("08:08", "08:28", 20, 0), ("09:08", "09:28", 20, 0)]
     assert svc.direct_trains("HNK", "NUN")["trains"] == []      # only arrives from Nuneaton
+
+
+def test_a_route_unpacks_only_the_trains_that_go_there(tmp_path, monkeypatch):
+    # "Leicester to Nottingham trains" unpacked every train of the day at Leicester.
+    slow = [("S00001", "OO", [{"tiploc_code": "HINCKLY", "public_departure": "0908"}, {"tiploc_code": "LESTER ", "public_arrival": "0950"}]),
+            ("N00001", "OO", [{"tiploc_code": "HINCKLY", "public_departure": "0930"}, {"tiploc_code": "NUNEATN", "public_arrival": "0938"}])]
+    svc = SmartPlacesService(tmp_path, _store(tmp_path, extra=slow), FakeState())
+    unpacked = []
+    from app import smart_places
+    monkeypatch.setattr(smart_places.json, "loads", lambda text, real=json.loads: unpacked.append(text) or real(text))
+    route = svc.direct_trains("HNK", "LEI")
+    monkeypatch.undo()
+
+    assert [(t["depart"], t["minutes"]) for t in route["trains"]] == [("08:08", 20), ("09:08", 20), ("09:08", 42)]   # quickest first
+    assert not any("0930" in text for text in unpacked)
 
 
 STATIONS = [

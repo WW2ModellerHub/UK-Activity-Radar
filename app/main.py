@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import functools
 import gc
 from collections import OrderedDict, deque
 import hashlib
@@ -15,7 +14,14 @@ import shutil
 import threading
 import sqlite3
 import time
+import zlib
 
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait as wait_for_all
+from typing import Any
+
+import anyio
+import anyio.to_thread
 import requests
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -23,12 +29,12 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
 from html import escape as html_escape
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 
+from .db import connect
 from . import memory as _memory
 
 # Before any worker thread exists: one malloc arena per busy thread made
@@ -61,17 +67,15 @@ from .collectors.live_world import (
 from .config import settings
 from .error_safety import public_error, same_origin_websocket
 from .network_environment import blocked_proxy_variables
-from .models import SourceStatus
+from .models import SourceStatus, Vehicle
 from .engagement import build_today_payload, safe_share_payload
-from .chat_announce import Announcer, ChatPoster
-from .youtube_live import YouTubeLive
 from .commute_alerts import (
     MAX_PLACE_ROAD_ALERTS_PER_DAY, CommuteAlertStore, alert_for_activity, journey_alerts, road_key_prefix, journey_due, leave_alert,
     normalise_saved_trains, saved_train_alerts, specials_morning_alert, spotter_alert,
     saved_train_status, within_alert_hours,
 )
 from .coverage import coverage_for_event
-from .media import WikimediaLookup
+from .media import WikimediaLookup, wrong_livery
 from .planespotters import PlanespottersPhotoLookup
 from .search import ActivitySearch
 from .product import ProductAnalytics, product_plans
@@ -101,7 +105,6 @@ from .billing import (
     BillingConfiguration,
     BillingError,
     BillingPaymentPending,
-    BillingStateError,
     BillingStore,
     BillingWebhookError,
     billing_configuration_errors,
@@ -112,7 +115,7 @@ from .street_manager_open_data import (
     StreetManagerSnapshotStore,
     verify_and_parse_sns_envelope,
 )
-from .state import _estimated_train_position, one_per_train, state
+from .state import _estimated_train_position, state
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "app" / "static"
@@ -226,8 +229,6 @@ traffic_cameras = TrafficCameraService(settings.tfl_api_base, settings.tfl_app_k
 # Each camera the TV is about to show has its picture looked at first: TfL's
 # are often smeared, a grey "in use" card, or a lens covered in raindrops.
 tv_camera_looks = CameraLooks()
-viewer_counts: dict[str, int] = {}
-viewer_lock = asyncio.Lock()
 tile_request_budget = FixedWindowBudget(
     per_client=settings.public_tile_requests_per_minute,
     global_limit=settings.public_tile_global_per_minute,
@@ -295,29 +296,6 @@ class CommuteAlertIn(BaseModel):
 
 class CommuteAlertRemoveIn(BaseModel):
     device_token: str
-
-
-def _route_distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    radius = 6371.0088
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dlat, dlon = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
-    value = math.sin(dlat / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlon / 2) ** 2
-    return radius * 2 * math.atan2(math.sqrt(value), math.sqrt(max(0.0, 1 - value)))
-
-
-def _route_polyline_distance_km(lat: float, lon: float, points: list[tuple[float, float]]) -> float:
-    """Shortest local distance to a route segment, not merely a route vertex."""
-    lon_scale = 111.32 * math.cos(math.radians(lat))
-    lat_scale = 111.32
-    best = float("inf")
-    for (lat1, lon1), (lat2, lon2) in zip(points, points[1:]):
-        ax, ay = (lon1 - lon) * lon_scale, (lat1 - lat) * lat_scale
-        bx, by = (lon2 - lon) * lon_scale, (lat2 - lat) * lat_scale
-        dx, dy = bx - ax, by - ay
-        denominator = dx * dx + dy * dy
-        progress = 0.0 if denominator == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / denominator))
-        best = min(best, math.hypot(ax + progress * dx, ay + progress * dy))
-    return best
 
 
 ROUTE_ISSUE_KM = 0.15        # on the road the route uses, not a nearby one
@@ -644,13 +622,10 @@ async def _sync_reference() -> None:
 def _keep_day_indexes() -> None:
     """Move the timetable's per-day indexes on to the new day.
 
-    The station-call index holds yesterday to tomorrow and is only good for
-    the day it was built. Nothing rebuilt it after midnight (the daily sync
-    finds the cached timetable fresh and stops there), so from midnight
-    until the next restart every station board fell back to scanning the
-    whole timetable: 53 seconds a board, two cores busy, and the TV feed
-    ten minutes behind."""
-    for ensure in (schedules.ensure_call_index, schedules.ensure_replacement_index):
+    Which trains run each day is held from yesterday to the day after
+    tomorrow, so a new day is there before it starts; the daily sync does not
+    do it, as it stops at a timetable it finds fresh."""
+    for ensure in (schedules.ensure_running_days, schedules.ensure_replacement_index):
         try:
             ensure()
         except Exception:
@@ -745,7 +720,7 @@ async def _rail_replacement_loop() -> None:
 
 
 async def _orr_refresh_loop() -> None:
-    """Official ORR figures: punctuality weekly, station usage monthly."""
+    """Official ORR figures: punctuality, weekly."""
     from .orr import refresh
     await asyncio.sleep(600)
     while True:
@@ -819,63 +794,76 @@ async def _rain_radar_loop() -> None:
 async def _commute_alert_loop() -> None:
     while True:
         await asyncio.sleep(settings.push_poll_seconds)
-        store = commute_alert_store
-        if store is None:
-            continue
-        activities = state.all_activities()
-        cool_now = state.cool_candidates(limit=50)
-        try:
-            specials_today = await asyncio.to_thread(_specials_today)
-        except Exception:
-            specials_today = []
-        for saved in store.active():
-            # Saved trains alert whenever they change, not only in commute hours.
-            train_alerts = [
-                alert
-                for train_id in saved.preferences.get("saved_trains") or []
-                for alert in saved_train_alerts(_saved_train_status(train_id))
-            ]
-            place_alerts = saved.preferences.get("mode") != "trains-only" and within_alert_hours(saved.preferences)
-            spotter = saved.preferences.get("spotter")
-            spots = [spotter_alert(item, spotter) for item in cool_now] if spotter else []
-            if spotter:
-                spots.insert(0, specials_morning_alert(specials_today, spotter))
-            journey = saved.preferences.get("journey")
-            drive_alerts: list[dict] = []
-            if journey_due(journey):
-                drive_alerts = journey_alerts(state.all_events(), journey)
-            leave_alerts = [
-                leave_alert(plan, _saved_train_status(plan["train_id"]))
-                for plan in saved.preferences.get("leave_plans") or []
-            ]
-            if not place_alerts and not train_alerts and not any(spots) and not drive_alerts and not any(leave_alerts):
-                continue
-            nearby = []
-            if place_alerts:
-                road_cap_reached = store.delivered_count(saved.endpoint_hash, road_key_prefix()) >= MAX_PLACE_ROAD_ALERTS_PER_DAY
-                scored = []
-                for item in activities:
-                    row = alert_for_activity(item, saved.preferences)
-                    if row is None or (road_cap_reached and row["key"].startswith("road:")):
-                        continue
-                    scored.append((-((getattr(item, "impact", None) or {}).get("rank") or 0), row))
-                # Most serious first: closures and crashes before lane closures.
-                nearby = [row for _, row in sorted(scored, key=lambda pair: pair[0])]
-            candidates = leave_alerts + train_alerts + drive_alerts + spots + nearby
-            candidate = next((row for row in candidates if row and not store.already_delivered(saved.endpoint_hash, row["key"])), None)
-            if candidate is None:
-                continue
-            # Opens the app on the item itself, not the shared summary page.
-            candidate["url"] = (f"{settings.public_base_url}{candidate['url_path']}" if candidate.get("url_path")
-                                else f"{settings.public_base_url}/?open={quote(candidate['activity_id'], safe='')}")
-            candidate["tag"] = f"commute-{hashlib.sha256(candidate['key'].encode()).hexdigest()[:20]}"
+        if commute_alert_store is not None:
             try:
-                await asyncio.to_thread(_send_commute_push, saved.subscription, candidate)
-                store.mark_delivered(saved.endpoint_hash, candidate["key"])
-            except Exception as exc:
-                status_code = getattr(exc, "status_code", None)
-                if status_code in {404, 410}:
-                    store.deactivate(saved.endpoint_hash)
+                await asyncio.to_thread(_send_commute_alerts, commute_alert_store)
+            except Exception as exc:  # one bad row must not end alerts for everyone
+                print(f"Commute alerts: {type(exc).__name__}: {exc}", flush=True)
+
+
+def _send_commute_alerts(store) -> None:
+    """One look at every saved alert. On a worker thread: copying the whole
+    live map for it held up every request, and the copy was then kept until
+    the next look, a minute and a half later."""
+    subscriptions = store.active()
+    if not subscriptions:
+        return
+    activities = None                       # the whole live map: only for those with a place saved
+    cool_now = state.cool_candidates(limit=50)
+    try:
+        specials_today = _specials_today()
+    except Exception:
+        specials_today = []
+    for saved in subscriptions:
+        # Saved trains alert whenever they change, not only in commute hours.
+        train_alerts = [
+            alert
+            for train_id in saved.preferences.get("saved_trains") or []
+            for alert in saved_train_alerts(_saved_train_status(train_id))
+        ]
+        place_alerts = saved.preferences.get("mode") != "trains-only" and within_alert_hours(saved.preferences)
+        spotter = saved.preferences.get("spotter")
+        spots = [spotter_alert(item, spotter) for item in cool_now] if spotter else []
+        if spotter:
+            spots.insert(0, specials_morning_alert(specials_today, spotter))
+        journey = saved.preferences.get("journey")
+        drive_alerts: list[dict] = []
+        if journey_due(journey):
+            drive_alerts = journey_alerts(state.all_events(), journey)
+        leave_alerts = [
+            leave_alert(plan, _saved_train_status(plan["train_id"]))
+            for plan in saved.preferences.get("leave_plans") or []
+        ]
+        if not place_alerts and not train_alerts and not any(spots) and not drive_alerts and not any(leave_alerts):
+            continue
+        nearby = []
+        if place_alerts:
+            if activities is None:
+                activities = state.all_activities()
+            road_cap_reached = store.delivered_count(saved.endpoint_hash, road_key_prefix()) >= MAX_PLACE_ROAD_ALERTS_PER_DAY
+            scored = []
+            for item in activities:
+                row = alert_for_activity(item, saved.preferences)
+                if row is None or (road_cap_reached and row["key"].startswith("road:")):
+                    continue
+                scored.append((-((getattr(item, "impact", None) or {}).get("rank") or 0), row))
+            # Most serious first: closures and crashes before lane closures.
+            nearby = [row for _, row in sorted(scored, key=lambda pair: pair[0])]
+        candidates = leave_alerts + train_alerts + drive_alerts + spots + nearby
+        candidate = next((row for row in candidates if row and not store.already_delivered(saved.endpoint_hash, row["key"])), None)
+        if candidate is None:
+            continue
+        # Opens the app on the item itself, not the shared summary page.
+        candidate["url"] = (f"{settings.public_base_url}{candidate['url_path']}" if candidate.get("url_path")
+                            else f"{settings.public_base_url}/?open={quote(candidate['activity_id'], safe='')}")
+        candidate["tag"] = f"commute-{hashlib.sha256(candidate['key'].encode()).hexdigest()[:20]}"
+        try:
+            _send_commute_push(saved.subscription, candidate)
+            store.mark_delivered(saved.endpoint_hash, candidate["key"])
+        except Exception as exc:
+            status_code = getattr(exc, "status_code", None)
+            if status_code in {404, 410}:
+                store.deactivate(saved.endpoint_hash)
 
 
 def _recent_trains():
@@ -936,13 +924,13 @@ def _memory_breakdown() -> dict:
     with _seo_cache_lock:
         out["page_cache"] = {"pages": len(_seo_page_cache), "mb": round(_seo_page_cache_bytes / 1048576, 1)}
     try:
-        # A plain count: state.all() copied all ~21,000 vehicles every 10 s just to count them.
-        out["live_rows"] = len(state._vehicles)
-        kinds: dict[str, int] = {}
-        for key, item in list(state._vehicles.items()):
-            kind = item.type + (" (signalling only)" if item.type == "train" and str(key).startswith("td:") and not item.train_uid else "")
-            kinds[kind] = kinds.get(kind, 0) + 1
-        out["live_rows_by_kind"] = dict(sorted(kinds.items(), key=lambda kv: -kv[1]))
+        rows = state._vehicles
+        out["live_rows"] = len(rows)
+        kinds = {kind: len(held) for kind, held in list(rows.by_type.items())}
+        kinds["train (signalling only)"] = sum(
+            1 for key, train in list(rows.by_type.get("train", {}).items()) if key.startswith("td:") and not train.train_uid)
+        kinds["train"] = kinds.get("train", 0) - kinds["train (signalling only)"]
+        out["live_rows_by_kind"] = dict(sorted(((k, n) for k, n in kinds.items() if n), key=lambda kv: -kv[1]))
     except Exception:
         pass
     try:
@@ -1117,6 +1105,7 @@ def runtime_report(detail: bool = False) -> dict:
         "loop_lag_max_ms_5min": _runtime["loop_lag_max_ms"],
         "memory_peak_mb_5min": _runtime.get("memory_peak_mb", 0.0),
         "memory_shed": _runtime.get("memory_shed", 0),
+        "pages_turned_away": _runtime.get("pages_turned_away", 0),     # by _wait_for_slot
         "memory_census": _runtime.get("memory_census"),
         "memory_by_part": _runtime.get("memory_by_part"),
         # The last record of the process before this one (crashes show here).
@@ -1153,7 +1142,6 @@ def runtime_report(detail: bool = False) -> dict:
 
 
 async def _runtime_monitor_loop() -> None:
-    import anyio.to_thread
     window_started = time.monotonic()
     while True:
         before = time.monotonic()
@@ -1196,7 +1184,14 @@ async def _runtime_monitor_loop() -> None:
 
 
 from . import net_meter
+from .geo import box_around, km as _haversine_km
 net_meter.install()
+
+
+def _pack_static_files() -> None:
+    from .cpu_profile import lower_this_thread
+    lower_this_thread()
+    static_files.pack()
 
 
 @asynccontextmanager
@@ -1212,6 +1207,7 @@ async def lifespan(app: FastAPI):
     # is CPU-heavy. Do it alongside startup work instead of making the first
     # person who turns on Trains wait for the lazy load.
     tasks.append(asyncio.create_task(asyncio.to_thread(rail_line_layer.national)))
+    threading.Thread(target=_pack_static_files, name="static-pack", daemon=True).start()
 
     # Remembers which platform each train uses, for "usually platform N".
     try:
@@ -1254,7 +1250,7 @@ async def lifespan(app: FastAPI):
     if settings.rain_radar_enabled and not settings.demo_mode:
         tasks.append(asyncio.create_task(_rain_radar_loop()))
     tasks.append(asyncio.create_task(_trail_loop()))
-    tasks.append(asyncio.create_task(_tv_keep_warm_loop()))
+    tasks.append(asyncio.create_task(tv_server._tv_keep_warm_loop()))
     if not settings.demo_mode:
         tasks.append(asyncio.create_task(_journey_prebuild_loop()))
 
@@ -1271,6 +1267,8 @@ async def lifespan(app: FastAPI):
     if settings.demo_mode:
         tasks.append(asyncio.create_task(run_demo(state)))
 
+    # Before anything asks for a day: /tv's Train v Car race does, with the rail feeds on or off.
+    rail_planner.build_apart = True
     if settings.network_rail_enabled:
         for restored_train in await asyncio.to_thread(rail_position_snapshot.load):
             state.upsert(restored_train)
@@ -1294,7 +1292,7 @@ async def lifespan(app: FastAPI):
         rail_feed_hub = MultiplexStompFeed(settings, rail_feeds)
         rail_feed_hub.start()
         if settings.raildata_trust_kafka_ready:
-            from .collectors.trust_kafka import TrustKafkaFeed
+            from .collectors.kafka_feed import TrustKafkaFeed
             trust_collector.kafka = TrustKafkaFeed(settings, state, trust_collector, hub=rail_feed_hub)
             trust_collector.kafka.start()
         if settings.raildata_allocation_kafka_ready:
@@ -1302,7 +1300,7 @@ async def lifespan(app: FastAPI):
             allocation_collector = AllocationKafkaFeed(settings, state)
             allocation_collector.start()
         if td_collector is not None and settings.raildata_td_kafka_ready:
-            from .collectors.td_kafka import TDKafkaFeed
+            from .collectors.kafka_feed import TDKafkaFeed
             td_collector.kafka = TDKafkaFeed(settings, state, td_collector, hub=rail_feed_hub)
             td_collector.kafka.start()
         if settings.raildata_darwin_kafka_ready:
@@ -1316,8 +1314,7 @@ async def lifespan(app: FastAPI):
                 name="schedule", enabled=True, connected=True, mode="ready",
                 message=f"Local SCHEDULE index loaded • {schedules.count():,} schedules",
             ))
-            if not schedules.call_index_ready():
-                tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_call_index)))
+            tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_running_days)))
             # Replacement buses for engineering works, over the next week.
             tasks.append(asyncio.create_task(asyncio.to_thread(schedules.ensure_replacement_index)))
             # Today's train journey planner timetable, once start-up work has settled.
@@ -1366,6 +1363,7 @@ async def lifespan(app: FastAPI):
         activity_search.bus_trip_ends = smart_places.bus_timetables.trip_ends
         from .bus_timetable import routes_serving as _routes_serving
         _timetables = smart_places.bus_timetables
+        _timetables.build_apart = True
         activity_search.bus_routes_serving = lambda route, place, near: _routes_serving(_timetables, route, place, near)
         # Routes with no published drawing follow the roads between their stops (our own router).
         from .road_shapes import RoadShapes
@@ -1455,10 +1453,10 @@ async def lifespan(app: FastAPI):
 
     if "PYTEST_CURRENT_TEST" not in os.environ:   # our driving router's roads: download in the background
         road_journey_planner.start()
-        threading.Thread(target=_tv_race_loop, name="tv-races", daemon=True).start()
-        threading.Thread(target=_tv_warm, name="tv-warm", daemon=True).start()
-        if tv_youtube.configured:
-            threading.Thread(target=tv_youtube.run_forever, name="tv-youtube", daemon=True).start()
+        threading.Thread(target=tv_server._tv_race_loop, name="tv-races", daemon=True).start()
+        threading.Thread(target=tv_server._tv_warm, name="tv-warm", daemon=True).start()
+        if tv_server.tv_youtube.configured:
+            threading.Thread(target=tv_server.tv_youtube.run_forever, name="tv-youtube", daemon=True).start()
 
     if settings.ea_floods_enabled:
         floods_collector = EnvironmentAgencyFloodCollector(settings, state, DATA_DIR)
@@ -1616,8 +1614,12 @@ class _HeadAndSlashes:
         return await self.app(scope, receive, without_body)
 
 
+from .static_files import PackedStaticFiles
+static_files = PackedStaticFiles(directory=STATIC_DIR, kept_in=DATA_DIR / "static_packed")
+
+
 app.add_middleware(_HeadAndSlashes)
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", static_files, name="static")
 
 
 VISITS_DB = DATA_DIR / "visits.sqlite"
@@ -1926,16 +1928,24 @@ def robots(request: Request):
 
 # ---- Pages for search: stations and operators -----------------------------
 _station_directory: tuple[float, list[dict]] = (-1e9, [])
-_seo_page_cache: dict[str, tuple[float, str]] = {}
+_seo_page_cache: dict[str, tuple[float, bytes]] = {}          # key -> (when built, the page, zlib)
 _seo_page_cache_bytes = 0
-# Thousands of station, route and town pages at 30-60 KB each: bound the
-# cache by size, not count, so crawling cannot fill the server's memory.
-SEO_PAGE_CACHE_MAX_BYTES = 40 * 1024 * 1024
+# Thousands of station, route and town pages at 30-60 KB each, kept at about a
+# sixth of that: bound the cache by size, not count, so crawling cannot fill
+# the server's memory.
+SEO_PAGE_CACHE_MAX_BYTES = 12 * 1024 * 1024
 SEO_PAGE_CACHE_MAX_PAGES = 3000
 
 
-def _store_page(key: str, hit: tuple[float, str]) -> None:
+def _saved_page(key: str) -> tuple[float, str] | None:
+    with _seo_cache_lock:
+        hit = _seo_page_cache.get(key)
+    return (hit[0], zlib.decompress(hit[1]).decode()) if hit else None
+
+
+def _store_page(key: str, page: tuple[float, str]) -> None:
     global _seo_page_cache_bytes
+    hit = (page[0], zlib.compress(page[1].encode(), 3))
     with _seo_cache_lock:
         old = _seo_page_cache.pop(key, None)
         if old is not None:
@@ -1969,6 +1979,27 @@ def _station_point_by_name(text: str):
 _station_names: tuple = (None, {})
 
 
+# What a page asks other services for is extra: it is asked for side by side
+# and gets three seconds in all. What comes later is kept for the next build.
+# One after another, a station page could wait 48 s for National Rail.
+PAGE_EXTRAS_SECONDS = 3.0
+_page_extras_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="page-extras")
+
+
+def _page_extras(**wanted: Callable[[], Any]) -> dict[str, Any]:
+    """The answers that came in time, by name."""
+    asked = {name: _page_extras_pool.submit(ask) for name, ask in wanted.items()}
+    wait_for_all(asked.values(), timeout=PAGE_EXTRAS_SECONDS)
+    found = {}
+    for name, answer in asked.items():
+        if answer.done():
+            if answer.exception() is None:
+                found[name] = answer.result()
+        else:
+            answer.cancel()
+    return found
+
+
 def _station_notices(crs: str) -> list[dict]:
     """National Rail's messages for a station, less those about somewhere far away."""
     from .station_knowledge import disruption_items
@@ -1997,6 +2028,9 @@ def _stations() -> list[dict]:
     if len(rows) >= _MIN_PUBLIC_STATION_DIRECTORY:
         return rows
     return candidate
+
+
+_operator_status_cache: tuple[float, list[dict]] = (-1e9, [])
 
 
 def _operator_rows() -> list[dict]:
@@ -2034,7 +2068,28 @@ HEAVY_BUILD_WAIT_SECONDS = 8
 # ahead (5 to 20 seconds), and two planners at once pushed the server past
 # its memory and restarted it.
 PLANNER_WAIT_SECONDS = 25
+# A page waiting for a slot holds one of the server's 40 worker threads while it
+# waits. A search engine asking for train routes faster than they are built
+# filled all 40 with waiting pages, and nothing else on the site was answered,
+# the TV stream included. So only a few may wait; the rest are told to come back.
+PAGES_WAITING = 4
+_heavy_line = threading.BoundedSemaphore(PAGES_WAITING)
+_planner_line = threading.BoundedSemaphore(PAGES_WAITING)
 _seo_cache_lock = threading.Lock()
+
+
+def _wait_for_slot(slots, line, seconds: float) -> bool:
+    """A build slot: at once if one is free, else after a wait of at most
+    ``seconds``, if there is still room in the line for one more."""
+    if slots.acquire(blocking=False):
+        return True
+    if not line.acquire(blocking=False):
+        _runtime["pages_turned_away"] = _runtime.get("pages_turned_away", 0) + 1
+        return False
+    try:
+        return slots.acquire(timeout=seconds)
+    finally:
+        line.release()
 
 
 def _seo_lock_for(key: str) -> threading.Lock:
@@ -2053,8 +2108,7 @@ def _seo_busy() -> HTTPException:
 
 def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = False, planner: bool = False) -> Response:
     now = time.monotonic()
-    with _seo_cache_lock:
-        hit = _seo_page_cache.get(key)
+    hit = _saved_page(key)
     if hit and now - hit[0] <= seconds:
         return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
     if planner:
@@ -2079,8 +2133,7 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
         # the same key. Recheck inside the lock to avoid duplicate live-board
         # calls and duplicate rendering work.
         now = time.monotonic()
-        with _seo_cache_lock:
-            hit = _seo_page_cache.get(key) or hit
+        hit = _saved_page(key) or hit
         if hit and now - hit[0] <= seconds:
             return Response(hit[1], media_type="text/html", headers={"Cache-Control": f"public, max-age={seconds}"})
 
@@ -2094,7 +2147,8 @@ def _cached_page(key: str, seconds: int, build, light=None, *, heavy: bool = Fal
             elif hit or light is not None:
                 heavy_slot = slots.acquire(blocking=False)
             else:
-                heavy_slot = slots.acquire(timeout=PLANNER_WAIT_SECONDS if planner else HEAVY_BUILD_WAIT_SECONDS)
+                heavy_slot = (_wait_for_slot(slots, _planner_line, PLANNER_WAIT_SECONDS) if planner
+                              else _wait_for_slot(slots, _heavy_line, HEAVY_BUILD_WAIT_SECONDS))
             if not heavy_slot:
                 if hit:
                     return Response(hit[1], media_type="text/html", headers={"Cache-Control": "public, max-age=60"})
@@ -2185,18 +2239,14 @@ def station_page_route(name: str, request: Request):
                                              after=datetime.now(timezone.utc))
         except Exception:
             pass
-        # National Rail Knowledgebase (Rail Data Marketplace): step-free access,
-        # staffing, ticket office, toilets... cached an hour; optional.
-        if rdm.status().get("stations"):
-            try:
-                facts["knowledge"] = rdm.station(crs)
-            except Exception:
-                pass
-        if rdm.status().get("disruptions"):
-            try:
-                facts["notices"] = _station_notices(crs)
-            except Exception:
-                pass
+        # From National Rail (Rail Data Marketplace): its Knowledgebase (step-free
+        # access, staffing, ticket office, toilets...), notices, each operator's status.
+        on = rdm.status()
+        extras = _page_extras(operators=_operator_rows,
+                              **({"knowledge": lambda: rdm.station(crs)} if on.get("stations") else {}),
+                              **({"notices": lambda: _station_notices(crs)} if on.get("disruptions") else {}))
+        operators = extras.pop("operators", None) or _operator_status_cache[1]
+        facts.update(extras)
         # Each direct destination links to its route page ("Hinckley to Leicester trains").
         from .route_pages import route_path
         paths = {row["crs"]: route_path(station, row) for row in _stations() if row["crs"] != crs}
@@ -2208,7 +2258,7 @@ def station_page_route(name: str, request: Request):
                 _board_fares(crs, board.get("departures") or [])
             except Exception:
                 pass
-        return station_page(origin, station, board, others, _operator_rows(), settings.trainline_affiliate_url, facts, paths, popular)
+        return station_page(origin, station, board, others, operators, settings.trainline_affiliate_url, facts, paths, popular)
     # A reduced station shell is not a safe crawl fallback: at scale it makes
     # thousands of distinct URLs look like thin duplicates. The cache helper
     # will serve an expired complete copy while this page is rebuilding, or a
@@ -2250,14 +2300,13 @@ def route_page_route(pair: str, request: Request):
         from .route_status import route_notices, with_cancellations
         from .timeutils import london_tz as _london_zone
         notices: list[dict] = []
-        try:
-            if rdm.status().get("disruptions"):
-                notices = route_notices(frm["name"], to["name"],
-                                        _station_notices(frm["crs"]),
-                                        _station_notices(to["crs"]),
+        if rdm.status().get("disruptions"):
+            told = _page_extras(frm=lambda: _station_notices(frm["crs"]), to=lambda: _station_notices(to["crs"]))
+            try:
+                notices = route_notices(frm["name"], to["name"], told.get("frm") or [], told.get("to") or [],
                                         today=datetime.now(_london_zone()).date())
-        except Exception:
-            notices = []
+            except Exception:
+                notices = []
         if data and data.get("trains"):
             try:
                 data = {**data, "trains": with_cancellations(data["trains"], state.rail_notes.get, data.get("day") or "")}
@@ -2493,7 +2542,7 @@ def fleet_operator_route(code: str, request: Request):
         if not vehicles:
             raise HTTPException(status_code=404, detail="No buses seen for this operator")
         return fleet_page(origin, code, operator_label(code, history_store.operator_names()), vehicles, set(_bus_ids_live(code)))
-    return _cached_page(f"fleet:{code}", 300, build)
+    return _cached_page(f"fleet:{code}", 300, build, heavy=True)
 
 
 @app.get("/fleet/{code}/find", include_in_schema=False)
@@ -2532,7 +2581,7 @@ def fleet_vehicle_route(code: str, vehicle: str, request: Request):
     def build() -> str:
         return vehicle_page(origin, code, operator_label(code, history_store.operator_names()), match,
                             history_store.bus_vehicle(code, match), _bus_ids_live(code).get(match))
-    return _cached_page(f"fleet:{code}:{match}", 120, build)
+    return _cached_page(f"fleet:{code}:{match}", 120, build, heavy=True)
 
 
 @app.get("/buses", include_in_schema=False)
@@ -2544,7 +2593,6 @@ def buses_page(request: Request):
 @app.get("/bus/{operator}", include_in_schema=False)
 def bus_operator_page(operator: str, request: Request):
     from .bus_route_pages import operator_routes_page
-    from .seo_pages import slug
     routes = _bus_route_slugs()[1].get(operator) or []
     if not routes:
         raise HTTPException(status_code=404, detail="Bus operator not found")
@@ -2571,7 +2619,6 @@ def _fleets_for(operator_name: str) -> list[tuple[str, str]]:
 def bus_route_page(operator: str, route: str, request: Request):
     from .bus_route_pages import live_on_route, route_page
     from .bus_timetable import route_profile
-    from .seo_pages import slug
     found = _bus_route_slugs()[0].get((operator, route))
     if found is None:
         raise HTTPException(status_code=404, detail="Bus route not found")
@@ -2600,7 +2647,7 @@ def towns_page(request: Request):
 def town_page_route(name: str, request: Request):
     from .airport_pages import AIRPORTS, airport_path
     from .named_lines import LINES, line_path, on_track, resolve, track_for
-    from .town_pages import BUS_KM, ROAD_KM, bbox, find, km, town_page
+    from .town_pages import BUS_KM, ROAD_KM, find, km, town_page
     town = find(name)
     if town is None:
         raise HTTPException(status_code=404, detail="Town not found")
@@ -2618,9 +2665,9 @@ def town_page_route(name: str, request: Request):
                 board = smart_places.rail_board(town[1], 12)
             except Exception:
                 board = None
-        buses = [row for row in state.all(bbox=bbox(lat, lon, BUS_KM), include_trains=False, include_vessels=False, bus_limit=3000)
+        buses = [row for row in state.all(bbox=box_around(lat, lon, BUS_KM), include_trains=False, include_vessels=False, bus_limit=3000)
                  if row.type == "bus" and km(lat, lon, row.lat, row.lon) <= BUS_KM]
-        roads = sorted((e for e in state.all_events(bbox=bbox(lat, lon, ROAD_KM))
+        roads = sorted((e for e in state.all_events(bbox=box_around(lat, lon, ROAD_KM))
                         if e.type in {"road", "incident"} and km(lat, lon, e.lat, e.lon) <= ROAD_KM),
                        key=lambda e: (e.type != "incident", km(lat, lon, e.lat, e.lon)))
         lines = []
@@ -3120,7 +3167,7 @@ async def receive_bus_timetable(region: str, request: Request):
         def check_and_install() -> None:
             import sqlite3
             try:
-                with sqlite3.connect(f"file:{incoming}?mode=ro", uri=True) as con:
+                with connect(f"file:{incoming}?mode=ro", uri=True) as con:
                     tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             except sqlite3.DatabaseError:
                 tables = set()
@@ -3202,7 +3249,7 @@ def _share_photo(item):
     try:
         found = media_lookup.lookup(item)
         url = found.get("thumbnail_url") if found.get("ok") else None
-        if not url or (item.type == "aircraft" and _wrong_livery(item, found)):
+        if not url or (item.type == "aircraft" and wrong_livery(item, found)):
             return None, ""
         # The panel's 500 px thumbnail is blurry stretched across the card;
         # 960 px is also a standard Commons width.
@@ -3319,7 +3366,7 @@ def shared_live_page(activity_id: str, request: Request):
         title, description, image = "UK Activity Radar", "Live UK trains, buses, aircraft and roads on one map.", f"{origin}/card.png"
     url = f"{origin}/live/{quote(activity_id, safe='')}"
     tags = "".join([
-        f'<meta property="og:type" content="website"><meta property="og:site_name" content="UK Activity Radar">',
+        '<meta property="og:type" content="website"><meta property="og:site_name" content="UK Activity Radar">',
         f'<meta property="og:title" content="{html_escape(title, quote=True)}">',
         f'<meta property="og:description" content="{html_escape(description, quote=True)}">',
         f'<meta property="og:url" content="{html_escape(url, quote=True)}">',
@@ -3673,12 +3720,11 @@ def health():
             "off_server": {region: dict(run) for region, run in (getattr(_remote_bus_builds, "runs", None) or {}).items()},
         },
         "journey_prebuild": dict(_journey_prebuild_status),
-        "live_stream": {**_stream_stats, "mb": round(_stream_stats["bytes"] / 1e6, 1)},
+        "live_stream": {**live_map.stats, "mb": round(live_map.stats["bytes"] / 1e6, 1)},
         "downloads": net_meter.summary(),
         "data_disk": _data_disk(),
         "mode": mode,
         "network_rail_credentials_present": settings.credentials_present,
-        "open_trip_planner_configured": bool(settings.otp_graphql_url),
         "mapped_rail_locations": _mapped_location_count(),
         "schedule_count": schedules.count(),
         "td_enabled": settings.td_enabled,
@@ -3996,7 +4042,6 @@ def place_board(place_id: str, request: Request, limit: int = 10, railcard: str 
                         town = None
                     row["destination"] = with_town(row["destination"], town) or row["destination"]
     elif typ == "ferry_terminal": payload=smart_places.ferry_board(place, limit)
-    elif typ == "rain_gauge": payload=smart_places.rain_board(place)
     else: payload={"rows": []}
     return {"place": place, "board": payload}
 
@@ -4438,7 +4483,6 @@ _journey_extras_pool = None
 def _journey_extras_later(result: dict, railcard: str | None) -> dict:
     import copy
     import secrets
-    from concurrent.futures import ThreadPoolExecutor
     from .journey_live import strip_private
     global _journey_extras_pool
     full = copy.deepcopy(result)
@@ -4558,7 +4602,6 @@ def _plan_transit_journey(plan: JourneyPlanIn, modes: frozenset[str]) -> dict:
 
 def _plan_train_journey(plan: JourneyPlanIn) -> dict:
     """Our own planner over the Network Rail timetable: direct trains and changes."""
-    from .timeutils import london_tz
     origins = _rail_ends(plan.origin_name, plan.origin_lat, plan.origin_lon)
     targets = _rail_ends(plan.destination_name, plan.destination_lat, plan.destination_lon)
     if not origins or not targets:
@@ -5093,7 +5136,7 @@ def _passenger_stations() -> list[dict]:
         return rows
     found: dict[str, dict] = {}
     try:
-        with sqlite3.connect(schedules.db_path) as conn:
+        with connect(schedules.db_path) as conn:
             for crs, name, lat, lon in conn.execute(
                 "SELECT crs, description, lat, lon FROM tiplocs WHERE crs IS NOT NULL AND crs<>'' AND lat IS NOT NULL AND lon IS NOT NULL"
             ):
@@ -5165,7 +5208,6 @@ def _delay_hotspot_rows() -> list[dict]:
 
 
 # "Never computed" must be older than any clock reading, including just after boot.
-_operator_status_cache: tuple[float, list[dict]] = (-1e9, [])
 
 
 @app.get("/api/rail/fares")
@@ -5246,29 +5288,13 @@ def leave_estimate(request: Request, station: str, lat: float, lon: float, depar
 def rail_operator_status(request: Request):
     """Each passenger operator: good service, minor or severe delays."""
     _enforce_public_budget(request, lookup_request_budget)
-    return {"operators": _operator_status_rows()}
-
-
-def _operator_status_rows() -> list[dict]:
-    global _operator_status_cache
-    computed_at, rows = _operator_status_cache
-    if time.monotonic() - computed_at > 30:
-        from .line_status import official_status, operator_status, with_official
-        rows = operator_status(_live_trains())
-        # National Rail's own status per operator (Disruptions API), when connected.
-        if rdm.status().get("disruptions"):
-            try:
-                rows = with_official(rows, official_status(rdm.service_indicators()))
-            except Exception:
-                pass
-        _operator_status_cache = (time.monotonic(), rows)
-    return rows
+    return {"operators": _operator_rows()}
 
 
 def _rail_league() -> dict:
     """UK rail right now: worst and best operator, biggest delay, worst stretch."""
     from .rail_league import league, post_text
-    facts = league(_operator_status_rows(), _delay_hotspot_rows())
+    facts = league(_operator_rows(), _delay_hotspot_rows())
     from zoneinfo import ZoneInfo
     facts["clock"] = datetime.now(ZoneInfo("Europe/London")).strftime("%H:%M")
     facts["post"] = post_text(facts, facts["clock"])
@@ -5409,750 +5435,9 @@ def widgets_page(request: Request):
     return _cached_page("widgets", 3600, build)
 
 
-TV_PAGE_FILES = ("tv.html", "tv.js", "tv.css")
+from . import tv_server  # noqa: E402  (after what it reads from here)
 
-
-def _tv_page_build() -> str:
-    """Which version of the screen this server has: a short hash of its page,
-    script and style, worked out again only when one of them changes. A
-    screen that was loaded with another one reloads itself (tv.js)."""
-    stamp = tuple((name, (path := STATIC_DIR / name).stat().st_mtime_ns, path.stat().st_size) for name in TV_PAGE_FILES)
-    return _tv_page_hash(stamp)
-
-
-@functools.lru_cache(maxsize=4)
-def _tv_page_hash(stamp: tuple) -> str:
-    digest = hashlib.sha1()
-    for name, *_ in stamp:
-        digest.update((STATIC_DIR / name).read_bytes())
-    return digest.hexdigest()[:12]
-
-
-@app.get("/tv", include_in_schema=False)
-def tv_page():
-    """A 1920x1080 screen made to be streamed live (see app/tv.py), stamped
-    with its version. Never kept by a cache without asking again: a screen
-    reloading itself after a deploy must get the new page, not the old one."""
-    html = (STATIC_DIR / "tv.html").read_text(encoding="utf-8")
-    html = html.replace('<meta name="tv-build" content="">', f'<meta name="tv-build" content="{_tv_page_build()}">', 1)
-    return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"})
-
-
-_tv_cache: tuple[float, dict] = (-1e9, {})
-_tv_building = threading.Lock()
-TV_FRESH_SECONDS = 25
-# A snapshot is only built when a screen asks. Left unasked overnight, the
-# first screen in the morning was answered with one five hours old (the dark
-# night look and 22 trains at noon): older than this, it waits for a new one.
-TV_STALE_SECONDS = 240
-TV_KEEP_WARM_SECONDS = 180       # with no screen open, one build this often keeps the day's graphs whole
-TV_HISTORY_AFTER_SECONDS = 300   # after a restart the live feeds take minutes to fill: no samples until then
-# ... and sometimes longer: 22 trains at 100% on time at 06:45, after five
-# minutes, stretched the day's graph across five empty hours. A sample waits
-# for the trains feed to fill, or for half an hour (a quiet night).
-TV_HISTORY_MIN_TRAINS = 200
-TV_HISTORY_COLD_SECONDS = 1800
-
-
-def _tv_history_ready(trains: int, up_for: float) -> bool:
-    """Is the live feed warm enough for a sample of the day's graph?"""
-    return up_for > TV_HISTORY_AFTER_SECONDS and (trains >= TV_HISTORY_MIN_TRAINS or up_for > TV_HISTORY_COLD_SECONDS)
-_tv_started = time.monotonic()
-TV_WARM_VEHICLES = 300       # the start-up build waits for this many trains, planes and buses (or two minutes)
-
-
-def _tv_refresh(quick: bool = False) -> None:
-    """Build one snapshot; only one build runs at a time, however many screens ask.
-    ``quick``: leave out the parts that are slow on a cold start (today's
-    specials, the station boards, the facts), for a first snapshot in seconds."""
-    global _tv_cache
-    lock = _tv_building                          # the lock taken is the one let go, whatever happens meanwhile
-    if not lock.acquire(blocking=False):
-        return
-    try:
-        _tv_cache = (time.monotonic(), _tv_build(quick=quick))
-    except Exception as exc:                     # keep showing the last snapshot; the next poll tries again
-        _tv_cache = (time.monotonic() - TV_FRESH_SECONDS + 5, {**_tv_cache[1], "error": f"{type(exc).__name__}"})
-    finally:
-        lock.release()
-
-
-async def _tv_keep_warm_loop() -> None:
-    """A snapshot every few minutes even with no screen open: the day's
-    graphs had a hole from 06:45 to noon, and the first screen back an old picture."""
-    while True:
-        await asyncio.sleep(60)
-        if time.monotonic() - _tv_cache[0] > TV_KEEP_WARM_SECONDS and not _tv_building.locked():
-            await asyncio.to_thread(_tv_refresh, bool(not _tv_cache[1]))
-
-
-@app.get("/api/tv")
-def tv_snapshot(request: Request):
-    """Where the TV screen goes next and why. Answers at once with the last
-    snapshot and builds the next one in the background, so a screen never waits
-    on the build (which reads every live feed and can take many seconds)."""
-    _enforce_public_budget(request, tile_request_budget)
-    if not _tv_cache[1] or time.monotonic() - _tv_cache[0] > TV_STALE_SECONDS:
-        # Nothing yet, or so old it would show the wrong picture: wait for a quick build.
-        with _tv_building:
-            pass
-        if not _tv_cache[1] or time.monotonic() - _tv_cache[0] > TV_STALE_SECONDS:
-            _tv_refresh(quick=True)
-            first = _tv_cache[1]
-            threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
-            return {**first, "build": _tv_page_build()}
-    elif time.monotonic() - _tv_cache[0] > TV_FRESH_SECONDS and not _tv_building.locked():
-        threading.Thread(target=_tv_refresh, name="tv-build", daemon=True).start()
-    # The screen's version on this server: a screen loaded with another reloads itself.
-    return {**_tv_cache[1], "build": _tv_page_build()}
-
-
-def _with_stations(facts: list[dict]) -> list[dict]:
-    """Station facts with where the station is, so the screen can go there."""
-    where = {row["crs"]: row for row in _stations()} if any(f.get("crs") for f in facts) else {}
-    return [{**f, "lat": where[f["crs"]]["lat"], "lon": where[f["crs"]]["lon"], "station": where[f["crs"]]["name"]}
-            if f.get("crs") in where else f for f in facts]
-
-
-_tv_history = None
-_tv_airports = None
-_tv_watch = None
-_tv_go_arounds = None
-_tv_weather = None
-_tv_races = None
-_tv_counters = None
-_tv_freight_paths: dict[int, list] = {}
-TV_FREIGHT_LOOKUPS = 25          # timetables looked up per build: the rest come in the next few builds
-RACE_EVERY_SECONDS = 240         # one train-vs-car pair planned every four minutes
-
-
-# A big station's board takes seconds to work out: once every two minutes is
-# plenty for a card that shows for half a minute.
-BOARD_FRESH_SECONDS = 120
-_tv_board_cache: dict[str, tuple[float, dict | None]] = {}
-_tv_boards_read = None
-
-
-def _tv_board_lookups():
-    """The station boards the TV build reads: each at most every two minutes,
-    and at most 20 seconds of reading a build (the rest wait for the next)."""
-    global _tv_boards_read
-    if _tv_boards_read is None:
-        from .tv_boards import BoardLookups
-
-        def read(crs: str):
-            return smart_places.rail_board(crs, 8) if smart_places is not None else None
-        _tv_boards_read = BoardLookups(read, fresh=BOARD_FRESH_SECONDS)
-    return _tv_boards_read
-_tv_league_ranks: list[tuple[float, dict]] = []     # (monotonic time, operator -> rank), for the league's arrows
-
-
-def _tv_boards(board, now: datetime) -> list[dict]:
-    """Flap-board cards: two big stations' departures and the day's league."""
-    from .tv_boards import board_scene, league_scene, ranks, stations_now
-    found = []
-    for station in stations_now(now):
-        held = _tv_board_cache.get(station[0])
-        if held and time.monotonic() - held[0] < BOARD_FRESH_SECONDS:
-            if held[1]:
-                found.append(held[1])
-            continue
-        try:
-            rows = board(station[0])
-            first = next((r for r in (rows or {}).get("departures") or [] if int(r.get("minutes") or 0) >= 0), None)
-            calling = smart_places.calling_after(first.get("schedule_id"), station[0]) if first and smart_places else []
-            scene = board_scene(station, rows, calling)
-        except Exception:
-            scene = None
-        _tv_board_cache[station[0]] = (time.monotonic(), scene)
-        if scene:
-            found.append(scene)
-    if history_store is not None:
-        try:
-            today = history_store.operators_on()
-        except Exception:
-            today = []
-        tick = time.monotonic()
-        _tv_league_ranks.append((tick, ranks(today)))
-        del _tv_league_ranks[:-200]
-        then = [r for t, r in _tv_league_ranks if tick - t >= 3000]
-        scene = league_scene(today, then[-1] if then else None)
-        if scene:
-            found.append(scene)
-    return found
-
-
-def _tv_race_loop() -> None:
-    """Plan the TV's train-vs-car races in the background, one pair at a time,
-    taking the planner's one slot so it never runs beside a journey page."""
-    global _tv_races
-    from .tv_race import RaceBoard
-    _tv_races = RaceBoard()
-
-    def train_plan(a, b):
-        return rail_planner.plan({a: 0.0}, {b: 0.0}, None, options=3)
-
-    def car_plan(lat1, lon1, lat2, lon2, a, b):
-        return road_journey_planner.plan(lat1, lon1, lat2, lon2, "car", from_name=a, to_name=b)
-    while True:
-        time.sleep(RACE_EVERY_SECONDS)
-        if not road_journey_planner.configured or not _planner_build_slots.acquire(timeout=30):
-            continue
-        try:
-            _tv_races.step(train_plan, car_plan)
-        except Exception as exc:                # kept for /api/tv's "race_error"; the next pair still runs
-            _tv_races.error = f"{type(exc).__name__}: {exc}"[:200]
-        finally:
-            _planner_build_slots.release()
-
-
-tv_chat_poster = ChatPoster(settings.youtube_client_id, settings.youtube_client_secret, settings.youtube_refresh_token)
-tv_announcer = Announcer(DATA_DIR / "youtube-posts.json", per_day=settings.youtube_chat_posts_per_day) if tv_chat_poster.configured else None
-tv_youtube = YouTubeLive(settings.youtube_api_key, settings.youtube_video_id, settings.youtube_channel_id,
-                         settings.youtube_chat_on_screen, poster=tv_chat_poster if tv_announcer else None, announcer=tv_announcer,
-                         skip_titles=settings.youtube_skip_titles.split(","))
-
-
-@app.get("/live", include_in_schema=False)
-def watch_live():
-    """'Watch live on YouTube': the stream now if one is running, else the channel's live page."""
-    video = tv_youtube.video_id or settings.youtube_video_id
-    if video and re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
-        target = f"https://www.youtube.com/watch?v={video}"
-    elif settings.youtube_channel_id and re.fullmatch(r"UC[A-Za-z0-9_-]{22}", settings.youtube_channel_id):
-        target = f"https://www.youtube.com/channel/{settings.youtube_channel_id}/live"
-    else:
-        target = "/tv"
-    return RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
-
-
-@app.get("/api/tv/youtube", include_in_schema=False)
-def tv_youtube_now(request: Request):
-    """The stream's viewers and chat for the TV screen (polled from YouTube by one server thread)."""
-    _enforce_public_budget(request, tile_request_budget)
-    return JSONResponse(tv_youtube.snapshot(), headers={"Cache-Control": "no-store"})
-
-
-_TV_QR_PATH = re.compile(r"^/[A-Za-z0-9/:?&=._%-]{0,200}$")
-
-
-@app.get("/api/tv/qr.svg", include_in_schema=False)
-def tv_qr(request: Request, path: str = "/"):
-    """A QR code for the TV screen: a phone scans it to open this scene live.
-    Only our own site's paths, so the screen cannot be made to point elsewhere."""
-    _enforce_public_budget(request, tile_request_budget)
-    if not _TV_QR_PATH.match(path):
-        raise HTTPException(status_code=400, detail="Not a page on this site")
-    return Response(_tv_qr_svg(path), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
-
-
-@functools.lru_cache(maxsize=256)
-def _tv_qr_svg(path: str) -> bytes:
-    import io
-
-    import segno
-    base = settings.public_base_url or "https://activityradar.uk"
-    out = io.BytesIO()
-    segno.make(base + path, error="m").save(out, kind="svg", scale=1, border=1, omitsize=True, dark="#0f1a2a", light="#ffffff", xmldecl=False)
-    return out.getvalue()
-
-
-# Chat requests made into scenes, by message: worked out once (a place lookup
-# can take a second), kept while the request waits to be shown.
-_tv_request_scenes: dict[str, dict | None] = {}
-
-
-def _tv_rail_notices(crs: str) -> list[dict]:
-    """National Rail's notices for one station, for a viewer's !delay request."""
-    if not rdm.status().get("disruptions"):
-        return []
-    from .station_knowledge import disruption_items
-    row = rail_planner.stations.get(crs) or {}
-    here = {"name": row.get("name"), "lat": row["lat"], "lon": row["lon"]} if row.get("lat") is not None else None
-
-    def locate(name: str):
-        spot = next(iter(_place_suggester().suggest(name, limit=1)), None)
-        return (float(spot["lat"]), float(spot["lon"])) if spot and spot.get("lat") is not None else None
-    # A notice about somewhere far away (a station list can carry one) is left out.
-    return disruption_items(rdm.station_disruptions(crs), here=here, locate=locate if here else None)
-
-
-def _tv_temperature(lat: float, lon: float) -> dict | None:
-    """The last temperature at the big city near a spot (within 40 km), for a !weather request."""
-    from .tv import PLACES, _km
-    city = min(PLACES, key=lambda p: _km(lat, lon, p["lat"], p["lon"]))
-    if _tv_weather is None or _km(lat, lon, city["lat"], city["lon"]) > 40:
-        return None
-    temp = _tv_weather.get(city["place"])
-    return {"place": city["place"], "temp_c": temp["temp_c"]} if temp else None
-
-
-def _tv_chat_scenes(trains: list, aircraft: list, board, now: datetime, *, specials: list = (), races: list = (),
-                    events: list = ()) -> list[dict]:
-    """Viewers' requests from the live chat, and while the stream is live, the
-    card that says how to make one. A request that finds nothing leaves the
-    queue at once, with a note for the screen (``_tv_asks``)."""
-    from .tv import scene_link, sun_line
-    from .tv_requests import help_scene, missed_note, request_scene
-    from .youtube_live import TOURS
-    asked = tv_youtube.requests()
-    waiting = {r["id"] for r in asked}
-    for gone in [k for k in _tv_request_scenes if k not in waiting]:
-        del _tv_request_scenes[gone]
-    found = []
-    for request in asked:
-        if request["id"] not in _tv_request_scenes or request["what"] in TOURS:   # a tour's stops stay up to date
-            try:
-                _tv_request_scenes[request["id"]] = request_scene(
-                    request, trains=trains, aircraft=aircraft, board=board,
-                    find_place=lambda text: _place_suggester().suggest(text, limit=5),
-                    stations_near=lambda lat, lon: rail_planner.stations_near(lat, lon, limit=3),
-                    notices=_tv_rail_notices, specials=specials, races=races,
-                    rain_near=rain_radar.rain_near, warnings=[e for e in events if e.type == "weather"],
-                    temperature=_tv_temperature, now=now)
-            except Exception:
-                _tv_request_scenes[request["id"]] = None
-        if made := _tv_request_scenes[request["id"]]:
-            tv_youtube.served(request["id"])
-            found += made if isinstance(made, list) else [made]       # a tour: its stops, in order
-        else:
-            tv_youtube.miss(request["id"], missed_note(request))
-            del _tv_request_scenes[request["id"]]
-    if tv_youtube.live and tv_youtube.chat_on_screen:
-        found.append(help_scene())
-    for scene in found:
-        scene.setdefault("link", scene_link(scene))
-        scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
-    return found
-
-
-def _tv_asks() -> list[dict]:
-    """The chat's requests for the screen's "From the chat" list: each one
-    waiting (its scene's key, so a screen knows when it has shown it), and
-    for a minute or so, each that found nothing and why."""
-    def said(r: dict) -> str:
-        return f"!{r['what']} {r['value']}".strip()
-    rows = [{"key": f"request:{r['id']}", "name": r["name"], "ask": said(r)}
-            for r in tv_youtube.requests() if _tv_request_scenes.get(r["id"])]
-    rows += [{"key": f"missed:{r['id']}", "name": r["name"], "ask": said(r), "note": r["note"]} for r in tv_youtube.missed()]
-    return rows
-
-
-def _tv_breaking_now(trains: list, aircraft: list, now: datetime, clock: float) -> list[dict]:
-    """Breaking news found in the live data: a go-around, a busy airport gone
-    quiet, punctuality falling across Britain, a train two hours late. Each
-    detector on its own: one that fails leaves the others, and the feed, be."""
-    global _tv_go_arounds
-    from .tv import NEWS, scene_link, sun_line
-    from .tv_breaking import GoArounds, punctuality_drop, quiet_airports, very_late_train
-    if _tv_go_arounds is None:
-        _tv_go_arounds = GoArounds()
-    found = []
-    for detect in (lambda: (_tv_go_arounds.observe(aircraft, clock), _tv_go_arounds.scenes(aircraft, now))[1],
-                   lambda: quiet_airports(_tv_airports.seen, _tv_airports.begun, clock, now),
-                   lambda: [punctuality_drop(_tv_history.recent(now, hours=2), now)],
-                   lambda: [very_late_train(trains, now)]):
-        try:
-            found += [s for s in detect() if s]
-        except Exception:
-            continue
-    for scene in found:
-        scene["news"] = scene["score"] >= NEWS
-        scene.setdefault("link", scene_link(scene))
-        scene.setdefault("sun", sun_line(scene["lat"], scene["lon"], now))
-    return found
-
-
-def _tv_warm(wait: float = 120, every: float = 5) -> None:
-    """At start-up: a quick snapshot first, then the full one, before any
-    screen asks. After a deploy the first full build took over a minute and a
-    half (cold databases), and the screens waited on it. It waits (up to two
-    minutes) for the live feeds' first trains, so the first picture is not an
-    empty country."""
-    waited = 0.0
-    while waited < wait and len(state.all(max_age_minutes=20, include_vessels=False)) < TV_WARM_VEHICLES:
-        time.sleep(every)
-        waited += every
-    try:
-        if not _tv_cache[1]:
-            _tv_refresh(quick=True)
-        _tv_refresh()
-    except Exception:
-        pass
-
-
-def _tv_freight_path(budget: list[int]):
-    """A freight train's timetabled way, for how far along it is: each
-    timetable looked up once, a few per build, never holding the build up."""
-    def path_of(train) -> list:
-        sid = getattr(train, "schedule_id", None)
-        if not sid:
-            return []
-        if sid not in _tv_freight_paths:
-            if budget[0] <= 0:
-                return []
-            budget[0] -= 1
-            if len(_tv_freight_paths) > 4000:
-                _tv_freight_paths.clear()
-            try:
-                _tv_freight_paths[sid] = schedules.timing_point_path(sid)
-            except Exception:
-                _tv_freight_paths[sid] = []
-        return _tv_freight_paths[sid]
-    return path_of
-
-
-def _tv_scene_weather(scene: dict) -> None:
-    """The weather where the map is, for the screen's header: the nearest big
-    city's temperature (within 40 km) and, from the radar, rain there now."""
-    from .tv import PLACES, _km
-    city = min(PLACES, key=lambda p: _km(scene["lat"], scene["lon"], p["lat"], p["lon"]))
-    if _km(scene["lat"], scene["lon"], city["lat"], city["lon"]) > 40 or not (temp := _tv_weather.get(city["place"])):
-        return
-    scene["temp"] = f"{city['place']} {temp['temp_c']}°C"
-    rain = None
-    try:
-        near = rain_radar.rain_near(city["lat"], city["lon"], km=5)
-    except Exception:
-        near = None
-    if near and near.get("share", 0) >= 0.3:
-        mm = near.get("max_mm_h") or 0
-        rain = "Heavy rain" if mm >= 10 else "Rain" if mm >= 2.5 else "Light rain" if mm >= 0.5 else None
-    scene["weather"] = {"place": city["place"], "temp_c": temp["temp_c"], **({"rain": rain} if rain else {})}
-
-
-def _tv_build(quick: bool = False) -> dict:
-    global _tv_history, _tv_airports, _tv_weather, _tv_watch, _tv_counters
-    from zoneinfo import ZoneInfo
-
-    from .city_weather import CityWeather
-    from .tv import (PLACES, AirportTraffic, DayHistory, _km, delays_widget, headlines, is_night, news, operator_bars,
-                     operator_share, scenes, sky_news, sky_widget, stations_widget, weather_widget)
-    from .tv_breaking import BreakingWatch
-    from .tv_counters import DayCounters
-    from .tv_freight import freight_widget
-    if _tv_history is None:
-        _tv_history = DayHistory(DATA_DIR / "tv-history.json")
-    if _tv_counters is None:
-        _tv_counters = DayCounters(DATA_DIR / "tv-counters.json")
-    if _tv_weather is None:
-        _tv_weather = CityWeather(PLACES)
-    timings: dict[str, int] = {}
-    mark = [time.perf_counter()]
-
-    def took(part: str) -> None:                 # how long each part of the build took, for /api/tv's "timings_ms"
-        at = time.perf_counter()
-        timings[part] = round((at - mark[0]) * 1000)
-        mark[0] = at
-    now = datetime.now(ZoneInfo("Europe/London"))
-    if _tv_airports is None:                     # landings today carry on through a restart
-        _tv_airports = AirportTraffic(landed=_tv_history.landed_today(now), day=now.date())
-    rail = _rail_now()
-    took("rail")
-    sky = _sky_now()
-    took("sky")
-    vehicles = state.all(max_age_minutes=20, include_vessels=False)
-    aircraft = [v for v in vehicles if v.type in {"aircraft", "sar"}
-                and (v.last_updated is None or (datetime.now(timezone.utc) - v.last_updated).total_seconds() < 180)]
-
-    board = _tv_board_lookups()
-    board.start()
-    events = state.all_events()
-    took("vehicles")
-    trains = _live_trains()
-    took("trains")
-    try:
-        specials = [] if quick else _specials_today()
-    except Exception:
-        specials = []
-    took("specials")
-    try:
-        facts = [] if quick else _did_you_know()
-    except Exception:
-        facts = []
-    took("facts")
-    status_rows = _operator_status_rows()
-    operators = operator_bars(status_rows)
-    _tv_counters.observe(now, trains)
-    took("operators")
-    try:                                          # London's TfL cameras, for the traffic scenes
-        cameras = traffic_cameras.every()
-    except Exception:
-        cameras = []
-    took("cameras")
-    boards = [] if quick else _tv_boards(board, now)
-    took("boards")
-    found = scenes(trains=trains, aircraft=aircraft, buses=[v for v in vehicles if v.type == "bus"],
-                   events=events, rail=rail, sky=sky, rain_near=rain_radar.rain_near, board=None if quick else board, now=now,
-                   specials=specials, facts=_with_stations([f for f in facts if f.get("lede")]), operators=operators,
-                   airports=_tv_airports.widget(now), cameras=cameras, camera_look=tv_camera_looks,
-                   races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [], boards=boards)
-    took("scenes")
-    found += _tv_chat_scenes(trains, aircraft, board, now, specials=specials, events=events,
-                             races=_tv_races.scenes(datetime.now(timezone.utc)) if _tv_races is not None else [])
-    took("requests")
-    for scene in found:                          # the weather where the map is, when a station near it reports
-        _tv_scene_weather(scene)
-    if not quick:
-        _tv_journeys(found, aircraft)
-    took("journeys")
-    if not quick and _tv_history_ready(rail.get("running") or 0, time.monotonic() - _tv_started):
-        # Not a start-up build: 22 trains at 100% on time, before the feeds filled, sat in the day's graph.
-        _tv_history.add(now, rail.get("percent_on_time"), rail.get("running") or 0, sky.get("up") or 0, landed=_tv_airports.landed)
-    if len(_tv_history.today(now)) < 6:                     # a graph needs half an hour of the day first
-        found = [s for s in found if s["key"] != "data:today"]
-    clock = time.monotonic()
-    _tv_airports.observe(aircraft, now, clock)
-    found += _tv_breaking_now(trains, aircraft, now, clock)
-    if _tv_watch is None:
-        _tv_watch = BreakingWatch()
-    found = _tv_watch.scenes(found, clock)                  # nothing breaking goes out until seen twice
-    if tv_announcer is not None and not quick:              # what's worth a line in the live chat
-        tv_announcer.offer(found)
-    widgets = {"punctuality": {"now": rail.get("percent_on_time"), "history": _tv_history.recent(now),
-                               "today": _tv_history.today(now)},
-               "operators": operators, "sky": sky_widget(sky, _tv_national(aircraft, now)),
-               "weather": weather_widget(events, rain_radar.rain_near,
-                                         _tv_weather.get if _tv_weather is not None else None),
-               "delays": delays_widget(trains, limit=5), "stations": stations_widget(trains, limit=8),
-               "airports": _tv_airports.widget(now), "share": operator_share(status_rows),
-               "freight": freight_widget(trains, _tv_freight_path([TV_FREIGHT_LOOKUPS])),
-               "counters": _tv_counters.widget(now)}
-    took("widgets")
-    return {"at": now.isoformat(timespec="seconds"), "night": is_night(now), "scenes": found, "timings_ms": timings,
-            "widgets": widgets, "asks": _tv_asks(),
-            "headlines": headlines(rail, sky, _now("uk")),
-            "news": _tv_watch.news(news(rail, sky, _now("uk"), _tv_rail_news())
-                                   + sky_news(sky, None if quick else _tv_longest(aircraft),
-                                              live=tv_youtube.live and tv_youtube.chat_on_screen), clock),
-            "national": {"trains": rail.get("running") or 0, "on_time": rail.get("percent_on_time"),
-                         "aircraft": sky.get("up") or 0, "military": sky.get("military") or 0}}
-
-
-_tv_route_pool = None
-_tv_route_asked: dict[str, float] = {}
-
-
-def _tv_route(item) -> dict | None:
-    """A plane's route for the TV card, from what the route lookup has lately
-    found. One not looked up yet is fetched in the background for the next
-    build: the TV's feed never waits on the route services."""
-    global _tv_route_pool
-    from concurrent.futures import ThreadPoolExecutor
-
-    from .flight_routes import airline_callsign
-    known, route = flight_route_lookup.peek(item.name)
-    if known:
-        return route
-    code, clock = airline_callsign(item.name), time.monotonic()
-    if code is None or clock - _tv_route_asked.get(code, -1e9) < 60:
-        return None
-    if len(_tv_route_asked) > 2000:
-        _tv_route_asked.clear()
-    _tv_route_asked[code] = clock
-    if _tv_route_pool is None:
-        _tv_route_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv-routes")
-    lat, lon = item.lat, item.lon
-
-    def look() -> None:
-        try:
-            flight_route_lookup.lookup(code, lat, lon)
-        except Exception:
-            pass
-    _tv_route_pool.submit(look)
-    return None
-
-
-def _tv_journeys(found: list, aircraft: list) -> None:
-    """A plane's card says how far along its journey it is: from, to, miles
-    flown and to go (in place of the card's own From / To line)."""
-    from .tv_journey import journey
-    from .tv_trails import trails
-    by_id = {a.id: a for a in aircraft if a.type == "aircraft" and str(a.cool_category or "").lower() != "rescue"}
-    for scene in found:
-        item = by_id.get(scene.get("follow")) if scene.get("kind") == "planes" else None
-        if item is None or not item.name or scene.get("chart"):
-            continue
-        try:
-            found_journey = journey(item.lat, item.lon, _tv_route(item), item.name, trails.heights(item.id),
-                                    track=track_of(item), rate=getattr(item, "vertical_rate_fpm", None))
-        except Exception:
-            found_journey = None
-        if found_journey:
-            speed = getattr(item, "speed", None)
-            found_journey["speed_kt"] = round(speed) if isinstance(speed, (int, float)) else None   # for "lands about"
-            scene["journey"], scene["chart"] = found_journey, "journey"
-            scene["list"] = [r for r in scene.get("list") or []
-                             if not (str(r.get("main", "")).startswith("From ") or str(r.get("sub", "")).startswith("To "))]
-
-
-def _tv_national(aircraft: list, now: datetime) -> dict:
-    """The "In the sky" panel's numbers: the next touchdown, landings today, people on board."""
-    from .tv_national import next_touchdown, people_on_board
-    out = {"landed": _tv_airports.landed if _tv_airports is not None else 0}
-    for key, work in (("next", lambda: next_touchdown(aircraft, now)), ("people", lambda: people_on_board(aircraft))):
-        try:
-            out[key] = work()
-        except Exception:
-            out[key] = None
-    return out
-
-
-LONG_HAUL_MILES = 1500
-
-
-def _tv_longest(aircraft: list) -> dict | None:
-    """The longest flight over Britain right now, of those whose routes are
-    known: the highest few airliners (long-haul cruise) are looked up in the
-    background, so there is usually one to tell."""
-    from .tv_journey import journey
-    try:
-        airliners = [a for a in aircraft if a.type == "aircraft" and a.name and str(a.cool_category or "").lower() != "rescue"]
-        for a in sorted((a for a in airliners if isinstance(a.altitude_ft, (int, float))), key=lambda a: -a.altitude_ft)[:6]:
-            _tv_route(a)
-        best = None
-        for a in airliners:
-            known, route = flight_route_lookup.peek(a.name)
-            found = journey(a.lat, a.lon, route, a.name, track=track_of(a), rate=a.vertical_rate_fpm) if known and route else None
-            if found and found["flown_mi"] + found["to_go_mi"] >= LONG_HAUL_MILES and (
-                    best is None or found["flown_mi"] + found["to_go_mi"] > best["flown_mi"] + best["to_go_mi"]):
-                best = found
-        return best
-    except Exception:
-        return None
-
-
-_tv_positions: dict[tuple, tuple[float, list]] = {}
-_tv_rail_news_cache: tuple[float, list] = (-1e9, [])
-
-
-def _tv_rail_news() -> list[dict]:
-    """National Rail's incident notices for the TV's news bar, every two minutes."""
-    global _tv_rail_news_cache
-    at, items = _tv_rail_news_cache
-    if time.monotonic() - at < 120:
-        return items
-    items = []
-    if rdm.status().get("disruptions"):
-        try:
-            from .rail_incidents import describe
-            from .tv import rail_news
-            items = rail_news(rdm.service_indicators(), lambda ident: describe(rdm.incident(ident)))
-        except Exception:
-            items = []
-    _tv_rail_news_cache = (time.monotonic(), items)
-    return items
-
-
-def _wrong_livery(item, found: dict) -> bool:
-    """A military aircraft is a civil airliner's type in air-force colours:
-    an RAF Voyager is an A330 but a Thomas Cook A330 is no picture of it.
-    For those, only a photo of the very airframe."""
-    if found.get("match_kind") == "exact_airframe":
-        return False
-    from .tv import _flag
-    return _flag(item) == "m"
-
-
-@app.get("/api/tv/photo/{activity_id:path}")
-def tv_photo(request: Request, activity_id: str):
-    """An openly licensed Commons photo of this aircraft, or of its type, with
-    its credit. Not Planespotters: those may only be shown as linked thumbnails."""
-    _enforce_public_budget(request, lookup_request_budget)
-    item = state.get(activity_id)
-    if item is None or item.type not in {"aircraft", "sar"}:
-        return {"ok": False}
-    try:
-        found = media_lookup.lookup(item)
-    except Exception:
-        return {"ok": False}
-    if not found.get("ok") or not str(found.get("thumbnail_url") or "").startswith("https://"):
-        return {"ok": False}
-    if _wrong_livery(item, found):
-        return {"ok": False}
-    who = re.sub(r"\s+", " ", str(found.get("artist") or "")).strip()[:60]
-    return {"ok": True, "url": found["thumbnail_url"], "type_photo": found.get("match_kind") == "type_reference",
-            "credit": " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)}
-
-
-@app.get("/api/tv/place-photo/{key}")
-def tv_place_photo(request: Request, key: str):
-    """An openly licensed Commons photo of the landmark a 'Did you know?' card is about."""
-    _enforce_public_budget(request, lookup_request_budget)
-    from .tv_facts import PHOTOS
-    if key not in PHOTOS:
-        return {"ok": False}
-    try:
-        found = media_lookup.place(*PHOTOS[key])
-    except Exception as exc:
-        return {"ok": False, "reason": f"error: {type(exc).__name__}"}
-    if not found.get("ok") or not str(found.get("thumbnail_url") or "").startswith("https://"):
-        return {"ok": False, "reason": found.get("reason") or "no_photo"}   # says why, so it can be checked
-    who = re.sub(r"\s+", " ", str(found.get("artist") or "")).strip()[:60]
-    return {"ok": True, "url": found["thumbnail_url"],
-            "credit": " · ".join(x for x in (f"Photo: {who}" if who else "Photo", found.get("license"), "Wikimedia Commons") if x)}
-
-
-@app.get("/api/tv/positions")
-def tv_positions(request: Request, w: float, s: float, e: float, n: float, kinds: str = "ta", trails: int = 0,
-                 landing: str = ""):
-    """Trains, aircraft or buses in the TV map's view, rounded so viewers share a copy.
-
-    ``trails=1`` adds where each train and plane has been in the last few
-    minutes, as a last element of its row (a flat [lat, lon, ...] list,
-    oldest first), for the TV's light trails. Only for a view smaller than a
-    region: the whole country's trails would be a large answer nobody can see.
-
-    On the map-tile budget, not the lookup one: a screen asks every few
-    seconds, the answer is cached, and a refusal leaves the stream's map bare."""
-    _enforce_public_budget(request, tile_request_budget)
-    from .tv import positions
-    kinds = "".join(sorted(set(kinds) & {"t", "a", "b"})) or "ta"
-    box = (math.floor(w * 2) / 2, math.floor(s * 2) / 2, math.ceil(e * 2) / 2, math.ceil(n * 2) / 2)
-    if not (-12 <= box[0] < box[2] <= 6 and 48 <= box[1] < box[3] <= 62):
-        raise HTTPException(status_code=400, detail="Outside the UK")
-    trails = 1 if trails and (box[2] - box[0]) * (box[3] - box[1]) <= 60 else 0
-    key = (*box, kinds, trails)
-    hit = _tv_positions.get(key)
-    if hit is None or time.monotonic() - hit[0] > 8:
-        # A buses-only view of the country shows every bus, not the newest 4,000.
-        items = state.all(max_age_minutes=20, bbox=box, include_trains="t" in kinds, include_buses="b" in kinds,
-                          include_vessels=False, bus_limit=12000 if kinds == "b" else 4000)
-        # Planes are carried on from their last report to where they are now
-        # (tv.plane_now), so a region read a few minutes ago keeps its sky.
-        if trails:
-            from .tv_trails import trails as book
-            hit = (time.monotonic(), positions(items, box, kinds, trails=book))
-        else:
-            hit = (time.monotonic(), positions(items, box, kinds))
-        _memory.bound_cache(_tv_positions, 40, 60, time.monotonic())
-        _tv_positions[key] = hit
-    return {"box": box, "rows": hit[1], **({"story": _tv_landing_now(landing)} if landing else {})}
-
-
-_tv_landings_now: dict[str, tuple[float, dict | None]] = {}
-
-
-def _tv_landing_now(place: str) -> dict | None:
-    """The landing queue at one airport as it is now, for the screen showing it.
-
-    The story comes with the last build of the TV's tour, up to two minutes
-    old: Heathrow's queue has moved on by then, and a plane that joined it
-    since was on the map but not in the list or the side view."""
-    from .tv_landings import AIRPORTS, WITHIN_KM, landing_scenes
-    airport = next((a for a in AIRPORTS if a["place"] == place), None)
-    if airport is None:
-        return None
-    hit = _tv_landings_now.get(place)
-    if hit is None or time.monotonic() - hit[0] > 5:
-        north = WITHIN_KM / 111 + 0.05
-        east = north / math.cos(math.radians(airport["lat"]))
-        near = state.all(max_age_minutes=3, include_trains=False, include_buses=False, include_vessels=False,
-                         bbox=(airport["lon"] - east, airport["lat"] - north, airport["lon"] + east, airport["lat"] + north))
-        planes = [v for v in near if v.type in {"aircraft", "sar"}]
-        story = next((s for s in landing_scenes(planes, datetime.now(timezone.utc), least=1) if s["place"] == place), None)
-        hit = _tv_landings_now[place] = (time.monotonic(), story)
-    return hit[1]
+app.include_router(tv_server.router)
 
 
 @app.get("/rail-now", include_in_schema=False)
@@ -6301,7 +5586,6 @@ _area_boards: dict[tuple[str, str], tuple[object, dict]] = {}
 
 
 def _works_area(topic: str, key: str) -> dict:
-    from zoneinfo import ZoneInfo
 
     from .engineering_works import area_board
     national = _now(topic)
@@ -6687,12 +5971,6 @@ def bus_disruptions(
     }
 
 
-def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371 * math.asin(math.sqrt(h))
-
-
 AROUND_TRAIN_KM = 5.0
 
 
@@ -6727,9 +6005,7 @@ def vehicles_around(request: Request, lat: float, lon: float):
                          "v_lat": round((ahead[0] - position[0]) / 10, 7) if moving else 0.0,
                          "v_lon": round((ahead[1] - position[1]) / 10, 7) if moving else 0.0,
                          "distance_km": round(distance, 2), "lat": round(position[0], 5), "lon": round(position[1], 5)})
-    span_lat, span_lon = 1.0 / 111.32, 1.0 / (111.32 * max(0.2, math.cos(math.radians(lat))))
-    for vehicle in state.all(bbox=(lon - span_lon, lat - span_lat, lon + span_lon, lat + span_lat),
-                             include_trains=False, include_vessels=False, max_age_minutes=5):
+    for vehicle in state.all(bbox=box_around(lat, lon, 1.0), include_trains=False, include_vessels=False, max_age_minutes=5):
         if vehicle.type != "bus":
             continue
         distance = _haversine_km(lat, lon, float(vehicle.lat), float(vehicle.lon))
@@ -6934,400 +6210,6 @@ def unmapped():
     return state.unmapped()
 
 
-# Fields the map never reads: left out of every streamed row.
-STREAM_EXCLUDED_FIELDS = {"delay_history"}
-# Read only in an open aircraft's panel and its share card. A plane nobody
-# has open gets them when it first appears, then only its map fields as it
-# moves; the open one gets everything. They were ~40% of the stream.
-PANEL_ONLY_FIELDS = frozenset({
-    "indicated_airspeed_kt", "true_airspeed_kt", "mach", "selected_altitude_ft", "selected_heading",
-    "wind_direction", "wind_speed_kt", "outside_air_temp_c", "roll_deg", "navigation_modes",
-})
-# Running counts in a source's message ("1,056 messages") tick constantly too.
-_COUNTS = re.compile(r"\d[\d,.]*")
-SOURCE_CLOCK_FIELDS = {"last_message_at", "age_seconds", "messages_seen", "movements_mapped", "movements_unmapped"}
-# Since start-up: how much the live map has sent, and how many browsers
-# offered compression (sizes here are before any compression).
-_stream_stats = {"connections": 0, "compression_offered": 0, "messages": 0, "bytes": 0}
+from . import live_map  # noqa: E402  (after what it reads from here)
 
-
-@app.websocket("/ws")
-async def websocket_updates(websocket: WebSocket):
-    if not same_origin_websocket(websocket.headers.get("origin"), websocket.headers.get("host")):
-        await websocket.close(code=1008, reason="WebSocket origin is not allowed")
-        return
-    await websocket.accept()
-    _stream_stats["connections"] += 1
-    if "permessage-deflate" in (websocket.headers.get("sec-websocket-extensions") or "").lower():
-        _stream_stats["compression_offered"] += 1
-    if not settings.public_deployment and not billing_configuration.enabled:
-        websocket_access = AccessContext(
-            token_valid=True, customer_id="local-development", plan="plus",
-            subscription_status="active", features=PLUS_FEATURES,
-        )
-    elif _preview_context(websocket.cookies.get(PREVIEW_COOKIE)).plus:
-        websocket_access = _preview_context(websocket.cookies.get(PREVIEW_COOKIE))
-    elif billing_store is not None:
-        websocket_access = billing_store.access_context(websocket.cookies.get(ACCESS_COOKIE))
-    else:
-        websocket_access = AccessContext()
-    # Start with a broad Britain viewport. Buses are intentionally hidden at
-    # national zoom to avoid shipping tens of thousands of GPS points every
-    # second. The browser sends its real viewport/zoom immediately after open.
-    viewport: dict[str, object] = {
-        "bbox": (-8.7, 49.5, 2.1, 59.2),
-        "zoom": 6.0,
-        # Empty means the default Useful map is intentionally clear. ``None``
-        # means Cool mode needs the complete candidate pool for classification.
-        "types": set(),
-    }
-    viewport_revision = 0
-    viewport_changed = asyncio.Event()
-    # A browser that says it can merge field patches gets only what changed
-    # on things it already has; an older page keeps whole records.
-    client_patches = False
-
-    watched_id: str | None = None
-
-    async def set_watching(new_id: str | None) -> None:
-        nonlocal watched_id
-        new_id = (new_id or "").strip() or None
-        # Everyone with a panel open counts towards "N people watching": a
-        # count grants nothing, and counting only Radar+ visitors undercounted.
-        if new_id == watched_id:
-            return
-        async with viewer_lock:
-            if watched_id:
-                viewer_counts[watched_id] = max(0, viewer_counts.get(watched_id, 1) - 1)
-                state.set_tracking_count(watched_id, viewer_counts[watched_id])
-                if viewer_counts[watched_id] == 0:
-                    viewer_counts.pop(watched_id, None)
-            watched_id = new_id
-            if watched_id and state.get(watched_id):
-                viewer_counts[watched_id] = viewer_counts.get(watched_id, 0) + 1
-                state.set_tracking_count(watched_id, viewer_counts[watched_id])
-
-    async def receive_client() -> None:
-        nonlocal viewport_revision, client_patches
-        try:
-            while True:
-                message = await websocket.receive_json()
-                action = message.get("action")
-                if action == "watching":
-                    await set_watching(str(message.get("activity_id") or "") or None)
-                    # Send the opened panel its detail now, not on the next move.
-                    viewport_changed.set()
-                    continue
-                if action != "viewport":
-                    continue
-                if message.get("patches") is True:
-                    client_patches = True
-                raw = message.get("bbox")
-                try:
-                    if isinstance(raw, list) and len(raw) == 4:
-                        west, south, east, north = [float(x) for x in raw]
-                        if -180 <= west <= east <= 180 and -90 <= south <= north <= 90:
-                            viewport["bbox"] = (west, south, east, north)
-                    viewport["zoom"] = float(message.get("zoom", viewport["zoom"]))
-                    if "types" in message:
-                        requested_types = message.get("types")
-                        allowed_types = {
-                            "train", "bus", "vessel", "sar", "aircraft", "rescue",
-                            "road", "roadfeature", "incident", "weather", "flood", "earthquake",
-                            "river", "tide", "wave", "grid", "airquality", "bike",
-                            "space", "satellite", "outage", "gritter", "camera", "other",
-                        }
-                        if requested_types is None:
-                            viewport["types"] = None
-                        elif isinstance(requested_types, list):
-                            viewport["types"] = {
-                                str(item) for item in requested_types
-                                if str(item) in allowed_types
-                            }
-                    viewport_revision += 1
-                    viewport_changed.set()
-                except (TypeError, ValueError):
-                    pass
-        except (WebSocketDisconnect, RuntimeError):
-            return
-
-    receiver = asyncio.create_task(receive_client())
-    # The browser sends its real viewport as soon as the socket opens. Waiting
-    # briefly avoids sending a redundant national snapshot immediately before
-    # the useful local one; that removes hundreds of kilobytes from cold start.
-    with suppress(asyncio.TimeoutError):
-        await asyncio.wait_for(viewport_changed.wait(), timeout=0.35)
-    viewport_changed.clear()
-
-    async def wait_for_refresh() -> None:
-        """Keep the normal cadence, but send a newly requested viewport now."""
-        base_cadence = max(0.5, settings.websocket_refresh_seconds)
-        # Deliver fresh TRUST reports promptly to everyone. Radar+ halves the
-        # delivery interval, while the underlying reporting-point data remains
-        # source-faithful rather than being visually interpolated as GPS.
-        cadence = max(0.5, base_cadence / 2) if websocket_access.has("fast_updates") else base_cadence
-        with suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(
-                viewport_changed.wait(),
-                timeout=cadence,
-            )
-        viewport_changed.clear()
-    last_state_revision = -1
-    last_viewport_revision = -1
-    last_activity_signature = None
-    last_activity_payload: dict[str, dict] = {}
-    last_send_at = 0.0
-    last_sources = None
-    last_sources_at = 0.0
-    streamed_train_ids: set[str] = set()
-    last_stream_meta: dict | None = None
-    last_stream_meta_at = 0.0
-    last_watched_id: str | None = None
-    try:
-        while True:
-            current_state_revision = state.revision
-            current_viewport_revision = viewport_revision
-            if (
-                current_state_revision == last_state_revision
-                and current_viewport_revision == last_viewport_revision
-                and watched_id == last_watched_id
-                and time.monotonic() - last_send_at < 10.0
-            ):
-                await wait_for_refresh()
-                continue
-            zoom = float(viewport["zoom"])
-            requested_types = viewport.get("types")
-            all_types = requested_types is None
-            visible_types = set() if all_types else set(requested_types or set())
-            include_trains = all_types or "train" in visible_types
-            include_buses = (all_types or "bus" in visible_types) and zoom >= settings.bus_min_map_zoom
-            if include_buses:
-                # Buses drawn (on, and zoomed in enough): the feed at full rate,
-                # and route look-ups for this part of the map first.
-                _bus_interest.note("map", viewport.get("bbox"))
-            include_vessels = (all_types or bool({"vessel", "sar"} & visible_types)) and zoom >= settings.maritime_min_map_zoom
-            # At regional zooms clusters communicate density better than
-            # thousands of individual records. Raise the caps as the user
-            # zooms in so local detail remains complete while the broad map
-            # stays responsive on ordinary laptops and phones.
-            train_limit = min(
-                settings.train_max_stream,
-                250 if zoom < 7 else 800 if zoom < 9 else 1400 if zoom < 10 else settings.train_max_stream,
-            )
-            bus_limit = min(
-                settings.bus_max_stream,
-                900 if zoom < 9 else 1600 if zoom < 10 else settings.bus_max_stream,
-            )
-            vessel_limit = min(
-                settings.maritime_max_stream,
-                450 if zoom < 7 else 600 if zoom < 9 else 1000 if zoom < 10 else settings.maritime_max_stream,
-            )
-            west, south, east, north = viewport["bbox"]
-            # A train can be visually interpolated ahead of its last confirmed
-            # reporting point. Keep a modest off-screen rail buffer so crossing
-            # a viewport edge or panning a few pixels cannot remove/recreate it.
-            lon_pad = max(0.01, abs(east - west) * 0.2)
-            lat_pad = max(0.01, abs(north - south) * 0.2)
-            train_bbox = (west - lon_pad, south - lat_pad, east + lon_pad, north + lat_pad)
-            selection = dict(
-                bbox=viewport["bbox"],
-                train_bbox=train_bbox,
-                include_trains=include_trains,
-                train_limit=train_limit,
-                cool_trains_only=zoom < settings.train_min_map_zoom,
-                include_buses=include_buses,
-                bus_limit=bus_limit,
-                include_vessels=include_vessels,
-                vessel_limit=vessel_limit,
-                train_priority_ids=streamed_train_ids | ({watched_id} if watched_id else set()),
-            )
-            try:
-                streamed_vehicles = state.all(**selection)
-            except Exception as error:  # noqa: BLE001 - reported; keep the other layers
-                _note_stream_error(error)
-                streamed_vehicles = state.all(**{**selection, "include_trains": False})
-            if not all_types:
-                streamed_vehicles = [row for row in streamed_vehicles if row.type in visible_types]
-            dense_event_types: set[str] = set()
-            if zoom < 10:
-                dense_event_types.add("bike")
-            if zoom < 8:
-                dense_event_types.update({"tide", "river", "wave", "airquality"})
-            streamed_events = state.all_events(
-                bbox=viewport["bbox"],
-                exclude_types=dense_event_types,
-            )
-            if not all_types:
-                streamed_events = [row for row in streamed_events if row.type in visible_types]
-            streamed = [*streamed_vehicles, *streamed_events]
-            if all_types and not websocket_access.has("cool_full"):
-                # ``types: null`` is the Discover request. Free visitors get the
-                # same number of finds as the Discover list; the browser cannot
-                # bypass the Radar+ limit by reading the websocket directly.
-                streamed = one_per_train(sorted(
-                    (row for row in streamed if row.cool_candidate),
-                    key=lambda row: (row.cool_score or 0, row.last_updated),
-                    reverse=True,
-                ))[:FREE_DISCOVER_FINDS]
-                allowed_ids = {row.id for row in streamed}
-                streamed_vehicles = [row for row in streamed_vehicles if row.id in allowed_ids]
-                streamed_events = [row for row in streamed_events if row.id in allowed_ids]
-            activity_signature = tuple(
-                (
-                    item.id,
-                    item.last_updated,
-                    round(item.lat, 6),
-                    round(item.lon, 6),
-                    item.tracking_count,
-                    item.cool_candidate,
-                )
-                for item in streamed
-            )
-            now_monotonic = time.monotonic()
-            if (
-                current_viewport_revision == last_viewport_revision
-                and activity_signature == last_activity_signature
-                and watched_id == last_watched_id
-                and now_monotonic - last_send_at < 10.0
-            ):
-                last_state_revision = current_state_revision
-                await wait_for_refresh()
-                continue
-            summary_payload = state.summary()
-            live_counts = state.type_counts({"train": 45, "bus": 5, "vessel": 10, "sar": 10})
-            activity_rows = []
-            for row in streamed:
-                # One record that cannot be serialised is left out, never
-                # the whole stream: a failure here used to drop the socket.
-                try:
-                    activity_rows.append(row.model_dump(mode="json", exclude_none=True, exclude=STREAM_EXCLUDED_FIELDS))
-                except Exception as error:  # noqa: BLE001 - reported, never raised
-                    _note_stream_error(error, row)
-            activity_payload = {str(row["id"]): row for row in activity_rows}
-            viewport_moved = current_viewport_revision != last_viewport_revision
-            # A pan or a layer switched on resent everything in view, ~500 KB
-            # with planes on, though the browser held most of it. A browser
-            # that merges patches gets only what entered, left or changed.
-            force_full_snapshot = last_viewport_revision < 0 or (viewport_moved and not client_patches)
-            if force_full_snapshot:
-                activity_transport = {"activities": activity_rows}
-                transport_mode = "full"
-            else:
-                upsert, patch = [], []
-                sent_payload = dict(activity_payload)
-                for key, row in activity_payload.items():
-                    old = last_activity_payload.get(key)
-                    if old == row:
-                        continue
-                    if old is None or not client_patches:
-                        upsert.append(row)
-                        continue
-                    # A train that moved changes its position, time and a few
-                    # words; resending all ~60 fields was ~3 KB a move.
-                    detail = key == watched_id
-                    change = {k: v for k, v in row.items()
-                              if old.get(k) != v and (detail or k not in PANEL_ONLY_FIELDS)}
-                    gone = [k for k in old if k not in row and (detail or k not in PANEL_ONLY_FIELDS)]
-                    if not change and not gone:
-                        # Only panel detail changed: nothing on the map moves.
-                        sent_payload[key] = old
-                        continue
-                    if not detail:
-                        # What this browser now holds: the new map fields, and
-                        # the detail as last sent, so opening the panel sends
-                        # whatever has changed since.
-                        held = {**old, **change}
-                        for k in gone:
-                            held.pop(k, None)
-                        sent_payload[key] = held
-                    if gone:
-                        change["$unset"] = gone
-                    change["id"] = row["id"]
-                    patch.append(change)
-                removed = [key for key in last_activity_payload if key not in activity_payload]
-                delta = {"upsert": upsert, "remove": removed}
-                if patch:
-                    delta["patch"] = patch
-                if viewport_moved:
-                    # Out of view or switched off: gone now, not held as a
-                    # feed gap the way a train dropping out of the feed is.
-                    delta["viewport"] = True
-                activity_transport = {"activity_delta": delta}
-                transport_mode = "delta"
-            # The summary and source list change far less often than
-            # vehicles move: sent only when they change (they were 12 KB of
-            # every message, every second), and the browser keeps the last.
-            sources_payload = [_source_payload(s) for s in state.sources()]
-            payload = {
-                **activity_transport,
-                # Rail estimates are timed on the server clock. The browser
-                # uses this to correct for a fast/slow device clock, which
-                # otherwise makes every train start late, run ahead or jump.
-                "server_time_ms": int(time.time() * 1000),
-            }
-            stream_meta = {
-                    "train_min_zoom": settings.train_min_map_zoom,
-                    "trains_in_memory": live_counts.get("train", 0),
-                    "trains_streamed": sum(v.type == "train" for v in streamed_vehicles),
-                    "train_limit": train_limit,
-                    "environment_detail_min_zoom": 8,
-                    "bike_min_zoom": 10,
-                    "bus_min_zoom": settings.bus_min_map_zoom,
-                    "buses_in_memory": live_counts.get("bus", 0),
-                    "buses_streamed": sum(v.type == "bus" for v in streamed_vehicles),
-                    "bus_limit": bus_limit,
-                    "maritime_min_zoom": settings.maritime_min_map_zoom,
-                    "vessels_in_memory": live_counts.get("vessel", 0),
-                    "sar_in_memory": live_counts.get("sar", 0),
-                    "vessels_streamed": sum(v.type in {"vessel", "sar"} for v in streamed_vehicles),
-                    "maritime_limit": vessel_limit,
-                    "road_events": sum(e.type in {"road", "incident"} for e in streamed_events),
-                    "flood_events": sum(e.type == "flood" for e in streamed_events),
-                    "rnli_events": sum(e.type == "rescue" for e in streamed_events),
-                    "weather_events": sum(e.type == "weather" for e in streamed_events),
-                    "zoom": zoom,
-                    "selected_types": sorted(visible_types) if not all_types else None,
-            }
-            # The map's counts and limits: sent when what is on the map
-            # changes, and the national totals (which tick every second) at
-            # most every 30 s; 530 bytes a message before, a browser keeps the last.
-            meta_signature = {k: v for k, v in stream_meta.items() if not k.endswith("_in_memory")}
-            if (not client_patches or meta_signature != last_stream_meta
-                    or now_monotonic - last_stream_meta_at >= 30):
-                payload["stream"] = stream_meta
-                last_stream_meta, last_stream_meta_at = meta_signature, now_monotonic
-            # Each source carries its last-message time and age, which change
-            # every second: compare what a viewer sees, and refresh the times
-            # at most every 30 seconds.
-            sources_signature = [{k: (_COUNTS.sub("#", v) if k == "message" and isinstance(v, str) else v)
-                                  for k, v in row.items() if k not in SOURCE_CLOCK_FIELDS} for row in sources_payload]
-            if sources_signature != last_sources or now_monotonic - last_sources_at >= 30:
-                payload["sources"] = sources_payload
-                payload["summary"] = summary_payload          # its counts tick every second; the map does not read it
-                last_sources, last_sources_at = sources_signature, now_monotonic
-            empty = (transport_mode == "delta" and not viewport_moved
-                     and not any(activity_transport["activity_delta"].values())
-                     and set(payload) <= {"activity_delta", "server_time_ms"} and now_monotonic - last_send_at < 10.0)
-            if not empty:
-                text = json.dumps(payload, separators=(",", ":"))
-                _stream_stats["messages"] += 1
-                _stream_stats["bytes"] += len(text)
-                await websocket.send_text(text)
-                last_send_at = now_monotonic
-            last_state_revision = current_state_revision
-            last_viewport_revision = current_viewport_revision
-            last_activity_signature = activity_signature
-            last_activity_payload = sent_payload if transport_mode == "delta" else activity_payload
-            last_watched_id = watched_id
-            streamed_train_ids = {v.id for v in streamed_vehicles if v.type == "train"}
-            await wait_for_refresh()
-    except (WebSocketDisconnect, asyncio.CancelledError):
-        return
-    except Exception as error:  # noqa: BLE001 - recorded for the health page, then the socket closes
-        _note_stream_error(error)
-        raise
-    finally:
-        await set_watching(None)
-        receiver.cancel()
-        with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError):
-            await receiver
+app.include_router(live_map.router)

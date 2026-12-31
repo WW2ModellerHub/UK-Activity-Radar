@@ -5,12 +5,9 @@ from app.models import Vehicle
 from app.search import ActivitySearch
 from app.state import LiveState
 
-NOW = datetime.now(timezone.utc)
-
-
 def _bus(id_, route, lat, lon, destination, stop):
     return Vehicle(id=id_, type="bus", name=f"Bus {route}", route=route, destination=destination, subtitle=stop,
-                   lat=lat, lon=lon, source="BODS", operator="AMID", last_updated=NOW)
+                   lat=lat, lon=lon, source="BODS", operator="AMID", last_updated=datetime.now(timezone.utc))
 
 
 def _searcher(*rows, place=None):
@@ -79,3 +76,19 @@ def test_postcodes_go_to_the_postcode_area_not_a_shop_with_it_in_the_name():
     assert exact["name"] == "CV11 6AA, Nuneaton and Bedworth"
     assert finder._geocode("Market Bosworth") is None      # not a postcode: left to the place geocoder
     assert len(asked) == 2
+
+
+def test_every_bus_on_the_road_is_searched_not_only_the_latest_heard():
+    """The nearest bus on a route was missed when 8,000 others had reported since."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import Vehicle
+    now = datetime.now(timezone.utc)
+    state = LiveState()
+    for n in range(8100):
+        state.upsert(Vehicle(id=f"b{n}", type="bus", name="Bus 9", route="9", lat=55.0, lon=-3.0, last_updated=now), owned=True)
+    state.upsert(Vehicle(id="near", type="bus", name="Bus 148", route="148", destination="Market Bosworth",
+                         lat=52.6, lon=-1.4, last_updated=now - timedelta(minutes=2)))
+    finder = ActivitySearch(state, "", enabled=False)
+    assert [row["id"] for row in finder.search("148", lat=52.6, lon=-1.4)["matches"]] == ["near"]
+    assert [row["id"] for row in finder.search("market bosworth")["matches"]] == ["near"]

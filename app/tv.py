@@ -20,6 +20,7 @@ import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+from .geo import flat_km as _km
 from .tv_facts import LINES, MARKS, PHOTOS, TYPE_FACTS, place_fact
 
 MAX_POSITIONS = 6000
@@ -67,11 +68,6 @@ _MILITARY = ("military", "combat-aircraft", "bomber", "airborne-surveillance", "
 
 def _n(value) -> str:
     return f"{int(value):,}"
-
-
-def _km(lat1, lon1, lat2, lon2) -> float:
-    x = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
-    return 6371 * math.hypot(x, math.radians(lat2 - lat1))
 
 
 def _near(items, lat, lon, km):

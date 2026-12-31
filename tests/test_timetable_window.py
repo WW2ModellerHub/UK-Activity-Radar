@@ -39,7 +39,7 @@ def _store(tmp_path: Path) -> ScheduleStore:
         add("A00002", "1A12", [("WOKING", None, "0900"), ("CLPHMJM", "0922", "0923"), ("WATRLMN", "0932", None)])   # after the window
         add("A00003", "6A99", [("WOKING", None, "0700"), ("WATRLMN", "0740", None)])                               # freight
         add("A00004", "2C30", [("WATRLMN", None, "0705"), ("CLPHMJM", "0712", "0713"), ("WOKING", "0740", None)], end="WOKING")  # leaves London
-    store.ensure_call_index()
+    store.ensure_running_days()
     return store
 
 
@@ -157,15 +157,15 @@ def test_the_longest_journeys_only_for_yesterday_today_or_tomorrow(tmp_path):
         timetable_window.longest(_long_store(tmp_path), (DAY + timedelta(days=3)).isoformat())
 
 
-def test_the_station_call_index_moves_on_to_a_new_day(tmp_path, monkeypatch):
-    # Built yesterday, the index is not used today, and every station board
+def test_the_running_days_move_on_to_a_new_day(tmp_path, monkeypatch):
+    # Nothing moved the day index on after midnight, and every station board
     # scanned the whole timetable (53 s each) until the next restart.
     from app import main
     store = _store(tmp_path)
     with store._connect() as con:
-        con.execute("UPDATE meta SET value=? WHERE key='schedule_calls_date'", ((DAY - timedelta(days=1)).isoformat(),))
+        con.execute("DELETE FROM meta WHERE key=?", ("running:" + (DAY + timedelta(days=2)).isoformat(),))
         con.commit()
-    assert not store.call_index_ready()
+    assert not store.running_days_ready()
     monkeypatch.setattr(main, "schedules", store)
     main._keep_day_indexes()
-    assert store.call_index_ready()
+    assert store.running_days_ready()

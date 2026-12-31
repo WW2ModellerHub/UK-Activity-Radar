@@ -46,15 +46,48 @@ def test_headcode_index_follows_changes_removal_and_pruning():
     assert state._train_headcode_index == {"2B02": {"td:AA:1A01"}}
 
 
-def test_streamed_rows_are_copies_and_share_no_scalar_state():
+def test_a_row_in_hand_stays_as_it_was_when_the_feed_moves_the_train():
+    """Rows are the stored ones, not copies: a feed replaces a train, never changes one a reader holds."""
     state = LiveState()
     state.upsert(_train("td:AA:1A01", "1A01", estimate_path=[[52.0, -1.0], [52.1, -1.0]]))
     row = state.all(include_buses=False, include_vessels=False)[0]
-    row.lat = 10.0
-    row.estimate_path = None
-    stored = state.get("td:AA:1A01")
-    assert stored.lat == 52.0
-    assert stored.estimate_path == [[52.0, -1.0], [52.1, -1.0]]
+    state.upsert(_train("td:AA:1A01", "1A01", lat=52.1, last_updated=datetime.now(timezone.utc) + timedelta(seconds=1)))
+    state.patch_train("td:AA:1A01", platform="4")
+    assert (row.lat, row.platform, row.estimate_path) == (52.0, None, [[52.0, -1.0], [52.1, -1.0]])
+    assert (state.get("td:AA:1A01").lat, state.get("td:AA:1A01").platform) == (52.1, "4")
+
+
+def test_nothing_that_reads_the_live_rows_changes_them():
+    """They are shared by every map, page and TV scene: only the feeds and the
+    state itself may set a vehicle's or event's field, or an object of their own."""
+    import ast
+    from pathlib import Path
+
+    from app.models import Event
+    fields = set(Vehicle.model_fields) | set(Event.model_fields)
+    own_objects = {
+        ("cool_classifier.py", "activity"),      # called by the feeds and the state, on their own copy
+        ("rail_snapshot.py", "vehicle"),         # just read from the saved file
+        ("rail_planner.py", "trip"),             # not a live row
+        ("tv.py", "moved"),                      # copy.copy() two lines above
+        ("main.py", "bods_collector"),
+    }
+    app = Path(__file__).resolve().parents[1] / "app"
+    changed = []
+    for file in sorted(app.glob("*.py")):
+        if file.name == "state.py":
+            continue
+        for node in ast.walk(ast.parse(file.read_text())):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, (ast.AugAssign, ast.AnnAssign)) else []
+            for target in targets:
+                for part in target.elts if isinstance(target, ast.Tuple) else [target]:
+                    if isinstance(part, ast.Subscript):          # row.details["x"] = ...
+                        part = part.value
+                    if isinstance(part, ast.Attribute) and part.attr in fields:
+                        holder = ast.unparse(part.value)
+                        if holder != "self" and (file.name, holder) not in own_objects:
+                            changed.append(f"{file.name}:{node.lineno} {ast.unparse(node)[:80]}")
+    assert changed == []
 
 
 def test_restored_snapshot_train_is_hidden_once_no_live_report_replaces_it():
@@ -135,6 +168,8 @@ def test_empty_store_is_not_cached_as_ready(tmp_path):
 
 def test_unroutable_leg_is_not_searched_again_immediately(tmp_path, monkeypatch):
     store, schedule_id, _now = _store_with_schedule(tmp_path)
+    with store._connect() as conn:                      # somewhere with no track: the Isle of Man
+        conn.execute("UPDATE tiplocs SET lat=54.17, lon=-4.48 WHERE tiploc='LESTER'")
     assert store.route_points(schedule_id, "CHFD", "LESTER") == []
     monkeypatch.setattr(store, "_connect", lambda: (_ for _ in ()).throw(AssertionError("route searched again")))
     assert store.route_points(schedule_id, "CHFD", "LESTER") == []
@@ -206,10 +241,34 @@ def test_elapsed_leg_without_an_onward_leg_is_retried_sparingly(tmp_path, monkey
         last_updated=now - timedelta(minutes=5),
     ))
     attempts = []
-    monkeypatch.setattr(collector, "_advance_schedule_estimate", lambda vehicle, at: attempts.append(vehicle.id) or False)
+    monkeypatch.setattr(collector, "_advance_schedule_estimate", lambda vehicle, at, legs=4: attempts.append(vehicle.id) or False)
     for _ in range(5):
         collector.advance_live_estimates(now)
     assert attempts == ["td:DY:9Z99"]
+
+
+def test_a_train_several_legs_behind_is_rolled_on_one_leg_a_pass(tmp_path, monkeypatch):
+    """The map follows the track of every leg: sent only the last of four, the train leapt to it."""
+    collector, state, _store, _now = _td_collector(tmp_path)
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(minutes=9)
+    state.upsert(_train(
+        "td:DY:9Z98", "9Z98", schedule_id=4242, service_date=now.date().isoformat(), train_uid="Z8",
+        next_tiploc="LEG0", rail_tiploc="CHFD", estimate_started_at=start - timedelta(minutes=2), estimate_due_at=start,
+        last_updated=start,
+    ))
+
+    def leg(schedule_id, service_date, tiploc, due_at, **_):
+        number = int(tiploc[3:]) + 1
+        return {"lat": 53.0, "lon": -1.5, "next_lat": 53.0, "next_lon": -1.4, "next_name": f"Leg {number}", "next_tiploc": f"LEG{number}",
+                "path": [[53.0, -1.5], [53.0, -1.4]], "started_at": due_at, "due_at": due_at + timedelta(minutes=4)}
+
+    monkeypatch.setattr(collector, "_schedule_leg", leg)
+    seen = []
+    for _ in range(5):
+        collector.advance_live_estimates(now)
+        seen.append(state.get("td:DY:9Z98").next_tiploc)
+    assert seen == ["LEG1", "LEG2", "LEG3", "LEG3", "LEG3"]      # the third covers now, so it stays there
 
 
 # --- broker session --------------------------------------------------------
@@ -264,5 +323,5 @@ def test_frame_queue_drops_only_stale_positional_frames():
     drained = []
     while (item := frames.get(0)) is not None:
         drained.append(item[1])
-    # TRUST is complete and in order; TD kept its newest steps.
-    assert drained == [f"trust-{index}" for index in range(5)] + ["td-2", "td-3", "td-4"]
+    # TRUST is complete and in order; TD kept its newest steps; neither waits for the other.
+    assert drained == ["trust-0", "td-2", "trust-1", "td-3", "trust-2", "td-4", "trust-3", "trust-4"]

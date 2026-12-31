@@ -10,47 +10,15 @@ detail so the browser can draw every line clearly:
 """
 from __future__ import annotations
 
-import json
 import math
 import threading
 from pathlib import Path
 
+from .track_graph import read_lines, simplify
+
 # Douglas-Peucker tolerance in degrees for each level (~300 m, ~30 m, ~10 m).
 LEVEL_TOLERANCE = {0: 0.003, 1: 0.0003, 2: 0.0001}
 CELL_DEGREES = 0.5
-
-
-def level_for_zoom(zoom: float) -> int:
-    return 0 if zoom < 9 else 1 if zoom < 12 else 2
-
-
-def _simplify(points: list[tuple[float, float]], tolerance: float) -> list[tuple[float, float]]:
-    if len(points) < 3:
-        return points
-    keep = [False] * len(points)
-    keep[0] = keep[-1] = True
-    stack = [(0, len(points) - 1)]
-    limit = tolerance * tolerance
-    while stack:
-        first, last = stack.pop()
-        (ay, ax), (by, bx) = points[first], points[last]
-        dx, dy = bx - ax, by - ay
-        length = dx * dx + dy * dy
-        best, best_index = 0.0, -1
-        for index in range(first + 1, last):
-            py, px = points[index]
-            if length == 0:
-                distance = (px - ax) ** 2 + (py - ay) ** 2
-            else:
-                t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length))
-                distance = (px - ax - t * dx) ** 2 + (py - ay - t * dy) ** 2
-            if distance > best:
-                best, best_index = distance, index
-        if best > limit:
-            keep[best_index] = True
-            stack.append((first, best_index))
-            stack.append((best_index, last))
-    return [point for point, kept in zip(points, keep) if kept]
 
 
 class RailLineLayer:
@@ -71,28 +39,12 @@ class RailLineLayer:
         with self._lock:
             if self._loaded:
                 return
-            try:
-                payload = json.loads(self.geojson_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                payload = {"features": []}
-            raw: list[list[tuple[float, float]]] = []
-            for feature in payload.get("features") or []:
-                geometry = (feature or {}).get("geometry") or {}
-                kind = geometry.get("type")
-                parts = geometry.get("coordinates") or []
-                if kind == "LineString":
-                    parts = [parts]
-                elif kind != "MultiLineString":
-                    continue
-                for part in parts:
-                    line = [(float(c[1]), float(c[0])) for c in part if isinstance(c, list) and len(c) >= 2]
-                    if len(line) >= 2:
-                        raw.append(line)
+            raw = read_lines(self.geojson_path)
             for level, tolerance in LEVEL_TOLERANCE.items():
                 digits = 4 if level == 0 else 5
                 rows = []
                 for line_id, line in enumerate(raw):
-                    simple = _simplify(line, tolerance)
+                    simple = simplify(line, tolerance, max_points=None)
                     lats = [point[0] for point in simple]
                     lons = [point[1] for point in simple]
                     rows.append((
@@ -257,7 +209,3 @@ def project(points, lat: float, lon: float) -> tuple[float, float]:
         ax, ay = _xy(points[0][0], points[0][1], lat)
         best = (math.hypot(px - ax, py - ay), 0.0)
     return best
-
-
-def cell_index(lon: float, lat: float) -> tuple[int, int]:
-    return math.floor(lon / CELL_DEGREES), math.floor(lat / CELL_DEGREES)

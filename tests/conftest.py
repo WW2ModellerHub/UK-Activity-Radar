@@ -10,6 +10,21 @@ def _no_live_metar(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_bus_timetables(monkeypatch):
+    """Asking for a bus's stops fetches its region in the background: hundreds of MB, still going when the tests end."""
+    import requests
+
+    from app.bus_timetable import REGION_URLS
+    real = requests.Session.get
+
+    def get(self, url, **kwargs):
+        if url in REGION_URLS.values():
+            raise requests.ConnectionError("tests do not download bus timetables")
+        return real(self, url, **kwargs)
+    monkeypatch.setattr(requests.Session, "get", get)
+
+
+@pytest.fixture(autouse=True)
 def _own_journey_pages(monkeypatch, tmp_path_factory):
     """Journey pages are kept on disk: each test starts with none, and writes outside the project."""
     import sys

@@ -11,8 +11,9 @@ import html
 import re
 from datetime import datetime
 
+from .railway_graph import distance_km as _km
+
 _TAGS = re.compile(r"<[^>]+>")
-_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 def plain(value) -> str | None:
@@ -145,13 +146,6 @@ _BETWEEN = re.compile(r"\bbetween ([A-Z][\w'&.-]*(?: [A-Z][\w'&.-]*)*) and ([A-Z
 _AT = re.compile(r"\b(?:at|from|to) ([A-Z][\w'&.-]*(?: [A-Z][\w'&.-]*)*)")
 _TAG = re.compile(r"#([A-Za-z][\w-]*)")
 ELSEWHERE_KM = 50.0
-
-
-def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
-    import math
-    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    return 6371.0 * 2 * math.asin(math.sqrt(min(1.0, h)))
 
 
 def _about_elsewhere(text: str, description, here: dict | None, locate) -> bool:

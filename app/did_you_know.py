@@ -139,7 +139,7 @@ def station_facts(usage: dict, today: date) -> list[dict]:
         "half-of-all-journeys", big=f"{half:,}", big_label=f"of {count:,} stations", small=f"see half of all passengers · {year}",
         rows=[_row("STATIONS", f"{count:,}", "in Great Britain"), _row("ENTRIES AND EXITS", f"{_people(total)}", year),
               _row("TOP 10 STATIONS", f"{top10 * 100 / total:.0f}% of the total", ""),
-              _row(f"HALF OF THEM", f"under {_people(used[len(used) // 2][0])} a year", "")],
+              _row("HALF OF THEM", f"under {_people(used[len(used) // 2][0])} a year", "")],
         head=f"Half of all the passengers going in and out of Britain's {count:,} stations do so at just {half:,} of them",
         parts=[f"The 10 busiest alone see {top10 * 100 / total:.0f}%", f"Altogether: {_people(total)} entries and exits in {year}"],
         title=f"Half of all rail passengers use just {half} stations", source=ORR))

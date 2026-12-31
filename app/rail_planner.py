@@ -20,22 +20,18 @@ from array import array
 import os
 import pickle
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from math import asin, cos, radians, sin, sqrt
 
+from . import apart
+from .geo import km as _km
 from .timeutils import london_tz
 
 CHANGE_MINUTES = 5          # time allowed to change trains at a station
 WALK_KM_PER_MINUTE = 0.075  # 4.5 km/h, to and from a station
 MAX_WALK_KM = 3.0
 SEARCH_HOURS = 14           # how far ahead a journey may arrive
-
-
-def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = radians(lat1), radians(lat2)
-    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371.0 * asin(sqrt(min(1.0, a)))
 
 
 def _clock(value) -> float | None:
@@ -52,7 +48,7 @@ def _clock(value) -> float | None:
 BUS_CATEGORIES = {"BR", "BS"}
 
 
-@dataclass
+@dataclass(slots=True)
 class Trip:
     uid: str
     headcode: str
@@ -80,20 +76,50 @@ class Day:
     built_at: float
 
 
-def _compact(day: Day) -> Day:
-    """Share repeated values across a day's stops: one object per platform name and minute.
+class Calls(Sequence):
+    """A trip's stops, eight bytes each instead of a tuple of objects. Reads as
+    the list of (crs, arrival, departure, platform) it was made from."""
+    __slots__ = ("names", "data")
 
-    Each stop held its own platform string and two minute floats, ~43 MB a
-    day on live. There are only a few thousand distinct values, so sharing
-    them cuts the trips to well under half. Station codes and the operator,
-    origin and destination names are shared too.
-    """
+    def __init__(self, names: list, data: array) -> None:
+        self.names = names          # every station code and platform of the day, shared by its trips
+        self.data = data            # per stop: code, arrival, departure (half minutes, -1 for none), platform
+
+    def __len__(self) -> int:
+        return len(self.data) // 4
+
+    def __getitem__(self, at):
+        if isinstance(at, slice):
+            return [self[i] for i in range(*at.indices(len(self)))]
+        if at < 0:
+            at += len(self)
+        if not 0 <= at < len(self):
+            raise IndexError(at)
+        code, arrive, depart, platform = self.data[at * 4:at * 4 + 4]
+        return (self.names[code], arrive / 2 if arrive >= 0 else None, depart / 2 if depart >= 0 else None, self.names[platform])
+
+
+def _compact(day: Day) -> Day:
+    """Pack each trip's stops, and share the names trips have in common: 280,000
+    stops a day as tuples were 26 MB, and up to three days are held."""
     shared: dict = {}
+    names: list = []
+    number: dict = {}
+
+    def numbered(name) -> int:
+        found = number.get(name)
+        if found is None:
+            found = number[name] = len(names)
+            names.append(name)
+        return found
     for trip in day.trips:
         trip.operator = shared.setdefault(trip.operator, trip.operator)
         trip.origin = shared.setdefault(trip.origin, trip.origin)
         trip.destination = shared.setdefault(trip.destination, trip.destination)
-        trip.stops = [tuple(shared.setdefault(value, value) for value in stop) for stop in trip.stops]
+        if not isinstance(trip.stops, Calls):
+            trip.stops = Calls(names, array("h", [value for code, arrive, depart, platform in trip.stops for value in (
+                numbered(code), -1 if arrive is None else round(arrive * 2), -1 if depart is None else round(depart * 2),
+                numbered(platform))]))
     return day
 
 
@@ -101,7 +127,7 @@ NEXT_DAY_FROM_MINUTES = 17 * 60
 LATE_LOOKBACK_MINUTES = 60    # leaving now: late trains booked up to an hour ago may still be to come
 
 
-DAY_CACHE_FORMAT = "1"
+DAY_CACHE_FORMAT = "2"        # changes with the shape of Day and Trip
 
 
 class RailPlanner:
@@ -213,52 +239,13 @@ class RailPlanner:
         return day
 
     def _day_rows(self, service_date: date):
-        """The schedule that applies to each train on the day, one row at a time.
-
-        Same choice as ScheduleStore.effective_rows (cancellation, then new,
-        overlay, permanent; VSTP first; latest start), but decided on the small
-        columns first and the long location lists read only for the chosen
-        trains, one by one, instead of every schedule's at once.
-        """
-        try:
-            conn = self.schedules._connect()
-            has_table = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schedules'").fetchone()
-        except Exception:
-            has_table = None
-        if not has_table:
-            yield from self.schedules.effective_rows(service_date)     # simpler stores (tests)
-            return
-        day = service_date.isoformat()
-        priorities = {"C": 0, "N": 1, "O": 2, "P": 3, "": 3}
-        chosen: dict[str, tuple] = {}
-        with conn:
-            for sid, uid, stp, source, start, days in conn.execute(
-                    """SELECT id, train_uid, stp_indicator, source, start_date, days_runs FROM schedules
-                       WHERE (start_date IS NULL OR start_date='' OR start_date<=?)
-                         AND (end_date IS NULL OR end_date='' OR end_date>=?)""", (day, day)):
-                days = str(days or "").strip()
-                if days and (len(days) != 7 or days[service_date.weekday()] != "1"):
-                    continue
-                rank = (priorities.get(str(stp or "").strip().upper(), 4), 0 if source == "VSTP" else 1, str(start or ""), int(sid))
-                uid = str(uid or "").strip()
-                held = chosen.get(uid)
-                if held is None or rank[:2] < held[:2] or (rank[:2] == held[:2] and rank[2:] > held[2:]):
-                    chosen[uid] = rank
-            keep = [(rank[3],) for rank in chosen.values() if rank[0] != 0]     # not cancelled
-            del chosen
-            conn.execute("CREATE TEMP TABLE IF NOT EXISTS planner_ids(id INTEGER PRIMARY KEY)")
-            conn.execute("DELETE FROM planner_ids")
-            conn.executemany("INSERT INTO planner_ids VALUES(?)", keep)
-            del keep
-            cursor = conn.execute(
-                """SELECT s.train_uid, s.signalling_id, s.atoc_code, s.train_category, s.locations_json
-                   FROM planner_ids p JOIN schedules s ON s.id=p.id""")
-            columns = [c[0] for c in cursor.description]
-            for values in cursor:
-                yield dict(zip(columns, values))
-            conn.execute("DELETE FROM planner_ids")
+        """The schedule that applies to each train on the day, one at a time."""
+        return self.schedules.each_effective_row(
+            service_date, columns="s.train_uid, s.signalling_id, s.atoc_code, s.train_category, s.locations_json")
 
     MAX_DAYS = 3
+    # Set by the app: build days in a process of their own (rail_day_build.py).
+    build_apart = False
 
     # How long a search waits for a day another thread is building (today's,
     # straight after a restart) rather than answer "being prepared".
@@ -292,9 +279,10 @@ class RailPlanner:
                 if ready is None:
                     ready = self._load_day(service_date)
                     ready = _compact(ready) if ready is not None else None
+                if ready is None and self.build_apart:
+                    ready = self._built_apart(service_date)
                 if ready is None:
-                    ready = _compact(self._build(service_date))
-                    self._save_day(ready)
+                    ready = self.save_built(service_date)
                     try:
                         from .memory import trim
                         trim()                     # the build's working memory back to the system
@@ -311,6 +299,26 @@ class RailPlanner:
             self._built.notify_all()
         return ready
 
+    def save_built(self, service_date: date) -> Day:
+        """Build a day here, and keep it on disk."""
+        day = _compact(self._build(service_date))
+        self._save_day(day)
+        return day
+
+    def _built_apart(self, service_date: date) -> Day | None:
+        """A day built by another process; None when that did not work, and it is built here."""
+        path = self._day_path(service_date)
+        if path is None:
+            return None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            apart.run("app.rail_day_build", self.schedules.db_path, path.parent, service_date.isoformat())
+            # The timetable takes changes all day: one made meanwhile does not undo the build.
+            return self._load_day(service_date, just_built=True)
+        except (OSError, RuntimeError) as exc:
+            print(f"rail day {service_date} not built apart: {exc}", flush=True)
+            return None
+
     # ---- built days kept on disk --------------------------------------------
     def _timetable_stamp(self) -> str | None:
         path = getattr(self.schedules, "db_path", None)
@@ -324,7 +332,7 @@ class RailPlanner:
         from pathlib import Path
         return Path(self.cache_dir) / f"{service_date.isoformat()}.pickle" if self.cache_dir else None
 
-    def _load_day(self, service_date: date) -> Day | None:
+    def _load_day(self, service_date: date, just_built: bool = False) -> Day | None:
         path, stamp = self._day_path(service_date), self._timetable_stamp()
         if path is None or stamp is None or not path.exists():
             return None
@@ -334,7 +342,7 @@ class RailPlanner:
                 saved_stamp, stations, day = pickle.load(handle)
         except Exception:
             return None
-        if saved_stamp != stamp or stations != self.codes or not isinstance(day, Day):
+        if (saved_stamp != stamp and not just_built) or stations != self.codes or not isinstance(day, Day):
             return None                    # another timetable: built again
         return day
 
@@ -351,7 +359,7 @@ class RailPlanner:
             today = datetime.now(london_tz()).date()
             for old in path.parent.glob("*.pickle"):          # days gone by
                 try:
-                    if date.fromisoformat(old.stem) < today - timedelta(days=1):
+                    if old != path and date.fromisoformat(old.stem) < today - timedelta(days=1):
                         old.unlink()
                 except (ValueError, OSError):
                     continue

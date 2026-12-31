@@ -7,9 +7,10 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-import sqlite3
 
 import requests
+
+from .db import connect
 
 log = logging.getLogger(__name__)
 ENDPOINT = "https://api.buffer.com"
@@ -131,7 +132,7 @@ def tick(history, db_path: Path, key: str, channel: str, mode: str,
     day = now.date().isoformat()
     # Separate persistent ledger. Reserve before sending to avoid duplicates after
     # a crash or an ambiguous HTTP response. Reservations count against the cap.
-    with sqlite3.connect(db_path, timeout=10) as db:
+    with connect(db_path, timeout=10) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS social_posts (
             day TEXT NOT NULL, item_id TEXT NOT NULL, status TEXT NOT NULL,
             post_id TEXT, PRIMARY KEY (day, item_id))""")
@@ -166,7 +167,7 @@ def manual_draft(db_path: Path, key: str, channel: str, text: str) -> None:
         log.warning("Buffer manual draft rejected: empty or too long")
         return
     fingerprint = hashlib.sha256((channel + "\n" + text).encode("utf-8")).hexdigest()
-    with sqlite3.connect(db_path, timeout=10) as db:
+    with connect(db_path, timeout=10) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS manual_drafts (
             fingerprint TEXT PRIMARY KEY, status TEXT NOT NULL, post_id TEXT)""")
         cur = db.execute("INSERT OR IGNORE INTO manual_drafts VALUES (?, 'reserved', NULL)",

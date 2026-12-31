@@ -271,7 +271,7 @@ def _works_link(crs: str | None, days: list[dict]) -> str:
     """'All the works around here today' (or this weekend): the area page."""
     if not crs:
         return ""
-    from datetime import date as _date, datetime as _datetime
+    from datetime import datetime as _datetime
 
     from .engineering_works import weekend_days
     from .timeutils import london_tz

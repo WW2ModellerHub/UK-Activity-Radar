@@ -14,19 +14,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import sqlite3
 import threading
 from pathlib import Path
 
+from .db import connect
+from .geo import flat_km
+
 MAX_STOPS = 400                # a longer trip is thinned, keeping both ends
 DETOUR = 3.0                   # a leg this many times the straight gap (+1 km) is drawn straight
-
-
-def _km(a, b) -> float:
-    dy = (b[0] - a[0]) * 110.57
-    dx = (b[1] - a[1]) * 111.32 * math.cos(math.radians(a[0]))
-    return math.hypot(dx, dy)
 
 
 class RoadShapes:
@@ -38,7 +34,7 @@ class RoadShapes:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        con = sqlite3.connect(self.db_path, timeout=5)
+        con = connect(self.db_path, timeout=5)
         con.execute("DROP TABLE IF EXISTS road_shapes")          # drawn by TomTom before: not ours to keep
         con.execute("CREATE TABLE IF NOT EXISTS osm_shapes(key TEXT PRIMARY KEY, points TEXT)")
         return con
@@ -72,9 +68,9 @@ class RoadShapes:
         try:
             for a, b in zip(waypoints, waypoints[1:]):
                 leg = None
-                if _km(a, b) > 0.02:
+                if flat_km(*a, *b) > 0.02:
                     found = self.router.route(a, b)
-                    if found and found["metres"] / 1000 <= DETOUR * _km(a, b) + 1.0:
+                    if found and found["metres"] / 1000 <= DETOUR * flat_km(*a, *b) + 1.0:
                         leg = found["points"]
                 if leg is None:
                     leg = [a, b]

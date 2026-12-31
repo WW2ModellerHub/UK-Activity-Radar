@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { served } = require('./served');
 
 const root = path.resolve(__dirname, '../..');
 const read = relative => fs.readFileSync(path.join(root, relative));
@@ -141,17 +142,17 @@ async function installAppFixture(page) {
         JSON.stringify({provider:'Mapbox',configured:false,tile_url:null,tile_size:512,zoom_offset:-1,max_zoom:20,attribution:'Fixture map',live_object_renderer:false})
           .replace(/&/g,'&amp;').replace(/"/g,'&quot;')) });
       if (pathname.startsWith('/live/')) return route.fulfill({ contentType: 'text/html', body: read('app/static/share.html') });
-      if (pathname === '/static/app.js') return route.fulfill({ contentType: 'text/javascript', body: read('app/static/app.js') });
+      if (pathname === '/static/app.js') return route.fulfill({ contentType: 'text/javascript', body: served('app.js') });
       if (pathname === '/static/vendor/leaflet/leaflet.js') return route.fulfill({ contentType: 'text/javascript', body: read('e2e/support/leaflet-stub.js') });
       if (pathname.startsWith('/static/vendor/') && pathname.endsWith('.js')) return route.fulfill({ contentType: 'text/javascript', body: '' });
       if (pathname.startsWith('/static/vendor/') && pathname.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: '' });
-      if (pathname === '/static/movement-history.js') return route.fulfill({ contentType: 'text/javascript', body: read('app/static/movement-history.js') });
-      if (pathname === '/static/motion-engine.js') return route.fulfill({ contentType: 'text/javascript', body: read('app/static/motion-engine.js') });
+      if (pathname === '/static/movement-history.js') return route.fulfill({ contentType: 'text/javascript', body: served('movement-history.js') });
+      if (pathname === '/static/motion-engine.js') return route.fulfill({ contentType: 'text/javascript', body: served('motion-engine.js') });
       if (pathname === '/static/live-object-renderer.js') return route.fulfill({ contentType: 'text/javascript', body: 'export class LiveObjectRenderer {}' });
-      if (pathname === '/static/share.js') return route.fulfill({ contentType: 'text/javascript', body: read('app/static/share.js') });
-      if (pathname === '/static/share.css') return route.fulfill({ contentType: 'text/css', body: read('app/static/share.css') });
-      if (pathname === '/static/app.css') return route.fulfill({ contentType: 'text/css', body: read('app/static/app.css') });
-      if (pathname === '/static/map-markers.css') return route.fulfill({ contentType: 'text/css', body: read('app/static/map-markers.css') });
+      if (pathname === '/static/share.js') return route.fulfill({ contentType: 'text/javascript', body: served('share.js') });
+      if (pathname === '/static/share.css') return route.fulfill({ contentType: 'text/css', body: served('share.css') });
+      if (pathname === '/static/app.css') return route.fulfill({ contentType: 'text/css', body: served('app.css') });
+      if (pathname === '/static/map-markers.css') return route.fulfill({ contentType: 'text/css', body: served('map-markers.css') });
       if (pathname === '/static/service-worker.js' || pathname === '/service-worker.js') return route.fulfill({ contentType: 'text/javascript', body: 'self.addEventListener("fetch",()=>{});' });
       if (/^\/static\/assets\/(?:train|bus)-profiles\//.test(pathname) && pathname.endsWith('.webp')) return route.fulfill({ contentType: 'image/webp', body: require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'app', pathname)) });
       if (pathname === '/static/manifest.webmanifest') return route.fulfill({ contentType: 'application/manifest+json', body: '{}' });

@@ -24,6 +24,9 @@ class _Store:
     def _connect(self):
         return sqlite3.connect(self.path)
 
+    def each_effective_row(self, running_date, columns=None):
+        return self.effective_rows(running_date)
+
     def effective_rows(self, running_date):
         rows = []
         for uid, headcode, calls in self.trains:
@@ -103,11 +106,9 @@ def test_a_journey_can_be_planned_for_another_day(tmp_path):
     assert journey["departs"].startswith("2026-12-05T10:00") and journey["type"] == "1 change"
 
 
-def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_path):
-    """Same choice as effective_rows: a cancellation removes a train; an overlay replaces its times."""
+def _real_store(tmp_path):
     from app.schedule_store import ScheduleStore
     store = ScheduleStore(tmp_path / "schedule.sqlite")
-    day = date(2026, 12, 1)
 
     def calls(dep, arr):
         return json.dumps([{"tiploc_code": "LESTER", "public_departure": dep, "scheduled_departure": dep},
@@ -126,10 +127,53 @@ def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_pa
             conn.execute("""INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,
                             train_category,locations_json) VALUES(?,?,?,?,?,?,?,?,?)""",
                          (uid, start, end, days, stp, "EM", headcode, "OO", locations))
-    planner = RailPlanner(store)
+    return store
+
+
+def test_the_real_store_is_read_one_train_at_a_time_with_the_days_changes(tmp_path):
+    """Same choice as effective_rows: a cancellation removes a train; an overlay replaces its times."""
+    planner = RailPlanner(_real_store(tmp_path))
     journeys = planner.plan({"LEI": 0}, {"NUN": 0}, datetime(2026, 12, 1, 9, 0, tzinfo=london_tz()))["journeys"]
     today = [j for j in journeys if j["departs"].startswith("2026-12-01")]
     assert [(j["legs"][0]["headcode"], j["departs"][11:16]) for j in today] == [("1A01", "10:05")]
+
+
+def test_a_day_built_by_another_process_is_the_same_day(tmp_path, monkeypatch):
+    """Built in the server's own, its working memory stayed there."""
+    from datetime import date
+    store = _real_store(tmp_path)
+    here = RailPlanner(store).day(date(2026, 12, 1))
+    planner = RailPlanner(store, cache_dir=tmp_path / "days")
+    planner.build_apart = True
+    monkeypatch.setattr(planner, "_build", lambda on: (_ for _ in ()).throw(AssertionError("built in the server's process")))
+    apart = planner.day(date(2026, 12, 1))
+    assert [(t.uid, t.operator, t.origin, t.destination, list(t.stops)) for t in apart.trips] == [
+        (t.uid, t.operator, t.origin, t.destination, list(t.stops)) for t in here.trips] != []
+    assert (list(apart.dep), list(apart.arr)) == (list(here.dep), list(here.arr))
+
+
+def test_the_app_builds_its_days_apart_with_the_rail_feeds_on_or_off(monkeypatch):
+    # Set only beside the feeds, /tv's Train v Car race still built one in the server.
+    from fastapi.testclient import TestClient
+
+    from app import main
+    assert not main.settings.network_rail_enabled
+    monkeypatch.setattr(main.rail_planner, "build_apart", False)
+    with TestClient(main.app):
+        assert main.rail_planner.build_apart
+
+
+def test_a_day_is_built_here_when_the_other_process_fails(tmp_path, monkeypatch):
+    from datetime import date
+
+    import app.rail_planner as rp
+    planner = RailPlanner(_real_store(tmp_path), cache_dir=tmp_path / "days")
+    planner.build_apart = True
+
+    def fails(*_a, **_k):
+        raise RuntimeError("build ended with 1")
+    monkeypatch.setattr(rp.apart, "run", fails)
+    assert [t.uid for t in planner.day(date(2026, 12, 1)).trips] == ["P1"]
 
 
 def test_a_morning_search_builds_one_day_and_no_more_than_three_are_kept(tmp_path, monkeypatch):
@@ -181,7 +225,7 @@ def test_a_search_waits_for_a_day_already_being_built_instead_of_saying_try_agai
 
 
 def test_tomorrow_is_built_ahead_in_the_evening_once_with_room_to_spare(monkeypatch):
-    from datetime import date, datetime, timedelta, timezone
+    from datetime import date, datetime, timedelta
     import app.main as main
     from app.timeutils import london_tz
     asked = []
@@ -225,7 +269,6 @@ def test_a_time_just_past_midnight_never_takes_a_train_back_in_time(tmp_path):
     # Public 00:01 beside working 23:59½ was read as the start of the day: a
     # connection that arrived before it left, and journeys that went round in
     # loops (the same two trains eight times) arriving before they set off.
-    import app.rail_planner as rp
     from datetime import date
     late = [{"tiploc_code": "NUNEATN", "public_departure": "2350", "scheduled_departure": "2350"},
             {"tiploc_code": "CVNTRY", "public_arrival": "0001", "scheduled_arrival": "2359H"},
@@ -248,7 +291,7 @@ def test_a_built_day_is_kept_on_disk_so_a_restart_does_not_build_it_again(tmp_pa
     # Every deploy threw the built days away: the first search afterwards
     # waited three minutes while today and tomorrow were built again.
     import os
-    from datetime import date, timedelta
+    from datetime import timedelta
     store = _Store(tmp_path, TRAINS)
     store.db_path = store.path
     # Tomorrow: days gone by are cleared from disk as new ones are saved.
@@ -271,7 +314,7 @@ def test_a_built_day_is_kept_on_disk_so_a_restart_does_not_build_it_again(tmp_pa
     assert calls == [thursday]
 
 
-def test_a_day_shares_repeated_stop_values_to_save_memory():
+def test_a_day_packs_its_stops_to_save_memory():
     from array import array
     from datetime import date
     from app.rail_planner import Day, Trip, _compact
@@ -279,10 +322,16 @@ def test_a_day_shares_repeated_stop_values_to_save_memory():
                   destination="London", stops=[("LEI", None, float(600), "".join(["1", ""])), ("STP", float(670), None, "3")])
              for i in range(3)]
     day = _compact(Day(date(2026, 12, 5), trips, *(array("f") for _ in range(7)), 0.0))
-    assert day.trips[0].stops[0][2] is day.trips[2].stops[0][2]
-    assert day.trips[0].stops[0][3] is day.trips[1].stops[0][3]
+    stops = day.trips[1].stops
+    assert len(stops.data) * stops.data.itemsize == 2 * 8           # eight bytes a stop
+    assert stops.names is day.trips[2].stops.names                  # codes and platforms once for the whole day
     assert day.trips[0].operator is day.trips[2].operator
-    assert day.trips[1].stops[1] == ("STP", 670.0, None, "3")
+    # Read like the list it was: by index, from the end, in part and in full.
+    assert list(stops) == [("LEI", None, 600.0, "1"), ("STP", 670.0, None, "3")]
+    assert stops[1] == stops[-1] == ("STP", 670.0, None, "3") and stops[1:] == [stops[1]] and len(stops) == 2
+    half = _compact(Day(date(2026, 12, 5), [Trip("U", "1A00", None, "A", "B", stops=[("LEI", 1439.5, 1441.0, None)])],
+                        *(array("f") for _ in range(7)), 0.0))
+    assert list(half.trips[0].stops) == [("LEI", 1439.5, 1441.0, None)]      # half minutes and past midnight kept
 
 
 def test_a_replacement_bus_is_offered_but_called_a_bus(tmp_path):

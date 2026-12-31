@@ -9,8 +9,8 @@ Every town is anchored on its main station, so its position is real.
 from __future__ import annotations
 
 from html import escape
-from math import asin, cos, radians, sin, sqrt
 
+from .geo import km
 from .seo_pages import _breadcrumbs, _clock, _now_clock, _shell, _status, slug, tidy_name
 
 # (town, main station CRS, county or area)
@@ -46,17 +46,6 @@ def town_path(name: str) -> str:
 
 def find(name: str) -> tuple[str, str, str] | None:
     return next((town for town in TOWNS if slug(town[0]) == name), None)
-
-
-def km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = radians(lat1), radians(lat2)
-    a = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371 * asin(sqrt(a))
-
-
-def bbox(lat: float, lon: float, radius_km: float) -> tuple[float, float, float, float]:
-    dlat, dlon = radius_km / 111.0, radius_km / (111.0 * cos(radians(lat)))
-    return (lon - dlon, lat - dlat, lon + dlon, lat + dlat)
 
 
 def town_page(origin: str, town: tuple[str, str, str], centre: dict, stations: list[dict], board: dict | None,

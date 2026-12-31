@@ -510,7 +510,6 @@ details[open] > summary::after { transform: rotate(180deg); }
 .commute-alert-actions { display: flex; gap: 8px; }
 .commute-alert-actions .primary-button { flex: 1; }
 #commute-alert-note { color: var(--muted); }
-.my-area-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 
 /* More tab */
 .live-context-actions { display: grid; }
@@ -677,14 +676,9 @@ body:has(.detail-sidebar:not(.is-empty):not(.route-view)) #recenter { right: cal
 .board-heading, .board-mast { display: grid; gap: 2px; }
 .board-heading small, .board-mast small { color: var(--muted); font-size: 13px; }
 .station-live-snapshot { display: grid; gap: 8px; padding: 12px 0 4px; border-top: 1px solid var(--line); margin-top: 6px; }
-.station-stat-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
-.station-stat-grid > div { display: grid; align-content: start; gap: 1px; min-width: 0; }
-.station-stat-grid strong { font-size: 18px; font-variant-numeric: tabular-nums; }
-.station-stat-grid span { color: var(--muted); font-size: 10px; line-height: 1.25; }
 .station-status-chart { height: 8px; display: flex; overflow: hidden; border-radius: 999px; background: var(--line); }
 .station-status-chart i { min-width: 3px; height: 100%; }
 .station-status-chart .good { background: var(--good); }.station-status-chart .late { background: var(--warn); }.station-status-chart .bad { background: var(--bad); }
-.station-status-legend { margin: -4px 0 0; color: var(--muted); font-size: 11px; }
 .station-destinations { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .station-destinations b { width: 100%; font-size: 11px; }
 .station-destinations span,.station-destinations em { padding: 3px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 10px; font-style: normal; }
@@ -755,7 +749,6 @@ body:has(.detail-sidebar:not(.is-empty):not(.route-view)) #recenter { right: cal
 .transport-unavailable span, .transport-empty span { color: var(--muted); font-size: 13px; }
 .radar-plus-locked strong { color: var(--text); }
 .transport-note, .transport-source, .resource-note { font-size: 12px; color: var(--muted); }
-.train-service-identity { font-size: 13px; color: var(--muted); }
 .train-full-route { font-size: 13px; }
 .rolling-stock-card { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); position: relative; overflow: hidden; }
 .rolling-stock-stripe { display: flex; height: 4px; margin: -12px -14px 6px; }
@@ -825,13 +818,10 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .journey-places label:last-of-type { padding-top: 8px; padding-right: 50px; border-top: 1px solid var(--line); }
 .journey-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
 .journey-mode { display: grid; gap: 4px; min-width: 0; }
-.journey-mode-fixed { align-content: center; padding: 7px 12px; min-height: 46px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
-.journey-mode-fixed span { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.journey-mode-fixed strong { font-size: 14px; }
 .journey-submit { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .journey-submit svg { width: 18px; height: 18px; }
 .journey-results { display: grid; gap: 12px; min-width: 0; }
-.journey-empty, .journey-loading, .journey-unavailable { min-height: 86px; padding: 18px; border-radius: 14px; background: var(--subtle); display: grid; align-content: center; gap: 4px; font-size: 15px; }
+.journey-empty, .journey-unavailable { min-height: 86px; padding: 18px; border-radius: 14px; background: var(--subtle); display: grid; align-content: center; gap: 4px; font-size: 15px; }
 .journey-empty span, .journey-unavailable span { color: var(--muted); font-size: 14px; }
 .journey-options { display: grid; gap: 10px; max-height: min(58vh, 620px); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 8px 0; scrollbar-gutter: stable; }
 .journey-options::before { content: "Scroll for later departures"; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .03em; }
@@ -862,8 +852,7 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .journey-leg > div span, .journey-leg > div small { color: var(--muted); overflow-wrap: anywhere; }
 .journey-leg > b { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .journey-leg-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--subtle); color: var(--accent); }
-.journey-truth, .journey-issues, .journey-resolution, .journey-directions, .journey-traffic, .journey-walk { font-size: 13px; color: var(--muted); }
-.journey-option-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.journey-truth, .journey-issues, .journey-resolution, .journey-directions { font-size: 13px; color: var(--muted); }
 .journey-show-map { min-height: 40px; }
 .aircraft-photo-loading { min-height: 220px; width: 100%; display: grid; place-items: center; align-content: center; gap: 10px; background: var(--subtle); border-radius: var(--radius); }
 .aircraft-photo-loading i { width: 26px; height: 26px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
@@ -1070,7 +1059,6 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 
 /* ---- Line view and delays ---- */
 .layer-chip.hidden { display: none !important; }
-.layer-chip-delays[aria-pressed="true"] { background: #d64545 !important; border-color: #d64545 !important; color: #fff !important; }
 .line-view { display: grid; gap: 10px; }
 .line-ends { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted, #6b7280); }
 .line-ends i { flex: 1; height: 3px; border-radius: 2px; background: #0b63ce; }
@@ -1194,17 +1182,9 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .discover-row.cool-hero-hit span.discover-icon.cool-rail, .discover-row.cool-hero-hit span.discover-icon.cool-steam { color: #7b2d70 !important; }
 .discover-row.cool-hero-hit span.discover-icon.cool-rescue, .discover-row.cool-hero-hit span.discover-icon.cool-sea, .discover-row.cool-hero-hit span.discover-icon.cool-naval { color: #b4471b !important; }
 .discover-row.cool-hero-hit span.discover-text { font-size: inherit; color: inherit; }
-
-/* ---- Quick answers bar: four everyday jobs, one tap each ---- */
-.jobs-bar { position: absolute; z-index: 820; left: 50%; bottom: 16px; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(16, 24, 40, .14); width: min(460px, calc(100% - 24px)); }
-.jobs-bar button { display: grid; justify-items: center; gap: 3px; padding: 7px 2px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.jobs-bar button:hover, .jobs-bar button:focus-visible { background: var(--subtle, #f2f4f7); }
-.jobs-bar .ico { width: 22px; height: 22px; color: var(--accent, #0b63ce); }
 .live-ticker { display: none !important; }
 @media (max-width: 760px) {
   .nearby-bar { display: none !important; }
-  .jobs-bar { left: 12px; right: 12px; width: auto; transform: none; bottom: calc(var(--nav-h) + 12px); }
-  body:has(#workspace-shell:not(.collapsed)) .jobs-bar, body:has(.detail-sidebar:not(.is-empty)) .jobs-bar { display: none; }
 }
 .job-station { margin-top: 4px; justify-self: start; }
 
@@ -1231,12 +1211,6 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .detail-panel.is-traffic > .detail-photo img, .detail-panel.is-traffic > .detail-photo video { max-height: 180px; object-fit: cover; }
 .detail-panel:is(.is-train,.is-bus,.is-aircraft,.is-traffic) > .detail-fields > .detail-field { max-width: 100%; flex-wrap: wrap; border-radius: 14px; }
 .detail-panel:is(.is-train,.is-bus,.is-aircraft,.is-traffic) > .detail-fields > .detail-field strong { white-space: normal; overflow-wrap: anywhere; }
-
-/* ---- One control row: quick answers first, then layer switches ---- */
-.jobs-bar { display: none !important; }
-.layer-chip.job-chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.layer-chip.job-chip .ico { width: 18px; height: 18px; color: var(--accent, #0b63ce); }
-.chip-divider { flex: none; width: 1px; height: 24px; align-self: center; margin: 0 2px; background: var(--line-strong, #c9cfd6); }
 @media (max-width: 760px) {
   /* No answer bar above the tabs any more: the locate button and credits sit lower. */
   #recenter { bottom: calc(var(--nav-h) + 16px); }
@@ -1246,11 +1220,6 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 @media (max-width: 760px) { .layer-chip { height: 40px; } }
 @media (max-width: 760px) {
   .layer-chips { gap: 6px; }
-  .layer-chip.job-chip { padding: 0 11px; font-size: 13.5px; gap: 5px; }
-}
-@media (max-width: 760px) {
-  .layer-chip.job-chip { padding: 0 9px; font-size: 13px; gap: 4px; }
-  .layer-chip.job-chip .ico { width: 16px; height: 16px; }
 }
 
 /* Near you: the four everyday answers at the top of the Map panel. */
@@ -1267,7 +1236,6 @@ dialog::backdrop { background: rgba(18, 22, 26, .4); }
 .sub-chips::-webkit-scrollbar { display: none; }
 .sub-chips .layer-chip.sub-chip { height: 32px; padding: 0 12px; font-size: 13px; background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .sub-chips .layer-chip.sub-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.sub-chips .layer-chip-delays[aria-pressed="true"] { background: #d64545 !important; border-color: #d64545 !important; color: #fff !important; }
 .layout:has(#workspace-shell.collapsed) .sub-chips { left: var(--col); }
 .layout.focus-mode .sub-chips { display: none !important; }
 @media (max-width: 760px) {
@@ -1474,7 +1442,6 @@ strong[data-plus].needs-plus::after,
 .detail-usually{margin:6px 0 0;font-size:13px;color:var(--muted,#5f6b7a)}
 
 .place-page-link{display:block;margin:8px 0;font-weight:600;color:var(--accent,#0b6bcb);text-decoration:none;}
-.airport-page-link{display:inline-block;text-decoration:none;padding:10px 14px;}
 
 .browse-links{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .browse-links li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,#e5e7eb)}
@@ -1908,8 +1875,6 @@ body.radar-debug .data-feeds-admin { display: block; }
 .spotter-fold > summary { cursor: pointer; padding: 12px 14px; font-weight: 700; }
 .spotter-fold[open] > summary { border-bottom: 1px solid var(--line); }
 .spotter-fold > .spotter-card { margin: 0; border: 0; }
-
-.detail-headcode { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--subtle); color: var(--muted); font-size: 13px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
 .detail-train-picture.hidden { display: none; }
 .detail-train-picture > .train-formation { margin: 0; }
 

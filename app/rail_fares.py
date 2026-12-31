@@ -27,6 +27,8 @@ import zipfile
 from datetime import date, datetime
 from pathlib import Path
 
+from .db import connect
+
 # Adult walk-up tickets shown, and how they are named and ordered.
 TICKETS = {
     "SDS": ("Anytime Day Single", 1), "SOS": ("Anytime Single", 2),
@@ -73,7 +75,7 @@ def build(zip_path: Path, db_path: Path) -> int:
     # Each build writes its own file, so two builds never trip over each other.
     tmp = db_path.with_name(f"{db_path.name}.{os.getpid()}.{threading.get_ident()}.building")
     tmp.unlink(missing_ok=True)
-    con = sqlite3.connect(tmp)
+    con = connect(tmp)
     con.executescript("""
         PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -201,7 +203,7 @@ class RailFares:
         if not self.db_path.exists():
             return False
         try:
-            with sqlite3.connect(self.db_path) as con:
+            with connect(self.db_path) as con:
                 meta = dict(con.execute("SELECT key, value FROM meta"))
             return meta.get("schema") == SCHEMA_VERSION and meta.get("source") == self.zip_path.name
         except sqlite3.Error:
@@ -286,7 +288,7 @@ class RailFares:
         if not from_crs or not to_crs or from_crs == to_crs:
             return []
         today = (on or datetime.now().date()).strftime("%Y%m%d")
-        with sqlite3.connect(self.db_path) as con:
+        with connect(self.db_path) as con:
             origins, dests = self._codes(con, from_crs, today), self._codes(con, to_crs, today)
             if not origins or not dests:
                 return []

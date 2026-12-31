@@ -5,7 +5,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from app import main
+from app import tv_server
 from app.tv_requests import help_scene, missed_note, request_scene
 from app.youtube_live import MISSED_SHOWN, SHOWN, YouTubeLive, command
 from tests.test_tv import _vehicle
@@ -163,16 +163,16 @@ class Live:
 
 def test_the_feed_marks_requests_served_drops_the_ones_that_find_nothing_and_lists_both(monkeypatch):
     live = Live([_ask("train", "1A01", "m1", "Ava"), _ask("plane", "XYZ999", "m2", "Raj")])
-    monkeypatch.setattr(main, "tv_youtube", live)
-    monkeypatch.setattr(main, "_tv_request_scenes", {})
-    found = main._tv_chat_scenes([_train()], [], lambda crs: None, NOW)
+    monkeypatch.setattr(tv_server, "tv_youtube", live)
+    monkeypatch.setattr(tv_server, "_tv_request_scenes", {})
+    found = tv_server._tv_chat_scenes([_train()], [], lambda crs: None, NOW)
     assert [s["key"] for s in found] == ["request:m1", "chat:help"]
     assert live.served_ids == ["m1"] and live.misses == [("m2", "XYZ999 isn't flying over Britain right now")]
-    assert "m2" not in main._tv_request_scenes
-    assert main._tv_asks() == [
+    assert "m2" not in tv_server._tv_request_scenes
+    assert tv_server._tv_asks() == [
         {"key": "request:m1", "name": "Ava", "ask": "!train 1A01"},
         {"key": "missed:m2", "name": "Raj", "ask": "!plane XYZ999", "note": "XYZ999 isn't flying over Britain right now"}]
     # A bare command reads as typed.
     live.asked.append(_ask("steam", "", "m3", "Mo"))
-    main._tv_request_scenes["m3"] = {"key": "request:m3"}
-    assert main._tv_asks()[1] == {"key": "request:m3", "name": "Mo", "ask": "!steam"}
+    tv_server._tv_request_scenes["m3"] = {"key": "request:m3"}
+    assert tv_server._tv_asks()[1] == {"key": "request:m3", "name": "Mo", "ask": "!steam"}

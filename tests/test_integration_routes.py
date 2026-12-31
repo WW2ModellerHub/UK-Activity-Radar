@@ -19,8 +19,6 @@ def _request(method: str = "GET") -> Request:
 def _settings(**overrides):
     values = {
         "public_deployment": False,
-        "otp_graphql_url": "",
-        "otp_timeout_seconds": 12,
     }
     values.update(overrides)
     return SimpleNamespace(**values)

@@ -20,7 +20,6 @@ import heapq
 import json
 import math
 import mmap
-import os
 import tarfile
 import threading
 import time
@@ -30,6 +29,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
+
+from .geo import flat_km as _km
 
 LONDON = ZoneInfo("Europe/London")
 RELEASE_URL = "https://github.com/WW2ModellerHub/UK-Activity-Radar/releases/download/road-graph/road-graph.tar.gz"
@@ -56,11 +57,6 @@ def _bearing(lat1, lon1, lat2, lon2) -> float:
     x = (math.cos(math.radians(lat1)) * math.sin(math.radians(lat2))
          - math.sin(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.cos(math.radians(lon2 - lon1)))
     return (math.degrees(math.atan2(y, x)) + 360) % 360
-
-
-def _km(lat1, lon1, lat2, lon2) -> float:
-    x = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
-    return 6371.0 * math.hypot(x, math.radians(lat2 - lat1))
 
 
 COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]

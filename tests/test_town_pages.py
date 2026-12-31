@@ -14,17 +14,17 @@ STATIONS = [
     {"name": "Nuneaton", "crs": "NUN", "lat": 52.5265, "lon": -1.4637, "path": "/station/nuneaton-nun"},
     {"name": "Narborough", "crs": "NBR", "lat": 52.5714, "lon": -1.2030, "path": "/station/narborough-nbr"},
 ]
-NOW = datetime.now(timezone.utc)
 
 
 def test_a_town_page_brings_together_trains_buses_roads_lines_and_the_airport(monkeypatch):
+    now = datetime.now(timezone.utc)
     state = LiveState()
     state.upsert(Vehicle(id="bus:AMID:1", type="bus", name="Bus 158", route="158", lat=52.540, lon=-1.375,
-                         source="BODS", last_updated=NOW))
+                         source="BODS", last_updated=now))
     state.upsert(Vehicle(id="bus:AMID:2", type="bus", name="Bus 48", route="48", lat=52.70, lon=-1.10,
-                         source="BODS", last_updated=NOW))                       # far away: not counted
+                         source="BODS", last_updated=now))                       # far away: not counted
     state.upsert_event(Event(id="road:1", type="road", name="A5 lane closure", lat=52.55, lon=-1.40, source="National Highways",
-                       last_updated=NOW))
+                       last_updated=now))
 
     class Places:
         def rail_board(self, crs, limit):

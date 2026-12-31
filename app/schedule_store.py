@@ -4,7 +4,6 @@ import gzip
 import json
 import os
 import sqlite3
-import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -14,9 +13,11 @@ from typing import Any, Iterable, Callable
 
 import requests
 
+from .db import connect
+from . import running_days
 from .reference_data import FeedDownloadError, ensure_naptan_cache, merge_station_file
 from .railway_graph import RailwayRoutingGraph, distance_km
-from .track_graph import PhysicalRailwayGraph, simplify_path
+from .track_graph import PhysicalRailwayGraph, pack, simplify_path, unpack
 from .timeutils import london_tz
 
 SCHEDULE_URLS = [
@@ -93,6 +94,10 @@ def _call_time(location: dict) -> datetime | None:
             or location.get("_working_arrival_at"))
 
 
+_TIME_KEYS = tuple((kind, f"scheduled_{kind}", f"public_{kind}", f"_{kind}_at", f"_working_{kind}_at")
+                   for kind in ("arrival", "pass", "departure"))
+
+
 def _lateness_minutes(reported_at: datetime, booked_at: datetime) -> int | None:
     """Minutes a live report is behind (positive) or ahead of its booked time."""
     try:
@@ -129,25 +134,19 @@ class ScheduleStore:
         self._route_miss: dict[tuple[int, str, str, int], float] = {}
         self._ready_until = 0.0
         self._stanox_tiplocs: dict[str, tuple[frozenset[str], float]] = {}
+        self._places: dict[str, dict[str, Any]] = {}
+        self._places_from: tuple = ()
         self._schedule_calls: dict[tuple[int, str], tuple[frozenset[str], ScheduleInfo | None, float]] = {}
-        # A train TRUST cannot match is looked up again by headcode on every
-        # movement it reports, three service days each time: the largest
-        # steady CPU cost of the rail worker. The answer only changes when
-        # schedules are written, which clears this.
-        self._headcode_rows: dict[tuple[str, str], tuple[tuple[int, ...], float]] = {}
-        # Which reporting points gained calls since a caller last looked: a
-        # station board keeps the trains that call there until one of its
-        # TIPLOCs is written (VSTP) or the whole timetable is replaced.
-        self._tiploc_writes: dict[str, int] = {}
-        self._writes = 0
-        self._generation = 0
+        # Trains written by VSTP while the running days are being worked out
+        # (None when they are not): those are chosen again at the end.
+        self._changed_uids: set[str] | None = None
+        self._build_lock = threading.Lock()
         self._init_db()
 
     ROUTE_MISS_SECONDS = 120.0
     READY_SECONDS = 60.0
     STANOX_SECONDS = 900.0
     SCHEDULE_CALLS_SECONDS = 600.0
-    HEADCODE_ROWS_SECONDS = 1800.0
 
     def clear_route_cache(self) -> None:
         with self._route_cache_lock:
@@ -155,8 +154,6 @@ class ScheduleStore:
             self._route_miss.clear()
             self._stanox_tiplocs.clear()
             self._schedule_calls.clear()
-            self._headcode_rows.clear()
-            self._generation += 1
             self._ready_until = 0.0
 
     def booked_platform(self, schedule_id: int, tiploc: str) -> str | None:
@@ -268,7 +265,7 @@ class ScheduleStore:
         return info if info is not None and wanted & codes else None
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, timeout=30)
+        conn = connect(self.db_path, timeout=30)
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -310,21 +307,6 @@ class ScheduleStore:
                     operating_characteristics TEXT,
                     source TEXT DEFAULT 'SCHEDULE'
                 );
-                CREATE INDEX IF NOT EXISTS idx_sched_uid ON schedules(train_uid);
-                CREATE INDEX IF NOT EXISTS idx_sched_dates ON schedules(train_uid,start_date,end_date);
-                CREATE INDEX IF NOT EXISTS idx_sched_active_dates ON schedules(start_date,end_date);
-                CREATE INDEX IF NOT EXISTS idx_sched_headcode_normalized ON schedules(UPPER(TRIM(signalling_id)));
-                CREATE TABLE IF NOT EXISTS schedule_calls(
-                    id INTEGER PRIMARY KEY,
-                    schedule_id INTEGER NOT NULL,
-                    tiploc TEXT NOT NULL,
-                    scheduled_arrival TEXT,
-                    scheduled_departure TEXT,
-                    public_arrival TEXT,
-                    public_departure TEXT,
-                    platform TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_schedule_calls_tiploc ON schedule_calls(tiploc,schedule_id);
                 CREATE TABLE IF NOT EXISTS rail_edges(
                     from_tiploc TEXT NOT NULL,
                     to_tiploc TEXT NOT NULL,
@@ -332,8 +314,10 @@ class ScheduleStore:
                     PRIMARY KEY(from_tiploc,to_tiploc)
                 );
                 CREATE INDEX IF NOT EXISTS idx_rail_edges_to ON rail_edges(to_tiploc);
-                """
+                """ + running_days.TABLES
             )
+            if conn.execute("SELECT 1 FROM schedules LIMIT 1").fetchone() is None:
+                self._index_schedules_on(conn)      # minutes of work on a full timetable: only ever done as one is built
             existing = {row[1] for row in conn.execute("PRAGMA table_info(schedules)")}
             for column in ("train_category", "power_type", "timing_load", "booked_speed", "operating_characteristics"):
                 if column not in existing:
@@ -415,8 +399,22 @@ class ScheduleStore:
         wanted = {str(code or "").strip().upper() for code in codes} - {""}
         if not wanted:
             return {}
+        fallback = self._fallback_tiploc_geography()
+        # Asked for every leg of every train: a place found is kept until the
+        # timetable or the reference file is replaced.
+        try:
+            source = self.db_path.stat().st_ino, self._rail_geo_mtime_ns
+        except OSError:
+            source = ()
+        if source != self._places_from:
+            self._places, self._places_from = {}, source
+        places = self._places
+        result: dict[str, dict[str, Any]] = {code: dict(places[code]) for code in wanted if code in places}
+        wanted -= result.keys()
+        if not wanted:
+            return result
         placeholders = ",".join("?" for _ in wanted)
-        result: dict[str, dict[str, Any]] = {}
+        found: dict[str, dict[str, Any]] = {}
         try:
             with self._connect() as conn:
                 for row in conn.execute(
@@ -424,26 +422,28 @@ class ScheduleStore:
                     tuple(wanted),
                 ):
                     code = str(row["tiploc"] or "").strip().upper()
-                    result[code] = {
+                    found[code] = {
                         "name": str(row["description"] or code),
                         "lat": row["lat"],
                         "lon": row["lon"],
                         "source": "Network Rail timetable geography",
                     }
         except (OSError, sqlite3.Error):
-            result = {}
+            found = {}
 
-        fallback = self._fallback_tiploc_geography()
         for code in wanted:
-            point = result.get(code)
+            point = found.get(code)
             missing_coordinate = (
                 point is None or point.get("lat") is None or point.get("lon") is None
             )
             if not missing_coordinate:
                 point["lat"], point["lon"] = float(point["lat"]), float(point["lon"])
+                result[code], places[code] = point, dict(point)
                 continue
             alternate = fallback.get(code)
             if alternate is None:
+                if point is not None:
+                    result[code] = point
                 continue
             result[code] = {
                 "name": (point or {}).get("name") or alternate["name"],
@@ -451,47 +451,22 @@ class ScheduleStore:
                 "lon": float(alternate["lon"]),
                 "source": alternate["source"],
             }
+            places[code] = dict(result[code])
         return result
 
-    def call_index_ready(self) -> bool:
+    @staticmethod
+    def _index_schedules_on(conn: sqlite3.Connection) -> None:
+        conn.execute(running_days.VERSIONS_INDEX)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sched_headcode_normalized ON schedules(UPPER(TRIM(signalling_id)))")
+
+    def running_days_ready(self) -> bool:
+        """Whether yesterday to the day after tomorrow are worked out."""
         try:
             with self._connect() as conn:
-                meta = dict(conn.execute("SELECT key,value FROM meta WHERE key IN ('schedule_calls_date','schedule_calls_version')"))
-            return meta.get('schedule_calls_version') == '2' and meta.get('schedule_calls_date') == datetime.now(london_tz()).date().isoformat()
+                held = running_days.held_days(conn)
+            return set(running_days.wanted_days(datetime.now(london_tz()).date())) <= set(held)
         except sqlite3.Error:
             return False
-
-    @staticmethod
-    def _rebuild_call_index_on(conn: sqlite3.Connection, active_date: str | None = None) -> int:
-        active_date=active_date or datetime.now(london_tz()).date().isoformat()
-        service_date = date.fromisoformat(active_date)
-        # Keep calls from trains spanning midnight and tomorrow's early
-        # departures. Consumers still resolve the actual service day and STP
-        # variation; this is only a lookup index, not a list of running trains.
-        first_date = (service_date - timedelta(days=1)).isoformat()
-        last_date = (service_date + timedelta(days=1)).isoformat()
-        conn.execute("DELETE FROM schedule_calls")
-        conn.execute(
-            """INSERT INTO schedule_calls(schedule_id,tiploc,scheduled_arrival,scheduled_departure,public_arrival,public_departure,platform)
-               SELECT s.id,
-                      UPPER(TRIM(json_extract(j.value,'$.tiploc_code'))),
-                      json_extract(j.value,'$.scheduled_arrival'),
-                      json_extract(j.value,'$.scheduled_departure'),
-                      json_extract(j.value,'$.public_arrival'),
-                      json_extract(j.value,'$.public_departure'),
-                      json_extract(j.value,'$.platform')
-               FROM schedules AS s, json_each(s.locations_json) AS j
-               WHERE (s.start_date IS NULL OR s.start_date='' OR s.start_date<=?)
-                 AND (s.end_date IS NULL OR s.end_date='' OR s.end_date>=?)
-                 AND json_extract(j.value,'$.tiploc_code') IS NOT NULL""",
-            (last_date,first_date),
-        )
-        count=int(conn.execute("SELECT COUNT(*) FROM schedule_calls").fetchone()[0])
-        ScheduleStore._rebuild_replacement_index_on(conn, active_date)
-        conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schedule_calls_version','2')")
-        conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schedule_calls_date',?)",(active_date,))
-        conn.commit()
-        return count
 
     # ---- Engineering works: replacement buses -------------------------
     REPLACEMENT_DAYS = 8
@@ -596,12 +571,22 @@ class ScheduleStore:
                     entry["between"].append(place)
         return list(days.values())
 
-    def ensure_call_index(self) -> int:
-        if self.call_index_ready():
+    def preparing_days(self) -> bool:
+        """Being worked out for the first time: asking for a station's trains now would do it all again."""
+        return self._changed_uids is not None and not self.running_days_ready()
+
+    def ensure_running_days(self) -> int:
+        """Work out any day around today not done yet (see ``running_days``); how many were."""
+        if self.running_days_ready():
             return 0
-        with self._connect() as conn:
-            conn.execute("PRAGMA busy_timeout=60000")
-            return self._rebuild_call_index_on(conn)
+        with self._build_lock:
+            self._changed_uids = set()
+            try:
+                with self._connect() as conn:
+                    conn.execute("PRAGMA busy_timeout=60000")
+                    return running_days.build(conn, datetime.now(london_tz()).date(), self._changed_uids)
+            finally:
+                self._changed_uids = None
 
     def ready(self) -> bool:
         # Called for every live rail message. Counting ~730,000 rows each time
@@ -673,111 +658,32 @@ class ScheduleStore:
         except (OverflowError, OSError, TypeError, ValueError):
             return None
 
-    @staticmethod
-    def _runs_on(row: sqlite3.Row, running_date: date) -> bool:
-        days = str(row["days_runs"] or "").strip()
-        return not days or (len(days) == 7 and days[running_date.weekday()] == "1")
-
     def effective_rows(
         self,
         running_date: date,
         *,
         train_uids: Iterable[str] | None = None,
         headcode: str | None = None,
+        tiplocs: Iterable[str] | None = None,
+        between: tuple[int, int] | None = None,
+        columns: str = "s.*",
     ) -> list[sqlite3.Row]:
-        """Return the applicable schedule for each UID on its origin date.
+        """The schedules that run on a date: of these trains, with this headcode, calling at these places.
 
-        Fetch every variation for candidate UIDs before filtering locations or
-        headcodes: cancellations often have neither, and an overlay can remove
-        a station call or change the headcode. Filtering those first resurrects
-        the permanent schedule which the variation superseded.
+        Cancelled trains and versions replaced by another are left out; see
+        ``running_days.rows``.
         """
-        day = running_date.isoformat()
-        code = str(headcode or "").strip().upper()
-        if code and train_uids is None:
-            key = (day, code)
-            held = self._headcode_rows.get(key)
-            now = time.monotonic()
-            if held is not None and held[1] > now:
-                return self._rows_by_id(held[0])
-            rows = self._effective_rows_uncached(running_date, train_uids=None, headcode=code)
-            if len(self._headcode_rows) > 20000:
-                self._headcode_rows.clear()
-            # Only the row ids: whole rows carry each train's calling points
-            # and held 220 MB. Fetching a few rows by id is quick; the slow
-            # part was finding them.
-            self._headcode_rows[key] = (tuple(int(row["id"]) for row in rows), now + self.HEADCODE_ROWS_SECONDS)
-            return list(rows)
-        return self._effective_rows_uncached(running_date, train_uids=train_uids, headcode=code)
+        return list(self.each_effective_row(running_date, train_uids=train_uids, headcode=headcode,
+                                            tiplocs=tiplocs, between=between, columns=columns))
 
-    def _rows_by_id(self, ids: tuple[int, ...]) -> list[sqlite3.Row]:
-        """Schedule rows by id, in the order given (a row since removed is left out)."""
-        if not ids:
-            return []
+    def each_effective_row(self, running_date: date, *, train_uids: Iterable[str] | None = None, headcode: str | None = None,
+                           tiplocs: Iterable[str] | None = None, between: tuple[int, int] | None = None, columns: str = "s.*"):
+        """``effective_rows`` one at a time: a whole day's calling points are 150 MB."""
+        def tidy(values):
+            return None if values is None else {str(value or "").strip().upper() for value in values} - {""}
         with self._connect() as conn:
-            found = {int(row["id"]): row for row in conn.execute(
-                "SELECT * FROM schedules WHERE id IN (" + ",".join("?" for _ in ids) + ")", ids)}
-        return [found[i] for i in ids if i in found]
-
-    def _effective_rows_uncached(
-        self, running_date: date, *, train_uids: Iterable[str] | None, headcode: str,
-    ) -> list[sqlite3.Row]:
-        day = running_date.isoformat()
-        code = headcode
-        with self._connect() as conn:
-            uids = None if train_uids is None else sorted({
-                str(uid or "").strip().upper() for uid in train_uids if str(uid or "").strip()
-            })
-            if code:
-                matched = {row[0] for row in conn.execute(
-                    """SELECT DISTINCT train_uid FROM schedules
-                       WHERE UPPER(TRIM(signalling_id))=?
-                         AND (start_date IS NULL OR start_date='' OR start_date<=?)
-                         AND (end_date IS NULL OR end_date='' OR end_date>=?)""",
-                    (code, day, day),
-                )}
-                uids = sorted(matched if uids is None else matched.intersection(uids))
-            if uids == []:
-                return []
-            rows = []
-            batches = [None] if uids is None else [uids[i:i + 500] for i in range(0, len(uids), 500)]
-            for batch in batches:
-                sql = """SELECT * FROM schedules
-                         WHERE (start_date IS NULL OR start_date='' OR start_date<=?)
-                           AND (end_date IS NULL OR end_date='' OR end_date>=?)"""
-                params: list[Any] = [day, day]
-                if batch is not None:
-                    sql += " AND train_uid IN (" + ",".join("?" for _ in batch) + ")"
-                    params.extend(batch)
-                rows.extend(conn.execute(sql, params).fetchall())
-        applicable: dict[str, sqlite3.Row] = {}
-        priorities = {"C": 0, "N": 1, "O": 2, "P": 3, "": 3}
-
-        def priority(row: sqlite3.Row) -> tuple:
-            return (
-                priorities.get(str(row["stp_indicator"] or "").strip().upper(), 4),
-                0 if row["source"] == "VSTP" else 1,
-                # More recent/specific revisions win within the same STP kind.
-                str(row["start_date"] or ""),
-                int(row["id"]),
-            )
-
-        for row in rows:
-            if not self._runs_on(row, running_date):
-                continue
-            uid = str(row["train_uid"] or "").strip()
-            previous = applicable.get(uid)
-            rank = priority(row)
-            previous_rank = priority(previous) if previous is not None else None
-            if previous is None or rank[:2] < previous_rank[:2] or (
-                rank[:2] == previous_rank[:2] and rank[2:] > previous_rank[2:]
-            ):
-                applicable[uid] = row
-        return [
-            row for row in applicable.values()
-            if str(row["stp_indicator"] or "").strip().upper() != "C"
-            and (not code or str(row["signalling_id"] or "").strip().upper() == code)
-        ]
+            yield from running_days.rows(conn, running_date, uids=tidy(train_uids), headcode=str(headcode or "").strip().upper(),
+                                         tiplocs=tidy(tiplocs), between=between, columns=columns)
 
     def lookup_uid(self, uid: str, *, running_date: date | None = None) -> ScheduleInfo | None:
         service_date = running_date or datetime.now(london_tz()).date()
@@ -810,28 +716,27 @@ class ScheduleStore:
         with self._route_cache_lock:
             cached = self._route_cache.get(cache_key)
             if cached is not None:
-                return [list(point) for point in cached]
+                return unpack(cached)
             if self._route_miss.get(cache_key, 0.0) > time.monotonic():
                 return []
 
         def finish(value: list[list[float]]) -> list[list[float]]:
-            clean = [list(point) for point in value]
             # Geography reference data can finish syncing after startup. Do
             # not make an early unresolved result permanent; successful paths
             # are immutable until the next atomic schedule rebuild. A miss is
             # remembered briefly so an unroutable leg is not re-searched for
             # every report and every maintenance pass.
             with self._route_cache_lock:
-                if clean:
+                if value:
                     if len(self._route_cache) >= 8192:
                         self._route_cache.pop(next(iter(self._route_cache)))
-                    self._route_cache[cache_key] = clean
+                    self._route_cache[cache_key] = pack(value)
                     self._route_miss.pop(cache_key, None)
                 else:
                     if len(self._route_miss) >= 8192:
                         self._route_miss.clear()
                     self._route_miss[cache_key] = time.monotonic() + self.ROUTE_MISS_SECONDS
-            return [list(point) for point in clean]
+            return value
 
         try:
             with self._connect() as conn:
@@ -1255,21 +1160,6 @@ class ScheduleStore:
             event_code="D", berth_offset_seconds=0,
         )
 
-    @staticmethod
-    def _clock_minutes(value: Any) -> float | None:
-        raw = str(value or "").strip().upper().replace(":", "")
-        half = raw.endswith("H")
-        if half:
-            raw = raw[:-1]
-        if len(raw) == 3:
-            raw = "0" + raw
-        if len(raw) != 4 or not raw.isdigit():
-            return None
-        hour, minute = int(raw[:2]), int(raw[2:])
-        if hour > 23 or minute > 59:
-            return None
-        return hour * 60 + minute + (0.5 if half else 0)
-
     @classmethod
     def timed_locations(cls, row: sqlite3.Row, running_date: date) -> list[dict]:
         """Attach actual call dates without wrapping yesterday into tomorrow."""
@@ -1280,55 +1170,45 @@ class ScheduleStore:
         if not isinstance(locations, list):
             return []
         midnight = datetime.combine(running_date, clock_time(), tzinfo=london_tz())
-        elapsed_day = 0
-        previous_minutes = None
+        clock = running_days.clock_minutes
+        booked = working = 0                    # days on from the first, by each kind of time
+        last_booked = last_working = None
         result = []
         for item in locations:
             if not isinstance(item, dict):
                 continue
             location = dict(item)
-            for kind in ("arrival", "pass", "departure"):
-                minutes = cls._clock_minutes(item.get(f"scheduled_{kind}"))
+            get = item.get
+            anchors = {}
+            for kind, scheduled, public, at, working_at in _TIME_KEYS:
+                minutes = clock(get(scheduled))
                 if minutes is None and kind != "pass":
-                    minutes = cls._clock_minutes(item.get(f"public_{kind}"))
-                if minutes is None:
-                    continue
-                if previous_minutes is not None and minutes < previous_minutes:
-                    elapsed_day += 1
-                previous_minutes = minutes
-                location[f"_{kind}_at"] = midnight + timedelta(days=elapsed_day, minutes=minutes)
-            for kind in ("arrival", "departure"):
-                minutes = cls._clock_minutes(item.get(f"public_{kind}"))
-                anchor = location.get(f"_{kind}_at")
-                if minutes is None or anchor is None:
-                    continue
-                candidates = [midnight + timedelta(days=elapsed_day + offset, minutes=minutes) for offset in (-1, 0, 1)]
-                location[f"_public_{kind}_at"] = min(candidates, key=lambda value: abs((value - anchor).total_seconds()))
+                    minutes = clock(get(public))
+                if minutes is not None:
+                    if last_booked is not None and minutes < last_booked:
+                        booked += 1440
+                    last_booked = minutes
+                    anchors[kind] = booked + minutes
+                    location[at] = midnight + timedelta(minutes=booked + minutes)
+                # The overnight CIF JSON names working times ``arrival``,
+                # ``departure`` and ``pass``. Freight and empty-stock trains
+                # have only these. Kept apart so that station boards still
+                # list only the calls they always have.
+                minutes = clock(get(kind) or get(scheduled))
+                if minutes is not None:
+                    if last_working is not None and minutes < last_working:
+                        working += 1440
+                    last_working = minutes
+                    location[working_at] = midnight + timedelta(minutes=working + minutes)
+            for kind, anchor in anchors.items():
+                minutes = clock(get(f"public_{kind}")) if kind != "pass" else None
+                if minutes is not None:
+                    # Nearest to the booked time: they can fall either side of midnight.
+                    minutes += booked
+                    minutes += -1440 if minutes - anchor >= 720 else 1440 if minutes - anchor < -720 else 0
+                    location[f"_public_{kind}_at"] = midnight + timedelta(minutes=minutes)
             result.append(location)
-        cls._attach_working_times(result, midnight)
         return result
-
-    @classmethod
-    def _attach_working_times(cls, locations: list[dict], midnight: datetime) -> None:
-        """Add ``_working_{kind}_at`` from the feed's own working-time keys.
-
-        The overnight CIF JSON names working times ``arrival``, ``departure``
-        and ``pass``. Freight and empty-stock trains have no public times, so
-        without these they carry no timed locations at all and can never be
-        matched to a live headcode. Kept apart from ``_{kind}_at`` so station
-        boards still list only the calls they always have.
-        """
-        elapsed_day = 0
-        previous_minutes = None
-        for location in locations:
-            for kind in ("arrival", "pass", "departure"):
-                minutes = cls._clock_minutes(location.get(kind) or location.get(f"scheduled_{kind}"))
-                if minutes is None:
-                    continue
-                if previous_minutes is not None and minutes < previous_minutes:
-                    elapsed_day += 1
-                previous_minutes = minutes
-                location[f"_working_{kind}_at"] = midnight + timedelta(days=elapsed_day, minutes=minutes)
 
     @staticmethod
     def _info_from_row(row: sqlite3.Row, running_date: date | None = None) -> ScheduleInfo:
@@ -1387,7 +1267,7 @@ class ScheduleStore:
         operator = str(atoc_code or "").strip().upper()
         ranked: list[tuple[float, sqlite3.Row, date]] = []
         for service_date in dates:
-            for row in self.effective_rows(service_date, headcode=code):
+            for row in self.effective_rows(service_date, headcode=code, tiplocs=location_codes):
                 if operator and str(row["atoc_code"] or "").strip().upper() != operator:
                     continue
                 distances = []
@@ -1410,31 +1290,13 @@ class ScheduleStore:
             return None
         return self._info_from_row(ranked[0][1], ranked[0][2])
 
-    def calls_version(self, tiplocs) -> tuple[int, int]:
-        """Changes when a schedule calling at any of ``tiplocs`` is added, or the timetable is replaced."""
-        return (self._generation, max((self._tiploc_writes.get(str(t).strip().upper(), 0) for t in tiplocs), default=0))
-
     def upsert_vstp(self, schedule: dict) -> None:
-        touched: set[str] | None = None
-        try:
-            touched = self._upsert_vstp(schedule)
-        finally:
-            # After the commit, so no lookup can keep the old answer. Only
-            # the headcodes this write touched: VSTP arrives every few
-            # seconds, and clearing everything kept the cache nearly empty.
-            if touched is None:
-                self._headcode_rows.clear()
-            else:
-                for key in [k for k in list(self._headcode_rows) if k[1] in touched]:
-                    self._headcode_rows.pop(key, None)
-
-    def _upsert_vstp(self, schedule: dict) -> set[str]:
-        """Write one VSTP schedule; the headcodes whose rows it changed."""
+        """Write one VSTP schedule, and which of its train's schedules now runs each day."""
         # VSTP schema varies slightly from the overnight JSON; normalize the
         # useful fields and retain the schedule as a short-lived database row.
         uid = str(schedule.get("CIF_train_uid") or schedule.get("train_uid") or schedule.get("schedule_id") or "").strip()
         if not uid:
-            return set()
+            return
         raw_segment = schedule.get("schedule_segment")
         if isinstance(raw_segment, list):
             # Live VSTP messages carry the segment as a one-item list.
@@ -1448,26 +1310,22 @@ class ScheduleStore:
         dest = locations[-1] if locations else {}
         start = schedule.get("schedule_start_date")
         indicator = schedule.get("CIF_stp_indicator") or schedule.get("stp_indicator")
+        if (changed := self._changed_uids) is not None:
+            changed.add(uid)
         with self._connect() as conn:
             # One UID may have distinct short-notice variations on different
             # dates. Replacing tomorrow's row must not delete today's service.
-            # Every headcode this UID has ever had: an overlay changes which
-            # schedule wins for the UID, and so the answer for those codes.
-            touched = {str(row[0] or "").strip().upper() for row in conn.execute(
-                "SELECT DISTINCT signalling_id FROM schedules WHERE train_uid=?", (uid,),
-            )}
             old_ids=[row[0] for row in conn.execute(
                 "SELECT id FROM schedules WHERE source='VSTP' AND train_uid=? AND COALESCE(start_date,'')=? AND COALESCE(stp_indicator,'')=?",
                 (uid, start or '', indicator or ''),
             ).fetchall()]
             if old_ids:
-                conn.executemany("DELETE FROM schedule_calls WHERE schedule_id=?",((row_id,) for row_id in old_ids))
+                running_days.forget(conn, old_ids)
                 conn.executemany("DELETE FROM schedules WHERE id=?", ((row_id,) for row_id in old_ids))
             if str(schedule.get('transaction_type') or '').lower() == 'delete':
-                return touched
-            new_code = segment.get("signalling_id") or segment.get("CIF_headcode") or schedule.get("signalling_id") or schedule.get("CIF_headcode")
-            touched.add(str(new_code or "").strip().upper())
-            cursor=conn.execute(
+                running_days.refresh(conn, uid)
+                return
+            conn.execute(
                 """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,service_code,
                    origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json,train_category,power_type,
                    timing_load,booked_speed,operating_characteristics,source)
@@ -1484,22 +1342,7 @@ class ScheduleStore:
                     segment.get("CIF_speed"), segment.get("CIF_operating_characteristics"),
                 ),
             )
-            schedule_id=cursor.lastrowid
-            self._writes += 1
-            for loc in locations:
-                code = str(loc.get('tiploc_code') or '').strip().upper()
-                if code:
-                    self._tiploc_writes[code] = self._writes
-            conn.executemany(
-                """INSERT INTO schedule_calls(schedule_id,tiploc,scheduled_arrival,scheduled_departure,public_arrival,public_departure,platform)
-                   VALUES(?,?,?,?,?,?,?)""",
-                [(
-                    schedule_id, str(loc.get('tiploc_code') or '').strip().upper(),
-                    loc.get('scheduled_arrival'),loc.get('scheduled_departure'),
-                    loc.get('public_arrival'),loc.get('public_departure'),loc.get('platform'),
-                ) for loc in locations if str(loc.get('tiploc_code') or '').strip()]
-            )
-        return touched
+            running_days.refresh(conn, uid)
 
 
 def _download_schedule(username: str, password: str, out_path: Path, progress: Callable[[str, dict], None] | None = None) -> dict:
@@ -1633,6 +1476,50 @@ def _remove_build_sidecars(db_path: Path, *, attempts: int = 1) -> bool:
     return all_removed
 
 
+class _ScheduleIds:
+    """Row ids for a new timetable: a schedule already in the present one keeps its id.
+
+    Running trains hold on to theirs. Numbered afresh each day, every train on
+    the map was left with the id of some other train, whose route it then took
+    or, more often, did not call on: no way on, until its journey ended.
+    A schedule no longer in the timetable leaves its id unused.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, present: Path) -> None:
+        self.conn = conn
+        self.attached = present.exists()
+        self.next = 1
+        if self.attached:
+            conn.commit()
+            conn.execute("ATTACH DATABASE ? AS present", (str(present),))
+            self.next = int(conn.execute("SELECT COALESCE(MAX(id),0) FROM present.schedules").fetchone()[0]) + 1
+        self.used = bytearray(self.next)
+
+    def of(self, uid: str, start: str | None, stp: str | None) -> int:
+        if self.attached:
+            for schedule_id, in self.conn.execute(
+                    """SELECT id FROM present.schedules WHERE train_uid=? AND start_date IS ? AND stp_indicator IS ?
+                       AND source='SCHEDULE'""", (uid, start, stp)):
+                if not self.used[schedule_id]:
+                    self.used[schedule_id] = 1
+                    return schedule_id
+        self.next += 1
+        return self.next - 1
+
+    def carry_over_vstp(self) -> None:
+        """Short-notice trains arrive once, by live message: a new timetable must not lose today's."""
+        if self.attached:
+            columns = ",".join(row[1] for row in self.conn.execute("PRAGMA main.table_info(schedules)"))
+            yesterday = (datetime.now(london_tz()).date() - timedelta(days=1)).isoformat()
+            self.conn.execute(f"INSERT INTO main.schedules({columns}) SELECT {columns} FROM present.schedules "
+                              "WHERE source='VSTP' AND (end_date IS NULL OR end_date='' OR end_date>=?)", (yesterday,))
+
+    def close(self) -> None:
+        if self.attached:
+            self.conn.commit()
+            self.conn.execute("DETACH DATABASE present")
+
+
 def ingest_schedule_file(schedule_path: Path, store: ScheduleStore, naptan: dict, station_file: Path, progress: Callable[[str, dict], None] | None = None) -> dict:
     tmp_db = store.db_path.with_suffix(".building.sqlite")
     if not _remove_build_sidecars(tmp_db, attempts=30):
@@ -1653,15 +1540,24 @@ def ingest_schedule_file(schedule_path: Path, store: ScheduleStore, naptan: dict
     schedule_count = 0
     tiploc_count = 0
 
+    def write_schedules() -> None:
+        conn.executemany(
+            """INSERT INTO schedules(id,train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,service_code,
+               origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json,train_category,power_type,
+               timing_load,booked_speed,operating_characteristics) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            [(ids.of(row[0], row[1], row[4]), *row) for row in schedules_buffer])
+        schedules_buffer.clear()
+
     with build._connect() as conn, _open_schedule(schedule_path) as f:
         # This is a disposable build database: favour ingest speed, then atomically
         # replace the production SQLite file only after a successful index.
         conn.execute("PRAGMA synchronous=OFF")
-        conn.execute("PRAGMA temp_store=MEMORY")
-        conn.execute("PRAGMA cache_size=-150000")
-        conn.execute("DELETE FROM schedules")
-        conn.execute("DELETE FROM tiplocs")
-        conn.execute("DELETE FROM rail_edges")
+        conn.execute("PRAGMA cache_size=-32000")
+        # Indexed once at the end: kept up row by row, they needed a 150 MB
+        # page cache on a server with little to spare.
+        conn.execute("DROP INDEX IF EXISTS idx_sched_versions")
+        conn.execute("DROP INDEX IF EXISTS idx_sched_headcode_normalized")
+        ids = _ScheduleIds(conn, store.db_path)
         for line_no, line in enumerate(f, 1):
             if progress and line_no % 10000 == 0:
                 progress("index", {"lines": line_no, "schedules": schedule_count, "tiplocs": tiploc_count})
@@ -1717,20 +1613,9 @@ def ingest_schedule_file(schedule_path: Path, store: ScheduleStore, naptan: dict
             ))
             schedule_count += 1
             if len(schedules_buffer) >= 4000:
-                conn.executemany(
-                    """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,service_code,
-                       origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json,train_category,power_type,
-                       timing_load,booked_speed,operating_characteristics) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    schedules_buffer,
-                )
-                schedules_buffer.clear()
-        if schedules_buffer:
-            conn.executemany(
-                """INSERT INTO schedules(train_uid,start_date,end_date,days_runs,stp_indicator,atoc_code,signalling_id,service_code,
-                   origin_tiploc,destination_tiploc,origin_name,destination_name,locations_json,train_category,power_type,
-                   timing_load,booked_speed,operating_characteristics) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                schedules_buffer,
-            )
+                write_schedules()
+        write_schedules()
+        ids.carry_over_vstp()
         conn.executemany(
             "INSERT INTO rail_edges(from_tiploc,to_tiploc,service_count) VALUES(?,?,?)",
             ((first, second, count) for (first, second), count in rail_edges.items()),
@@ -1764,8 +1649,12 @@ def ingest_schedule_file(schedule_path: Path, store: ScheduleStore, naptan: dict
                origin_name=COALESCE((SELECT description FROM tiplocs WHERE tiploc=schedules.origin_tiploc), origin_tiploc),
                destination_name=COALESCE((SELECT description FROM tiplocs WHERE tiploc=schedules.destination_tiploc), destination_tiploc)"""
         )
+        ids.close()
         conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('last_sync',?)", (datetime.utcnow().isoformat() + "Z",))
-        ScheduleStore._rebuild_call_index_on(conn)
+        ScheduleStore._index_schedules_on(conn)
+        today = datetime.now(london_tz()).date()
+        running_days.build(conn, today)
+        ScheduleStore._rebuild_replacement_index_on(conn, today.isoformat())
         conn.commit()
         # Make the completed build self-contained before its atomic handoff.
         # Switching back to DELETE also removes WAL dependence; retry briefly
@@ -1805,8 +1694,6 @@ def ingest_schedule_file(schedule_path: Path, store: ScheduleStore, naptan: dict
     if last_error is not None:
         tmp_db.unlink(missing_ok=True)
         raise last_error
-    # Schedule row ids are rebuilt during the atomic handoff, so no route
-    # result keyed by an earlier row id may survive it.
     store.clear_route_cache()
     total_stations = merge_station_file(station_file, station_additions)
     return {
@@ -1841,7 +1728,8 @@ def sync_schedule_data(username: str, password: str, data_dir: Path, *, force: b
     if schedule_path.exists() and not force:
         try:
             age = time.time() - schedule_path.stat().st_mtime
-            head = schedule_path.read_bytes()[:4096]
+            with schedule_path.open('rb') as handle:
+                head = handle.read(4096)
             reuse_download = schedule_path.stat().st_size > 1024 * 1024 and age < 20 * 3600 and (head[:2] == b"\x1f\x8b" or b"{" in head)
         except OSError:
             reuse_download = False

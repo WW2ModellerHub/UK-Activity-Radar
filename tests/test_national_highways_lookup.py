@@ -3,7 +3,8 @@ from app.collectors import national_highways as nh
 
 def _old_first(obj, *names):
     for name in names:
-        for value in nh._scalars_for(obj, {name}):
+        for value in (value for node in nh._walk(obj) for key, value in node.items()
+                      if nh._norm(key) == nh._norm(name) and not isinstance(value, (dict, list))):
             text = str(value).strip()
             if text and text.lower() not in {"none", "null"}:
                 return text

@@ -692,15 +692,15 @@ class TDCollector(StompFeed):
         self._apply_estimate_leg(vehicle, leg)
         return True
 
-    def _advance_schedule_estimate(self, vehicle: Vehicle, observed_at: datetime) -> bool:
-        """Bridge SMART gaps using the already matched service timetable.
+    def _advance_schedule_estimate(self, vehicle: Vehicle, observed_at: datetime, legs: int = 4) -> bool:
+        """Bridge SMART gaps using the already matched service timetable, up to ``legs`` legs on.
 
         TD remains the liveness signal.  This only advances a train after its
         current mapped leg has elapsed and only along the same identified
         schedule; the next mapped TD/TRUST report replaces the estimate.
         """
         advanced = False
-        for step in range(4):
+        for step in range(legs):
             due_at = vehicle.estimate_due_at
             next_tiploc = str(vehicle.next_tiploc or "").strip().upper()
             if not due_at or observed_at <= due_at or not next_tiploc:
@@ -837,7 +837,10 @@ class TDCollector(StompFeed):
                 or now <= vehicle.estimate_due_at
             ):
                 continue
-            if self._advance_schedule_estimate(vehicle, now):
+            # One leg a pass (a second), so the map is sent every leg and can take
+            # the train along all of them: sent only the last of several, it had
+            # no track to follow there and the train leapt (31 Dec, St Pancras).
+            if self._advance_schedule_estimate(vehicle, now, legs=1):
                 # Keep last_updated as the last real railway report.  The new
                 # estimate fields change the websocket payload and therefore
                 # move every viewer, without pretending this was fresh GPS.
@@ -870,7 +873,7 @@ class TDCollector(StompFeed):
         status.message = f"TD live • {status.messages_seen:,} messages • {status.movements_mapped:,} SMART-mapped steps • {status.movements_unmapped:,} unresolved"
         self.state.set_source(status)
 
-    # The Rail Data Marketplace Kafka copy of this feed (td_kafka.TDKafkaFeed).
+    # The Rail Data Marketplace Kafka copy of this feed (kafka_feed.TDKafkaFeed).
     kafka = None
     # Learned berth positions (berth_positions.BerthPositions), set by main.
     berths = None

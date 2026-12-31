@@ -13,6 +13,8 @@ import time
 
 import requests
 
+from .geo import km as _km
+
 AIRLINE_CALLSIGN = re.compile(r"^[A-Z]{3}[0-9][A-Z0-9]{0,4}$")
 FOUND_SECONDS = 30 * 60
 MISSING_SECONDS = 10 * 60
@@ -70,14 +72,6 @@ def parse_route(item: dict | None) -> dict | None:
     if len(stops) < 2:
         return None
     return {"origin": stops[0], "destination": stops[-1], "via": stops[1:-1]}
-
-
-def _km(a_lat, a_lon, b_lat, b_lon) -> float:
-    import math
-    p1, p2 = math.radians(a_lat), math.radians(b_lat)
-    dp, dl = p2 - p1, math.radians(b_lon - a_lon)
-    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * 6371 * math.asin(math.sqrt(h))
 
 
 def _bearing(a_lat, a_lon, b_lat, b_lon) -> float:

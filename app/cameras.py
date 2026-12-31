@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import math
 import threading
 import time
 from typing import Any
 from urllib.parse import urlparse
 
 import requests
+
+from .geo import km
 
 
 class TrafficCameraService:
@@ -128,16 +129,6 @@ class TrafficCameraService:
             self._expires = now + self.cache_seconds
         return list(cameras), False
 
-    @staticmethod
-    def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-        radius_km = 6371.0088
-        p1 = math.radians(lat1)
-        p2 = math.radians(lat2)
-        dlat = math.radians(lat2 - lat1)
-        dlon = math.radians(lon2 - lon1)
-        a = math.sin(dlat / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlon / 2) ** 2
-        return radius_km * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-
     def every(self) -> list[dict[str, Any]]:
         """Every camera (about 880), for the TV. ``for_bounds`` stops at 500."""
         return self._fetch()[0]
@@ -171,7 +162,7 @@ class TrafficCameraService:
     def nearest(self, *, lat: float, lon: float, max_km: float = 25.0) -> dict[str, Any]:
         cameras, stale = self._fetch()
         ranked = sorted(
-            ((self._distance_km(lat, lon, float(item["lat"]), float(item["lon"])), item) for item in cameras),
+            ((km(lat, lon, float(item["lat"]), float(item["lon"])), item) for item in cameras),
             key=lambda row: row[0],
         )
         if not ranked or ranked[0][0] > max_km:

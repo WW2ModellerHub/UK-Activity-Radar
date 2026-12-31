@@ -1,7 +1,7 @@
 """A plane's card on the TV says how far along its journey it is."""
 from types import SimpleNamespace
 
-from app import main
+from app import main, tv_server
 from app.flight_routes import FlightRouteLookup
 from app.tv_journey import journey
 from app.tv_trails import TrailBook
@@ -69,7 +69,7 @@ def test_the_tv_card_gets_the_journey_in_place_of_from_and_to(monkeypatch):
               "list": [{"main": "Airbus A350", "sub": "British Airways"}, {"main": "From New York", "sub": "To London"}]},
              {"key": "trains:x", "kind": "trains"}]
     monkeypatch.setattr(main.flight_route_lookup, "peek", lambda callsign: (True, {"origin": JFK, "destination": LHR}))
-    main._tv_journeys(found, [plane])
+    tv_server._tv_journeys(found, [plane])
     assert found[0]["chart"] == "journey" and found[0]["journey"]["to"]["code"] == "LHR"
     assert [r["main"] for r in found[0]["list"]] == ["Airbus A350"]
     assert "journey" not in found[1]
@@ -81,12 +81,12 @@ def test_a_route_not_looked_up_yet_is_fetched_in_the_background_once(monkeypatch
     class Pool:
         def submit(self, work):
             calls.append(work)
-    monkeypatch.setattr(main, "_tv_route_pool", Pool())
-    monkeypatch.setattr(main, "_tv_route_asked", {})
+    monkeypatch.setattr(tv_server, "_tv_route_pool", Pool())
+    monkeypatch.setattr(tv_server, "_tv_route_asked", {})
     monkeypatch.setattr(main.flight_route_lookup, "peek", lambda callsign: (False, None))
     monkeypatch.setattr(main.flight_route_lookup, "lookup", lambda callsign, lat, lon: calls.append(callsign))
     plane = SimpleNamespace(id="a1", type="aircraft", name="BAW117", lat=50.3, lon=-5.0, cool_category="")
-    assert main._tv_route(plane) is None and main._tv_route(plane) is None     # the feed does not wait
+    assert tv_server._tv_route(plane) is None and tv_server._tv_route(plane) is None     # the feed does not wait
     assert len(calls) == 1                                                  # asked once a minute at most
     calls[0]()
     assert calls[1:] == ["BAW117"]

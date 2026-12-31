@@ -5,12 +5,13 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from math import asin, cos, radians, sin, sqrt
+from math import cos, radians, sqrt
 from pathlib import Path
 from threading import RLock
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+from .geo import km as _distance_km
 from .models import Activity
 
 
@@ -21,14 +22,6 @@ PUSH_HOST_SUFFIXES = (
     "web.push.apple.com",
     "notify.windows.com",
 )
-
-
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    radius = 6371.0
-    p1, p2 = radians(lat1), radians(lat2)
-    dp, dl = radians(lat2 - lat1), radians(lon2 - lon1)
-    value = sin(dp / 2) ** 2 + cos(p1) * cos(p2) * sin(dl / 2) ** 2
-    return 2 * radius * asin(sqrt(value))
 
 
 def validate_subscription(subscription: dict) -> dict:
@@ -203,7 +196,6 @@ def journey_alerts(events, journey: dict | None, now: datetime | None = None) ->
     """Serious road, flood and weather problems near the route, worst first."""
     if not journey_due(journey, now):
         return []
-    local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Europe/London"))
     found = []
     for event in events:
         impact = getattr(event, "impact", None) or {}
@@ -252,17 +244,6 @@ def journey_alerts(events, journey: dict | None, now: datetime | None = None) ->
         }))
     found.sort(key=lambda row: -row[0])
     return [row[1] for row in found]
-
-
-def journey_bboxes(journey: dict) -> list[tuple[float, float, float, float]]:
-    """Small boxes covering the route, for fetching live incidents along it."""
-    boxes = []
-    points = journey["points"]
-    for start in range(0, len(points) - 1, 8):
-        chunk = points[start:start + 9]
-        lats, lons = [p[0] for p in chunk], [p[1] for p in chunk]
-        boxes.append((min(lons) - 0.01, min(lats) - 0.01, max(lons) + 0.01, max(lats) + 0.01))
-    return boxes
 
 
 def _normalise_preferences(raw: dict) -> dict:

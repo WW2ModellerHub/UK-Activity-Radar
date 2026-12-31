@@ -704,3 +704,13 @@ class WikimediaLookup:
         with self._lock:
             self._cache[key] = _CacheItem(time.time() + 6 * 3600, value)
         return value
+
+
+def wrong_livery(item, found: dict) -> bool:
+    """A military aircraft is a civil airliner's type in air-force colours:
+    an RAF Voyager is an A330 but a Thomas Cook A330 is no picture of it.
+    For those, only a photo of the very airframe."""
+    if found.get("match_kind") == "exact_airframe":
+        return False
+    from .tv import _flag
+    return _flag(item) == "m"

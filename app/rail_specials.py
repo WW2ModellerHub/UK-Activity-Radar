@@ -34,16 +34,13 @@ def _operator_name(code: str | None) -> str | None:
     return CHARTER_OPERATORS.get(code) or ATOC_OPERATOR_NAMES.get(code)
 
 
-def _candidate_uids(store, day: str) -> list[str]:
-    with store._connect() as conn:
-        return [row[0] for row in conn.execute(
-            """SELECT DISTINCT train_uid FROM schedules
-               WHERE (start_date IS NULL OR start_date='' OR start_date<=?)
-                 AND (end_date IS NULL OR end_date='' OR end_date>=?)
-                 AND (UPPER(SUBSTR(TRIM(signalling_id),1,2)) IN ('1Z','5Z')
-                      OR UPPER(TRIM(atoc_code)) IN ('LS','WR','TY'))""",
-            (day, day),
-        )]
+def _candidate_uids(store, running_date: date) -> list[str]:
+    """Trains running that day which could be specials, from their headcode and operator alone."""
+    def possible(row) -> bool:
+        return (str(row["signalling_id"] or "").strip().upper()[:2] in ("1Z", "5Z")
+                or str(row["atoc_code"] or "").strip().upper() in CHARTER_OPERATORS)
+    return [row["train_uid"] for row in
+            store.each_effective_row(running_date, columns="s.train_uid, s.signalling_id, s.atoc_code") if possible(row)]
 
 
 def _kind(headcode: str, charter: bool) -> str | None:
@@ -59,7 +56,7 @@ def _kind(headcode: str, charter: bool) -> str | None:
 
 def specials_on(store, running_date: date) -> list[dict]:
     """Every special booked to run on ``running_date``, earliest first."""
-    rows = store.effective_rows(running_date, train_uids=_candidate_uids(store, running_date.isoformat()))
+    rows = store.effective_rows(running_date, train_uids=_candidate_uids(store, running_date))
     found = []
     codes: set[str] = set()
     timed = []

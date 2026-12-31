@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import re
-from math import asin, cos, radians, sin, sqrt
 import threading
 import time
 from dataclasses import dataclass
+from operator import attrgetter
 from typing import Any
 from urllib.parse import quote
 
 import requests
 
+from .geo import box_around, km as _distance_km
 from .models import Event, Vehicle
 
 
@@ -28,15 +29,6 @@ def _display_subtitle(row) -> str:
     return row.subtitle
 
 
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371.0
-    p1, p2 = radians(lat1), radians(lat2)
-    dp = radians(lat2 - lat1)
-    dl = radians(lon2 - lon1)
-    a = sin(dp / 2) ** 2 + cos(p1) * cos(p2) * sin(dl / 2) ** 2
-    return 2 * r * asin(sqrt(a))
-
-
 _INTENT_TYPES = {
     "train": {"train", "trains", "rail", "railway"},
     "bus": {"bus", "buses"},
@@ -53,6 +45,13 @@ _INTENT_TYPES = {
 class _CachedLocation:
     expires: float
     value: dict[str, Any] | None
+
+
+# What a person would search a live thing by. Dumping every field of
+# 20,000 vehicles on each search was slow and matched noise.
+_SEARCH_FIELDS = ("name", "route", "headcode", "destination", "origin", "operator", "vehicle_ref",
+                  "subtitle", "aircraft_model", "road", "category", "train_uid")
+_searched = {kind: attrgetter(*(field for field in _SEARCH_FIELDS if field in kind.model_fields)) for kind in (Vehicle, Event)}
 
 
 class ActivitySearch:
@@ -74,15 +73,9 @@ class ActivitySearch:
         self._last_request = 0.0
         self._cache: dict[str, _CachedLocation] = {}
 
-    # What a person would search a live thing by. Dumping every field of
-    # 20,000 vehicles on each search was slow and matched noise.
-    _SEARCH_FIELDS = ("name", "route", "headcode", "destination", "origin", "operator", "vehicle_ref",
-                      "subtitle", "aircraft_model", "road", "category", "train_uid")
-
-    @classmethod
-    def _haystack(cls, a: Vehicle | Event) -> str:
-        values = (getattr(a, field, None) for field in cls._SEARCH_FIELDS)
-        return " ".join(str(v) for v in values if v not in (None, "")).lower()
+    @staticmethod
+    def _haystack(row: Vehicle | Event) -> str:
+        return " ".join([str(value) for value in _searched[type(row)](row) if value]).lower()
 
     @staticmethod
     def _normalise_road_query(query: str) -> str:
@@ -116,13 +109,15 @@ class ActivitySearch:
         # Every word must start a word in the record: "market bosworth" finds
         # buses to Market Bosworth, not ones at Beastmarket Hill.
         patterns = [re.compile(rf"(?<![a-z0-9]){re.escape(token)}") for token in tokens]
-        rows = self.state.all_activities(include_buses=True, bus_limit=5000, include_vessels=True, vessel_limit=3000)
+        rows = self.state.all_activities()
         ranked: list[tuple[int, Vehicle | Event]] = []
         for row in rows:
             if activity_type and row.type != activity_type:
                 continue
             hay = self._haystack(row)
-            if not all(pattern.search(hay) for pattern in patterns):
+            # The plain look first: the pattern costs far more, and nearly
+            # every one of 27,000 rows fails here.
+            if not all(token in hay for token in tokens) or not all(pattern.search(hay) for pattern in patterns):
                 continue
             score = len(tokens) * 10
             if isinstance(row, Event) and row.road and row.road.casefold() in needle:
@@ -272,7 +267,7 @@ class ActivitySearch:
 
     def _route_matches(self, route: str, lat: float | None, lon: float | None) -> list[dict[str, Any]]:
         wanted = route.casefold()
-        rows = [row for row in self.state.all_activities(include_buses=True, bus_limit=8000)
+        rows = [row for row in self.state.all_activities(include_trains=False, include_vessels=False)
                 if row.type == "bus" and str(getattr(row, "route", "") or "").casefold() == wanted]
         if lat is not None and lon is not None:
             rows.sort(key=lambda row: _distance_km(lat, lon, row.lat, row.lon))
@@ -440,9 +435,8 @@ class ActivitySearch:
             except Exception:
                 location = None
             if location:
-                rows = self.state.all_activities(include_buses=True, bus_limit=5000, include_vessels=True, vessel_limit=3000)
                 nearby = []
-                for row in rows:
+                for row in self.state.all_activities(bbox=box_around(location["lat"], location["lon"], 80)):
                     if activity_type and row.type != activity_type:
                         continue
                     km = _distance_km(location["lat"], location["lon"], row.lat, row.lon)

@@ -392,7 +392,6 @@ def test_a_first_layout_region_is_made_slim_in_place_with_every_call_kept(tmp_pa
 
 def test_a_region_is_not_fetched_without_disk_space_for_it(tmp_path, monkeypatch):
     # Each attempt filled the server's disk to its last few MB then failed.
-    import shutil
     import app.bus_timetable as bt
     service = BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
     started = []
@@ -442,9 +441,11 @@ def test_downloads_cut_short_by_a_restart_are_cleared_at_start(tmp_path):
     folder.mkdir()
     (folder / "south_east.download.zip").write_bytes(b"x")
     (folder / "south_east.building.sqlite").write_bytes(b"x")
+    (folder / ".sqlite-tmp").mkdir()
+    (folder / ".sqlite-tmp" / "london.load.sqlite").write_bytes(b"x")
     (folder / "wales.sqlite").write_bytes(b"x")
     BusTimetableService(tmp_path, SimpleNamespace(set_source=lambda _s: None))
-    assert sorted(p.name for p in folder.iterdir()) == ["wales.sqlite"]
+    assert sorted(p.name for p in folder.rglob("*") if p.is_file()) == ["wales.sqlite"]
 
 
 def test_every_missing_region_is_fetched_one_after_another(tmp_path, monkeypatch):

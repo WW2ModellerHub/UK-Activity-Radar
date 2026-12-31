@@ -12,11 +12,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-import certifi
-
-from ..models import SourceStatus
-
-FRESH_S = 120
+from .kafka_feed import KafkaFeed
 
 
 def _list(value) -> list:
@@ -164,38 +160,17 @@ def _days_kept() -> set[str]:
 
 
 
-def _broker_logger(name: str):
-    """A logger for librdkafka that keeps its last few warnings and errors (no credentials are logged)."""
-    import logging
-    from collections import deque
-    lines: deque = deque(maxlen=5)
+class DarwinKafkaFeed(KafkaFeed):
+    prefix, title = "darwin", "Darwin"
+    client_id = "uk-activity-radar-darwin"
+    batch, read_ahead_kb, fetch_max_mb = 100, 16384, 8
 
-    class _Keep(logging.Handler):
-        def emit(self, record):
-            lines.append(record.getMessage()[:300])
-
-    log = logging.getLogger(f"radar.kafka.{name}")
-    log.setLevel(logging.WARNING)
-    log.propagate = False
-    log.handlers = [_Keep()]
-    return log, lines
-
-class DarwinKafkaFeed:
     def __init__(self, settings, state, consumer_factory=None, store_path=None) -> None:
-        self.settings = settings
-        self.state = state
-        self._factory = consumer_factory
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-        self.last_message_at = float("-inf")
-        self.messages = 0
+        super().__init__(settings, state, consumer_factory)
         self.services = 0
         self.enriched = 0
         self.malformed = 0
-        self.error: str | None = None
-        self.broker_error: str | None = None
         self.raw_sample: str | None = None
-        self._log, self.broker_log = _broker_logger(type(self).__name__)
         self.sample: dict | None = None
         # Coaches per Darwin service (RID), and which timetable train each RID is.
         self._formations: dict[str, list[dict]] = {}
@@ -209,61 +184,23 @@ class DarwinKafkaFeed:
         self.formation_messages = 0
         self.load()
 
-    @property
-    def live(self) -> bool:
-        return time.monotonic() - self.last_message_at < FRESH_S
-
-    def start(self) -> None:
-        if self._thread and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="darwin-kafka", daemon=True)
-        self._thread.start()
-
     def stop(self) -> None:
         self._stop.set()
         self.save(force=True)
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=5)
+        super().stop()
 
     def report(self) -> dict:
-        return {
-            "broker_error": self.broker_error, "broker_log": list(self.broker_log),
-            "server": self.settings.raildata_darwin_kafka_bootstrap, "live": self.live, "messages": self.messages, "services": self.services,
-            "formations": len(self._formations), "formation_messages": self.formation_messages,
-            "raw_sample": self.raw_sample,
-            "trains_enriched": self.enriched, "malformed": self.malformed,
-            "error": self.error,
-            "seconds_since_message": round(time.monotonic() - self.last_message_at) if self.messages else None,
-            "sample": self.sample,
-        }
+        return {**super().report(), "services": self.services, "formations": len(self._formations),
+                "formation_messages": self.formation_messages, "trains_enriched": self.enriched,
+                "malformed": self.malformed, "raw_sample": self.raw_sample, "sample": self.sample}
 
     def _config(self) -> dict:
-        return {
-            "bootstrap.servers": self.settings.raildata_darwin_kafka_bootstrap,
-            "security.protocol": "SASL_SSL",
-            "sasl.mechanisms": "PLAIN",
-            "sasl.username": self.settings.raildata_darwin_kafka_username,
-            "sasl.password": self.settings.raildata_darwin_kafka_password,
-            "ssl.ca.location": certifi.where(),
-            "group.id": self.settings.raildata_darwin_kafka_group,
-            "auto.offset.reset": "latest",
-            "enable.auto.commit": True,
-            "queued.max.messages.kbytes": 16384,
-            "fetch.max.bytes": 8 * 1024 * 1024,
-            "client.id": "uk-activity-radar-darwin",
-        }
+        return {**super()._config(), "enable.auto.commit": True}
 
-    def _consumer(self):
-        if self._factory:
-            return self._factory()
-        from confluent_kafka import Consumer
-        # librdkafka's own errors say why a connection failed (DNS, TLS, refused,
-        # SASL authentication); "Broker transport failure" alone does not.
-        return Consumer({**self._config(), "error_cb": self._broker_error, "logger": self._log})
-
-    def _broker_error(self, error) -> None:
-        self.broker_error = str(error)[:300]
+    def _connect(self, consumer) -> str:
+        # Unlike the position feeds, a place in the topic is kept across restarts.
+        consumer.subscribe([self._setting("topic")])
+        return ""
 
     def handle(self, value) -> None:
         try:
@@ -412,41 +349,3 @@ class DarwinKafkaFeed:
         # up, and last_updated stays the last *position* report.
         if changes and self.state.patch_train(train.id, **changes):
             self.enriched += 1
-
-    def _run(self) -> None:
-        delay = 15.0
-        while not self._stop.is_set():
-            consumer = None
-            try:
-                consumer = self._consumer()
-                consumer.subscribe([self.settings.raildata_darwin_kafka_topic])
-                self.error = None
-                self._status("Rail Data Marketplace Darwin connected")
-                delay = 15.0
-                while not self._stop.is_set():
-                    for record in consumer.consume(num_messages=100, timeout=1.0) or []:
-                        problem = record.error()
-                        if problem is None:
-                            self.handle(record.value())
-                        elif getattr(problem, "fatal", lambda: False)():
-                            raise RuntimeError(str(problem))
-            except Exception as exc:
-                self.error = f"{type(exc).__name__}: {exc}"[:300]
-                self._status(f"Rail Data Marketplace Darwin unavailable: {self.error}")
-            finally:
-                try:
-                    if consumer is not None:
-                        if self.error:
-                            consumer.poll(0.5)   # delivers librdkafka's log lines: why it failed
-                        consumer.close()
-                except Exception:
-                    pass
-            if self._stop.wait(delay):
-                return
-            delay = min(600.0, delay * 2)
-
-    def _status(self, message: str) -> None:
-        self.state.set_source(SourceStatus(
-            name="darwin_kafka", enabled=True, connected=self.error is None,
-            mode="live", message=message,
-        ))

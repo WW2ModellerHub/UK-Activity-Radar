@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Iterable
 
+from .geo import km as _km
 from .models import Activity
 
 
@@ -132,13 +133,6 @@ def safe_share_payload(item: Activity, nearest_place: str | None = None) -> dict
         ),
     }
     return {key: value for key, value in payload.items() if value not in (None, "")}
-
-
-def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    from math import asin, cos, radians, sin, sqrt
-    p1, p2 = radians(lat1), radians(lat2)
-    h = sin((p2 - p1) / 2) ** 2 + cos(p1) * cos(p2) * sin(radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371 * asin(sqrt(h))
 
 
 def _disruption_score(item: Activity) -> int:

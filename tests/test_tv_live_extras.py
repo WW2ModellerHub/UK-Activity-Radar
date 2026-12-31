@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from app import main
+from app import main, tv_server
 from app.tv import is_night
 from app.tv_landings import AIRPORTS, arrivals, landing_scene
 from app.youtube_live import YouTubeLive, clean
@@ -173,7 +173,7 @@ def test_not_set_up_and_chat_turned_off(monkeypatch):
     yt.step()
     assert yt.snapshot()["viewers"] == 123 and "liveChat/messages" not in [p for p, _ in fake.calls]
     client = _client(monkeypatch)
-    monkeypatch.setattr(main, "tv_youtube", YouTubeLive(""))
+    monkeypatch.setattr(tv_server, "tv_youtube", YouTubeLive(""))
     body = client.get("/api/tv/youtube").json()
     assert body == {"configured": False, "live": False, "viewers": None, "chat": [], "thanks": [], "error": None,
                     "posting": False, "posted_today": 0, "post_error": None}
@@ -281,13 +281,13 @@ def test_the_tv_feed_carries_requests_and_the_how_to_card_while_live(monkeypatch
 
         def served(self, request_id):
             pass
-    monkeypatch.setattr(main, "tv_youtube", Live())
-    monkeypatch.setattr(main, "_tv_request_scenes", {})
-    found = main._tv_chat_scenes([_train()], [], lambda crs: None, datetime(2026, 12, 15, 10, 0))
+    monkeypatch.setattr(tv_server, "tv_youtube", Live())
+    monkeypatch.setattr(tv_server, "_tv_request_scenes", {})
+    found = tv_server._tv_chat_scenes([_train()], [], lambda crs: None, datetime(2026, 12, 15, 10, 0))
     assert [s["key"] for s in found] == ["request:m9", "chat:help"] and all(s.get("link") and s.get("sun") is not None for s in found)
     Live.live = False
     Live.requests = lambda self: []
-    assert main._tv_chat_scenes([], [], lambda crs: None, datetime(2026, 12, 15, 10, 0)) == []
+    assert tv_server._tv_chat_scenes([], [], lambda crs: None, datetime(2026, 12, 15, 10, 0)) == []
 
 
 def test_delay_request_shows_the_late_trains_and_national_rails_reason():
@@ -407,7 +407,7 @@ def test_another_programme_live_on_the_channel_is_left_alone():
     alone = YouTubeLive("key", channel_id="UCchannel", fetch=BusyChannel(7, {"space": both["space"]}), clock=Clock(), skip_titles=("satellite",))
     alone.step()
     assert alone.video_id is None and not alone.snapshot()["live"]
-    assert "satellite" in main.tv_youtube.skip_titles
+    assert "satellite" in tv_server.tv_youtube.skip_titles
 
 
 class DualFormat:

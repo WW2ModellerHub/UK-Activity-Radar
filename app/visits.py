@@ -27,6 +27,7 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .db import connect
 from .timeutils import london_tz
 
 BOTS = re.compile(
@@ -103,7 +104,7 @@ class VisitCounter:
         self._ready = False
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5)
+        conn = connect(self.path, timeout=5)
         conn.execute("CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, views INTEGER, visitors INTEGER, detail TEXT)")
         return conn
 

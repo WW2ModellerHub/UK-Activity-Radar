@@ -183,6 +183,7 @@ class _FrameQueue:
         self._droppable: deque = deque()
         self._droppable_limit = max(1, int(droppable_limit))
         self._retained_limit = max(1, int(retained_limit))
+        self._retained_last = False
         self.dropped = 0
 
     def put(self, feed, body) -> None:
@@ -202,18 +203,24 @@ class _FrameQueue:
             self._condition.notify()
 
     def get(self, timeout: float):
+        """The next frame, taking turns while both kinds wait: a replay of one never holds up the other."""
         with self._condition:
             if not self._retained and not self._droppable:
                 self._condition.wait(timeout)
-            if self._retained:
-                return self._retained.popleft()
-            if self._droppable:
-                return self._droppable.popleft()
-            return None
+            first, second = self._retained, self._droppable
+            if self._retained_last:
+                first, second = second, first
+            queue = first or second
+            if not queue:
+                return None
+            self._retained_last = queue is self._retained
+            return queue.popleft()
 
-    def __len__(self) -> int:
+    def waiting(self, feed=None) -> int:
         with self._condition:
-            return len(self._retained) + len(self._droppable)
+            if feed is None:
+                return len(self._retained) + len(self._droppable)
+            return len(self._droppable if getattr(feed, "drop_stale_backlog", False) else self._retained)
 
 
 class MultiplexStompFeed:
@@ -241,8 +248,9 @@ class MultiplexStompFeed:
             return
         self._frames.put(feed, body)
 
-    def backlog(self) -> int:
-        return len(self._frames)
+    def backlog(self, feed=None) -> int:
+        """Messages waiting for the worker: all of them, or those of one feed's queue."""
+        return self._frames.waiting(feed)
 
     def _work(self) -> None:
         while not self._stop.is_set():

@@ -92,13 +92,13 @@ def test_spotter_alerts_fire_for_unusual_things_nearby_in_the_daytime():
 def test_journey_watch_warns_only_before_leaving_and_only_for_serious_things_on_the_route():
     from datetime import datetime, timezone
 
-    from app.commute_alerts import journey_alerts, journey_bboxes, journey_due
+    from app.commute_alerts import journey_alerts, journey_due
     from app.models import Event
 
     preferences = normalise_preferences({"mode": "trains-only", "journey": {
         "name": "your drive to Leeds", "points": [[53.70, -1.60], [53.75, -1.55], [53.80, -1.55]], "leave_minutes": 7 * 60 + 30}})
     journey = preferences["journey"]
-    assert journey["days"] == [0, 1, 2, 3, 4] and len(journey_bboxes(journey)) == 1
+    assert journey["days"] == [0, 1, 2, 3, 4]
     monday_7 = datetime(2026, 11, 16, 7, 0, tzinfo=timezone.utc)  # GMT, a Monday
     assert journey_due(journey, monday_7)
     assert not journey_due(journey, monday_7.replace(hour=6, minute=30))   # too early

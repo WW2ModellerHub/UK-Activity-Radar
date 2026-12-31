@@ -4,23 +4,19 @@ import json
 from collections import deque
 from threading import RLock
 from datetime import datetime, timedelta, timezone
-from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 
 from ..config import Settings
+from ..geo import km
 from ..models import SourceStatus, Vehicle
-from ..schedule_store import ScheduleInfo, ScheduleStore
+from ..schedule_store import ScheduleStore
 from ..state import LiveState
 from ..train_identity import ATOC_OPERATOR_NAMES, operator_name, trust_operator_name
 from .stomp_client import StompFeed
 
 
 def _km(a: dict, b: dict) -> float:
-    r = 6371.0
-    lat1, lon1, lat2, lon2 = map(radians, [float(a["lat"]), float(a["lon"]), float(b["lat"]), float(b["lon"])])
-    dlat, dlon = lat2 - lat1, lon2 - lon1
-    x = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
-    return 2 * r * asin(sqrt(x))
+    return km(float(a["lat"]), float(a["lon"]), float(b["lat"]), float(b["lon"]))
 
 
 def _headcode_from_train_id(train_id: str) -> str | None:
@@ -570,6 +566,3 @@ class TrustCollector(StompFeed):
         )
         self.state.set_source(status)
 
-
-# Backwards-compatible name used by the v0.3 main module.
-NetworkRailCollector = TrustCollector

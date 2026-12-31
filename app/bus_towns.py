@@ -12,8 +12,9 @@ import os
 import re
 import threading
 import time
-from math import cos, radians, sqrt
 from pathlib import Path
+
+from .geo import flat_km as _km
 
 STATION_KM = 1.5
 # Station names that are a town plus a part of it: keep the town.
@@ -33,12 +34,6 @@ def town_from_station(name: str | None) -> str | None:
             break
         text = stripped
     return text or None
-
-
-def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    dx = (lon2 - lon1) * 111.32 * cos(radians(lat1))
-    dy = (lat2 - lat1) * 110.57
-    return sqrt(dx * dx + dy * dy)
 
 
 def with_town(stop: str | None, town: str | None) -> str | None:

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import threading
 import xml.etree.ElementTree as ET
@@ -36,16 +35,6 @@ def _walk(obj: Any):
     elif isinstance(obj, list):
         for value in obj:
             yield from _walk(value)
-
-
-def _scalars_for(obj: Any, names: set[str]) -> list[Any]:
-    names = {_norm(n) for n in names}
-    values: list[Any] = []
-    for node in _walk(obj):
-        for key, value in node.items():
-            if _norm(key) in names and not isinstance(value, (dict, list)):
-                values.append(value)
-    return values
 
 
 def _first(obj: Any, *names: str) -> str | None:

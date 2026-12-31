@@ -1,8 +1,7 @@
 const { test, expect } = require('@playwright/test');
-const fs = require('node:fs');
-const path = require('node:path');
+const { served } = require('./support/served');
 
-const script = fs.readFileSync(path.resolve(__dirname, '..', 'app/static/cards.js'));
+const script = served('cards.js');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const page_ = `<!doctype html><section class="share-card" data-card="/sky-now/card.png?fit=post&at=1" data-link="http://radar.test/sky-now?at=202612100700">
 <textarea>UK sky at 07:00 http://radar.test/sky-now?at=202612100700</textarea>

@@ -1,58 +1,77 @@
+"""Routes along the real railway, over the national track map.
+
+Britain's lines arrive as about 1,100 polylines (see
+``assets/RAIL_TRACK_DATA_LICENSE.md``). A branch usually ends part-way along
+the line it joins, so the lines are cut wherever another one meets them.
+Without that the map was 642 separate pieces, and a train whose next stop was
+on another piece was given no track: it stood still, then leapt.
+
+The 210,000 points are held in flat arrays; as Python tuples they took 46 MB.
+"""
 from __future__ import annotations
 
 import heapq
 import json
 import math
 import threading
+from array import array
+from bisect import bisect_right
+from collections import defaultdict
 from pathlib import Path
 
 from .railway_graph import distance_km
 
-
 Coordinate = tuple[float, float]  # latitude, longitude
-Node = tuple[float, float]  # rounded longitude, latitude
+
+CELL = 0.02                  # degrees
+SNAP_KM = 0.8                # how far a station's position may be from its track
+SNAP_EDGES = 12
+OFF_TRACK_WEIGHT = 3.0       # a longer way on the station's own track beats a short cut from a line beside it
+MEETS_KM = 0.025             # a line's end this near another line is a junction
+LOOSE_END_KM = 0.1           # and this near, when it joins nothing else
+KM_PER_DEGREE = 111.195
+PAIRS_KEPT = 8192            # tracks between two places, remembered for every train that runs there
 
 
-def _node(point: Coordinate) -> Node:
-    return round(point[1], 6), round(point[0], 6)
+def pack(points) -> array:
+    """A path as flat numbers: an eighth of the memory of lists of pairs."""
+    return array("d", [number for point in points for number in point])
 
 
-def _append_path(target: list[Coordinate], points: list[Coordinate]) -> None:
+def unpack(packed: array) -> list[list[float]]:
+    return [[packed[at], packed[at + 1]] for at in range(0, len(packed), 2)]
+
+
+def _append_path(target: list[Coordinate], points) -> None:
     for point in points:
         if not target or point != target[-1]:
             target.append(point)
 
 
-def _point_line_distance(point: Coordinate, first: Coordinate, second: Coordinate) -> float:
-    """Cheap local distance in degrees, suitable for line simplification."""
-    lat, lon = point
-    first_lat, first_lon = first
-    second_lat, second_lon = second
-    dx, dy = second_lon - first_lon, second_lat - first_lat
-    if not dx and not dy:
-        return math.hypot(lon - first_lon, lat - first_lat)
-    ratio = max(0.0, min(1.0, ((lon - first_lon) * dx + (lat - first_lat) * dy) / (dx * dx + dy * dy)))
-    return math.hypot(lon - (first_lon + ratio * dx), lat - (first_lat + ratio * dy))
-
-
-def _simplify(points: list[Coordinate], *, tolerance: float = 0.000045, max_points: int = 96) -> list[Coordinate]:
+def simplify(points: list[Coordinate], tolerance: float = 0.000045, max_points: int | None = 96) -> list[Coordinate]:
+    """Fewer points for the same line (Douglas-Peucker; ``tolerance`` in degrees)."""
     if len(points) <= 2:
         return points
-
     keep = {0, len(points) - 1}
     stack = [(0, len(points) - 1)]
+    limit = tolerance * tolerance
     while stack:
-        start, end = stack.pop()
-        furthest, distance = None, 0.0
-        for index in range(start + 1, end):
-            candidate = _point_line_distance(points[index], points[start], points[end])
-            if candidate > distance:
-                furthest, distance = index, candidate
-        if furthest is not None and distance > tolerance:
+        first, last = stack.pop()
+        (ay, ax), (by, bx) = points[first], points[last]
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        furthest, distance = 0, limit
+        for index in range(first + 1, last):
+            py, px = points[index]
+            share = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length)) if length else 0.0
+            away = (px - ax - share * dx) ** 2 + (py - ay - share * dy) ** 2
+            if away > distance:
+                furthest, distance = index, away
+        if furthest:
             keep.add(furthest)
-            stack.extend(((start, furthest), (furthest, end)))
+            stack.extend(((first, furthest), (furthest, last)))
     result = [points[index] for index in sorted(keep)]
-    if len(result) <= max_points:
+    if max_points is None or len(result) <= max_points:
         return result
     # Retain a bounded payload for the live websocket while preserving both
     # confirmed endpoints. Full selected routes request a larger limit.
@@ -62,215 +81,287 @@ def _simplify(points: list[Coordinate], *, tolerance: float = 0.000045, max_poin
 
 def simplify_path(points: list[list[float]], *, max_points: int = 96) -> list[list[float]]:
     clean = [(float(point[0]), float(point[1])) for point in points if isinstance(point, list) and len(point) >= 2]
-    return [[lat, lon] for lat, lon in _simplify(clean, max_points=max_points)]
+    return [[lat, lon] for lat, lon in simplify(clean, max_points=max_points)]
+
+
+def read_lines(geojson_path: Path) -> list[list[Coordinate]]:
+    """Every line of a GeoJSON file as (lat, lon) points; none when it cannot be read."""
+    try:
+        payload = json.loads(geojson_path.read_text(encoding="utf-8"))
+    except (OSError, TypeError, ValueError):
+        return []
+    lines: list[list[Coordinate]] = []
+    for feature in payload.get("features") or []:
+        geometry = (feature.get("geometry") if isinstance(feature, dict) else None) or {}
+        parts = geometry.get("coordinates") or []
+        if geometry.get("type") == "LineString":
+            parts = [parts]
+        elif geometry.get("type") != "MultiLineString":
+            continue
+        for part in parts:
+            line: list[Coordinate] = []
+            _append_path(line, ((float(p[1]), float(p[0])) for p in part if isinstance(p, list) and len(p) >= 2))
+            if len(line) >= 2:
+                lines.append(line)
+    return lines
+
+
+def _cell(lat: float, lon: float) -> tuple[int, int]:
+    return math.floor(lon / CELL), math.floor(lat / CELL)
+
+
+def _cells_of(a: Coordinate, b: Coordinate):
+    (ax, ay), (bx, by) = _cell(*a), _cell(*b)
+    for x in range(min(ax, bx), max(ax, bx) + 1):
+        for y in range(min(ay, by), max(ay, by) + 1):
+            yield x, y
+
+
+def _nearest_on(lat: float, lon: float, a: Coordinate, b: Coordinate) -> tuple[float, float]:
+    """(km from the point to the segment, how far along the segment that is)."""
+    scale = math.cos(math.radians(lat))
+    ax, ay = (a[1] - lon) * scale, a[0] - lat
+    dx, dy = (b[1] - a[1]) * scale, b[0] - a[0]
+    length = dx * dx + dy * dy
+    share = max(0.0, min(1.0, -(ax * dx + ay * dy) / length)) if length else 0.0
+    return math.hypot(ax + share * dx, ay + share * dy) * KM_PER_DEGREE, share
+
+
+def _cut_where_lines_meet(lines: list[list[Coordinate]]) -> list[tuple[int, int, list[Coordinate]]]:
+    """The lines cut at every junction, as (node, node, points): pieces that touch share a node."""
+    beside: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
+    ends = [(number, line[end]) for number, line in enumerate(lines) for end in (0, -1)]
+    wanted = {(x + dx, y + dy) for _number, point in ends for x, y in (_cell(*point),) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    for number, line in enumerate(lines):
+        for index, (a, b) in enumerate(zip(line, line[1:])):
+            for cell in _cells_of(a, b):
+                if cell in wanted:
+                    beside[cell].append((number, index))
+
+    same: dict[Coordinate, Coordinate] = {}
+
+    def node(point: Coordinate) -> Coordinate:
+        key = round(point[0], 6), round(point[1], 6)
+        while (up := same.get(key, key)) != key:
+            key = up
+        return key
+
+    cuts: dict[int, dict[tuple[int, float], Coordinate]] = defaultdict(dict)
+    for own, point in ends:
+        nearest: dict[int, tuple[float, int, float]] = {}
+        x, y = _cell(*point)
+        for number, index in {held for dx in (-1, 0, 1) for dy in (-1, 0, 1) for held in beside.get((x + dx, y + dy), ())}:
+            if number == own:
+                continue
+            km, share = _nearest_on(*point, lines[number][index], lines[number][index + 1])
+            if km <= LOOSE_END_KM and (number not in nearest or km < nearest[number][0]):
+                nearest[number] = km, index, share
+        if nearest and min(nearest.values())[0] > MEETS_KM:
+            closest = min(nearest, key=nearest.get)
+            nearest = {closest: nearest[closest]}
+        else:
+            nearest = {number: held for number, held in nearest.items() if held[0] <= MEETS_KM}
+        for number, (_km, index, share) in nearest.items():
+            line = lines[number]
+            a, b = line[index], line[index + 1]
+            met = a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1])
+            end = next((line[at] for at in (0, -1) if distance_km(met, line[at]) <= MEETS_KM), None)
+            if end is None:
+                cuts[number][index, share] = point
+            elif node(end) != node(point):
+                same[node(end)] = node(point)
+
+    pieces = []
+    for number, line in enumerate(lines):
+        piece = [line[0]]
+        at = 0
+        for (index, _share), point in sorted(cuts[number].items()):
+            _append_path(piece, line[at + 1:index + 1])
+            _append_path(piece, [point])
+            if len(piece) > 1:
+                pieces.append(piece)
+            piece, at = [point], index
+        _append_path(piece, line[at + 1:])
+        if len(piece) > 1:
+            pieces.append(piece)
+    numbers: dict[Coordinate, int] = {}
+    return [(numbers.setdefault(node(piece[0]), len(numbers)), numbers.setdefault(node(piece[-1]), len(numbers)), piece)
+            for piece in pieces]
 
 
 class PhysicalRailwayGraph:
     """Route between railway timing points over real track polylines.
 
-    The source geometry is a simplified, connected Network Rail reference-line
-    model. Timetable locations constrain which branch a service takes; this
-    graph supplies the missing curves between those locations. It never
-    invents a straight station-to-station chord.
+    Timetable locations constrain which branch a service takes; this graph
+    supplies the missing curves between those locations. It never invents a
+    straight station-to-station chord.
     """
-
-    _cell_size = 0.02
 
     def __init__(self, geojson_path: Path) -> None:
         self.geojson_path = geojson_path
-        self._lock = threading.RLock()
+        self._lock = threading.Lock()
         self._loaded = False
-        self._shapes: list[list[Coordinate]] = []
-        self._cumulative: list[list[float]] = []
-        self._endpoints: list[tuple[Node, Node]] = []
-        self._adjacency: dict[Node, list[tuple[Node, float, int]]] = {}
-        self._spatial: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        # Points of every edge end to end; edge e has points _first[e] to _first[e + 1] - 1.
+        self._lat, self._lon, self._km = array("d"), array("d"), array("f")
+        self._first = array("I", [0])
+        self._nodes: list[tuple[int, int]] = []                       # the two nodes of each edge
+        self._edges_at: dict[int, list[int]] = defaultdict(list)
+        self._place: dict[int, Coordinate] = {}
+        self._segments: dict[tuple[int, int], array] = {}             # by cell: the first point of each segment
+        self._pairs: dict[tuple[Coordinate, Coordinate], array] = {}
 
     @property
     def available(self) -> bool:
-        self._ensure_loaded()
-        return bool(self._shapes)
+        self._load()
+        return bool(self._nodes)
 
-    def _ensure_loaded(self) -> None:
+    def _load(self) -> None:
+        if self._loaded:
+            return
         with self._lock:
             if self._loaded:
                 return
+            segments: dict[tuple[int, int], array] = defaultdict(lambda: array("I"))
+            for start, end, points in _cut_where_lines_meet(read_lines(self.geojson_path)):
+                edge = len(self._nodes)
+                self._nodes.append((start, end))
+                for node, point in ((start, points[0]), (end, points[-1])):
+                    self._edges_at[node].append(edge)
+                    self._place[node] = point
+                km = 0.0
+                for index, point in enumerate(points):
+                    if index:
+                        km += distance_km(points[index - 1], point)
+                        for cell in _cells_of(points[index - 1], point):
+                            segments[cell].append(len(self._lat) - 1)
+                    self._lat.append(point[0])
+                    self._lon.append(point[1])
+                    self._km.append(km)
+                self._first.append(len(self._lat))
+            self._segments = dict(segments)
             self._loaded = True
-            try:
-                payload = json.loads(self.geojson_path.read_text(encoding="utf-8"))
-            except (OSError, TypeError, json.JSONDecodeError):
-                return
-            for feature in payload.get("features", []):
-                geometry = feature.get("geometry") if isinstance(feature, dict) else None
-                if not isinstance(geometry, dict):
-                    continue
-                raw_lines = geometry.get("coordinates") or []
-                if geometry.get("type") == "LineString":
-                    raw_lines = [raw_lines]
-                if geometry.get("type") not in {"LineString", "MultiLineString"}:
-                    continue
-                for raw_line in raw_lines:
-                    shape: list[Coordinate] = []
-                    for raw_point in raw_line if isinstance(raw_line, list) else []:
-                        if not isinstance(raw_point, list) or len(raw_point) < 2:
-                            continue
-                        try:
-                            point = float(raw_point[1]), float(raw_point[0])
-                        except (TypeError, ValueError):
-                            continue
-                        if not shape or point != shape[-1]:
-                            shape.append(point)
-                    if len(shape) < 2:
-                        continue
-                    edge_id = len(self._shapes)
-                    cumulative = [0.0]
-                    for first, second in zip(shape, shape[1:]):
-                        cumulative.append(cumulative[-1] + distance_km(first, second))
-                    first_node, last_node = _node(shape[0]), _node(shape[-1])
-                    self._shapes.append(shape)
-                    self._cumulative.append(cumulative)
-                    self._endpoints.append((first_node, last_node))
-                    self._adjacency.setdefault(first_node, []).append((last_node, cumulative[-1], edge_id))
-                    self._adjacency.setdefault(last_node, []).append((first_node, cumulative[-1], edge_id))
-                    for point_index, point in enumerate(shape):
-                        cell = self._cell(point)
-                        self._spatial.setdefault(cell, []).append((edge_id, point_index))
 
-    def _cell(self, point: Coordinate) -> tuple[int, int]:
-        return math.floor(point[1] / self._cell_size), math.floor(point[0] / self._cell_size)
+    def _point(self, index: int) -> Coordinate:
+        return self._lat[index], self._lon[index]
 
-    def _snap_candidates(
-        self, point: Coordinate, *, maximum_km: float = 0.8, maximum_edges: int = 8,
-    ) -> list[tuple[int, int, float]]:
-        self._ensure_loaded()
-        base_x, base_y = self._cell(point)
-        nearest_by_edge: dict[int, tuple[int, int, float]] = {}
-        for x in range(base_x - 3, base_x + 4):
-            for y in range(base_y - 3, base_y + 4):
-                for edge_id, point_index in self._spatial.get((x, y), []):
-                    candidate = distance_km(point, self._shapes[edge_id][point_index])
-                    if candidate > maximum_km:
-                        continue
-                    previous = nearest_by_edge.get(edge_id)
-                    if previous is None or candidate < previous[2]:
-                        nearest_by_edge[edge_id] = edge_id, point_index, candidate
-        return sorted(nearest_by_edge.values(), key=lambda candidate: candidate[2])[:maximum_edges]
+    def _length(self, edge: int) -> float:
+        return self._km[self._first[edge + 1] - 1]
 
-    def _snap(self, point: Coordinate, *, maximum_km: float = 0.8) -> tuple[int, int, float] | None:
-        candidates = self._snap_candidates(point, maximum_km=maximum_km, maximum_edges=1)
-        return candidates[0] if candidates else None
+    def _beside(self, point: Coordinate) -> dict[int, tuple[float, float, int, Coordinate]]:
+        """The tracks near a point: edge -> (km off it, km along it, segment, the spot on it)."""
+        nearest: dict[int, tuple[float, int, float]] = {}
+        x, y = _cell(*point)
+        for cx in range(x - 1, x + 2):
+            for cy in range(y - 1, y + 2):
+                for index in self._segments.get((cx, cy), ()):
+                    off, share = _nearest_on(*point, self._point(index), self._point(index + 1))
+                    if off <= SNAP_KM:
+                        edge = bisect_right(self._first, index) - 1
+                        if edge not in nearest or off < nearest[edge][0]:
+                            nearest[edge] = off, index, share
+        found = {}
+        for edge, (off, index, share) in sorted(nearest.items(), key=lambda item: item[1])[:SNAP_EDGES]:
+            a, b = self._point(index), self._point(index + 1)
+            along = self._km[index] + share * (self._km[index + 1] - self._km[index])
+            found[edge] = off, along, index, (a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1]))
+        return found
 
-    def _oriented_shape(self, edge_id: int, first: Node, second: Node) -> list[Coordinate]:
-        start, end = self._endpoints[edge_id]
-        shape = self._shapes[edge_id]
-        return shape if (first, second) == (start, end) else list(reversed(shape))
+    def _along(self, edge: int, first: int, last: int) -> list[Coordinate]:
+        """Points ``first`` to ``last`` of an edge, both included, in that order."""
+        points = [self._point(index) for index in range(min(first, last), max(first, last) + 1)]
+        return points if first <= last else points[::-1]
 
     def _route_pair(self, start: Coordinate, end: Coordinate) -> list[Coordinate]:
-        first_snaps = self._snap_candidates(start)
-        second_snaps = self._snap_candidates(end)
-        if not first_snaps or not second_snaps:
+        leaving, arriving = self._beside(start), self._beside(end)
+        if not leaving or not arriving:
             return []
+        best_total, best_path = float("inf"), None
+        for edge in leaving.keys() & arriving.keys():
+            (off_a, along_a, index_a, spot_a), (off_b, along_b, index_b, spot_b) = leaving[edge], arriving[edge]
+            total = (off_a + off_b) * OFF_TRACK_WEIGHT + abs(along_a - along_b)
+            if total < best_total:
+                between = ([] if index_a == index_b else self._along(edge, index_a + 1, index_b) if index_a < index_b
+                           else self._along(edge, index_a, index_b + 1))
+                best_total, best_path = total, [spot_a, *between, spot_b]
 
-        candidates: list[tuple[float, list[Coordinate]]] = []
-        for first_edge, first_index, first_distance in first_snaps:
-            for second_edge, second_index, second_distance in second_snaps:
-                if first_edge != second_edge:
-                    continue
-                shape, cumulative = self._shapes[first_edge], self._cumulative[first_edge]
-                low, high = sorted((first_index, second_index))
-                same = shape[low:high + 1]
-                if first_index > second_index:
-                    same = list(reversed(same))
-                candidates.append((
-                    first_distance + abs(cumulative[first_index] - cumulative[second_index]) + second_distance,
-                    same,
-                ))
+        # Every track beside the start is a way out: at stations the nearest
+        # line is not always the service's own.
+        cost: dict[int, float] = {}
+        came: dict[int, tuple[int | None, int]] = {}                 # node -> (the node before it, by which edge)
+        queue: list[tuple[float, float, int]] = []
 
-        # Seed the endpoint graph from every nearby track. This matters at
-        # stations and junctions where parallel lines are only metres apart:
-        # the geometrically nearest line is not always the service's line.
-        queue: list[tuple[float, Node]] = []
-        best: dict[Node, float] = {}
-        previous: dict[Node, tuple[Node, int] | None] = {}
-        origins: dict[Node, tuple[int, int, Node]] = {}
-        for edge_id, point_index, snap_distance in first_snaps:
-            endpoints, cumulative = self._endpoints[edge_id], self._cumulative[edge_id]
-            for node, partial in (
-                (endpoints[0], cumulative[point_index]),
-                (endpoints[1], cumulative[-1] - cumulative[point_index]),
-            ):
-                cost = snap_distance + partial
-                if cost < best.get(node, float("inf")):
-                    best[node], previous[node] = cost, None
-                    origins[node] = edge_id, point_index, node
-                    heapq.heappush(queue, (cost, node))
+        def reach(node: int, km: float, before: int | None, edge: int) -> None:
+            if km < cost.get(node, float("inf")) and km <= furthest:
+                cost[node], came[node] = km, (before, edge)
+                heapq.heappush(queue, (km + distance_km(self._place[node], end), km, node))
 
-        destinations: dict[Node, tuple[float, int, int]] = {}
-        for edge_id, point_index, snap_distance in second_snaps:
-            endpoints, cumulative = self._endpoints[edge_id], self._cumulative[edge_id]
-            for node, partial in (
-                (endpoints[0], cumulative[point_index]),
-                (endpoints[1], cumulative[-1] - cumulative[point_index]),
-            ):
-                cost = snap_distance + partial
-                if node not in destinations or cost < destinations[node][0]:
-                    destinations[node] = cost, edge_id, point_index
-
-        best_finish: tuple[float, Node] | None = None
-        maximum = max(8.0, distance_km(start, end) * 2.5)
+        furthest = max(8.0, distance_km(start, end) * 2.5)
+        for edge, (off, along, _index, _spot) in leaving.items():
+            first, last = self._nodes[edge]
+            reach(first, off * OFF_TRACK_WEIGHT + along, None, edge)
+            reach(last, off * OFF_TRACK_WEIGHT + self._length(edge) - along, None, edge)
+        finish: dict[int, tuple[float, int]] = {}
+        for edge, (off, along, _index, _spot) in arriving.items():
+            for node, km in zip(self._nodes[edge], (along, self._length(edge) - along)):
+                km += off * OFF_TRACK_WEIGHT
+                if node not in finish or km < finish[node][0]:
+                    finish[node] = km, edge
+        last_node = None
         while queue:
-            cost, node = heapq.heappop(queue)
-            if cost != best.get(node) or cost > maximum:
-                continue
-            if best_finish is not None and cost >= best_finish[0]:
+            at_least, km, node = heapq.heappop(queue)
+            if at_least >= best_total:
                 break
-            if node in destinations:
-                total = cost + destinations[node][0]
-                if best_finish is None or total < best_finish[0]:
-                    best_finish = total, node
-            for neighbour, weight, edge_id in self._adjacency.get(node, []):
-                next_cost = cost + weight
-                if next_cost < best.get(neighbour, float("inf")) and next_cost <= maximum:
-                    best[neighbour] = next_cost
-                    previous[neighbour] = node, edge_id
-                    heapq.heappush(queue, (next_cost, neighbour))
+            if km > cost[node]:
+                continue
+            if node in finish and km + finish[node][0] < best_total:
+                best_total, last_node = km + finish[node][0], node
+            for edge in self._edges_at[node]:
+                first, last = self._nodes[edge]
+                reach(last if node == first else first, km + self._length(edge), node, edge)
+        if last_node is None:
+            return best_path or []
 
-        if best_finish is not None:
-            total, finish_node = best_finish
-            nodes: list[Node] = [finish_node]
-            edges: list[int] = []
-            current = finish_node
-            while previous.get(current) is not None:
-                prior, edge_id = previous[current]  # type: ignore[misc]
-                nodes.append(prior)
-                edges.append(edge_id)
-                current = prior
-            nodes.reverse()
-            edges.reverse()
-            start_node, end_node = nodes[0], nodes[-1]
-            first_edge, first_index, _ = origins[start_node]
-            first_nodes, first_shape = self._endpoints[first_edge], self._shapes[first_edge]
-            if start_node == first_nodes[0]:
-                assembled = list(reversed(first_shape[:first_index + 1]))
-            else:
-                assembled = first_shape[first_index:]
-            for index, edge_id in enumerate(edges):
-                _append_path(assembled, self._oriented_shape(edge_id, nodes[index], nodes[index + 1]))
-            _, second_edge, second_index = destinations[end_node]
-            second_nodes, second_shape = self._endpoints[second_edge], self._shapes[second_edge]
-            if end_node == second_nodes[0]:
-                _append_path(assembled, second_shape[:second_index + 1])
-            else:
-                _append_path(assembled, list(reversed(second_shape[second_index:])))
-            candidates.append((total, assembled))
+        ways: list[tuple[int | None, int, int]] = []
+        node = last_node
+        while node is not None:
+            before, edge = came[node]
+            ways.append((before, edge, node))
+            node = before
+        ways.reverse()
+        _none, edge, node = ways[0]
+        _off, _along_km, index, spot = leaving[edge]
+        path = [spot]
+        first_point, last_point = self._first[edge], self._first[edge + 1] - 1
+        to_start = node == self._nodes[edge][0] and (
+            node != self._nodes[edge][1] or _along_km <= self._length(edge) - _along_km)
+        _append_path(path, self._along(edge, index, first_point) if to_start else self._along(edge, index + 1, last_point))
+        for before, edge, _node in ways[1:]:
+            first_point, last_point = self._first[edge], self._first[edge + 1] - 1
+            _append_path(path, self._along(edge, first_point, last_point) if before == self._nodes[edge][0]
+                         else self._along(edge, last_point, first_point))
+        edge = finish[last_node][1]
+        _off, _along_km, index, spot = arriving[edge]
+        first_point, last_point = self._first[edge], self._first[edge + 1] - 1
+        from_start = last_node == self._nodes[edge][0] and (
+            last_node != self._nodes[edge][1] or _along_km <= self._length(edge) - _along_km)
+        _append_path(path, self._along(edge, first_point, index) if from_start else self._along(edge, last_point, index + 1))
+        _append_path(path, [spot])
+        return path
 
-        if not candidates:
-            return []
-        return min(candidates, key=lambda candidate: candidate[0])[1]
+    def _between(self, start: Coordinate, end: Coordinate) -> list[Coordinate]:
+        """The track between two places, simplified; empty when there is none."""
+        held = self._pairs.get((start, end))
+        if held is None:
+            held = pack(simplify(self._route_pair(start, end), max_points=None))
+            with self._lock:
+                if len(self._pairs) >= PAIRS_KEPT:
+                    self._pairs.pop(next(iter(self._pairs)))
+                self._pairs[start, end] = held
+        return list(zip(held[::2], held[1::2]))
 
     def route(self, timing_points: list[list[float]], *, max_points: int = 96) -> list[list[float]]:
         """Follow the physical railway through every supplied timing point."""
-        self._ensure_loaded()
+        self._load()
         points: list[Coordinate] = []
         for raw in timing_points:
             if not isinstance(raw, list) or len(raw) < 2:
@@ -285,9 +376,9 @@ class PhysicalRailwayGraph:
             return []
         result: list[Coordinate] = []
         for first, second in zip(points, points[1:]):
-            pair = self._route_pair(first, second)
+            pair = self._between(first, second)
             if len(pair) < 2:
                 return []
             _append_path(result, pair)
-        simplified = _simplify(result, max_points=max(2, max_points))
+        simplified = simplify(result, max_points=max(2, max_points))
         return [[lat, lon] for lat, lon in simplified]
