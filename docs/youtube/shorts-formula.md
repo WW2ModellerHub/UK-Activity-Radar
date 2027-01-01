@@ -244,8 +244,8 @@ A guess to test, not proof: Santa's question was 7 words on 2 lines (72%); the p
 
 The owner's choice. It replaces the older advice wherever they differ.
 
-1. **The look is `high`:** dark and stormy, seen from the side, one big real-looking plane or train, a glowing path, one or two lines to compare it with. Not a flat map, and not a nostalgic photo scene like `lost`.
-2. **Something mad by second 2.** Something the viewer can see is wrong, not just hear about: a plane far too high, a runway going under the sea. Moving from the first frame.
+1. **The look is `high`, meaning its level of finish, not its gloom** (the owner, 1 January). Bright sun is fine, whatever suits the story. Seen from the side, one big real-looking plane or train, a glowing path, one or two lines to compare it with. Not a flat map, and not a nostalgic photo scene like `lost`.
+2. **Something mad by second 2.** Something the viewer can see is wrong, not just hear about: a plane far too high, a plane landing in the sea. Moving from the first frame, and **madder than the start of `high`**: a plane that is too high has to be explained; the next one should not.
 3. **The mad thing must be true.** Sped up or stretched is fine if the film or description says so.
 4. **The test:** cover the words and turn the sound off. If the first two seconds don't make you say "what?!", change the event, not the speed. Making `lost` start faster left it the same Short.
 5. The rest stays: one short question, two acted voices, a wrong guess, the answer near the end, then a question to them.
