@@ -108,7 +108,8 @@ FILMS = {"edinburgh": (1.19, [
     (19.312, .3, "Look…|UP", [(0, .34, 0), (.5, 1.08, .25)], [0, 1]),
     (20.719, .7, "WHOA!|They’re EVERYWHERE!", [(.02, .74, 0), (1.0, 2.36, .15)], [0, 1]),
     (23.267, .2, "159 overground|train stations!|They got there FIRST!", [(0, 1.95, 0), (1.95, 3.18, 0), (3.42, 4.66, .12)], [0, 1, 2]),
-    (28.24, .35, "So…|who’s got it better?|NORTH|or SOUTH?", [(0, .68, 0), (.96, 1.94, .1), (2.22, 2.76, .2), (3.04, 3.7, .15)], [0, 1, 2, 3]),
+    (33.046, .25, "So the south never|NEEDED the Tube?", [(.02, 1.45, 0), (1.45, 2.61, 0)], [0, 1]),      # from south-acted.mp3, added to the end
+    (28.24, .35, "Who’s got it better?|NORTH|or SOUTH?", [(.96, 1.94, 0), (2.22, 2.76, .2), (3.04, 3.7, .15)], [0, 1, 2]),
 ])}
 SPEED, LINES = FILMS[FILM]
 with tempfile.TemporaryDirectory() as tmp:

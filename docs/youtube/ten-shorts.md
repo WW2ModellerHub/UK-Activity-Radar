@@ -795,11 +795,12 @@ What is real and what is ours:
 
 ## tube
 
-**Why does the Tube STOP here?!** 29 seconds, `tube-film.js`, two acted voices (`tube-acted.mp3`, 5 credits). Takes the place of `south`, which was a flat map and is not to be posted. London cut open from the side: a Tube train runs under the Thames and at 1.4 seconds hits solid earth where the tunnel ends. 241 stations north, 31 south. Then the camera climbs to the trains above ground.
+**Why does the Tube STOP here?!** 31 seconds, `tube-film.js`, two acted voices (`tube-acted.mp3`, 5 credits). Takes the place of `south`, which was a flat map and is not to be posted. London cut open from the side: a Tube train runs under the Thames and at 1.4 seconds hits solid earth where the tunnel ends. 241 stations north, 31 south. Then the camera climbs to the trains above ground.
 
 - **Real:** the counts are those of `south`. The Bakerloo line has ended at Elephant & Castle since 1906. The tunnels' colours are the lines' own, and each has about its share of the stations; the 31 southern ones are 3, 16, 6 and 6.
 - **Not real, and the description says so:** no train hits anything. It is not to scale, the tunnels are laid out to be counted, and the viaducts are stacked to show how many trains there are.
 - **The reason:** as for `south`: the ground is "partly" true, the railways "got there first" is the bigger reason.
+- **Lesson:** the first cut was good to look at but did not say its point. Asked "is it clear?", two things were missing: where "here" is (now NORTH LONDON, River Thames and SOUTH LONDON pass in the first 1.3 seconds), and the "so" ("So the south never needed the Tube?", reused from `south-acted.mp3`). Before finishing a film, say its message in one sentence and check that the film says that sentence too.
 - **Pictures:** train, green train, viaduct, houses and bursts of earth were made by the owner with an AI image tool, cut out. The soil, tunnel, river, sky and tower blocks are drawn by us. Sounds (`tube-run`, `tube-crash`, `tube-trains`) made with ffmpeg.
 
 ## Waiting to be built (1 January 2027)
