@@ -45,7 +45,7 @@ const Night={async load(){
  text(s,x,y,size,{c='#fff',al='left',w=900,font='Inter',glow=0,space=-.035,a=1}={}){if(a<=0)return;g.save();g.globalAlpha=a;g.font=`${w} ${size}px "${font}"`;g.letterSpacing=`${space*size}px`;g.textAlign=al;g.shadowColor='#000d';g.shadowBlur=size*.22;g.fillStyle=c;g.fillText(s,x,y);if(glow){g.shadowColor=c;g.shadowBlur=glow;g.fillText(s,x,y)}else g.fillText(s,x,y);g.restore()},
  wide(s,size,w=900,space=-.035){g.save();g.font=`${w} ${size}px Inter`;g.letterSpacing=`${space*size}px`;const n=g.measureText(s).width;g.restore();return n},
  brand(){g.drawImage(document.getElementById('logo'),64,60,52,52);this.text('Activity',130,98,34,{w:800,space:-.02});g.font='800 34px Inter';g.letterSpacing='-.68px';const n=g.measureText('Activity').width;g.letterSpacing='0px';this.text('Radar',130+n,98,34,{w:800,space:-.02,c:GREEN})}};
-</script><script src="night-films.js"></script><script>
+</script><script src="night-films.js"></script><script src="sea-film.js"></script><script>
 const FILM=NIGHT[new URLSearchParams(location.search).get('film')];
 window.ready=(async()=>{await Night.load();await document.getElementById('logo').decode();await Promise.all(['900 90px Inter','800 40px Inter','700 40px "JetBrains Mono"','800 40px "JetBrains Mono"'].map(f=>document.fonts.load(f)));const info=await FILM.setup();return{film:FILM.name,info,secs:FILM.secs,bells:FILM.bells,voice:FILM.voice,whoosh:FILM.whoosh,fx:FILM.fx,sounds:FILM.sounds,tech:true}})();
 window.render=t=>{const E=FILM.secs,back=ease(span(t,E-.4,E-.03));g.globalAlpha=1;FILM.draw(t);if(back>0){const o=new OffscreenCanvas(1080,1920);o.getContext('2d').drawImage(canvas,0,0);FILM.draw(0);g.globalAlpha=1-back;g.drawImage(o,0,0);g.globalAlpha=1}};
