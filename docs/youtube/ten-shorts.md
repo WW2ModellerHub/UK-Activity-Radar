@@ -781,3 +781,14 @@ What is real and what is ours:
 - **The names:** towns that lost their passenger trains between 1963 and 1973, each checked on 1 January 2027 (Wikipedia's station pages and lists, disused-stations.org.uk). Not all were on Beeching's own list.
 - **Ours:** the station is invented and every picture is AI-made. Answer Yes to YouTube's AI question.
 - **Second opening:** the first version (32 seconds, posted 1 January 2027) started with the engine far away and took five seconds to show the abandoned station; 38.5% stayed, from only about 26 views. This one starts with the engine close, shows the abandoned station by 1.7 seconds and the 2,363 by 8. Keep steam, flashes and fades under half a second in an opening.
+
+## sea
+
+**Is this plane landing in the SEA?!** 30.6 seconds. The first Short on the 1 January 2027 formula: the finish of `high`, in sunshine, with the mad thing at 1.5 seconds. In `sea-film.js`; two acted voices (`sea-acted.mp3`, 6 credits, cut by `acted_voice.py sea`). Replaces the older `barra`.
+
+- **Story:** a plane with wheels lands in the sea and keeps going. Seaplane? No, wheels. Crash? No, a normal flight from Glasgow. The sea drains away: it is a beach, and the runway. The tide comes back and it is gone. The last frame runs into the first.
+- **Real:** Barra Airport, Outer Hebrides. Scheduled flights from Glasgow by Twin Otter land on the beach; the tide covers the runways twice a day; flight times change with the tide (https://en.wikipedia.org/wiki/Barra_Airport).
+- **Not real, and say so in the description:** planes land when the tide is out, not in the sea. The tide is sped up, and the light lines are ours (the real runways are marked with wooden poles).
+- **Made from:** plane, splash and island are cut-outs the owner made with an image tool (`sea-*.png`). Sea, sand, sky, reflections and tide are a shader; engine, splash and tide sounds are made from tones and noise with ffmpeg.
+- **Camera:** 4 m up, down to 2 m for the chase, up to 8 m for the reveal, so the middle doesn't stand still.
+- **Proof for the subject:** Barra Shorts on other channels (16,000 to 85,000 subscribers) had 54,000, 61,000 and 261,000 views. "barra airport": about 30,000 searches a month worldwide.
