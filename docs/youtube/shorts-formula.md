@@ -240,6 +240,18 @@ Huhland, 272 subscribers, 36 seconds, 3D cartoon with a voice (Kokoro, free): 13
 
 A guess to test, not proof: Santa's question was 7 words on 2 lines (72%); the planes and train questions were 10 to 11 words on 3 lines (54%). And the three that kept most people all opened on a clean map of the whole UK. `wrong` tests both: 5 words, and the UK map split between 2026 and 2027.
 
+## The formula from 1 January 2027: the "plane too high" look, and something mad within two seconds
+
+The owner's choice. It replaces the older advice wherever they differ.
+
+1. **The look is `high`:** dark and stormy, seen from the side, one big real-looking plane or train, a glowing path, one or two lines to compare it with. Not a flat map, and not a nostalgic photo scene like `lost`.
+2. **Something mad by second 2.** Something the viewer can see is wrong, not just hear about: a plane far too high, a runway going under the sea. Moving from the first frame.
+3. **The mad thing must be true.** Sped up or stretched is fine if the film or description says so.
+4. **The test:** cover the words and turn the sound off. If the first two seconds don't make you say "what?!", change the event, not the speed. Making `lost` start faster left it the same Short.
+5. The rest stays: one short question, two acted voices, a wrong guess, the answer near the end, then a question to them.
+
+Early and thin: `high` had 53.3% staying from about 37 views, `lost` 38.5% from about 26. Look again once each has a few hundred.
+
 ## The look: the live map, not cartoons (from 31 December 2026)
 
 The user asked whether to move from the cartoon style to something real, cool and technical. Yes: a Short should look like the thing we want people to use. `night.html` draws Britain at night in 3D with real flights as lines of light at their true heights, city lights, a clock and big clean numbers. No emoji faces, cartoon houses or cartoon trains, and no AI-made "realistic" video.
