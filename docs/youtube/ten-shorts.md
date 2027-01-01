@@ -758,3 +758,13 @@ What is real and what is ours:
 - **Ours:** heights are stretched seven times, both planes alike; the buildings and the Thames are sketched. The plane, storm sky, clouds, runway and landmarks (Dartford Crossing, the O2, Canary Wharf) are pictures made with an AI image tool (`high-*`, 48 credits); the landmarks are larger than life, each at its real place. The weather is for mood, not that night's. Say so in the description.
 - **May change:** the airport has asked for a gentler 4.49 degree approach for some newer planes. Check before making this again.
 - **Lesson:** "hardest to land at" is an opinion. Ask something the picture can prove.
+
+## south
+
+**Why does HALF of London have almost no Tube?** 32 seconds, live-map look from above, two acted voices (`south-acted.mp3`, 7 credits, cut by `acted_voice.py south`). Every Tube station lights up, the south stays dark, then the ordinary trains are switched on.
+
+- **Proof:** a Short on the same question got 117,000 views in a month on a channel with about 1,200 subscribers; a long video on it got 28,000 on another that size.
+- **Real:** `south.json`. 241 Tube stations north of the Thames and 31 south, counted from the map data; the total matches the official 272 once Edgware Road, Hammersmith and Paddington count twice, as they do officially. 159 train stations south of the Thames in Greater London with passengers in 2025-26 (ORR), London Overground included. Some, such as Wimbledon and Richmond, are on both lists. The line of the Thames is by eye and was used to split them.
+- **The reason:** clay, easy to tunnel, lies mostly under the north, so the ground is "partly true". The bigger reason is that the south was already full of railways, later made electric. Do not say the Southern Railway blocked the Tube: no source found.
+- **Ours:** moving lights are for show, not real trains. The landmarks are pictures made with an AI image tool (`south-*.png`, 12 credits), far larger than life, near their real places.
+- **Credit in the description:** Map data © OpenStreetMap contributors.
