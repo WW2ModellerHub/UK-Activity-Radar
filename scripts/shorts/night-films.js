@@ -333,3 +333,68 @@ const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k
     // Landmarks standing at their real places, back to front.
     for (const [n, [lo, la, high]] of Object.entries(SIGHTS).sort((a, b) => b[1][1] - a[1][1])) { const p = at(lo, la), m = PIC[n]; if (!p) continue; const h = high * F / p[2], w = h * m.width / m.height; if (p[0] + w < 0 || p[0] - w > 1080) continue; g.save(); g.shadowColor = '#01060d'; g.shadowBlur = 18; g.drawImage(m, p[0] - w / 2, p[1] - h, w, h); g.restore(); } };
   NIGHT.south = film; }
+
+// 6. Did your town lose its trains? One station in three ages: steam, abandoned, back. Real-looking pictures with the camera moving through them, worked out for every dot by a shader; the steam train is a five-second clip (lost-clip.mp4, made ready by lost_clip.py).
+{ let V, cuts, gl, U, sheet, clip = []; const VP = [821, 952], FAR = Math.PI, CLIP = 4, RED = '#ff5a4f', GOLD = '#ffc861';
+  // Towns that lost their passenger trains between 1963 and 1973.
+  const TOWNS = ['Hawick', 'Louth', 'Bude', 'Ripon', 'Leek', 'Hornsea', 'Padstow', 'Glastonbury', 'Peterhead', 'Ilfracombe', 'Wetherby', 'St Andrews', 'Leigh', 'Keswick', 'Brackley', 'Caernarfon', 'Withernsea', 'Bideford', 'Fraserburgh', 'Mablethorpe'];
+  const SHADER = `precision highp float; uniform sampler2D A,B; uniform float t,dive,wipe,mist,steam,dark,train,lamp,shake; const vec2 S=vec2(1080.,1920.),V=vec2(821.,952.);
+    float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13);}
+    float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+    float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*n(p);p=p*2.03+vec2(17.3,9.1);a*=.5;}return s;}
+    // How near each dot is: 0 at the far end of the line, 1 at the edges. The camera moves by stretching near things more than far ones.
+    float near(vec2 p){float f=(p.y-V.y)/(S.y-V.y),l=(V.x-p.x)/V.x*.95,r=(p.x-V.x)/(S.x-V.x)*.8;float k=8.;return max(0.,log(exp(k*max(f,0.))+exp(k*max(l,0.)*mix(1.,.8,smoothstep(160.,-160.,p.y-V.y)))+exp(k*max(r,0.))-2.+1.)/k);}
+    vec3 see(sampler2D T,vec2 p){return texture2D(T,clamp(p/S,.001,.999)).rgb;}
+    float box(vec2 p,vec2 a,vec2 b,float r){vec2 c=(a+b)*.5,d=abs(p-c)-(b-a)*.5+r;return length(max(d,0.))+min(max(d.x,d.y),0.)-r;}
+    void main(){vec2 o=vec2(gl_FragCoord.x,S.y-gl_FragCoord.y),p=V+(o-V)/1.035+vec2(sin(t*61.),cos(t*47.))*shake;float m=near(p);vec2 q=V+(p-V)/(1.+dive*m);
+      vec3 a=see(A,q),b=see(B,q);
+      // The new train pulls in, growing along the rails.
+      if(train>1.){vec2 z=V+(p-V)/train;float d=min(box(z,vec2(757.,856.),vec2(859.,1012.),20.),box(z,vec2(708.,872.),vec2(775.,985.),8.));b=mix(b,see(B,z),smoothstep(3.,-4.,d));}
+      float w=wipe<=0.?-1.:wipe>=1.?1.:wipe*1.9-m*1.1-fbm(p*.006+t*.3)*.5;float k=smoothstep(0.,.22,w);vec3 c=mix(a,b,k);c+=vec3(1.,.86,.6)*.9*smoothstep(0.,.1,w)*smoothstep(.3,.1,w);
+      c=mix(c,vec3(dot(c,vec3(.3,.6,.1)))*vec3(.62,.74,.95),dark*.55)*(1.-dark*.45);
+      // Mist drifting along the line, thickest at the far end.
+      float f=fbm(vec2(p.x*.0032-t*.11,p.y*.0062+t*.03)+fbm(p*.004+t*.05)),far=exp(-m*3.2)*smoothstep(-700.,-60.,p.y-V.y);vec3 fog=mix(vec3(.50,.47,.47),vec3(.70,.78,.88),k)*(1.-dark*.45);
+      c=mix(c,fog,clamp(mist*f*(far*1.2+.22),0.,.92));
+      // A lamp in the mist.
+      vec2 e=p-V-vec2(-14.,10.);float r=length(e);c+=lamp*(vec3(1.,.93,.78)*(exp(-r*r/(200.+900.*lamp))*1.5+exp(-r/80.)*.5+exp(-r/420.)*.34*(.6+f)));
+      // Steam over everything.
+      if(steam>.001){float g=smoothstep(1.-steam*1.55,1.25-steam*1.25,fbm(p*.0028+vec2(t*.5,t*.35))+.12);c=mix(c,vec3(.80,.74,.69)*(.72+.4*fbm(p*.006-t*.6)),clamp(g,0.,1.));}
+      gl_FragColor=vec4(c,1.);}`;
+  const film = { name: 'lost', secs: 30, bells: [], whoosh: [], voice: 'lost-voice.mp3', sounds: [{ name: 'engine', src: 'lost-clip.mp3', at: 0, gain: 0.55 }],
+    async setup() { V = await J('lost-voice.json'); const pic = async (src) => { const m = new Image(); m.src = src; await m.decode(); return m; }, [A, B] = await Promise.all([pic('lost-lost.jpg'), pic('lost-now.jpg')]); film.pics = { A, B };
+      clip = await Promise.all(Array.from({ length: CLIP * 30 }, (_, i) => pic(`out/lost-clip/${String(i + 1).padStart(3, '0')}.jpg`)));
+      cuts = V.map((l, i) => (i ? l[0] - 0.08 : 0)); const said = (i, n) => pieces(V[i])[n][0]; film.said = said; film.secs = Math.ceil((V.at(-1)[1] + 1.5) * 30) / 30; film.on = V[9][0] - 0.35;
+      sheet = new OffscreenCanvas(1080, 1920); gl = sheet.getContext('webgl', { preserveDrawingBuffer: true }); const prog = gl.createProgram(); for (const [k, src] of [[gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'], [gl.FRAGMENT_SHADER, SHADER]]) { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
+      gl.linkProgram(prog); gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(prog, 'p'), 2, gl.FLOAT, false, 0, 0);
+      [A, B].forEach((m, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, m); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.uniform1i(gl.getUniformLocation(prog, 'AB'[i]), i); });
+      U = (o) => { for (const [k, v] of Object.entries(o)) gl.uniform1f(gl.getUniformLocation(prog, k), v); gl.drawArrays(gl.TRIANGLES, 0, 3); g.globalAlpha = 1; };
+      film.top = V[4][0] + 0.35; film.bells = [[0, 0.6], [film.on, 1], [V[11][0], 0.5]];
+      film.fx = [['start', 0, 1], ['hit', 0, 0.8], ['sweep', 2.5, 0.9], ['hit', said(2, 1), 0.9], ['hit', film.top, 1], ['hit', said(5, 0), 0.5], ['hit', said(6, 0), 0.7], ['hit', said(6, 1), 1], ['ping', said(8, 1) + 0.55, 0.35, 7], ['rise', film.on - 1.6, 0.9], ['hit', film.on, 1], ['sweep', film.on, 1], ['ping', said(9, 1), 0.6, 7], ['ping', said(10, 0), 0.6, 2], ['hit', said(10, 1), 0.5], ['ping', said(10, 3), 0.7, 7], ['ask', V[11][0], 0.7]];
+      for (let t = said(3, 0), last = 0; t < film.top; t += 1 / 15) { const n = Math.floor(list(t) / 60); if (n !== last) film.fx.push(['tick', +t.toFixed(3), 0.35, clamp(Math.round(n / 2), 0, 20)]); last = n; }
+      for (let t = V[7][1] + 0.2, gap = 0.55; t < film.on - 0.2; t += gap) { film.fx.push(['hit', +t.toFixed(3), 0.24], ['hit', +(t + 0.14).toFixed(3), 0.14]); gap = Math.max(0.3, gap - 0.05); }
+      return { cuts: cuts.map((v) => +v.toFixed(2)) }; },
+    draw(t) { let i = 0; while (i < V.length - 1 && t >= cuts[i + 1]) i += 1; const v = V[i], said = film.said, after = (a, k) => (t >= a ? Math.exp(-(t - a) * k) : 0), on = film.on;
+      if (t < CLIP) { const m = clip[clamp(Math.floor(t * 30), 0, clip.length - 1)], s = Math.max(1080 / m.width, 1920 / m.height), j = 7 * span(t, 0.6, 2.2) * (1 - span(t, 3, 4)); g.globalAlpha = 1; g.drawImage(m, 540 - m.width * s * 0.51 + Math.sin(t * 71) * j, 960 - m.height * s * 0.51 + Math.cos(t * 53) * j, m.width * s * 1.02, m.height * s * 1.02); }
+      if (t > CLIP - 0.5) { const thump = after(film.top, 6) + after(said(6, 1), 6) + after(on, 4) + 0.6 * after(said(2, 1), 7), dive = mix(0.02, 0.62, span(t, 3.5, on) ** 0.9), settle = ease(span(t, on, on + 1.2));
+        U({ t, dive: mix(dive, 0.1 + 0.16 * span(t, on, film.secs), settle), wipe: ease(span(t, on, on + 1.5)), mist: mix(0.9, 0.5, settle) + 0.4 * span(t, V[7][1], on) * (1 - settle), steam: 1 - ease(span(t, 3.65, 5.25)), dark: 0.55 * ease(span(t, V[7][0], V[8][0])) * (1 - settle), train: 1 + 0.85 * ease(span(t, on + 0.5, film.secs - 0.6)) ** 0.8, lamp: t < on ? 0.75 * span(t, said(8, 1) + 0.2, on) ** 1.6 : 0.75 * (1 - 0.72 * settle), shake: 9 * thump });
+        g.globalAlpha = span(t, CLIP - 0.5, CLIP - 0.05); g.drawImage(sheet, 0, 0); g.globalAlpha = 1; }
+      if (i === 6 || i === 7) names(t, V[6][0]);
+      const q = g.createLinearGradient(0, 0, 0, 640); q.addColorStop(0, '#02060dd0'); q.addColorStop(0.6, '#02060d70'); q.addColorStop(1, '#02060d00'); g.fillStyle = q; g.fillRect(0, 0, 1080, 640); const q2 = g.createLinearGradient(0, 1380, 0, 1920); q2.addColorStop(0, '#02060d00'); q2.addColorStop(0.5, '#02060d99'); q2.addColorStop(1, '#02060dcc'); g.fillStyle = q2; g.fillRect(0, 1380, 1080, 540); Night.brand();
+      const slam = (s, c, a, size, y) => { const u = ease(span(t, a, a + 0.16)); Night.text(s, 540, y, size * mix(1.18, 1, u), { al: 'center', c, glow: 26, a: u }); };
+      if (i === 0) title(1 + 0.05 * after(0, 6));
+      else if (i === 2 && t > said(2, 1)) { slam('ONE LIST', RED, said(2, 1), 196, 330); slam('Dr Beeching, 1963', '#fff', said(2, 1) + 0.25, 72, 440); }
+      else if (i === 3 || i === 4 || i === 5) { const z = 1 + 0.16 * after(film.top, 6); Night.text(Math.round(list(t)).toLocaleString('en-GB'), 540, 370, 290 * z, { al: 'center', font: 'Inter', space: -0.04, c: RED, glow: 26 }); Night.text('stations to close', 540, 500, 84, { al: 'center' }); }
+      else if (i === 6) { slam('2,000+', RED, said(6, 0), 260, 350); slam('GONE', '#fff', said(6, 1), 170, 545); }
+      else if (i === 7) { Night.text('GONE', 540, 290, 170, { al: 'center' }); slam('FOREVER?', RED, said(7, 1), 190, 460); }
+      else if (i === 9) { slam('THEY’RE', '#fff', said(9, 0), 130, 250); slam('COMING BACK', GREEN, said(9, 0) + 0.1, 126, 395); }
+      else if (i === 10) { if (t < said(10, 2)) { slam('ASHINGTON', '#fff', said(10, 0), 140, 255); slam('60 YEARS', GOLD, said(10, 1), 180, 420); if (t > said(10, 1)) slam('without trains', '#fff', said(10, 1), 72, 510); } else { slam('ASHINGTON: NOW', '#fff', said(10, 2), 104, 240); slam('2 MILLION', GREEN, said(10, 3), 188, 410); if (t > said(10, 3)) slam('journeys', '#fff', said(10, 3), 80, 505); } }
+      else if (i === 11) { Night.text('Which town', 540, 260, 140, { al: 'center', a: ease(span(t, V[11][0] - 0.05, V[11][0] + 0.15)) }); slam('is NEXT?', GOLD, V[11][0] + 0.1, 210, 450); }
+      if (i) caption(i === 11 && t > V[11][1] ? [0, film.secs, 'Name your town 👇', [V[11][1]]] : v, t, 1640); },
+    cover() { const { A } = film.pics, m = clip[56]; g.globalAlpha = 1; g.drawImage(A, 0, 0, 1080, 1920); const o = new OffscreenCanvas(1080, 1920), c = o.getContext('2d'); c.drawImage(m, 0, 0, 1080, 1920); c.globalCompositeOperation = 'destination-in'; const f = c.createLinearGradient(430, 0, 650, 0); f.addColorStop(0, '#0000'); f.addColorStop(1, '#000'); c.fillStyle = f; c.fillRect(0, 0, 1080, 1920); g.drawImage(o, 0, 0);
+      const q = g.createLinearGradient(0, 0, 0, 760); q.addColorStop(0, '#02060de8'); q.addColorStop(0.65, '#02060d90'); q.addColorStop(1, '#02060d00'); g.fillStyle = q; g.fillRect(0, 0, 1080, 760); Night.brand(); title(1.04); } };
+  const list = (t) => 2363 * span(t, film.said(3, 0), film.top) ** 2.2;
+  const title = (k) => { Night.text('Did YOUR town', 540, 270, 132 * k, { al: 'center' }); Night.text('LOSE its trains?', 540, 420, 124 * k, { al: 'center', c: RED, glow: 24 }); };
+  // Names come out of the mist and pass the camera.
+  const LANES = [[300, 1230], [740, 1400], [330, 800], [620, 1500], [300, 1440]];
+  const names = (t, t0) => TOWNS.forEach((s, n) => { const u = (t - t0 - n * 0.235) / 1.1; if (u <= 0 || u >= 1) return; const k = u ** 1.35, [x, y] = LANES[n % 5], size = mix(18, 104, k); Night.text(s, clamp(mix(VP[0], x, k), 300, 760), mix(VP[1] + 40, y, k), size, { al: 'center', w: 850, space: -0.02, c: '#ffe9c4', a: Math.min(1, u * 3) * (1 - span(u, 0.8, 1)) }); });
+  NIGHT.lost = film; }

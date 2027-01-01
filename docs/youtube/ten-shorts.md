@@ -770,3 +770,13 @@ What is real and what is ours:
 - **Wording:** "overground trains", because the Tube is trains too. It means every train line above ground, not only the London Overground network; say so in the description.
 - **Lesson:** the first cut looked messy: glowing dots on thick lines, five landmarks, the north's railways too. Thin lines, small plain dots, two landmarks and one new colour at a time.
 - **Credit in the description:** Map data © OpenStreetMap contributors.
+
+## lost
+
+**Did YOUR town lose its trains?** 32 seconds, the first in the realistic look. One station in three ages: steam, abandoned, back. Two acted voices (`lost-acted.mp3`, 7 credits, cut by `acted_voice.py lost`).
+
+- **Proof:** a video on 12 towns that lost their trains got 39,900 views in 3 days and 153 comments on a channel with 874 subscribers.
+- **How:** three still pictures made in ChatGPT from the same camera position (`lost-lost.jpg`, `lost-now.jpg`; the steam one became the clip). A shader moves the camera through them and adds mist, steam and the lamp. The steam train is a five-second clip made from the picture (`lost-clip.mp4`, 30 credits). Run `lost_clip.py` before `ten.js lost`: it paints out nonsense letters on the engine and plays the clip a quarter faster. A full render takes about three minutes.
+- **Real:** the 1963 Beeching report listed 2,363 stations to close. More than 2,000 closed between 1963 and the early 1970s; sources differ on the exact number, and some on the list never closed. Ashington lost its passenger trains in November 1964 and got them back on 15 December 2024; the Northumberland Line passed two million journeys by October 2026 (the whole line, not Ashington alone). Goods trains ran in between, so say "passenger trains" in the description.
+- **The names:** towns that lost their passenger trains between 1963 and 1973, from memory and not checked one by one against a source. Not all were on Beeching's own list.
+- **Ours:** the station is invented and every picture is AI-made. Answer Yes to YouTube's AI question.

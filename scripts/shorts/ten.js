@@ -7,7 +7,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { execFileSync } = require('node:child_process');
 
-const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over', 'edinburgh', 'worst', 'high', 'south'];       // NIGHT: films in the live-map look (night.html, night-films.js)
+const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over', 'edinburgh', 'worst', 'high', 'south', 'lost'];       // NIGHT: films in the live-map look (night.html, night-films.js)
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 
@@ -62,7 +62,7 @@ if (process.argv.includes('--town')) {
     const bell = { name: 'bell', src: info.tech ? ping : "aevalsrc='(0.5*sin(2*PI*659.3*t)+0.25*sin(2*PI*987.8*t))*exp(-2.2*t)*min(1,t/0.03)':d=3:s=44100", lavfi: true };
     const talk = info.voice ? [{ name: 'voice', src: path.join(__dirname, info.voice), at: 0, gain: 1.15 }, ...info.whoosh.map((at) => ({ name: 'swish', src: path.join(__dirname, 'sounds', 'swish.opus'), at, gain: 0.5 }))] : [], under = info.voice ? 0.32 : 1, fx = path.join(work, 'fx.wav');     // the tune sits under a voice
     if (info.fx) effects(fx, info.fx, SECONDS);       // a film with its own effects (zzfx.js) has no bells or swishes
-    const rest = info.fx ? [{ name: 'fx', src: fx, at: 0, gain: 0.34 }, talk[0]] : [...info.bells.map(([at, gain]) => ({ ...bell, at, gain: gain * (info.voice ? 0.55 : 1) })), ...talk];
+    const rest = info.fx ? [{ name: 'fx', src: fx, at: 0, gain: 0.34 }, talk[0], ...(info.sounds || []).map((r) => ({ ...r, src: path.join(__dirname, r.src) }))] : [...info.bells.map(([at, gain]) => ({ ...bell, at, gain: gain * (info.voice ? 0.55 : 1) })), ...talk];
     execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: under }, ...rest], SECONDS, sound));
     if (remix) { const to = path.join(out, `${film}-remix.mp4`); execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.resolve(remix), '-i', sound, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', to]); console.log(to); return; }
     console.log(encode({ frames: work, sound, out: path.join(out, `${film}.mp4`), fps: FPS, seconds: SECONDS }));
