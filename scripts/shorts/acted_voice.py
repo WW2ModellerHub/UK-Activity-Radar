@@ -31,7 +31,7 @@ FILMS = {"edinburgh": (1.19, [
     (36.567, .4, "And the coach?|Oh dear…|5½ MORE HOURS", [(.02, .57, 0), (.86, 1.68, .08), (2.26, 2.9, .3), (3.4, 5.25, .3)], [1, 2, 3]),
     (42.011, .2, "Which would YOU take?", [(.02, .5, 0), (.66, 1.65, .1)], [0]),
 ]), "worst": (1.16, [
-    (0, 0, "The WORST trains in Britain?", [(.07, 2.86, 0)], [0]),
+    (0, 0, "Whose trains are LATE the most?", [(0.05, 2.71, 0)], [0]),
     (3, .1, "567 busy stations|ONE loser", [(.01, 2.82, 0), (3.02, 4.26, .14)], [0, 1]),
     (7.619, .12, "Under 1 in 5 trains late?|You’re SAFE", [(.02, 2.22, 0), (2.61, 3.39, .2)], [0, 1]),
     (11.266, .15, "Hang on…|LONDON’S gone!|Nearly ALL of it!", [(.02, .49, 0), (.91, 2.0, .25), (2.18, 3.17, .12)], [0, 1, 2]),

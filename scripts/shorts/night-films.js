@@ -181,7 +181,7 @@ const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k
       if (i >= 7 && i < 12 && t > said(7, 2)) { const u = ease(span(t, said(7, 2), said(7, 2) + 0.15)); [[S[2], 'Stafford', -1], [S[1], 'Tamworth', 1], [S[0], 'Manchester Oxford Rd', 0]].forEach(([s, n]) => { const gone = t > s.out; if (gone && t > s.out + 1.1) return; if (s.i && t > film.win + 0.25) return; tag(n, s.lo, s.la, gone ? GREEN : RED, u, s.i === 2 ? -78 : 78); }); }
       const big = (n, p, q, col, k = 1) => { const y = 330; Night.text(n, 54, y, 250 * k, { font: 'Inter', space: -0.04, c: col, glow: 26 }); const x = 54 + Night.wide(n, 250 * k, 900, -0.04) + 34; Night.text(p, x, y - 92, 66); Night.text(q, x, y - 18, 66); };
       const slam = (s, col, at, size = 160, y = 320) => { const u = ease(span(t, at, at + 0.16)); Night.text(s, 540, y, size * mix(1.18, 1, u), { al: 'center', c: col, glow: 30, a: u }); };
-      if (i === 0) { Night.text('The WORST', 540, 262, 156 * (1 + 0.12 * after(0, 6)), { al: 'center', c: RED, glow: 26 }); Night.text('trains in Britain?', 540, 408, 112, { al: 'center' }); }
+      if (i === 0) { Night.text('LATE the most?', 540, 400, 130 * (1 + 0.06 * after(0, 6)), { al: 'center', c: RED, glow: 26 }); Night.text('Whose trains are', 540, 250, 112, { al: 'center' }); }
       else if (i < 8) { const n = left(t); big(String(n), i < 2 ? 'busy' : 'stations', i < 2 ? 'stations' : 'still in', RED, 1 + 0.18 * (after(said(7, 0), 8) + after(said(7, 1), 8) + after(said(7, 2), 8))); }
       else if (i === 8) slam('STAFFORD?', RED, said(8, 0), 164);
       else if (i === 9) t < said(9, 1) ? slam('NOPE.', GREEN, said(9, 0), 230) : slam('THIRD', GREEN, said(9, 1), 200);
@@ -190,7 +190,7 @@ const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k
       else { Night.text('How bad', 540, 250, 150, { al: 'center' }); Night.text('is YOURS?', 540, 402, 166, { al: 'center', c: AMBER, glow: 24 }); }
       if (i === 11 && t > said(11, 2)) Night.text('late = over 3 minutes', 540, 1440, 56, { al: 'center', w: 800, c: '#cfe6f2' });
       if (i && !(i === 11 && t < said(11, 2)) && i < 12) caption(v, t, 1570); if (i === 12) Night.text('Tell us your station 👇', 540, 1570, 74, { al: 'center', w: 850, a: ease(span(t, V[12][0] + 0.5, V[12][0] + 0.7)) }); },
-    cover() { look([-2.5, 53.9], 840, 0); dots(0, 840, 0, 0.95); Night.edge(); Night.brand(); Night.text('WORST', 540, 300, 236, { al: 'center', c: RED, glow: 26 }); Night.text('trains in Britain?', 540, 448, 118, { al: 'center' });
+    cover() { look([-2.5, 53.9], 840, 0); dots(0, 840, 0, 0.95); Night.edge(); Night.brand(); Night.text('LATE the most?', 540, 440, 138, { al: 'center', c: RED, glow: 26 }); Night.text('Whose trains are', 540, 285, 122, { al: 'center' });
       g.beginPath(); g.roundRect(56, 1650, 968, 138, 38); g.fillStyle = AMBER; g.fill(); g.save(); g.font = '900 76px Inter'; g.letterSpacing = '-2.4px'; g.textAlign = 'center'; g.fillStyle = '#08131f'; g.fillText('Is it YOUR station?', 540, 1747); g.restore(); } };
   const left = (t) => S.reduce((n, s) => n + (s.out > t && s.on <= t), 0);
   const look = (c, far, shake) => { view({ lo: c[0], la: c[1], far, tilt: mix(50, 30, span(Math.log(far), Math.log(150), Math.log(900))), turn: 0, y: 1000 + shake, lift: 3 }); Night.ground(); Night.bloom(0.35); };
