@@ -718,7 +718,7 @@ Replies: `node scripts/shorts/ten.js stop --town Leeds "Milton Keynes"`
 
 ## edinburgh
 
-**Train, plane or coach: who gets to Edinburgh first?** 32 seconds, live-map look, told as a TV-style race. Render: `node scripts/shorts/ten.js edinburgh`.
+**Train, plane or coach: who gets to Edinburgh first?** 36 seconds, live-map look, told as a TV-style race. Render: `node scripts/shorts/ten.js edinburgh`.
 
 Topic proof (31 Dec 2026): "London to Edinburgh: train v plane v coach" got 35k views in about a day on a 71-subscriber channel.
 
@@ -728,6 +728,7 @@ What we learnt making it (the user's words):
 - "Like a Top Gear race. So much suspense": a countdown, one big number to watch, a false ending, a level finish, a pause before the winner, then a joke.
 - "First 2 seconds is nothingness": no countdown or still map. Everything is already moving on the first frame.
 - "PLANE on the Tube" made no sense. A label says what is really there: "Tube to the plane", "Tram to the city", and "PLANE" only in the air.
+- "The voice has zero enthusiasm": the free voice (`voice.py`) cannot act. This film uses two of vidIQ's voices, Daniel (shouting the race) and George (dry), with acting notes such as [shouting] and [deadpan]. It cost 8 credits as a dialogue. `acted_voice.py` cuts it tight and times every phrase.
 
 What is real and what is ours:
 

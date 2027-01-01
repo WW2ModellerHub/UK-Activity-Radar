@@ -1,7 +1,7 @@
 // The films for night.html: real data on the 3D night map. Each has secs, setup() and draw(t); a voice (NAME-voice.json, made by voice.py) sets the cuts.
 const NIGHT = {};
 const words = (q) => q.replace(/[^\w ]/g, '').length + 2;
-const pieces = (v) => { const c = v[2].split('|'), n = c.map(words), all = n.reduce((p, q) => p + q, 0); let sum = 0; return c.map((w, i) => { const a = v[0] + sum / all * (v[1] - v[0]); sum += n[i]; return [a, v[0] + sum / all * (v[1] - v[0]), w]; }); };
+const pieces = (v) => { if (v[3]) return v[2].split('|').map((w, i) => [v[3][i], v[3][i + 1] ?? v[1], w]); const c = v[2].split('|'), n = c.map(words), all = n.reduce((p, q) => p + q, 0); let sum = 0; return c.map((w, i) => { const a = v[0] + sum / all * (v[1] - v[0]); sum += n[i]; return [a, v[0] + sum / all * (v[1] - v[0]), w]; }); };
 const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k) => t < q[1] || k === p.length - 1), [a, , w] = p[i]; if (t > v[1] + 0.12) return; Night.text(w, 500, y, 74, { al: 'center', w: 850, a: ease(span(t, a, a + 0.08)) }); };
 
 // 1. How many planes pass within 5 miles of your town in an hour? A real hour, recorded by planes-log.js; over-planes.json is made by over_plan.py.
