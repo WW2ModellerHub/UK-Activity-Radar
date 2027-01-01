@@ -38,7 +38,8 @@ with tempfile.TemporaryDirectory() as tmp:
             k = np.clip((1.12 - edge) / 0.14, 0, 1)[..., None] * np.clip((f - 30) / 4, 0, 1)
             im.paste(Image.fromarray((np.asarray(patch, float) * (1 - k) + clean * k).astype("uint8")), (left, top))
         im.save(OUT / f"{n:03d}.jpg", quality=94)
-subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{SKIP / 24:.3f}", "-i", HERE / "lost-clip.mp4", "-vn", "-af", "atempo=1.25,afade=t=out:st=3.2:d=0.9", "-b:a", "160k", HERE / "lost-clip.mp3"], check=True)
+# The film starts 46 pictures in, with the engine already close, so the sound does too.
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{(SKIP + 46) / 24:.3f}", "-i", HERE / "lost-clip.mp4", "-vn", "-af", "atempo=1.25,afade=t=out:st=1.5:d=0.9", "-b:a", "160k", HERE / "lost-clip.mp3"], check=True)
 print(n, "pictures")
 
 # The new train pulling in (lost-arrive.mp4): nothing to paint out, just the pictures and the sound, a quarter faster.
