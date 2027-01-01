@@ -40,3 +40,10 @@ with tempfile.TemporaryDirectory() as tmp:
         im.save(OUT / f"{n:03d}.jpg", quality=94)
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{SKIP / 24:.3f}", "-i", HERE / "lost-clip.mp4", "-vn", "-af", "atempo=1.25,afade=t=out:st=3.2:d=0.9", "-b:a", "160k", HERE / "lost-clip.mp3"], check=True)
 print(n, "pictures")
+
+# The new train pulling in (lost-arrive.mp4): nothing to paint out, just the pictures and the sound, a quarter faster.
+ARRIVE = OUT.parent / "lost-arrive"
+ARRIVE.mkdir(parents=True, exist_ok=True)
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", "lost-arrive.mp4", "-q:v", "2", str(ARRIVE / "%03d.jpg")], check=True)
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", "lost-arrive.mp4", "-vn", "-af", "atempo=1.25,afade=t=in:d=0.3,afade=t=out:st=3.5:d=0.6", "-b:a", "160k", "lost-arrive.mp3"], check=True)
+print(len(list(ARRIVE.glob("*.jpg"))), "pictures of the new train")

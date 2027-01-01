@@ -334,11 +334,11 @@ const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k
     for (const [n, [lo, la, high]] of Object.entries(SIGHTS).sort((a, b) => b[1][1] - a[1][1])) { const p = at(lo, la), m = PIC[n]; if (!p) continue; const h = high * F / p[2], w = h * m.width / m.height; if (p[0] + w < 0 || p[0] - w > 1080) continue; g.save(); g.shadowColor = '#01060d'; g.shadowBlur = 18; g.drawImage(m, p[0] - w / 2, p[1] - h, w, h); g.restore(); } };
   NIGHT.south = film; }
 
-// 6. Did your town lose its trains? One station in three ages: steam, abandoned, back. Real-looking pictures with the camera moving through them, worked out for every dot by a shader; the steam train is a five-second clip (lost-clip.mp4, made ready by lost_clip.py).
-{ let V, cuts, gl, U, sheet, clip = []; const VP = [821, 952], FAR = Math.PI, CLIP = 3, GOOD = 66, RED = '#ff5a4f', GOLD = '#ffc861';
+// 6. Did your town lose its trains? One station in three ages: steam, abandoned, back. Real-looking pictures with the camera moving through them, worked out for every dot by a shader; both trains are five-second clips (lost-clip.mp4 and lost-arrive.mp4, made ready by lost_clip.py).
+{ let V, cuts, gl, U, sheet, clip = [], arrive = []; const VP = [821, 952], FAR = Math.PI, CLIP = 3, GOOD = 66, RED = '#ff5a4f', GOLD = '#ffc861';
   // Towns that lost their passenger trains between 1963 and 1973.
   const TOWNS = ['Hawick', 'Louth', 'Bude', 'Ripon', 'Leek', 'Hornsea', 'Padstow', 'Glastonbury', 'Peterhead', 'Ilfracombe', 'Wetherby', 'St Andrews', 'Leigh', 'Keswick', 'Brackley', 'Caernarfon', 'Withernsea', 'Bideford', 'Fraserburgh', 'Mablethorpe'];
-  const SHADER = `precision highp float; uniform sampler2D A,B,C; uniform float t,dive,wipe,mist,steam,dark,here,zoom,flare,lamp,shake; const vec2 S=vec2(1080.,1920.),V=vec2(821.,952.);
+  const SHADER = `precision highp float; uniform sampler2D A,B; uniform float t,dive,wipe,mist,steam,dark,zoom,lamp,shake; const vec2 S=vec2(1080.,1920.),V=vec2(821.,952.);
     float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13);}
     float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
     float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*n(p);p=p*2.03+vec2(17.3,9.1);a*=.5;}return s;}
@@ -346,9 +346,8 @@ const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k
     float near(vec2 p){float f=(p.y-V.y)/(S.y-V.y),l=(V.x-p.x)/V.x*.95,r=(p.x-V.x)/(S.x-V.x)*.8;float k=8.;return max(0.,log(exp(k*max(f,0.))+exp(k*max(l,0.)*mix(1.,.8,smoothstep(160.,-160.,p.y-V.y)))+exp(k*max(r,0.))-2.+1.)/k);}
     vec3 see(sampler2D T,vec2 p){return texture2D(T,clamp(p/S,.001,.999)).rgb;}
     void main(){vec2 o=vec2(gl_FragCoord.x,S.y-gl_FragCoord.y),p=V+(o-V)/1.035+vec2(sin(t*61.),cos(t*47.))*shake;float m=near(p);vec2 q=V+(p-V)/(1.+dive*m);
-      vec3 a=see(A,q),b=see(B,q);
-      // The train has arrived: a second picture, where it stands beside the platform. It is only ever enlarged whole, so that train, rails and platform stay together.
-      if(here>.5)b=see(C,V+(p-V)/zoom);
+      // The new station is a clip, only ever enlarged whole, so that train, rails and platform stay together.
+      vec3 a=see(A,q),b=see(B,vec2(809.,987.)+(p-vec2(809.,987.))/zoom);
       float w=wipe<=0.?-1.:wipe>=1.?1.:wipe*1.9-m*1.1-fbm(p*.006+t*.3)*.5;float k=smoothstep(0.,.22,w);vec3 c=mix(a,b,k);c+=vec3(1.,.86,.6)*.9*smoothstep(0.,.1,w)*smoothstep(.3,.1,w);
       c=mix(c,vec3(dot(c,vec3(.3,.6,.1)))*vec3(.62,.74,.95),dark*.55)*(1.-dark*.45);
       // Mist drifting along the line, thickest at the far end.
@@ -356,29 +355,28 @@ const caption = (v, t, y = 1470) => { const p = pieces(v), i = p.findIndex((q, k
       c=mix(c,fog,clamp(mist*f*(far*1.2+.22),0.,.92));
       // A lamp in the mist.
       vec2 e=p-V-vec2(-14.,10.);float r=length(e);c+=lamp*(vec3(1.,.93,.78)*(exp(-r*r/(200.+900.*lamp))*1.5+exp(-r/80.)*.5+exp(-r/420.)*.34*(.6+f)));
-      // The headlights flare across the screen while the pictures change over.
-      if(flare>.001){float d=length(p-vec2(806.,950.));c=mix(c,vec3(1.,.93,.80),min(1.,flare*(exp(-d/(40.+1100.*flare*flare))*1.5+flare*flare*.35)));}
       // Steam over everything.
       if(steam>.001){float g=smoothstep(1.-steam*1.55,1.25-steam*1.25,fbm(p*.0028+vec2(t*.5,t*.35))+.12);c=mix(c,vec3(.80,.74,.69)*(.72+.4*fbm(p*.006-t*.6)),clamp(g,0.,1.));}
       gl_FragColor=vec4(c,1.);}`;
-  const film = { name: 'lost', secs: 30, bells: [], whoosh: [], voice: 'lost-voice.mp3', sounds: [{ name: 'engine', src: 'lost-clip.mp3', at: 0, gain: 0.55 }],
-    async setup() { V = await J('lost-voice.json'); const pic = async (src) => { const m = new Image(); m.src = src; await m.decode(); return m; }, [A, B, C] = await Promise.all([pic('lost-lost.jpg'), pic('lost-now.jpg'), pic('lost-here.jpg')]); film.pics = { A, B };
-      clip = await Promise.all(Array.from({ length: GOOD }, (_, i) => pic(`out/lost-clip/${String(i + 1).padStart(3, '0')}.jpg`)));
-      cuts = V.map((l, i) => (i ? l[0] - 0.08 : 0)); const said = (i, n) => pieces(V[i])[n][0]; film.said = said; film.secs = Math.ceil((V.at(-1)[1] + 1.5) * 30) / 30; film.on = V[9][0] - 0.35; film.here = said(10, 0);
+  const film = { name: 'lost', secs: 30, bells: [], whoosh: [], voice: 'lost-voice.mp3', sounds: [{ name: 'engine', src: 'lost-clip.mp3', at: 0, gain: 0.55 }, { name: 'arrive', src: 'lost-arrive.mp3', at: 21, gain: 0.5 }],
+    async setup() { V = await J('lost-voice.json'); const pic = async (src) => { const m = new Image(); m.src = src; await m.decode(); return m; }, A = await pic('lost-lost.jpg'); film.pics = { A };
+      clip = await Promise.all(Array.from({ length: GOOD }, (_, i) => pic(`out/lost-clip/${String(i + 1).padStart(3, '0')}.jpg`))); arrive = await Promise.all(Array.from({ length: 124 }, (_, i) => pic(`out/lost-arrive/${String(i + 1).padStart(3, '0')}.jpg`)));
+      cuts = V.map((l, i) => (i ? l[0] - 0.08 : 0)); const said = (i, n) => pieces(V[i])[n][0]; film.said = said; film.secs = Math.ceil((V.at(-1)[1] + 1.5) * 30) / 30; film.on = V[9][0] - 0.35; 
       sheet = new OffscreenCanvas(1080, 1920); gl = sheet.getContext('webgl', { preserveDrawingBuffer: true }); const prog = gl.createProgram(); for (const [k, src] of [[gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'], [gl.FRAGMENT_SHADER, SHADER]]) { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
       gl.linkProgram(prog); gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(prog, 'p'), 2, gl.FLOAT, false, 0, 0);
-      [A, B, C].forEach((m, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, m); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.uniform1i(gl.getUniformLocation(prog, 'ABC'[i]), i); });
+      [A, arrive[0]].forEach((m, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, m); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.uniform1i(gl.getUniformLocation(prog, 'AB'[i]), i); });
       U = (o) => { for (const [k, v] of Object.entries(o)) gl.uniform1f(gl.getUniformLocation(prog, k), v); gl.drawArrays(gl.TRIANGLES, 0, 3); g.globalAlpha = 1; };
-      film.top = V[4][0] + 0.35; film.bells = [[0, 0.6], [film.on, 1], [V[11][0], 0.5]];
-      film.fx = [['start', 0, 1], ['hit', 0, 0.8], ['sweep', 2.1, 0.9], ['hit', 2.75, 0.8], ['hit', said(2, 1), 0.9], ['hit', film.top, 1], ['hit', said(5, 0), 0.5], ['hit', said(6, 0), 0.7], ['hit', said(6, 1), 1], ['ping', said(8, 1) + 0.55, 0.35, 7], ['rise', film.on - 1.6, 0.9], ['hit', film.on, 1], ['sweep', film.on, 1], ['ping', said(9, 1), 0.6, 7], ['sweep', film.here - 0.4, 0.9], ['hit', film.here, 1], ['hit', said(10, 1), 0.5], ['ping', said(10, 3), 0.7, 7], ['ask', V[11][0], 0.7]];
+      film.top = V[4][0] + 0.35; film.sounds[1].at = film.on; film.bells = [[0, 0.6], [film.on, 1], [V[11][0], 0.5]];
+      film.fx = [['start', 0, 1], ['hit', 0, 0.8], ['sweep', 2.1, 0.9], ['hit', 2.75, 0.8], ['hit', said(2, 1), 0.9], ['hit', film.top, 1], ['hit', said(5, 0), 0.5], ['hit', said(6, 0), 0.7], ['hit', said(6, 1), 1], ['ping', said(8, 1) + 0.55, 0.35, 7], ['rise', film.on - 1.6, 0.9], ['hit', film.on, 1], ['sweep', film.on, 1], ['ping', said(9, 1), 0.6, 7], ['ping', said(10, 0), 0.6, 2], ['hit', said(10, 1), 0.5], ['ping', said(10, 3), 0.7, 7], ['ask', V[11][0], 0.7]];
       for (let t = said(3, 0), last = 0; t < film.top; t += 1 / 15) { const n = Math.floor(list(t) / 60); if (n !== last) film.fx.push(['tick', +t.toFixed(3), 0.35, clamp(Math.round(n / 2), 0, 20)]); last = n; }
       for (let t = V[7][1] + 0.2, gap = 0.55; t < film.on - 0.2; t += gap) { film.fx.push(['hit', +t.toFixed(3), 0.24], ['hit', +(t + 0.14).toFixed(3), 0.14]); gap = Math.max(0.3, gap - 0.05); }
       return { cuts: cuts.map((v) => +v.toFixed(2)) }; },
     draw(t) { let i = 0; while (i < V.length - 1 && t >= cuts[i + 1]) i += 1; const v = V[i], said = film.said, after = (a, k) => (t >= a ? Math.exp(-(t - a) * k) : 0), on = film.on;
       // The clip is used only while the engine is on the rails (it slides off them later). Then the last picture rushes at us from the far end of the line, so the rails and wheels stay together.
       if (t < CLIP) { const m = clip[clamp(Math.floor(t * 30), 0, GOOD - 1)], d = Math.max(0, t - GOOD / 30), j = 7 * span(t, 0.6, 2.2); for (let k = 0; k < (d ? 5 : 1); k += 1) { const e = Math.max(0, d - k * 0.008), z = 1.02 * Math.exp(0.95 * e + 1.5 * e * e); g.globalAlpha = 1 / (k + 1); g.drawImage(m, VP[0] * (1 - z) + Math.sin(t * 71) * j, VP[1] * (1 - z) + Math.cos(t * 53) * j, 1080 * z, 1920 * z); } g.globalAlpha = 1; }
-      if (t > CLIP - 0.5) { const thump = after(film.top, 6) + after(said(6, 1), 6) + after(on, 4) + after(film.here, 5) + 0.6 * after(said(2, 1), 7), dive = mix(0.02, 0.62, span(t, 2.6, on) ** 0.9), settle = ease(span(t, on, on + 1.2));
-        U({ t, dive: mix(dive, 0.1 + 0.16 * span(t, on, film.secs), settle), wipe: ease(span(t, on, on + 1.5)), mist: t >= film.here ? 0.22 : mix(0.9, 0.5, settle) + 0.4 * span(t, V[7][1], on) * (1 - settle), steam: 1 - ease(span(t, 2.95, 4.7)), dark: 0.55 * ease(span(t, V[7][0], V[8][0])) * (1 - settle), here: t >= film.here ? 1 : 0, zoom: 1.02 + 0.10 * span(t, film.here, film.secs), flare: t < film.here ? ease(span(t, film.here - 0.4, film.here)) : 1 - ease(span(t, film.here, film.here + 0.45)), lamp: t < on ? 0.75 * span(t, said(8, 1) + 0.2, on) ** 1.6 : t < film.here ? 0.75 * (1 - 0.72 * settle) : 0, shake: 9 * thump });
+      if (t > CLIP - 0.5) { const thump = after(film.top, 6) + after(said(6, 1), 6) + after(on, 4) + 0.6 * after(said(2, 1), 7), dive = mix(0.02, 0.62, span(t, 2.6, on) ** 0.9), settle = ease(span(t, on, on + 1.2));
+        if (t >= on) { gl.activeTexture(gl.TEXTURE1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, arrive[clamp(Math.floor((t - on) * 30), 0, 123)]); }
+        U({ t, dive: mix(dive, 0.1 + 0.16 * span(t, on, film.secs), settle), wipe: ease(span(t, on, on + 1.5)), mist: mix(0.9, 0.2, settle) + 0.4 * span(t, V[7][1], on) * (1 - settle), steam: 1 - ease(span(t, 2.95, 4.7)), dark: 0.55 * ease(span(t, V[7][0], V[8][0])) * (1 - settle), zoom: 1 + 0.07 * span(t, on, film.secs), lamp: t < on ? 0.75 * span(t, said(8, 1) + 0.2, on) ** 1.6 : 0.75 * (1 - settle), shake: 9 * thump });
         g.globalAlpha = ease(span(t, CLIP - 0.5, CLIP - 0.08)); g.drawImage(sheet, 0, 0); g.globalAlpha = 1; }
       if (i === 6 || i === 7) names(t, V[6][0]);
       const q = g.createLinearGradient(0, 0, 0, 640); q.addColorStop(0, '#02060dd0'); q.addColorStop(0.6, '#02060d70'); q.addColorStop(1, '#02060d00'); g.fillStyle = q; g.fillRect(0, 0, 1080, 640); const q2 = g.createLinearGradient(0, 1380, 0, 1920); q2.addColorStop(0, '#02060d00'); q2.addColorStop(0.5, '#02060d99'); q2.addColorStop(1, '#02060dcc'); g.fillStyle = q2; g.fillRect(0, 1380, 1080, 540); Night.brand();
