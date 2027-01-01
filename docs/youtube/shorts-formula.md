@@ -250,7 +250,28 @@ The owner's choice. It replaces the older advice wherever they differ.
 4. **The test:** cover the words and turn the sound off. If the first two seconds don't make you say "what?!", change the event, not the speed. Making `lost` start faster left it the same Short.
 5. The rest stays: one short question, two acted voices, a wrong guess, the answer near the end, then a question to them.
 
-Early and thin: `high` had 53.3% staying from about 37 views, `lost` 38.5% from about 26. Look again once each has a few hundred.
+Early on `high` had 53.3% staying from about 37 views, `lost` 38.5% from about 26. By 7:20pm the same day `high` ("Why this airport is a pilot's worst nightmare") was at 58.4% and 1,267 views; `lost` was still stuck.
+
+### Start at the end: what the slow trains Short does (1 January 2027)
+
+YouTube Studio, 4 December to 1 January, stayed to watch and times shown in the feed:
+
+| Short | Stayed | Shown |
+|---|---|---|
+| Santa, which town last | 71.5% | 13,610 |
+| Why British trains are so slow | 69.4% | 3,791 |
+| Train v plane v coach | 61.9% | 1,402 (day one) |
+| Santa times REVEALED | 60.8% | 2,054 |
+| How many Starlinks | 59.9% | 2,177 |
+| Avoid this station | 59.5% | 1,334 (day one) |
+| `high` | 58.4% | 1,118 (day one) |
+| One train, one aircraft, or a busy map (late train, ghost train, buses, US aircraft, Brighton) | 21% to 37% | up to 1,150 |
+
+- **Every Short shown more than 1,850 times had about 60% or more staying.** None below that got past it. That is the number to aim for. (It may work both ways, and it is 27 Shorts.)
+- **Slow trains opens with the race nearly over:** "China's there. We're near Darlington". You see who loses, then at 1.7 seconds it goes back to the start line. The shock comes first, the reason second.
+- **It is a moan we all share, and it is us against them.** Five things moving, one clearly losing, no explaining.
+- So try: the shocking result in the first second, a jump back to the start, somebody losing, and a question people already ask.
+
 
 ## The look: the live map, not cartoons (from 31 December 2026)
 
