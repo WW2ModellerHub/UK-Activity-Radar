@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""Cut the two acted voices of `edinburgh` (edinburgh-acted.mp3, made with vidIQ's voices) into a tight track, and time every phrase.
+"""Cut the two acted voices of a film (FILM-acted.mp3, made with vidIQ's voices) into a tight track, and time every phrase.
 
-    python3 scripts/shorts/acted_voice.py        # needs numpy, soundfile, ffmpeg
+    python3 scripts/shorts/acted_voice.py FILM        # edinburgh or worst; needs numpy, soundfile, ffmpeg
 
-Writes edinburgh-voice.mp3 and edinburgh-voice.json: [[start, end, "words|shown", [when each piece starts, ...]], ...].
+Writes FILM-voice.mp3 and FILM-voice.json: [[start, end, "words|shown", [when each piece starts, ...]], ...].
 """
 import json
 import pathlib
 import subprocess
+import sys
 import tempfile
 
 import numpy as np
 import soundfile as sf
 
-HERE, SPEED = pathlib.Path(__file__).parent, 1.19
+HERE, FILM = pathlib.Path(__file__).parent, sys.argv[1]
 # where the line starts in the recording; silence before it; words shown; phrases (from, to, silence before); which phrases start a new piece of the words
-LINES = [
+FILMS = {"edinburgh": (1.19, [
     (0, 0, "TRAIN|PLANE|COACH|Who’s FIRST?", [(.06, .69, 0), (.69, 1.27, 0), (1.40, 1.92, .06), (2.14, 3.36, .1)], [0, 1, 2, 3]),
     (3.657, .1, "7:30am… and they’re OFF!", [(.02, 2.26, 0)], [0]),
     (6.193, .12, "The train’s MILES ahead|Taking the plane?|You’re still on the TUBE", [(.01, 1.66, 0), (1.99, 2.82, .16), (3.02, 4.85, .16)], [0, 1, 2]),
@@ -29,10 +30,25 @@ LINES = [
     (33.944, .9, "TRAIN WINS!|By FIVE minutes", [(.02, .92, 0), (1.05, 2.36, .12)], [0, 1]),
     (36.567, .4, "And the coach?|Oh dear…|5½ MORE HOURS", [(.02, .57, 0), (.86, 1.68, .08), (2.26, 2.9, .3), (3.4, 5.25, .3)], [1, 2, 3]),
     (42.011, .2, "Which would YOU take?", [(.02, .5, 0), (.66, 1.65, .1)], [0]),
-]
+]), "worst": (1.16, [
+    (0, 0, "The WORST trains in Britain?", [(.07, 2.86, 0)], [0]),
+    (3, .1, "567 busy stations|ONE loser", [(.01, 2.82, 0), (3.02, 4.26, .14)], [0, 1]),
+    (7.619, .12, "Under 1 in 5 trains late?|You’re SAFE", [(.02, 2.22, 0), (2.61, 3.39, .2)], [0, 1]),
+    (11.266, .15, "Hang on…|LONDON’S gone!|Nearly ALL of it!", [(.02, .49, 0), (.91, 2.0, .25), (2.18, 3.17, .12)], [0, 1, 2]),
+    (14.619, .12, "Yes.|Stop moaning, London", [(.02, .66, 0), (.86, 2.34, .15)], [0, 1]),
+    (17.269, .12, "Now it’s 1 in 3!|Birmingham New Street?", [(.02, 1.48, 0), (1.86, 2.98, .25)], [0, 1]),
+    (20.412, .25, "Escapes.|Just!", [(.02, 1.18, 0), (1.38, 2.0, .12)], [0, 1]),
+    (22.615, .12, "30 left!|10!|3!", [(.02, .94, 0), (1.02, 1.72, .15), (1.82, 2.68, .2)], [0, 1, 2]),
+    (25.461, .15, "It’s STAFFORD!|It’s GOT to be Stafford!", [(.01, 1.22, 0), (1.37, 2.47, .12)], [0, 1]),
+    (28.134, .5, "No.|Third.", [(.02, .43, 0), (.77, 1.29, .3)], [0, 1]),
+    (29.714, .35, "Two left.|TAMWORTH…|or MANCHESTER?", [(.02, .68, 0), (1.08, 1.63, .35), (2.02, 2.85, .35)], [0, 1, 2]),
+    (32.816, .95, "MANCHESTER!|OXFORD ROAD!|Almost HALF are late", [(.02, .87, 0), (1.06, 1.96, .15), (2.15, 4.01, .25)], [0, 1, 2]),
+    (37.045, .35, "How bad is YOURS?", [(.01, .72, 0), (.92, 2.32, .15)], [0]),
+])}
+SPEED, LINES = FILMS[FILM]
 with tempfile.TemporaryDirectory() as tmp:
     wav = pathlib.Path(tmp) / "in.wav"
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", HERE / "edinburgh-acted.mp3", "-ac", "1", "-ar", "44100", wav], check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", HERE / f"{FILM}-acted.mp3", "-ac", "1", "-ar", "44100", wav], check=True)
     a, rate = sf.read(wav)
     parts, rows, now = [], [], 0.0
     for at, wait, shown, phrases, starts in LINES:
@@ -53,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp:
         rows.append([round(first / SPEED, 2), round(now / SPEED, 2), shown, [round(when[i] / SPEED, 2) for i in starts]])
     out = pathlib.Path(tmp) / "out.wav"
     sf.write(out, np.clip(np.concatenate(parts), -1, 1), rate)
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", out, "-af", f"atempo={SPEED},highpass=f=70,acompressor=threshold=-18dB:ratio=2.5:attack=5:release=80:makeup=3dB,loudnorm=I=-15:TP=-1.5:LRA=9", "-ar", "44100", "-b:a", "160k", HERE / "edinburgh-voice.mp3"], check=True)
-    (HERE / "edinburgh-voice.json").write_text(json.dumps(rows, ensure_ascii=False))
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", out, "-af", f"atempo={SPEED},highpass=f=70,acompressor=threshold=-18dB:ratio=2.5:attack=5:release=80:makeup=3dB,loudnorm=I=-15:TP=-1.5:LRA=9", "-ar", "44100", "-b:a", "160k", HERE / f"{FILM}-voice.mp3"], check=True)
+    (HERE / f"{FILM}-voice.json").write_text(json.dumps(rows, ensure_ascii=False))
     for row in rows:
         print(row)

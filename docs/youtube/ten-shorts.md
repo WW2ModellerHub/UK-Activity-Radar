@@ -736,3 +736,13 @@ What is real and what is ours:
 - **Plane, 4h 13m:** the flight path is one we recorded (`edinburgh-flight.json`), but its real departure was a different time. Ours, with hand luggage only: 55 minutes to Heathrow, 95 there, 53 in the air, 20 from landing to the tram, 30 for the tram (the airport's own figure). Five minutes either way changes the winner, so say it is an estimate.
 - **Coach, 9h 40m:** National Express's fastest advertised time. Its road is a sketch at an even speed.
 - Miles are straight-line distance to the middle of Edinburgh. Fares are left out: air fares change too much to state one honestly.
+
+## worst
+
+**The WORST trains in Britain?** 35 seconds, live-map look, two acted voices (`worst-acted.mp3`, 7 credits, cut by `acted_voice.py worst`). A knockout of the 567 stations in Great Britain with over a million passengers a year.
+
+- **Proof:** Shorts about the worst station got 13,000 views on a channel with 10 subscribers and 54,000 on one with 2,200.
+- **Figures:** the share of recorded trains over 3 minutes late, from the Office of Rail and Road's table 3130a, the 13 four-week periods to December 2026, weighted by recorded stops. Cancelled trains are not counted. Passengers are from table 1410.
+- **Result:** Manchester Oxford Road 44.9%, Tamworth 42.5%, Stafford 42.1%. Birmingham New Street is 32.7%, just under 1 in 3. In London 22 of 237 stations have 1 in 5 or more late.
+- **Say "busy":** a few quieter stations are later still, such as Penrith at 49.0%.
+- **Replies:** `python3 scripts/shorts/station_late.py "Stoke"` gives any station's figures.
