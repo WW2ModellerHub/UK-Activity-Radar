@@ -792,3 +792,9 @@ What is real and what is ours:
 - **Made from:** plane, splash and island are cut-outs the owner made with an image tool (`sea-*.png`). Sea, sand, sky, reflections and tide are a shader; engine, splash and tide sounds are made from tones and noise with ffmpeg.
 - **Camera:** 4 m up, down to 2 m for the chase, up to 8 m for the reveal, so the middle doesn't stand still.
 - **Proof for the subject:** Barra Shorts on other channels (16,000 to 85,000 subscribers) had 54,000, 61,000 and 261,000 views. "barra airport": about 30,000 searches a month worldwide.
+
+## Waiting to be built (1 January 2027)
+
+- **`south` again, on the new formula.** From the side, a cutaway: a Tube train races under London and at 1.5 seconds hits solid earth, because the tunnel stops. Then the camera climbs through the ground to find ordinary trains everywhere. Same facts as `south`. True: the Bakerloo line has ended at Elephant & Castle since 1906. Not true, so say so: no train hits anything. Waiting for four cut-out pictures from the owner. The flat-map version is not to be posted.
+- **Lightning.** A bolt hits an airliner in the first second. True: about once a year for each airliner, on average (Airbus: every 3,000 flight hours). Uses the plane and storm sky from `high`. Waiting for a yes.
+- **Turned down:** "Is your train slower than a 1938 steam train?" (the owner wanted a different topic).
