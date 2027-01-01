@@ -755,6 +755,6 @@ What is real and what is ours:
 - **Proof:** Shorts on London City's steep landing got 17,000 views in 5 days on a channel with 81 subscribers, and 24,000 on one with 88.
 - **Real:** both planes are from our recording of 31 December 2026. The one into London City flew level at 2,950 ft until 5.6 miles out, then came down 529 ft a mile (5.7 degrees). The normal one is into Heathrow: 295 ft a mile (3.2 degrees). Across the hour, 20 or so other airports came out at 2.9 to 3.3.
 - **On screen:** the published angles, 5.5 and 3 degrees. Pilots need special training for it.
-- **Ours:** heights are stretched seven times, both planes alike; the buildings and the Thames are sketched.
+- **Ours:** heights are stretched seven times, both planes alike; the buildings and the Thames are sketched, and so are the landmarks (Dartford Crossing, Thames Barrier, the O2, Canary Wharf), each at its real place.
 - **May change:** the airport has asked for a gentler 4.49 degree approach for some newer planes. Check before making this again.
 - **Lesson:** "hardest to land at" is an opinion. Ask something the picture can prove.
