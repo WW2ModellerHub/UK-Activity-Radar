@@ -793,8 +793,16 @@ What is real and what is ours:
 - **Camera:** 4 m up, down to 2 m for the chase, up to 8 m for the reveal, so the middle doesn't stand still.
 - **Proof for the subject:** Barra Shorts on other channels (16,000 to 85,000 subscribers) had 54,000, 61,000 and 261,000 views. "barra airport": about 30,000 searches a month worldwide.
 
+## tube
+
+**Why does the Tube STOP here?!** 29 seconds, `tube-film.js`, two acted voices (`tube-acted.mp3`, 5 credits). Takes the place of `south`, which was a flat map and is not to be posted. London cut open from the side: a Tube train runs under the Thames and at 1.4 seconds hits solid earth where the tunnel ends. 241 stations north, 31 south. Then the camera climbs to the trains above ground.
+
+- **Real:** the counts are those of `south`. The Bakerloo line has ended at Elephant & Castle since 1906. The tunnels' colours are the lines' own, and each has about its share of the stations; the 31 southern ones are 3, 16, 6 and 6.
+- **Not real, and the description says so:** no train hits anything. It is not to scale, the tunnels are laid out to be counted, and the viaducts are stacked to show how many trains there are.
+- **The reason:** as for `south`: the ground is "partly" true, the railways "got there first" is the bigger reason.
+- **Pictures:** train, green train, viaduct, houses and bursts of earth were made by the owner with an AI image tool, cut out. The soil, tunnel, river, sky and tower blocks are drawn by us. Sounds (`tube-run`, `tube-crash`, `tube-trains`) made with ffmpeg.
+
 ## Waiting to be built (1 January 2027)
 
-- **`south` again, on the new formula.** From the side, a cutaway: a Tube train races under London and at 1.5 seconds hits solid earth, because the tunnel stops. Then the camera climbs through the ground to find ordinary trains everywhere. Same facts as `south`. True: the Bakerloo line has ended at Elephant & Castle since 1906. Not true, so say so: no train hits anything. Waiting for four cut-out pictures from the owner. The flat-map version is not to be posted.
 - **Lightning.** A bolt hits an airliner in the first second. True: about once a year for each airliner, on average (Airbus: every 3,000 flight hours). Uses the plane and storm sky from `high`. Waiting for a yes.
 - **Turned down:** "Is your train slower than a 1938 steam train?" (the owner wanted a different topic).

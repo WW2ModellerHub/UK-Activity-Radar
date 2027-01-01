@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cut the two acted voices of a film (FILM-acted.mp3, made with vidIQ's voices) into a tight track, and time every phrase.
 
-    python3 scripts/shorts/acted_voice.py FILM        # edinburgh, worst, high, south, lost or sea; needs numpy, soundfile, ffmpeg
+    python3 scripts/shorts/acted_voice.py FILM        # edinburgh, worst, high, south, lost, sea or tube; needs numpy, soundfile, ffmpeg
 
 Writes FILM-voice.mp3 and FILM-voice.json: [[start, end, "words|shown", [when each piece starts, ...]], ...].
 """
@@ -97,6 +97,18 @@ FILMS = {"edinburgh": (1.19, [
     (23.109, .25, "Barra, in Scotland|The beach IS the runway!", [(0, 1.58, 0), (1.86, 3.38, .2)], [0, 1]),
     (26.898, .35, "But then…|the tide comes back|TWICE a day…|the runway’s GONE", [(0, .6, 0), (.9, 2.02, .2), (2.36, 3.22, .25), (3.5, 4.56, .25)], [0, 1, 2, 3]),
     (31.739, .5, "So…|would YOU get on it?", [(.02, .6, 0), (.82, 1.861, .12)], [0, 1]),
+]), "tube": (1.1, [
+    (0, 0, "Why does the Tube STOP…|HERE?!", [(.06, 1.42, 0), (1.78, 2.34, .3)], [0, 1]),
+    (2.655, .35, "Where’s the REST of it?!", [(0, 1.22, 0)], [0]),
+    (4.116, .15, "Welcome…|to SOUTH London", [(.1, .84, 0), (1.06, 2.28, .15)], [0, 1]),
+    (6.719, .15, "North of the river?|241 Tube stations!", [(0, .98, 0), (1.28, 3.88, .15)], [0, 1]),
+    (10.91, .15, "South?|31.", [(.02, .55, 0), (.94, 1.66, .4)], [0, 1]),
+    (12.802, .15, "THIRTY-ONE?!|Is the ground|too hard to dig?", [(.04, 1.24, 0), (1.58, 2.3, .12), (2.3, 3.36, 0)], [0, 1, 2]),
+    (16.378, .12, "Partly.|But that’s NOT|the big reason", [(0, .6, 0), (.88, 1.72, .2), (1.72, 2.52, 0)], [0, 1, 2]),
+    (19.312, .3, "Look…|UP", [(0, .34, 0), (.5, 1.08, .25)], [0, 1]),
+    (20.719, .7, "WHOA!|They’re EVERYWHERE!", [(.02, .74, 0), (1.0, 2.36, .15)], [0, 1]),
+    (23.267, .2, "159 overground|train stations!|They got there FIRST!", [(0, 1.95, 0), (1.95, 3.18, 0), (3.42, 4.66, .12)], [0, 1, 2]),
+    (28.24, .35, "So…|who’s got it better?|NORTH|or SOUTH?", [(0, .68, 0), (.96, 1.94, .1), (2.22, 2.76, .2), (3.04, 3.7, .15)], [0, 1, 2, 3]),
 ])}
 SPEED, LINES = FILMS[FILM]
 with tempfile.TemporaryDirectory() as tmp:
