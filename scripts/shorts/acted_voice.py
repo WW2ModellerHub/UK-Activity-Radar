@@ -65,9 +65,9 @@ FILMS = {"edinburgh": (1.19, [
     (14.555, .15, "It’s the ground, isn’t it?|Too hard to dig!", [(.03, 1.21, 0), (1.48, 2.54, .12)], [0, 1]),
     (17.39, .1, "That’s what everybody says|And it’s PARTLY true", [(.01, 1.51, 0), (1.87, 3.14, .18)], [0, 1]),
     (20.999, .3, "But watch the dark bit…", [(.02, 1.23, 0)], [0]),
-    (22.84, .75, "Now switch on the TRAINS!", [(.02, 1.61, 0)], [0]),
-    (24.562, .35, "WHOA!|They’re EVERYWHERE!", [(.02, .87, 0), (1.18, 2.51, .12)], [0, 1]),
-    (27.221, .15, "159 train stations!|They got there FIRST!", [(.03, 2.37, 0), (2.57, 3.81, .15)], [0, 1]),
+    (38.48, .75, "Now switch on the|OVERGROUND trains!", [(.05, 1.0, 0), (1.0, 2.56, 0)], [0, 1]),
+    (41.208, .35, "WHOA!|They’re EVERYWHERE!", [(.0, .74, 0), (.95, 2.34, .12)], [0, 1]),
+    (43.690, .15, "159 overground|train stations!|They got there FIRST!", [(.02, 2.15, 0), (2.15, 3.2, 0), (3.43, 4.8, .12)], [0, 1, 2]),
     (31.196, .12, "So the south never|NEEDED the Tube?", [(.02, 1.45, 0), (1.45, 2.61, 0)], [0, 1]),
     (33.976, .15, "Ooh, careful…|So who’s got it better?|NORTH|or SOUTH?", [(.01, 1.21, 0), (1.55, 2.7, .2), (2.98, 3.43, .15), (3.66, 4.33, .15)], [0, 1, 2, 3]),
 ])}

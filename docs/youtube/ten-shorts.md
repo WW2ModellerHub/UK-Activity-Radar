@@ -761,11 +761,12 @@ What is real and what is ours:
 
 ## south
 
-**Why does HALF of London have almost no Tube?** 32 seconds, live-map look from above, two acted voices (`south-acted.mp3`, 7 credits, cut by `acted_voice.py south`). Every Tube station lights up, the south stays dark, then the ordinary trains are switched on.
+**Why does HALF of London have almost no Tube?** 34 seconds, live-map look from above, two acted voices (`south-acted.mp3`, 9 credits, cut by `acted_voice.py south`). Every Tube station lights up, the south stays dark, then the ordinary trains are switched on.
 
 - **Proof:** a Short on the same question got 117,000 views in a month on a channel with about 1,200 subscribers; a long video on it got 28,000 on another that size.
 - **Real:** `south.json`. 241 Tube stations north of the Thames and 31 south, counted from the map data; the total matches the official 272 once Edgware Road, Hammersmith and Paddington count twice, as they do officially. 159 train stations south of the Thames in Greater London with passengers in 2025-26 (ORR), London Overground included. Some, such as Wimbledon and Richmond, are on both lists. The line of the Thames is by eye and was used to split them.
 - **The reason:** clay, easy to tunnel, lies mostly under the north, so the ground is "partly true". The bigger reason is that the south was already full of railways, later made electric. Do not say the Southern Railway blocked the Tube: no source found.
 - **Ours:** moving lights are for show, not real trains. The landmarks are pictures made with an AI image tool (`south-*.png`, 12 credits), far larger than life, near their real places.
+- **Wording:** "overground trains", because the Tube is trains too. It means every train line above ground, not only the London Overground network; say so in the description.
 - **Lesson:** the first cut looked messy: glowing dots on thick lines, five landmarks, the north's railways too. Thin lines, small plain dots, two landmarks and one new colour at a time.
 - **Credit in the description:** Map data © OpenStreetMap contributors.
