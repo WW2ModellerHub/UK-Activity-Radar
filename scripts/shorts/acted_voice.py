@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cut the two acted voices of a film (FILM-acted.mp3, made with vidIQ's voices) into a tight track, and time every phrase.
 
-    python3 scripts/shorts/acted_voice.py FILM        # edinburgh or worst; needs numpy, soundfile, ffmpeg
+    python3 scripts/shorts/acted_voice.py FILM        # edinburgh, worst or high; needs numpy, soundfile, ffmpeg
 
 Writes FILM-voice.mp3 and FILM-voice.json: [[start, end, "words|shown", [when each piece starts, ...]], ...].
 """
@@ -44,6 +44,19 @@ FILMS = {"edinburgh": (1.19, [
     (29.714, .35, "Two left.|TAMWORTH…|or MANCHESTER?", [(.02, .68, 0), (1.08, 1.63, .35), (2.02, 2.85, .35)], [0, 1, 2]),
     (32.816, .95, "MANCHESTER!|OXFORD ROAD!|Almost HALF are late", [(.02, .87, 0), (1.06, 1.96, .15), (2.15, 4.01, .25)], [0, 1, 2]),
     (37.045, .35, "How bad is YOURS?", [(.01, .72, 0), (.92, 2.32, .15)], [0]),
+]), "high": (1.12, [
+    (0, 0, "Hang on!|Is this plane TOO HIGH to land?", [(.02, .58, 0), (.91, 2.71, .15)], [0, 1]),
+    (3.068, .15, "That’s the runway|A normal plane|would be down THERE", [(.01, 1.02, 0), (1.34, 2.15, .25), (2.15, 3.1, 0)], [0, 1, 2]),
+    (6.507, .12, "Nearly TWICE as high!|Nearly 3,000 feet!", [(.02, 1.85, 0), (1.96, 3.53, .1)], [0, 1]),
+    (10.252, .1, "It’s NOT coming down!|It’ll never make it!", [(.02, 1.56, 0), (1.68, 2.94, .1)], [0, 1]),
+    (13.518, .45, "Wait for it…", [(.02, .98, 0)], [0]),
+    (14.783, .6, "Oh!|Down it GOES!", [(.02, .45, 0), (.73, 1.69, .12)], [0, 1]),
+    (16.741, .15, "2,000!|1,000!|500!", [(.02, .8, 0), (1.02, 1.92, .3), (2.15, 3.25, .3)], [0, 1, 2]),
+    (20.215, .55, "And…|landed.", [(.02, .69, 0), (.92, 1.57, .2)], [0, 1]),
+    (22.071, .3, "HOW?!", [(.01, .76, 0)], [0]),
+    (23.136, .2, "London City Airport|EVERY plane comes in|nearly twice as steep", [(.02, 1.37, 0), (1.75, 2.95, .2), (2.95, 4.22, 0)], [0, 1, 2]),
+    (27.708, .15, "And the pilots need|special training!", [(.02, 1.25, 0), (1.25, 2.38, 0)], [0, 1]),
+    (30.318, .3, "Would YOU want it?", [(.02, .66, 0), (.91, 2.31, .12)], [0]),
 ])}
 SPEED, LINES = FILMS[FILM]
 with tempfile.TemporaryDirectory() as tmp:
@@ -58,10 +71,11 @@ with tempfile.TemporaryDirectory() as tmp:
         now += wait
         parts.append(np.zeros(int(wait * rate)))
         first, when = now, []
-        for c, (_, _, gap) in zip(cut, phrases):
-            n = 220
+        for k, (c, (_, _, gap)) in enumerate(zip(cut, phrases)):
+            ends = k == len(cut) - 1 or phrases[k + 1][2] > 0 or phrases[k + 1][0] != phrases[k][1]
+            n = 220 if gap or c is cut[0] else 1
             c[:n] *= np.linspace(0, 1, n)
-            c[-n:] *= np.linspace(1, 0, n)
+            c[-220:] *= np.linspace(1, 0, 220) if ends else 1
             parts += [np.zeros(int(gap * rate)), c * gain]
             now += gap
             when.append(now)

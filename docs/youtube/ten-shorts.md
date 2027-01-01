@@ -747,3 +747,14 @@ What is real and what is ours:
 - **Say "late", not "worst":** the first version asked for the "worst" trains, which could mean dirty, full or dear. Name the thing that was measured. Nor "most late trains": that is a count, and a big station like Birmingham New Street would win it.
 - **Say "busy":** a few quieter stations are later still, such as Penrith at 49.0%.
 - **Replies:** `python3 scripts/shorts/station_late.py "Stoke"` gives any station's figures.
+
+## high
+
+**Is this plane TOO HIGH to land?** 30 seconds, live-map look from the side, two acted voices (`high-acted.mp3`, 6 credits, cut by `acted_voice.py high`). A real flight into London City Airport against a normal one.
+
+- **Proof:** Shorts on London City's steep landing got 17,000 views in 5 days on a channel with 81 subscribers, and 24,000 on one with 88.
+- **Real:** both planes are from our recording of 31 December 2026. The one into London City flew level at 2,950 ft until 5.6 miles out, then came down 529 ft a mile (5.7 degrees). The normal one is into Heathrow: 295 ft a mile (3.2 degrees). Across the hour, 20 or so other airports came out at 2.9 to 3.3.
+- **On screen:** the published angles, 5.5 and 3 degrees. Pilots need special training for it.
+- **Ours:** heights are stretched seven times, both planes alike; the buildings and the Thames are sketched.
+- **May change:** the airport has asked for a gentler 4.49 degree approach for some newer planes. Check before making this again.
+- **Lesson:** "hardest to land at" is an opinion. Ask something the picture can prove.
