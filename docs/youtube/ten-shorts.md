@@ -812,7 +812,17 @@ What is real and what is ours:
 - **Not real, and the description says so:** the planes, colours and airfield are drawn by us and simplified; planes never fly nose to tail; the go-around is an example; "one down, one up" is speeded up; the gap lines are not to scale.
 - **Sounds:** jets and wind from vidIQ's library, cut with ffmpeg. The rest is ZzFX.
 
+## slip
+
+**Why did British trains DROP their last carriage at FULL SPEED?!** 51 seconds, `slip-film.js` in 3D (`train3d.js`, on top of `plane3d.js`'s sky and tools), one storyteller and one worried passenger (`slip-acted.mp3`, 11 credits). "Problem, fix, new problem": stopping makes everyone late, so let the carriage go, so it's a runaway, so a guard with a brake, so brake too soon or too late, so how does it get home. It ends with the opening seen from inside the loose carriage. The message: some trains let people off without stopping, by leaving their carriage behind.
+
+- **Real:** these were "slip coaches", used in Britain from 1858 until the last single one at Bicester North in September 1960 (sources say the 9th or the 10th). A guard on board released the hook and worked the carriage's own brake. Some expresses dropped three portions on one run. Joining one to a moving train was never found practicable, so an ordinary train took it back. Sources: [Wikipedia](https://en.wikipedia.org/wiki/Slip_coach), [Railway Wonders of the World](https://railwaywondersoftheworld.com/slip-coaches.html), [Amusing Planet](https://www.amusingplanet.com/2020/08/slip-coach-trains-that-split.html).
+- **Not real, and the description says so:** the train, town and station are drawn by us; the gap opens much faster than it did; "too soon" and "too late" are examples; three carriages dropping within two seconds stands for three places along one journey.
+- **Why this and not lightning:** on 2 January 2027 YouTube was full of near-identical lightning Shorts, mostly stuck at 200 to 1,800 views. The best recent ones on dropped carriages had 25,000 and 13,000.
+- **Sounds:** trains, brakes and steam from vidIQ's library, cut with ffmpeg. The rest is ZzFX.
+- Trains keep left, so the platform is on the left of the line. Very long thin boxes (rails, fences) are made of 20 m pieces: in one piece they showed through the carriages.
+
 ## Waiting to be built (1 January 2027)
 
-- **Lightning.** A bolt hits an airliner in the first second. True: about once a year for each airliner, on average (Airbus: every 3,000 flight hours). Uses the plane and storm sky from `high`. Waiting for a yes.
+- **Lightning.** A bolt hits an airliner in the first second. True: about once a year for each airliner, on average (Airbus: every 3,000 flight hours). Uses the plane and storm sky from `high`. Put off on 2 January: too many near-identical Shorts (see `slip`).
 - **Turned down:** "Is your train slower than a 1938 steam train?" (the owner wanted a different topic).

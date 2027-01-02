@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cut the two acted voices of a film (FILM-acted.mp3, made with vidIQ's voices) into a tight track, and time every phrase.
 
-    python3 scripts/shorts/acted_voice.py FILM        # edinburgh, worst, high, south, lost, sea, tube or gatwick; needs numpy, soundfile, ffmpeg
+    python3 scripts/shorts/acted_voice.py FILM        # edinburgh, worst, high, south, lost, sea, tube, gatwick or slip; needs numpy, soundfile, ffmpeg
 
 Writes FILM-voice.mp3 and FILM-voice.json: [[start, end, "words|shown", [when each piece starts, ...]], ...].
 """
@@ -124,6 +124,20 @@ FILMS = {"edinburgh": (1.19, [
     (40.122, .2, "But he’s STILL in the way!|So they built him a SLIP ROAD|Off he goes…|and the next one’s rolling", [(.02, 2.46, 0), (2.86, 4.54, .2), (4.94, 5.64, .2), (5.9, 7.66, .15)], [0, 1, 2, 3]),
     (48.194, .25, "On New Year’s Eve|we watched one TAKE OFF|THIRTY SECONDS later…|the next was over the runway", [(.02, .96, 0), (1.16, 2.44, .1), (2.7, 4.1, .2), (4.28, 6.02, .12)], [0, 1, 2, 3]),
     (54.611, .25, "So yes|There IS a plane on the runway|It’s just LEAVING", [(.04, .7, 0), (.92, 2.44, .12), (2.86, 3.68, .35)], [0, 1, 2]),
+]), "slip": (1.08, [
+    (0, 0, "This train’s at FULL SPEED…|and the last carriage|has just come OFF!", [(.02, 1.70, 0), (1.89, 2.78, .1), (2.78, 3.85, 0)], [0, 1, 2]),
+    (4.09, .15, "There are PEOPLE in there!", [(.01, 1.34, 0)], [0]),
+    (5.66, .25, "It’s all right|They did it ON PURPOSE", [(.01, .94, 0), (1.23, 2.47, .15)], [0, 1]),
+    (8.52, .25, "Nearly everyone wants|the BIG CITY|But a few want|this LITTLE TOWN|Stop for them…|and the whole train’s LATE", [(.01, 1.2, 0), (1.2, 2.06, 0), (2.41, 3.25, .2), (3.25, 4.19, 0), (4.55, 5.37, .2), (5.60, 7.29, .15)], [0, 1, 2, 3, 4, 5]),
+    (16.14, .25, "So DON’T stop|Just… LET GO|of their carriage", [(.01, .95, 0), (1.18, 1.60, .15), (1.80, 2.4, .15), (2.4, 3.14, 0)], [0, 1, 3]),
+    (19.62, .25, "But now it’s a RUNAWAY|with no ENGINE!|So there’s a GUARD on board|with his own BRAKE", [(.01, 1.25, 0), (1.33, 2.28, .08), (2.53, 3.88, .2), (3.95, 5.02, .08)], [0, 1, 2, 3]),
+    (25.01, .2, "Brake too SOON?|You’re stuck in a FIELD|Too LATE?", [(.01, .83, 0), (1.08, 2.23, .15), (2.57, 3.17, .25)], [0, 1, 2]),
+    (28.42, .15, "“That was my STOP!”", [(.01, 1.38, 0)], [0]),
+    (30.05, .3, "Get it RIGHT…|and you roll up|to the platform|Like a shopping trolley…|full of PEOPLE", [(.01, .71, 0), (.87, 1.6, .15), (1.6, 2.41, 0), (2.68, 3.71, .2), (3.88, 4.79, .15)], [0, 1, 2, 3, 4]),
+    (35.26, .25, "But how do you get it HOME?|Nobody found a way|to hook one back ON at speed|So another train|had to come and FETCH it", [(.02, 1.29, 0), (1.62, 3.1, .2), (3.1, 4.72, 0), (5.01, 5.95, .2), (5.95, 7.02, 0)], [0, 1, 2, 3, 4]),
+    (42.59, .25, "Britain did this|for a HUNDRED YEARS|Some trains dropped THREE|One town after another", [(.01, .85, 0), (.85, 2.03, 0), (2.25, 3.81, .15), (3.92, 5.30, .1)], [0, 1, 2, 3]),
+    (48.19, .25, "The LAST one was in 1960|So if you’re in the|back carriage TODAY…", [(.01, 1.91, 0), (2.16, 3.15, .2), (3.15, 4.28, 0)], [0, 1, 2]),
+    (52.74, .3, "Er…|why is the train|getting SMALLER?", [(.01, .58, 0), (.70, 1.5, .1), (1.5, 2.63, 0)], [0, 1, 2]),
 ])}
 SPEED, LINES = FILMS[FILM]
 with tempfile.TemporaryDirectory() as tmp:
