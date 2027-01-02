@@ -811,6 +811,7 @@ What is real and what is ours:
 - **Our own recording** (`recordings/new-years-eve-planes.ndjson.xz`, 31 December 2026): one plane was first seen in the air, at 101 ft, at 8:38:52, and the next crossed the start of the runway at about 8:39:18. We only look every ten seconds, so lift-off is worked out as about five seconds earlier: about 31 seconds. It was the closest pair we could time that hour. No flight names are shown.
 - **Not real, and the description says so:** the planes, colours and airfield are drawn by us and simplified; planes never fly nose to tail; the go-around is an example; "one down, one up" is speeded up; the gap lines are not to scale.
 - **Sounds:** jets and wind from vidIQ's library, cut with ffmpeg. The rest is ZzFX.
+- **Result, 2 January 2027.** Posted 7:42am, a Saturday. 2,784 views and 81 likes (2.9%) after 7.9 hours: first of our last ten Shorts at that age, twice the next best (1,390), and still adding about 300 an hour when the others had levelled off near 1,300. The owner changed the title about an hour in, to "What happens when a plane is too slow at Gatwick?"; views rose after it, but that does not prove the title did it. First test of "Problem, fix, new problem", so `slip` (same shape) is the second. Stayed-to-watch not known yet.
 
 ## slip
 
