@@ -576,7 +576,7 @@ def _tv_route(item) -> dict | None:
     global _tv_route_pool
 
     from .flight_routes import airline_callsign
-    known, route = site.flight_route_lookup.peek(item.name)
+    known, route = site.flight_route_lookup.peek(item.name, item)
     if known:
         return route
     code, clock = airline_callsign(item.name), time.monotonic()
@@ -591,7 +591,7 @@ def _tv_route(item) -> dict | None:
 
     def look() -> None:
         try:
-            site.flight_route_lookup.lookup(code, lat, lon)
+            site.flight_route_lookup.lookup(code, lat, lon, item)
         except Exception:
             pass
     _tv_route_pool.submit(look)
@@ -647,7 +647,7 @@ def _tv_longest(aircraft: list) -> dict | None:
             _tv_route(a)
         best = None
         for a in airliners:
-            known, route = site.flight_route_lookup.peek(a.name)
+            known, route = site.flight_route_lookup.peek(a.name, a)
             found = journey(a.lat, a.lon, route, a.name, track=track_of(a), rate=a.vertical_rate_fpm) if known and route else None
             if found and found["flown_mi"] + found["to_go_mi"] >= LONG_HAUL_MILES and (
                     best is None or found["flown_mi"] + found["to_go_mi"] > best["flown_mi"] + best["to_go_mi"]):

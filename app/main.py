@@ -3221,7 +3221,7 @@ def _share_payload_for(item) -> dict:
     codes = all(re.fullmatch(r"[A-Z]{3,4}", str(payload.get(end) or "")) for end in ("origin", "destination"))
     if item.type == "aircraft" and not payload.get("sensitive") and (codes or not (payload.get("origin") and payload.get("destination"))):
         try:     # the airports, from the route lookup the aircraft panel has normally just made (cached)
-            route = facing(flight_route_lookup.lookup(item.name, item.lat, item.lon), item.lat, item.lon,
+            route = facing(flight_route_lookup.lookup(item.name, item.lat, item.lon, item), item.lat, item.lon,
                            track_of(item), getattr(item, "vertical_rate_fpm", None)) or {}
             names = [(route.get(end) or {}).get("name") for end in ("origin", "destination")]
             if all(names):
@@ -4963,8 +4963,10 @@ def activity_flight_route(request: Request, activity_id: str, callsign: str | No
         callsign, lat, lon = item.name, item.lat, item.lon
     elif not (callsign and lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180):
         raise HTTPException(status_code=404, detail="Aircraft activity not found")
-    route = flight_route_lookup.lookup(callsign, lat, lon)
-    if item is not None and item.type in {"sar", "aircraft"}:
+    else:
+        item = None
+    route = flight_route_lookup.lookup(callsign, lat, lon, item)
+    if item is not None:
         route = facing(route, lat, lon, track_of(item), getattr(item, "vertical_rate_fpm", None))
     payload = {"found": route is not None, "route": route}
     if route is None:

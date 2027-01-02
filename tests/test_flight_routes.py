@@ -1,9 +1,10 @@
 """Departure and arrival airports for airline flights."""
 from types import SimpleNamespace
 
+import pytest
 import requests
 
-from app.flight_routes import FlightRouteLookup, airline_callsign, parse_route
+from app.flight_routes import FlightRouteLookup, airline_callsign, fits, parse_route
 
 ROUTE = {
     "callsign": "BAW117", "airport_codes": "EGLL-KJFK", "_airport_codes_iata": "LHR-JFK", "plausible": True,
@@ -106,3 +107,74 @@ def test_a_routes_airports_keep_their_positions_so_the_route_can_be_drawn():
     assert fallback["destination"]["lat"] == 36.6749
     plain = parse_route({"_airport_codes_iata": "LHR-JFK"})
     assert "lat" not in plain["origin"]                                   # unknown: not drawn
+
+
+# A published route is only shown when it fits how the plane is flying. TOM7GM on 2 January 2027 was shown as Gatwick to
+# Fuerteventura: it had come over Birmingham and Warwick, still climbing, and went on past Gatwick to the west.
+def airport(name, iata, lat, lon):
+    return {"name": name, "iata": iata, "icao": iata, "lat": lat, "lon": lon}
+
+
+LGW, FUE = airport("London Gatwick", "LGW", 51.1481, -0.19028), airport("Fuerteventura", "FUE", 28.4527, -13.8638)
+MAN, LHR, JFK = airport("Manchester", "MAN", 53.3537, -2.275), airport("London Heathrow", "LHR", 51.47, -0.4543), airport("New York", "JFK", 40.6413, -73.7781)
+AGP, DUB = airport("Malaga", "AGP", 36.6749, -4.4991), airport("Dublin", "DUB", 53.4213, -6.2701)
+KEF = airport("Reykjavik", "KEF", 63.985, -22.6056)
+
+
+def plane(lat, lon, altitude=None, track=None, rate=0, status="Airborne"):
+    return SimpleNamespace(lat=lat, lon=lon, altitude_ft=altitude, bearing=track, heading=None, vertical_rate_fpm=rate, status=status)
+
+
+def route(*stops):
+    return {"origin": stops[0], "via": list(stops[1:-1]), "destination": stops[-1]}
+
+
+@pytest.mark.parametrize("where, stops", [
+    (plane(52.2423, -1.5694, 29500, 150, 1900), (LGW, FUE)),             # over Warwick, still climbing
+    (plane(51.990332, -1.356103, 33100, 149.44, 1536), (LGW, FUE)),      # near Banbury
+    (plane(51.450694, -0.849993, 35000, 150.09), (LGW, FUE)),            # level, 30 miles from Gatwick
+    (plane(52.45, -1.75, None, None, None, "On ground"), (LGW, FUE)),    # parked at Birmingham
+    (plane(53.38, -2.2, 2500, 230, -800), (LGW, FUE)),                   # landing at Manchester
+    (plane(51.6, -0.6, 36000, 120), (DUB, LHR)),                         # far too high to be landing at Heathrow
+    (plane(54.9, -3.2, 34000, 350), (MAN, AGP)),                         # over Carlisle going north
+    (plane(50.93, -0.16, 8475, 57.53, -1280), (LGW, KEF)),               # coming in to land at Gatwick, not leaving it
+    (plane(53.2, -2.3, 7000, 170, 2200), (AGP, MAN)),                    # climbing away from Manchester, not landing there
+])
+def test_a_route_that_does_not_fit_the_planes_flying_is_wrong(where, stops):
+    assert not fits(route(*stops), where)
+
+
+@pytest.mark.parametrize("where, stops", [
+    (plane(50.9, -0.9, 14000, 240, 2400), (LGW, FUE)),                   # climbing out of Gatwick
+    (plane(50.2, -3.4, 36000, 215), (LGW, FUE)),                         # over the Channel
+    (plane(51.3, -0.5, 9000, 20, 1500), (LGW, FUE)),                     # just off, still turning onto its way
+    (plane(52.24, -1.57, 29500, 165, 1500), (MAN, AGP)),                 # over Warwick from Manchester
+    (plane(51.7, -0.1, 9000, 200, 0), (JFK, LHR)),                       # holding north of Heathrow, past it
+    (plane(51.9, -1.2, 21000, 110, -1800), (JFK, LHR)),                  # coming down for Heathrow
+    (plane(51.47, -0.35, 2800, 90, 1900), (JFK, LHR)),                   # going round for another try at landing
+    (plane(52.9, -4.5, 33000, 285), (LHR, DUB, JFK)),                    # a stop on the way
+    (plane(51.151, -0.18, None, None, None, "On ground"), (LGW, FUE)),
+    (plane(52.24, -1.57), (LGW, FUE)),                                   # height unknown: no reason to doubt it
+])
+def test_a_route_that_fits_is_kept(where, stops):
+    assert fits(route(*stops), where)
+
+
+def test_a_wrong_route_gives_way_to_the_other_source_and_does_not_come_back():
+    wrong = [{"callsign": "TOM7GM", "_airports": [LGW, FUE]}]
+    other = {"response": {"flightroute": {end: {"name": a["name"], "iata_code": a["iata"], "icao_code": a["icao"], "latitude": a["lat"], "longitude": a["lon"]}
+                                          for end, a in (("origin", MAN), ("destination", AGP))}}}
+    banbury, channel = plane(51.990332, -1.356103, 33100, 149.44, 1536), plane(49.9, -3.0, 35000, 205)
+    lookup = FlightRouteLookup("https://api.adsb.lol", FallbackSession(wrong, other))
+    assert lookup.lookup("TOM7GM", banbury.lat, banbury.lon, banbury)["origin"]["iata"] == "MAN"
+
+    nothing_else = FlightRouteLookup("https://api.adsb.lol", FallbackSession(wrong, {"response": "unknown callsign"}))
+    # Shown first to someone whose plane is not known here, then found to be wrong.
+    assert nothing_else.lookup("TOM7GM", banbury.lat, banbury.lon)["origin"]["iata"] == "LGW"
+    assert nothing_else.peek("TOM7GM", banbury) == (False, None)
+    assert nothing_else.lookup("TOM7GM", banbury.lat, banbury.lon, banbury) is None
+    assert nothing_else.last_reason == "route_does_not_fit"
+    # Over the Channel it would fit where the plane is, but it is the same flight.
+    nothing_else._cache.clear()
+    assert fits(route(LGW, FUE), channel)
+    assert nothing_else.lookup("TOM7GM", channel.lat, channel.lon, channel) is None

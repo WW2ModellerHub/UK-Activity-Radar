@@ -120,7 +120,7 @@ def test_stale_aircraft_leave_the_map():
 
 def test_flight_route_works_for_a_plane_the_server_does_not_keep(monkeypatch):
     calls = []
-    monkeypatch.setattr(main.flight_route_lookup, "lookup", lambda callsign, lat, lon: calls.append((callsign, lat, lon)) or None)
+    monkeypatch.setattr(main.flight_route_lookup, "lookup", lambda callsign, lat, lon, plane=None: calls.append((callsign, lat, lon)) or None)
     monkeypatch.setattr(main, "state", LiveState())
     client = TestClient(main.app)
     response = client.get("/api/activity/aircraft:abc/flight-route", params={"callsign": "EZY12", "lat": 52.1, "lon": -1.2})
