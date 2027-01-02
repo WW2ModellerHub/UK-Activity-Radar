@@ -273,6 +273,35 @@ YouTube Studio, 4 December to 1 January, stayed to watch and times shown in the 
 - So try: the shocking result in the first second, a jump back to the start, somebody losing, and a question people already ask.
 
 
+## Problem, fix, new problem: what small train channels do (2 January 2027)
+
+Reverse-engineered with vidIQ's watch tool (six Shorts) and rea-video, a skill that measures a local file (seven of ours). Not yet tested on our channel.
+
+| Short | Views | Subscribers | Length | Cuts | Words a second |
+|---|---|---|---|---|---|
+| Why Do Trains Climb a Hill Just to Stop? (`NZNwLGbbQi8`) | 4.3M | 37,100 | 60 s | about 24 | 3.2 |
+| A Train Can't Steer. So How Does It Change Tracks? (`rw4rBiGZ42g`) | 1.9M | 2,800 | 86 s | about 28 | 2.2 |
+| This Train Changes Its Wheels Without Stopping (`eWxZWps78I0`) | 1.3M | 1,800 | 57 s | about 17 | 2.7 |
+| He Built a Steel Door in Front of a Speeding Train (`zpR_DmqM_lw`) | 1.0M | 288 | 60 s | about 18 | 2.8 |
+| How Do You Get a Train Around a Corner That's Too Sharp? (`-JwHHJgzU7w`) | 841K | 943 | 59 s | about 28 | 3.0 |
+| The 10 busiest railway stations in Europe (`WT0W0qU_fOk`) | 207K | 2,300 | 62 s | 11 | 2.5 |
+
+Cuts and words are vidIQ's estimates. Ours: 23 to 34 seconds, 0 to 3 cuts, 2.1 to 2.6 words a second, mostly two-to-five-word shouts.
+
+What the first five share:
+
+1. **A chain of "but" and "so".** Each fix causes the next problem, every 5 to 8 seconds. Ours ask one question and wait for one answer.
+2. **The impossible thing is the first sentence and the first picture.** No greeting, no "hang on".
+3. **The obvious fix is tried, and fails, on screen** ("go really slowly... and now you're stuck").
+4. **Full sentences from a calm storyteller**, one continuous story, with a joke or two.
+5. **One everyday comparison**: a sofa round a corner, a thumb over a straw, a roller coaster.
+6. **The last line returns to the first** ("let the train do the splits", "that's another corner"). None of the five ends by asking the viewer a question.
+7. **A cut only to show the next problem**: same train, same place. That differs from our one-camera rule, so test it once.
+
+**It is not a magic style.** We watched winners. The same search shows many train explainers under 1,500 views, and the steel-door channel's other Shorts mostly sit at 1,000 to 7,000. The corner channel is the better evidence: 17 Shorts in nine days, same title shape, middle one 43,000 views, range 3,600 to 841,000. Nothing here shows that these views turn into people watching a live.
+
+**Ours, measured:** the shortest-flight Short hardly moved for its first two seconds (0.2 on a simple frame-change score, against 4.6 to 6.4 for Santa, slow trains and `high`) and 38% stayed; the Hogwarts one scored 1.9 and also got 38%. But `lost` scored 5.5 and did badly too. So movement at the start is needed, and is not enough.
+
 ## The look: the live map, not cartoons (from 31 December 2026)
 
 The user asked whether to move from the cartoon style to something real, cool and technical. Yes: a Short should look like the thing we want people to use. `night.html` draws Britain at night in 3D with real flights as lines of light at their true heights, city lights, a clock and big clean numbers. No emoji faces, cartoon houses or cartoon trains, and no AI-made "realistic" video.
