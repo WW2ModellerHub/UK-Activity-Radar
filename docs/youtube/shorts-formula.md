@@ -302,6 +302,18 @@ What the first five share:
 
 **Ours, measured:** the shortest-flight Short hardly moved for its first two seconds (0.2 on a simple frame-change score, against 4.6 to 6.4 for Santa, slow trains and `high`) and 38% stayed; the Hogwarts one scored 1.9 and also got 38%. But `lost` scored 5.5 and did badly too. So movement at the start is needed, and is not enough.
 
+## No poor first effort: what every film passes before the owner sees it (2 January 2027)
+
+The owner on the first `slip`: "Like the idea.... execution is poor. People are crap, juddery grass etc", then "do these things in future, without poor first effort". The faults were plain to see and were sent anyway, because only still pictures had been checked. From now on the first version sent is the finished one. If any answer below is no, fix it first and don't send it with an excuse.
+
+1. **People look like people.** Use realistic pictures, never capsules, dots or silhouettes. No one appears twice in a shot. If a good person can't be made, leave people out or ask for pictures.
+2. **Nothing juddery.** Anything that passes quickly needs motion blur (`train3d.js`: eight moments added together for each picture, with the ground smeared along the direction of travel).
+3. **Real surfaces.** Photo textures and proper trees for ground, stone and leaves. No blobs, no flat plastic.
+4. **Watched in motion, all of it.** Make a quick rough film (`node ten.js NAME --draft --out DIR`), look at runs of pictures one after another in every scene, and measure flicker. Then make the full one and do the same.
+5. **Looked at full size**, with a cold eye: "would I stop for this, or does it look like a cheap game?"
+6. **It matches or beats the best-looking film so far** (`high`, and `slip` from its second version), side by side.
+7. **Nothing impossible:** trains on their rails, people on the platform, shadows under everything, nothing fading in like a ghost.
+
 ## The look: the live map, not cartoons (from 31 December 2026)
 
 The user asked whether to move from the cartoon style to something real, cool and technical. Yes: a Short should look like the thing we want people to use. `night.html` draws Britain at night in 3D with real flights as lines of light at their true heights, city lights, a clock and big clean numbers. No emoji faces, cartoon houses or cartoon trains, and no AI-made "realistic" video.

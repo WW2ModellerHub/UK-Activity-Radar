@@ -820,6 +820,7 @@ What is real and what is ours:
 - **Not real, and the description says so:** the train, town and station are drawn by us; the gap opens much faster than it did; "too soon" and "too late" are examples; three carriages dropping within two seconds stands for three places along one journey.
 - **Why this and not lightning:** on 2 January 2027 YouTube was full of near-identical lightning Shorts, mostly stuck at 200 to 1,800 views. The best recent ones on dropped carriages had 25,000 and 13,000.
 - **Sounds:** trains, brakes and steam from vidIQ's library, cut with ffmpeg. The rest is ZzFX.
+- **Second version, 2 January.** The owner liked the idea but not the look ("People are crap, juddery grass"). Now: realistic 1930s people (one picture sheet from vidIQ's tool, 12 credits, `rail/people.webp`; none of them is a real person), trees, grass and soil from [EZ-Tree](https://github.com/dgreenheck/ez-tree) (MIT, licence in `rail/`), a daytime sky, and motion blur. YouTube's AI question is still Yes.
 - Trains keep left, so the platform is on the left of the line. Very long thin boxes (rails, fences) are made of 20 m pieces: in one piece they showed through the carriages.
 
 ## Waiting to be built (1 January 2027)

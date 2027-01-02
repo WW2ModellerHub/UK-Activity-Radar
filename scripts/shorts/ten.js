@@ -10,7 +10,7 @@ const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over', 'edinburgh', 'worst', 'high', 'south', 'lost', 'sea', 'tube', 'gatwick', 'slip'];       // NIGHT: films in the live-map look (night.html, night-films.js)
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
+const TYPES = { '.webp': 'image/webp', '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 
 if (process.argv.includes('--town')) {
   const { firstLight, day, miles } = require('./ten-films.js'), all = require('./santa-route.json'), LONDON = [-0.1276, 51.5072];
@@ -43,7 +43,7 @@ if (process.argv.includes('--town')) {
     const browser = await chromium.launch(); browsers.push(browser);       // one each: pages of one browser would share a single core for 3D
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     page.on('pageerror', (e) => console.error(e.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/${NIGHT.includes(film) ? 'night' : 'ten'}.html?film=${film}`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/${NIGHT.includes(film) ? 'night' : 'ten'}.html?film=${film}${process.argv.includes('--draft') ? '&draft' : ''}`);
     return [page, await page.evaluate(() => window.ready)];
   };
   try {
