@@ -803,6 +803,15 @@ What is real and what is ours:
 - **Lesson:** the first cut was good to look at but did not say its point. Asked "is it clear?", two things were missing: where "here" is (now NORTH LONDON, River Thames and SOUTH LONDON pass in the first 1.3 seconds), and the "so" ("So the south never needed the Tube?", reused from `south-acted.mp3`). Before finishing a film, say its message in one sentence and check that the film says that sentence too.
 - **Pictures:** train, green train, viaduct, houses and bursts of earth were made by the owner with an AI image tool, cut out. The soil, tunnel, river, sky and tower blocks are drawn by us. Sounds (`tube-run`, `tube-crash`, `tube-trains`) made with ffmpeg.
 
+## gatwick
+
+**How do you LAND with another plane ON the runway?!** 51 seconds, `gatwick-film.js` in 3D (`plane3d.js`, three.js 0.170.0 in `vendor/`, MIT), one storyteller and one nervous pilot (`gatwick-acted.mp3`, 10 credits). The first film made with "Problem, fix, new problem" (`shorts-formula.md`): nose to tail, so spinning air, so a gap, so an empty runway and a queue, so fill the gap, so too close, so a computer, so the landed plane is in the way, so a slip road. It ends on its first line: "There IS a plane on the runway. It's just leaving." The message: planes take off in the gaps between landings. It cuts only when the problem changes.
+
+- **Real:** 55 an hour was Gatwick's peak in 2025, landings and take-offs together (57 scheduled for 2026), and the airport uses one runway at a time. The computer is the spacing tool NATS brought in there in 2025 (it allows for wind and for the plane leaving in between). The "slip road" is the rapid exit taxiway opened in March 2024.
+- **Our own recording** (`recordings/new-years-eve-planes.ndjson.xz`, 31 December 2026): one plane was first seen in the air, at 101 ft, at 8:38:52, and the next crossed the start of the runway at about 8:39:18. We only look every ten seconds, so lift-off is worked out as about five seconds earlier: about 31 seconds. It was the closest pair we could time that hour. No flight names are shown.
+- **Not real, and the description says so:** the planes, colours and airfield are drawn by us and simplified; planes never fly nose to tail; the go-around is an example; "one down, one up" is speeded up; the gap lines are not to scale.
+- **Sounds:** jets and wind from vidIQ's library, cut with ffmpeg. The rest is ZzFX.
+
 ## Waiting to be built (1 January 2027)
 
 - **Lightning.** A bolt hits an airliner in the first second. True: about once a year for each airliner, on average (Airbus: every 3,000 flight hours). Uses the plane and storm sky from `high`. Waiting for a yes.

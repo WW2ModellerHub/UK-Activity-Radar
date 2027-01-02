@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cut the two acted voices of a film (FILM-acted.mp3, made with vidIQ's voices) into a tight track, and time every phrase.
 
-    python3 scripts/shorts/acted_voice.py FILM        # edinburgh, worst, high, south, lost, sea or tube; needs numpy, soundfile, ffmpeg
+    python3 scripts/shorts/acted_voice.py FILM        # edinburgh, worst, high, south, lost, sea, tube or gatwick; needs numpy, soundfile, ffmpeg
 
 Writes FILM-voice.mp3 and FILM-voice.json: [[start, end, "words|shown", [when each piece starts, ...]], ...].
 """
@@ -110,6 +110,20 @@ FILMS = {"edinburgh": (1.19, [
     (23.267, .2, "159 overground|train stations!|They got there FIRST!", [(0, 1.95, 0), (1.95, 3.18, 0), (3.42, 4.66, .12)], [0, 1, 2]),
     (33.046, .25, "So the south never|NEEDED the Tube?", [(.02, 1.45, 0), (1.45, 2.61, 0)], [0, 1]),      # from south-acted.mp3, added to the end
     (28.24, .35, "Who’s got it better?|NORTH|or SOUTH?", [(.96, 1.94, 0), (2.22, 2.76, .2), (3.04, 3.7, .15)], [0, 1, 2]),
+]), "gatwick": (1.08, [
+    (0, 0, "This plane is LANDING…|and there’s another plane|ON the runway!", [(.04, 1.4, 0), (1.72, 2.72, .15), (2.72, 3.58, 0)], [0, 1, 2]),
+    (3.916, .2, "Er…|is somebody going|to MOVE that?", [(.02, .56, 0), (.74, 1.66, .1), (1.66, 2.54, 0)], [0, 1, 2]),
+    (6.795, .2, "This is Gatwick|55 planes an HOUR|on ONE runway", [(.02, 1.18, 0), (1.5, 3.02, .15), (3.22, 4.42, .12)], [0, 1, 2]),
+    (11.617, .2, "So land them nose to tail?|Every plane leaves|two TORNADOES behind it", [(.02, 2.18, 0), (2.54, 3.84, .2), (3.84, 5.7, 0)], [0, 1, 2]),
+    (17.463, .05, "WHOA!", [(.02, .88, 0)], [0]),
+    (18.63, .25, "So you leave a gap|MILES of it|Now the runway’s EMPTY|and there’s a QUEUE", [(.02, 1.0, 0), (1.4, 2.26, .15), (2.72, 4.02, .2), (4.3, 5.7, .12)], [0, 1, 2, 3]),
+    (24.622, .2, "So you FILL the gap!|One down|one up|One down|one up|Like cars merging", [(.02, 1.08, 0), (1.46, 2.06, .2), (2.22, 2.6, .16), (2.98, 3.58, .2), (3.74, 4.12, .16), (4.52, 6.34, .2)], [0, 1, 2, 3, 4, 5]),
+    (31.316, .2, "But if the gap’s TOO SMALL?", [(.02, 1.38, 0)], [0]),
+    (32.963, .2, "“Going AROUND!”", [(.02, .94, 0)], [0]),
+    (34.101, .2, "Up he goes, to try again|So a computer checks the wind|and works out EVERY gap", [(.04, 1.84, 0), (2.32, 4.0, .2), (4.18, 5.54, .1)], [0, 1, 2]),
+    (40.122, .2, "But he’s STILL in the way!|So they built him a SLIP ROAD|Off he goes…|and the next one’s rolling", [(.02, 2.46, 0), (2.86, 4.54, .2), (4.94, 5.64, .2), (5.9, 7.66, .15)], [0, 1, 2, 3]),
+    (48.194, .25, "On New Year’s Eve|we watched one TAKE OFF|THIRTY SECONDS later…|the next was over the runway", [(.02, .96, 0), (1.16, 2.44, .1), (2.7, 4.1, .2), (4.28, 6.02, .12)], [0, 1, 2, 3]),
+    (54.611, .25, "So yes|There IS a plane on the runway|It’s just LEAVING", [(.04, .7, 0), (.92, 2.44, .12), (2.86, 3.68, .35)], [0, 1, 2]),
 ])}
 SPEED, LINES = FILMS[FILM]
 with tempfile.TemporaryDirectory() as tmp:

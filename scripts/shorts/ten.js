@@ -2,12 +2,13 @@
 // Ten Shorts from one page (ten.html, films in ten-films.js).
 //   node scripts/shorts/ten.js FILM [--out DIR] [--stills 0,5,14] [--cover OUT.jpg]
 //   node scripts/shorts/ten.js FILM --remix DONE.mp4 [--out DIR]        new sound on a finished video, in a few seconds
+//   node scripts/shorts/ten.js FILM --keep FRAMES [--out DIR]           keeps the pictures, and draws only the missing ones: delete a shot's to redo it
 //   node scripts/shorts/ten.js evenings --town Leeds "Milton Keynes"     answers for replies: also clock, space, land, stop
 // Films: newyear evenings clock space photo west barra race longest city potter hogwarts (its towns: hogwarts_times.py) land stop twice wrong home
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { execFileSync } = require('node:child_process');
 
-const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over', 'edinburgh', 'worst', 'high', 'south', 'lost', 'sea', 'tube'];       // NIGHT: films in the live-map look (night.html, night-films.js)
+const ROOT = path.join(__dirname, '../..'), FPS = 30, PAGES = 4, film = process.argv[2], NIGHT = ['over', 'edinburgh', 'worst', 'high', 'south', 'lost', 'sea', 'tube', 'gatwick'];       // NIGHT: films in the live-map look (night.html, night-films.js)
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 
@@ -37,8 +38,9 @@ if (process.argv.includes('--town')) {
     a.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' }); fs.createReadStream(file).pipe(a);
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ten-')), browser = await chromium.launch();
+  const keep = arg('keep') && path.resolve(arg('keep')); if (keep) fs.mkdirSync(keep, { recursive: true }); const work = keep || fs.mkdtempSync(path.join(os.tmpdir(), 'ten-')), browsers = [];
   const open = async () => {
+    const browser = await chromium.launch(); browsers.push(browser);       // one each: pages of one browser would share a single core for 3D
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     page.on('pageerror', (e) => console.error(e.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/scripts/shorts/${NIGHT.includes(film) ? 'night' : 'ten'}.html?film=${film}`);
@@ -52,6 +54,7 @@ if (process.argv.includes('--town')) {
     await Promise.all(Array.from({ length: Math.min(PAGES, times.length) }, async (_, n) => {
       const [page] = n ? await open() : first;
       for (let i = n; i < times.length; i += PAGES) {
+        if (keep && !stills && fs.existsSync(path.join(work, `${String(i).padStart(5, '0')}.jpg`))) continue;
         await page.evaluate((t) => window.render(t), times[i]);
         await page.screenshot({ path: stills ? path.join(out, `still-${times[i]}.jpg`) : path.join(work, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 93 });
       }
@@ -66,5 +69,5 @@ if (process.argv.includes('--town')) {
     execFileSync('ffmpeg', soundArgs([{ name: 'tune', src: tune, at: 0, gain: under }, ...rest], SECONDS, sound));
     if (remix) { const to = path.join(out, `${film}-remix.mp4`); execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.resolve(remix), '-i', sound, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', to]); console.log(to); return; }
     console.log(encode({ frames: work, sound, out: path.join(out, `${film}.mp4`), fps: FPS, seconds: SECONDS }));
-  } finally { await browser.close(); server.close(); fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { await Promise.all(browsers.map((b) => b.close())); server.close(); if (!keep) fs.rmSync(work, { recursive: true, force: true }); }
 })().catch((error) => { console.error(error); process.exit(1); });
