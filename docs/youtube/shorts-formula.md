@@ -321,13 +321,13 @@ What the first five share:
 
 The owner on the first `slip`: "Like the idea.... execution is poor. People are crap, juddery grass etc", then "do these things in future, without poor first effort". The faults were plain to see and were sent anyway, because only still pictures had been checked. From now on the first version sent is the finished one. If any answer below is no, fix it first and don't send it with an excuse.
 
-1. **People look like people.** Use realistic pictures, never capsules, dots or silhouettes. No one appears twice in a shot. If a good person can't be made, leave people out or ask for pictures.
-2. **Nothing juddery.** Anything that passes quickly needs motion blur (`train3d.js`: eight moments added together for each picture, with the ground smeared along the direction of travel).
+1. **No people on screen.** Two tries failed: toy figures, then realistic pictures of people made to walk ("fake people... walk ridiculously"). `gatwick` has none and is our best. The voice is the person; show the thing they touch instead (a brake lever moving).
+2. **Nothing shakes.** 60 pictures a second for anything fast. At speed the ground is soft streaks along the direction of travel, never speckled grass or separate sleepers: each speckle lands somewhere new in every picture, so it fizzes even when the camera is steady and blurred. No added camera wobble.
 3. **Real surfaces.** Photo textures and proper trees for ground, stone and leaves. No blobs, no flat plastic.
-4. **Watched in motion, all of it.** Make a quick rough film (`node ten.js NAME --draft --out DIR`), look at runs of pictures one after another in every scene, and measure flicker. Then make the full one and do the same.
+4. **Watched in motion, all of it,** and send the owner the first few seconds before the long render. Make a quick rough film (`node ten.js NAME --draft --out DIR`), look at runs of pictures one after another in every scene, and measure flicker. Then make the full one and do the same.
 5. **Looked at full size**, with a cold eye: "would I stop for this, or does it look like a cheap game?"
 6. **It matches or beats the best-looking film so far** (`high`, and `slip` from its second version), side by side.
-7. **Nothing impossible:** trains on their rails, people on the platform, shadows under everything, nothing fading in like a ghost.
+7. **Nothing impossible:** trains on their rails, shadows under everything, nothing fading in like a ghost.
 
 ## The look: the live map, not cartoons (from 31 December 2026)
 
