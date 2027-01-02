@@ -3,6 +3,21 @@
 The baseline is **"Which UK Town Does Santa Visit Last?"** (`scripts/shorts/santa.html`). Every new Short starts
 from it and changes one or two things, so the numbers show what helped.
 
+## THE FORMULA (the owner's decision, 2 January 2027, after the Gatwick film)
+
+"That's now our formula." Use this for every Short. Where anything lower down disagrees, this wins. The film to copy is `gatwick` (`ten-shorts.md`).
+
+1. **Title:** "What happens when [something goes wrong] at [a real place]?" Plain words, one idea.
+2. **Seconds 0 to 2:** show something that looks impossible, already moving, and say it in the first sentence.
+3. **Then a chain:** problem, fix, and the fix causes the next problem. Five to seven links, each one sentence. Cut only when the problem changes.
+4. **One storyteller (George), one worried person inside it.** One everyday comparison, one or two jokes.
+5. **The look:** real-looking 3D, one big plane or train, big one- or two-word labels. It passes the "No poor first effort" list below before anyone sees it.
+6. **True:** a real UK place, real numbers, and our own recording if we have one. Say what is simplified in the description.
+7. **The end goes back to the first line** and now it makes sense. The pinned comment asks a YES or NO question about the viewer.
+8. **About 50 seconds. One a day.** Leave title and cover alone while it is climbing.
+
+Proof so far: one film, 2,784 views in 7.9 hours, twice our next best at that age. `slip` is the second test. If two in a row fall below 1,300 at eight hours, look at this again.
+
 ## What Shorts are for (29 December 2026)
 
 The aim is people using activityradar.uk and watching the lives, not views. YouTube figures for 1 to 28 December:
